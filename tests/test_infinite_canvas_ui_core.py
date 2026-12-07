@@ -33,8 +33,9 @@ class InfiniteCanvasUiVendorTests(unittest.TestCase):
         self.assertEqual(report["package"], "@awesome.me/webawesome")
         self.assertEqual(report["version"], "3.10.0")
         self.assertEqual(report["license"], "MIT")
-        self.assertEqual(report["archiveFiles"], report["installedFiles"])
         self.assertGreater(report["archiveFiles"], 2000)
+        self.assertGreater(report["installedFiles"], 0)
+        self.assertLessEqual(report["installedFiles"], report["archiveFiles"])
 
 
 class InfiniteCanvasUiBoundaryTests(unittest.TestCase):

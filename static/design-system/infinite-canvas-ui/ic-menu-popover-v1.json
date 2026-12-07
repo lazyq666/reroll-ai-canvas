@@ -183,7 +183,7 @@
     {"instanceId": "legacy.db6407a6591884d6.1", "baselineTarget": "tooltip.tooltip", "evidence": "The source toggles an open layout-choice surface on activation.", "confirmedDisposition": "ic-menu", "reason": "The user approved the recommended Menu mapping; interactive content is prohibited in ic-tooltip."}
   ],
   "legacyCoverage": {
-    "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-38a7466db9c5",
+    "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-d0d5118246ad",
     "baselineRevision": "sha256:0dc5bd24c92e14ebaef22794cbe34dee41d03a7cf722d326fc1467a1e532965d",
     "sourceReviewStatus": "pending-human-confirmation",
     "instanceCount": 46,

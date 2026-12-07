@@ -3,12 +3,12 @@
     {
       "path": "static/vendor/webawesome/3.10.0",
       "reason": "Fixed third-party snapshot; see static/vendor/MANIFEST.md and THIRD_PARTY_NOTICES.md. Updates require deliberate lock review.",
-      "sha256": "6c2dcf7046955a3e42b80be8b04f011070bc66fb33f305a1213f0bf6d0b21339"
+      "sha256": "44e13192ee9b555fb694fa5c7ba20c2859e30029c2a5888601b7cf2d6950e1c0"
     },
     {
       "path": "static/vendor/js",
       "reason": "Fixed third-party snapshot; see static/vendor/MANIFEST.md and THIRD_PARTY_NOTICES.md. Updates require deliberate lock review.",
-      "sha256": "0ee783b6b4e09d28e34b80c5be183046c7e84dd4f5f408ec42dce3d20aacfbff"
+      "sha256": "9e8c0bb948db2307061c202ad4849571c8fd1b6b0dd213b89ed2d727973bb6db"
     },
     {
       "path": "static/vendor/gifenc",
