@@ -196,3 +196,20 @@ copy removal with verified backups, forbidden paths, WAL blockers, backup failur
 `node tests/workspace_handoff_browser.cjs` checks the production handoff page with controlled HTTP
 responses, language switching, themes, keyboard and narrow-window states. Real two-device OneDrive
 acceptance remains a separate gate in the spec.
+
+## End-to-End (E2E) core user flows
+
+Full-stack Playwright E2E tests for Reroll's 7 core user journeys live under
+`tests/e2e/` (see `tests/e2e/FEATURE_MAP.md` for the full flow matrix):
+
+```bash
+npm run test:e2e
+npm run test:e2e:list
+node tests/e2e/run_e2e.cjs --flow=ai-generation-e2e,realtime-collaboration
+```
+
+Each flow launches a disposable FastAPI + SQLite + WebSocket server
+(`tests/e2e/e2e_live_app.py`) with a local deterministic OpenAI-compatible mock
+provider, so no existing workspace data, credentials, or paid AI calls are used.
+Failures automatically capture full-page screenshots, console/network errors,
+and server logs into `<os.tmpdir()>/reroll-e2e-artifacts/`.
