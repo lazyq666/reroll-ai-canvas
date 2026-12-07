@@ -8,7 +8,7 @@ repository's non-commercial derivative license. Read [`LICENSE`](LICENSE) and
 
 1. Search existing Linear work when available. Discuss material behavior or
    architecture changes in a Linear issue before implementation.
-2. Read [`CONTEXT.md`](CONTEXT.md), [`docs/PROJECT-MAP.md`](docs/PROJECT-MAP.md),
+2. Read `CONTEXT.md`, `docs/PROJECT-MAP.md`,
    and the relevant Current/Active specification and ADR.
 3. Never commit credentials, `.env` files, Workspace data, generated user
    media, personal paths, screenshots containing private information, or local
@@ -46,7 +46,7 @@ After editing frontend assets or references, run
 `python3.12 scripts/sync_frontend_assets.py` and include its generated changes.
 `python3.12 scripts/sync_frontend_assets.py --check` is the read-only release
 gate. Use literal local URLs for modules, loaders, Workers and CSS dependencies;
-see [Frontend asset versions](docs/current/frontend-asset-versions.md) for coverage,
+see Frontend asset versions for coverage,
 vendor exclusions and retained-cache upgrade verification.
 
 ## Verification
@@ -70,7 +70,7 @@ gates remain required when the relevant Feature Spec calls for them.
 
 ## Documentation and review
 
-Follow [`docs/agents/change-documentation.md`](docs/agents/change-documentation.md):
+Follow `docs/agents/change-documentation.md`:
 update only the authorities whose facts changed, graduate verified Active
 specifications, and remove implementation diaries that no longer carry unique
 rationale. A completed change must reconcile code, tests, tracked Linear work
@@ -81,7 +81,7 @@ the exact verification performed, and identify every remaining gate.
 
 ## Public readiness and dependency upgrades
 
-Follow the [Public readiness contract](docs/current/public-readiness.md).
+Follow the Public readiness contract.
 The active main rules require a current, successful PR gate from GitHub Actions.
 Read effective rules with `python3.12 scripts/readiness_rules.py` after activation,
 after rule changes and before completing a release; drift or missing permissions

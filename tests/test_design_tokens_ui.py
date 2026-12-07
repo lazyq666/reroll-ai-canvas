@@ -310,6 +310,8 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
         )
         text_suffixes = {".css", ".html", ".js", ".cjs", ".json", ".md", ".py"}
         for source_root in source_roots:
+            if not source_root.is_dir():
+                continue
             for path in source_root.rglob("*"):
                 if (
                     not path.is_file()

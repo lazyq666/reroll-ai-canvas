@@ -114,7 +114,7 @@ slow-client byte/count limits while a large initial snapshot is in flight.
 ## Committed-snapshot readiness
 
 Use Python 3.12 and Node 24 for the release candidate and follow the
-[Public readiness contract](../docs/current/public-readiness.md).
+Public readiness contract.
 A working-directory test result does not verify a commit with omitted files.
 
 ```bash
@@ -195,4 +195,4 @@ Stopped-session cleanup covers byte-identical recommendations, node differences,
 copy removal with verified backups, forbidden paths, WAL blockers, backup failures and cancellation/stop ordering.
 `node tests/workspace_handoff_browser.cjs` checks the production handoff page with controlled HTTP
 responses, language switching, themes, keyboard and narrow-window states. Real two-device OneDrive
-acceptance remains a separate gate in the [spec](../docs/active/2026-09-27-workspace-handoff.md).
+acceptance remains a separate gate in the spec.

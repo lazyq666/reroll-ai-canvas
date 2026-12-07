@@ -1284,10 +1284,6 @@
       "version": "asset-00d851f75d8b",
       "dependencies": []
     },
-    "static/js/i18n/showcase.js": {
-      "version": "asset-c42e4d08fd69",
-      "dependencies": []
-    },
     "static/js/i18n/smart-canvas.js": {
       "version": "asset-14c5d1b21f5a",
       "dependencies": []

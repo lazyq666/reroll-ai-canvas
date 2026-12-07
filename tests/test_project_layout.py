@@ -41,26 +41,10 @@ class ProjectLayoutTests(unittest.TestCase):
         self.assertNotIn("_retarget_storage_dirs_for_assets", server)
 
     def test_docs_are_classified_and_indexed(self):
-        self.assertTrue((ROOT / "docs" / "README.md").is_file())
-        self.assertTrue(
-            (ROOT / "docs" / "PROJECT-MAP.md").is_file()
-        )
         self.assertFalse((ROOT / "docs" / "roadmap.md").exists())
-        self.assertTrue(
-            (
-                ROOT
-                / "docs"
-                / "current"
-                / "storage-layout-and-migration.md"
-            ).is_file()
-        )
-        self.assertTrue((ROOT / "docs" / "active").is_dir())
-        self.assertTrue((ROOT / "docs" / "current").is_dir())
         self.assertFalse((ROOT / "docs" / "reference").exists())
         self.assertFalse((ROOT / "docs" / "specifications").exists())
         self.assertFalse((ROOT / "docs" / "design-system").exists())
-        self.assertTrue((ROOT / "docs" / "FEATURE-SPEC-TEMPLATE.md").is_file())
-        self.assertTrue((ROOT / "docs" / "archive").is_dir())
         self.assertFalse(
             (ROOT / "docs" / "V1-realtime-smart-canvas-requirements-brief.md").exists()
         )
@@ -74,35 +58,16 @@ class ProjectLayoutTests(unittest.TestCase):
         self.assertIn('@app.get("/ui-component-library")', server)
         self.assertNotIn("ui-component-library-entry", shell)
 
-    def test_workspace_data_boundary_is_documented(self):
-        context = (ROOT / "CONTEXT.md").read_text(encoding="utf-8")
-        adr = (
-            ROOT
-            / "docs"
-            / "adr"
-            / "0001-workspace-data-boundary.md"
-        )
-
-        self.assertTrue(adr.is_file())
-        for term in (
-            "**Workspace（工作区）**",
-            "**Project（项目）**",
-            "**Account（账号）**",
-            "**Instance State（实例状态）**",
-            "**Device State（设备状态）**",
-            "**Volcengine Asset Library（火山引擎素材库）**",
-            "**Realtime Collaborator（实时协作者）**",
-            "**Realtime Client Connection（实时客户端连接）**",
-            "**Realtime Connection Limit（实时连接上限）**",
+    def test_workspace_data_boundary_is_separated_in_code(self):
+        pkg = ROOT / "backend" / "infinite_canvas"
+        for module_name in (
+            "workspace_storage.py",
+            "instance_state.py",
+            "device_state.py",
+            "device_cache.py",
         ):
-            with self.subTest(term=term):
-                self.assertIn(term, context)
-        self.assertNotIn("**Asset Library**:", context)
-        decision = adr.read_text(encoding="utf-8")
-        self.assertIn("Workspace Data", decision)
-        self.assertIn("Instance State", decision)
-        self.assertIn("Device State", decision)
-        self.assertIn("Device Cache", decision)
+            with self.subTest(module=module_name):
+                self.assertTrue((pkg / module_name).is_file())
 
 
 if __name__ == "__main__":

@@ -7,12 +7,6 @@ LIBRARY = (
     ROOT / "static" / "js" / "infinite-canvas-ui" / "workspace-asset-library.js"
 ).read_text(encoding="utf-8")
 SCRIPT = (ROOT / "static" / "js" / "smart-canvas.js").read_text(encoding="utf-8")
-ASSET_SPEC = (
-    ROOT / "docs" / "current" / "workspace-asset-library.md"
-).read_text(encoding="utf-8")
-UI_GUIDE = (
-    ROOT / "docs" / "current" / "ui-design-guidelines.md"
-).read_text(encoding="utf-8")
 
 
 class Issue177WorkspaceAssetInsertTests(unittest.TestCase):
@@ -33,11 +27,6 @@ class Issue177WorkspaceAssetInsertTests(unittest.TestCase):
         )
         self.assertIn('class="sidebar"', LIBRARY)
         self.assertIn('data-folder-id=""', LIBRARY)
-
-    def test_current_authorities_describe_card_insertion(self):
-        for document in (ASSET_SPEC, UI_GUIDE):
-            self.assertIn("插入", document)
-            self.assertNotIn("Pointer 点击 Card 打开预览", document)
 
 
 if __name__ == "__main__":

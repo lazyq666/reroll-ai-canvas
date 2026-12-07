@@ -109,7 +109,7 @@ preserves the session's existing Canvas lock and does not need an open editor.
 On any failure, explain the diagnostic and wait for the user's decision. Do not edit
 a valid subset or substitute a title search. Successful reading identifies objects;
 the user's separate instruction determines whether to edit, and existing version
-checks still apply. See [the reference contract](../../docs/current/node-references.md).
+checks still apply. See the reference contract.
 
 For work without a copied reference, start with `get_current_canvas`, `get_selection` and `get_model_capability`.
 `create_generation_tasks` accepts 1–50 recipes; `capability.authoring.parameters` lists the fields
@@ -187,7 +187,7 @@ Compatibility: calls without a version retain the original unchecked save behavi
 they cannot use dry run and do not provide the new readback guarantees. New callers
 should always use the versioned flow. API-backed draft image/video tasks are editable;
 other engines and runtime-dependent Loop/Splitter inputs are outside this P0 contract.
-See the [full interface contract](../../docs/current/agent-task-editing.md).
+See the full interface contract.
 
 After upgrading server code, restart the service. Reinstall/restart an installed bridge
 to expose the new tools. Neither updating source files nor a test process upgrades an
@@ -232,7 +232,7 @@ pixel masks or a different compositing mode.
 中文：先读取原图与版本，按原图像素写入圈选和修复要求，校验后保存；用户可打开原面板继续编辑。
 准备不会生成。显式运行后沿用现有裁剪、生成和羽化贴回；原图或草稿已变化时拒绝旧请求。
 HTTP and state ownership are documented in the
-[local repair specification](../../docs/active/2026-09-24-local-image-repair.md#agent-接入现有局部修复2026-11-04).
+local repair specification.
 Server and installed bridge upgrades/restarts are required to expose these tools.
 
 Tests:
@@ -341,7 +341,7 @@ existing CLI installations; no CLI reinstall or preference change is needed.
 
 CLI 图片生成不设应用层并发上限。“画布并发”只控制 Agent 画布任务领取，与 CLI 不共享额度。
 Provider 自身的限制仍适用。升级服务端并重启即可生效，已有 CLI 无需重装，也无需修改账号偏好。
-完整行为见 [CLI 运行合同](../../docs/current/reroll-cli.md)。
+完整行为见 CLI 运行合同。
 
 Set `REROLL_LANGUAGE=zh` or `en` to select CLI copy; otherwise the shell locale is used.
 In `--json` mode stdout contains one result object; progress and diagnostics go to
