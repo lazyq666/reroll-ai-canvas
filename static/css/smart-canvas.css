@@ -883,9 +883,7 @@ body.smart-frame-tool .shell, body.smart-frame-tool .world { cursor:crosshair; }
 .dynamic-params .generation-number-input { inline-size:7.5rem; }
 .dynamic-params .generation-text-input { inline-size:10rem; }
 .dynamic-params .generation-textarea { inline-size:12rem; }
-.dynamic-params .rh-slider-input { inline-size:12rem; }
 .dynamic-params .muted-note { height:var(--ctrl-height); display:flex; align-items:center; padding:var(--ui-space-0) var(--ctrl-xpad); border-radius:var(--ui-radius-pill); background:transparent; color:var(--ui-color-text-tertiary); border:var(--ui-border-width-thin) solid transparent; font-size:var(--ctrl-font); line-height:var(--ui-line-height-tight); font-weight:var(--ui-font-weight-regular); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.rh-mini-summary { height:var(--ctrl-height); padding:var(--ui-space-0) var(--ui-space-2); border-radius:var(--ui-radius-pill); border:var(--ui-border-width-thin) solid transparent; display:inline-flex; align-items:center; color:var(--ui-color-text-tertiary); font-size:var(--ui-font-size-1); font-weight:var(--ui-font-weight-medium); white-space:nowrap; }
 .dynamic-params .model-vendor-icon { width:18px; min-width:18px; height:18px; display:inline-flex; align-items:center; justify-content:flex-start; overflow:hidden; flex:0 0 18px; border-radius:4px; }
 .dynamic-params .model-vendor-icon img { width:100%; height:100%; display:block; object-fit:contain; }
 .dynamic-params .model-vendor-icon--brand-mark img { width:auto; max-width:none; height:16px; object-fit:fill; }

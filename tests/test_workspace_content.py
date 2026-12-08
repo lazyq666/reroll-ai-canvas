@@ -48,9 +48,6 @@ class WorkspaceContentTests(unittest.TestCase):
                 content.generation_history,
                 content.generation_runs,
                 content.generation_effects,
-                content.user_workflows,
-                content.user_workflow("workflow.json"),
-                content.runninghub_workflows,
                 content.prompt_libraries,
             }
 
@@ -106,8 +103,6 @@ class WorkspaceContentTests(unittest.TestCase):
 
             with self.assertRaises(WorkspaceStorageError):
                 content.smart_canvas("../outside")
-            with self.assertRaises(WorkspaceStorageError):
-                content.user_workflow("../outside.json")
 
 if __name__ == "__main__":
     unittest.main()

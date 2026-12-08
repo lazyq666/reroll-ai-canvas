@@ -165,7 +165,7 @@ class ImageRepairPublicationTests(unittest.IsolatedAsyncioTestCase):
         for protocol in ('codex', 'gemini-cli', 'openai'):
             execute = AsyncMock(return_value=({'type': 'url', 'value': '/assets/raw.png'}, {}))
             executors = ImageExecutors(**{name: execute for name in (
-                'http', 'modelscope', 'codex', 'gemini_cli', 'jimeng', 'runninghub', 'gemini_native', 'volcengine')})
+                'http', 'codex', 'gemini_cli', 'jimeng', 'gemini_native', 'volcengine')})
             runtime = ProviderRuntime(provider_lookup=lambda _: {'id': 'test', 'protocol': protocol},
                                       image_registry=build_image_registry(executors))
             await ProviderGenerationExecutor(runtime).execute(ImageRun(prompt='fix', settings={

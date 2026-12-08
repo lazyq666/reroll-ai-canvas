@@ -1,4 +1,4 @@
-import './core.js?v=asset-a554ba70fd5a';
+import './core.js?v=asset-9e2f07683551';
 
 const DEFAULTS = Object.freeze({
   count: 8,

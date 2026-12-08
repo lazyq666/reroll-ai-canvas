@@ -19,11 +19,9 @@ class InspectorFunctions:
     gemini_cli_models: Callable[..., dict[str, Any]]
     jimeng_status: AsyncCall
     jimeng_models: AsyncCall
-    runninghub_models: AsyncCall
     fetch_models: AsyncCall
     jimeng_image_models: tuple[str, ...]
     jimeng_video_models: tuple[str, ...]
-    runninghub_default_base_url: str
 
 
 class _Inspector:
@@ -124,30 +122,6 @@ def build_inspector_runtime(
         })
         return models
 
-    async def runninghub_test(payload):
-        provider = {
-            "id": "runninghub",
-            "name": "RunningHub",
-            "base_url": (
-                getattr(payload, "base_url", "")
-                or functions.runninghub_default_base_url
-            ).strip().rstrip("/"),
-            "protocol": "runninghub",
-        }
-        models = await functions.runninghub_models(provider)
-        return {
-            "ok": True,
-            "status": 200,
-            "message": "RunningHub OpenAPI 可用，已拉取官方直连模型注册表。",
-            "model_count": models["total"],
-            "image_models": models["image_models"],
-            "chat_models": models["chat_models"],
-            "video_models": models["video_models"],
-            "all": models["all"],
-            "protocol": "runninghub",
-            "raw": models.get("raw"),
-        }
-
     def adapter(protocol, status, test):
         async def catalog(provider):
             return await functions.fetch_models(provider["id"])
@@ -180,9 +154,6 @@ def build_inspector_runtime(
             lambda _provider: functions.jimeng_status(),
             jimeng_test,
         )
-    )
-    registry.register(
-        adapter("runninghub", unsupported_status, runninghub_test)
     )
     registry.register(
         ProviderInspectorAdapter(

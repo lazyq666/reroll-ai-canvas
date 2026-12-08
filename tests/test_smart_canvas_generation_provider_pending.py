@@ -343,9 +343,9 @@ class SmartCanvasGenerationProviderPendingTests(unittest.TestCase):
         self.assertEqual(
             result["errors"],
             [
-                "smart.errWorkflowUnavailable",
-                "smart.errRhConfigUnavailable",
-                "smart.errMsModelUnavailable",
+                "Unsupported generation provider: comfy",
+                "Unsupported generation provider: runninghub",
+                "Unsupported generation provider: modelscope",
                 "smart.modelUnavailable",
                 "smart.errNoVideoModel",
             ],

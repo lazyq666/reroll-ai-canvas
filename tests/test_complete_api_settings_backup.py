@@ -25,7 +25,6 @@ class CompleteApiSettingsBackupTests(unittest.TestCase):
         self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         self.paths = {
             "api_providers_file": "providers.json", "available_models_file": "models.json",
-            "runninghub_workflow_file": "workflows.json",
         }
         for function, name in self.paths.items():
             self.stack.enter_context(patch.object(main, function, return_value=str(self.root / name)))

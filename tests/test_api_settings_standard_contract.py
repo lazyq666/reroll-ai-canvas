@@ -66,9 +66,9 @@ class ApiSettingsStandardContractTests(unittest.TestCase):
         self.assertIn("window.ProviderConnections?.reload()", self.models)
 
     def test_connection_and_specialized_controls_keep_existing_owners(self):
-        for control in ("nameInput", "baseInput", "keyInput", "rhFreeKeyInput", "rhWalletKeyInput", "volcAkInput", "volcSkInput"):
+        for control in ("nameInput", "baseInput", "keyInput", "volcAkInput", "volcSkInput"):
             self.assertRegex(self.page, rf'<ic-input[^>]+id="{control}"')
-        for panel in ("jimengCliPanel", "codexCliPanel", "geminiCliPanel", "runninghubConfigBlock", "modelExtensions"):
+        for panel in ("jimengCliPanel", "codexCliPanel", "geminiCliPanel"):
             self.assertIn(f'id="{panel}"', self.page)
         for endpoint in ("/api/providers", "/api/providers/test-connection", "/api/providers/fetch-models"):
             self.assertIn(endpoint, self.script)

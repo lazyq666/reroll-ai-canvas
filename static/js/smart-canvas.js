@@ -278,8 +278,6 @@ let referenceGenerateMenuState = null;
 let connectionEraseState = null;
 let apiProviders = [];
 let availableModels = {image:[], video:[], text:[]};
-let comfyWorkflows = [];
-let comfyInstanceCount = 1;
 const PROMPT_PRESETS_KEY = 'smart_canvas_prompt_presets_v1';
 const PROMPT_TEMPLATE_GROUPS_KEY = 'smart_canvas_prompt_template_groups_v1';
 const PROMPT_TEMPLATE_OVERRIDES_KEY = 'smart_canvas_prompt_template_overrides_v1';
@@ -314,18 +312,11 @@ let runTimerInterval = null;
 let suppressNodeClickUntil = 0;
 let textSelectionGuard = null;
 let focusedPromptNodeId = '';
-let runningHubWorkflowCache = {};
-let comfyWorkflowCache = {};
 let viewport = {x:0, y:0, scale:1};
 canvasLevelOfDetail.configure({
     enabled:true,
     scale:viewport.scale
 });
-const MS_GEN_MODELS = {
-    zimage: { label:'ZImage', modelId:'Tongyi-MAI/Z-Image-Turbo', supportsImage:false, endpoint:'/generate' },
-    qwen_edit: { label:'Qwen Edit', modelId:'Qwen/Qwen-Image-Edit-2511', supportsImage:true, endpoint:'/api/angle/generate' },
-    custom: { label:tr('smart.custom'), modelId:'', acceptsImage:true, endpoint:'/api/ms/generate' }
-};
 const SIZE_MAP = {
     square: {'1k':'1024x1024','2k':'2048x2048','4k':'4096x4096'},
     portrait: {'1k':'1024x1536','2k':'1360x2048','4k':'2352x3520'},
@@ -429,7 +420,12 @@ async function copyTextToClipboard(text){
     } catch(_) {}
     return false;
 }
-function refreshIcons(){ if(window.lucide) lucide.createIcons(); }
+function refreshIcons(root=document){
+    if(!window.lucide) return;
+    const target = root || document;
+    if(typeof target.querySelector === 'function' && !target.querySelector('[data-lucide]')) return;
+    lucide.createIcons(target === document ? undefined : {root:target});
+}
 const smartGenerationLogModal = generationLogModal.create({
     root:smartLogModal,
     getLogs:() => canvas?.logs || [],
@@ -466,7 +462,7 @@ const escapeAttr = escapeHtml;
 function smartOriginalMediaUrl(itemOrUrl){
     const raw = typeof itemOrUrl === 'string' ? itemOrUrl : (itemOrUrl?.url || '');
     const text = String(raw || '');
-    if(!text) return '';
+    if(!text || !text.includes('media-preview')) return text;
     try {
         const parsed = new URL(text, window.location.origin);
         if(parsed.pathname === '/api/media-preview'){
@@ -772,6 +768,7 @@ function refreshSmartAdaptiveImageResolution(root=world){
             if(img.getAttribute('src') !== target) img.src = target;
             img.dataset.previewSrc = target;
             img.dataset.previewSize = String(targetSize);
+            smartCanvasAdaptivePreviewDirty = true;
         };
         if(img.getAttribute('src') === target){
             applyPreview();
@@ -1376,7 +1373,7 @@ function exceedsFourKStandard(width, height){
 function withOutpaintDisplaySettings(node, baseSettings){
     const size = validOutpaintSize(node);
     if(!size) return baseSettings;
-    const engine = ['api','volcengine','modelscope','comfy','runninghub'].includes(baseSettings?.engine) ? baseSettings.engine : 'api';
+    const engine = ['api','volcengine'].includes(baseSettings?.engine) ? baseSettings.engine : 'api';
     const next = {
         ...baseSettings,
         resolution:'custom',
@@ -1387,17 +1384,6 @@ function withOutpaintDisplaySettings(node, baseSettings){
         outpaintResolutionLocked:true
     };
     if(isApiLikeEngine(engine)) next.apiKind = 'image';
-    if(engine === 'modelscope'){
-        next.msResolution = 'custom';
-        next.msRatio = '';
-        next.msCustomWidth = size.width;
-        next.msCustomHeight = size.height;
-        next.msCustomSize = `${size.width}x${size.height}`;
-    }
-    if(engine === 'comfy'){
-        next.width = size.width;
-        next.height = size.height;
-    }
     return next;
 }
 function stripOutpaintDisplaySettings(settingsObj, node=null){
@@ -1410,18 +1396,6 @@ function stripOutpaintDisplaySettings(settingsObj, node=null){
         clean.customWidth = '';
         clean.customHeight = '';
         clean.customSize = '';
-    }
-    const matchesMsOutpaintSize = size && clean.msResolution === 'custom' && String(clean.msCustomSize || '') === `${size.width}x${size.height}`;
-    if(matchesMsOutpaintSize){
-        clean.msResolution = '1k';
-        clean.msRatio = clean.msRatio || 'square';
-        clean.msCustomWidth = '';
-        clean.msCustomHeight = '';
-        clean.msCustomSize = '';
-    }
-    if(size && Number(clean.width) === size.width && Number(clean.height) === size.height){
-        clean.width = 1024;
-        clean.height = 1024;
     }
     delete clean.outpaintResolutionLocked;
     return clean;
@@ -1625,7 +1599,32 @@ const SMART_FRAME_MIN_HEIGHT = 160;
 const SMART_FRAME_COLORS = ['blue', 'violet', 'amber', 'green', 'slate'];
 const SMART_FRAME_DEFAULT_COLOR = 'slate';
 let smartCanvasNodeGeometrySession = null;
+let smartCanvasRenderNodesById = null;
+let smartCanvasRenderNodeRectCache = null;
+let smartCanvasCachedMediaGroupThumbWidthPx = 0;
+let smartCanvasCachedShellSize = null;
+let smartCanvasLastResourceCounts = null;
+let smartCanvasAdaptivePreviewDirty = true;
+let smartCanvasPromptAuthoringCacheKey = '';
+function invalidateSmartCanvasLayoutCaches(){
+    smartCanvasCachedMediaGroupThumbWidthPx = 0;
+    smartCanvasCachedShellSize = null;
+    smartCanvasPromptAuthoringCacheKey = '';
+}
+function smartCanvasShellSize(){
+    if(smartCanvasCachedShellSize && smartCanvasCachedShellSize.width > 0 && smartCanvasCachedShellSize.height > 0){
+        return smartCanvasCachedShellSize;
+    }
+    const size = {width:shell.clientWidth, height:shell.clientHeight};
+    if(size.width > 0 && size.height > 0){
+        smartCanvasCachedShellSize = size;
+    }
+    return size;
+}
 function mediaGroupThumbWidthPx(){
+    if(smartCanvasCachedMediaGroupThumbWidthPx > 0){
+        return smartCanvasCachedMediaGroupThumbWidthPx;
+    }
     const rootSize = typeof window !== 'undefined'
         && typeof window.getComputedStyle === 'function'
         && typeof document !== 'undefined'
@@ -1633,13 +1632,17 @@ function mediaGroupThumbWidthPx(){
             window.getComputedStyle(document.documentElement).fontSize
         )
         : 16;
-    return Math.max(
+    const computed = Math.max(
         28,
         Math.round(
             (Number.isFinite(rootSize) && rootSize > 0 ? rootSize : 16)
             * MEDIA_GROUP_THUMB_WIDTH_REM
         )
     );
+    if(typeof document !== 'undefined' && document.documentElement){
+        smartCanvasCachedMediaGroupThumbWidthPx = computed;
+    }
+    return computed;
 }
 function mediaNodeDefaultScale(node){
     if((node?.images || []).length > 1 && !Number.isFinite(Number(node?.scale))) return MEDIA_GROUP_DEFAULT_SCALE;
@@ -2125,7 +2128,7 @@ function nodeGeometrySingleImageLayout(images,node){
         return null;
     }
     const liveNode = node.id
-        ? nodes.find(candidate => candidate.id === node.id)
+        ? (smartCanvasRenderNodesById ? smartCanvasRenderNodesById.get(node.id) : nodes.find(candidate => candidate.id === node.id))
         : null;
     const useRenderSession =
         smartCanvasNodeGeometrySession
@@ -2357,8 +2360,16 @@ function fitSmartLoopNode(node){
     node.h = smartLoopHeight(node);
 }
 function nodeRect(node){
+    if(smartCanvasRenderNodeRectCache && node?.id){
+        const cached = smartCanvasRenderNodeRectCache.get(node.id);
+        if(cached) return cached;
+    }
     const layout = imageLayout(node.images || [], nodeScale(node), node);
-    return {x:node.x || 0, y:node.y || 0, width:layout.width, height:layout.height};
+    const rect = {x:node.x || 0, y:node.y || 0, width:layout.width, height:layout.height};
+    if(smartCanvasRenderNodeRectCache && node?.id){
+        smartCanvasRenderNodeRectCache.set(node.id, rect);
+    }
+    return rect;
 }
 function smartArrangeAtomicIds(ids){
     const out = new Set((ids || []).filter(id => nodes.some(n => n.id === id)));
@@ -2772,7 +2783,7 @@ function canvasWheelZoomFactor(event, pageSize){
     return Math.exp(-event.deltaY * unit * sensitivity * macMultiplier * smartCanvasZoomSpeed);
 }
 function imageProviders(){
-    return (apiProviders || []).filter(p => p.enabled !== false && p.id !== 'modelscope' && p.id !== 'volcengine' && (p.image_models || []).length);
+    return (apiProviders || []).filter(p => p.enabled !== false && p.id !== 'volcengine' && (p.image_models || []).length);
 }
 function volcengineProvider(){
     return (apiProviders || []).find(p => p.id === 'volcengine' && p.enabled !== false) || {
@@ -2783,125 +2794,8 @@ function volcengineProvider(){
         enabled:true
     };
 }
-function runningHubProvider(){
-    return (apiProviders || []).find(p => p.id === 'runninghub' && p.enabled !== false) || null;
-}
-function runningHubEntries(kind){
-    const provider = runningHubProvider();
-    if(kind === 'model'){
-        return (provider?.image_models || []).map(model => ({
-            id:String(model || '').trim(),
-            title:String(model || '').trim(),
-            enabled:true
-        })).filter(item => item.id);
-    }
-    const key = kind === 'workflow' ? 'rh_workflows' : 'rh_apps';
-    return Array.isArray(provider?.[key]) ? provider[key].filter(item => item?.enabled !== false && item?.hidden !== true) : [];
-}
-function runningHubEntryId(entry, kind){
-    if(kind === 'model') return String(entry?.id || entry?.model || entry?.title || '').trim();
-    return String(kind === 'workflow' ? (entry?.workflowId || entry?.id || '') : (entry?.appId || entry?.webappId || entry?.id || '')).trim();
-}
-function runningHubEntryLabel(entry, kind){
-    const id = runningHubEntryId(entry, kind);
-    if(kind === 'model') return entry?.title || entry?.name || id;
-    return entry?.title || entry?.name || (kind === 'workflow' ? `Workflow ${id}` : `AI App ${id}`);
-}
-function runningHubEntryKey(kind, id){
-    return `${kind}:${String(id || '').trim()}`;
-}
-function parseRunningHubEntryKey(value){
-    const text = String(value || '').trim();
-    const match = text.match(/^(app|workflow|model):(.+)$/);
-    return match ? {kind:match[1], id:match[2].trim()} : null;
-}
-function runningHubAllEntries(){
-    return [
-        ...runningHubEntries('model').map(entry => ({kind:'model', id:runningHubEntryId(entry, 'model'), entry})).filter(x => x.id),
-        ...runningHubEntries('app').map(entry => ({kind:'app', id:runningHubEntryId(entry, 'app'), entry})).filter(x => x.id),
-        ...runningHubEntries('workflow').map(entry => ({kind:'workflow', id:runningHubEntryId(entry, 'workflow'), entry})).filter(x => x.id)
-    ];
-}
-function selectedRunningHubRef(sourceSettings=settings){
-    const all = runningHubAllEntries();
-    sourceSettings = sourceSettings || settings;
-    const selectedKey = String(sourceSettings.rhConfigKey || '').trim();
-    const parsed = parseRunningHubEntryKey(selectedKey);
-    let ref = parsed ? all.find(item => item.kind === parsed.kind && item.id === parsed.id) : null;
-    if(selectedKey){
-        if(!ref && sourceSettings === settings){
-            notifySmartSettingUnavailable(tr('smart.rhConfig'), selectedKey);
-        }
-        return ref || null;
-    }
-    // A blank UI gets a convenient initial selection. Immutable run snapshots
-    // must carry an explicit key so refreshes cannot redirect a generation.
-    if(sourceSettings !== settings) return null;
-    if(all.length) ref = all[0];
-    if(ref) settings.rhConfigKey = runningHubEntryKey(ref.kind, ref.id);
-    return ref || null;
-}
-function rhEntryFields(entry){
-    return Array.isArray(entry?.fields) ? entry.fields : [];
-}
-function rhWorkflowJsonFromSources(...sources){
-    for(const source of sources){
-        if(source && typeof source === 'object' && Object.keys(source).length) return source;
-    }
-    return {};
-}
-function rhCurrentKind(sourceSettings=settings){
-    return selectedRunningHubRef(sourceSettings)?.kind || 'app';
-}
-function runningHubSelectedModel(sourceSettings=settings){
-    const ref = selectedRunningHubRef(sourceSettings);
-    return ref?.kind === 'model' ? ref.id : '';
-}
-function runningHubModelApiSettings(sourceSettings=settings){
-    const model = runningHubSelectedModel(sourceSettings);
-    return {...(sourceSettings || settings), engine:'api', apiKind:'image', provider_id:'runninghub', model};
-}
-function rhUsableFields(fields){
-    const list = Array.isArray(fields) ? fields : [];
-    if(!list.length) return [];
-    const enabled = list.filter(f => f.enabled === true);
-    return enabled.length ? enabled : list;
-}
-function rhActiveFields(sourceSettings=settings){
-    const ref = selectedRunningHubRef(sourceSettings);
-    let fields = rhEntryFields(ref?.entry);
-    if(ref?.kind === 'workflow'){
-        const cached = runningHubWorkflowCache[ref.id];
-        if(Array.isArray(cached?.fields) && cached.fields.length) fields = cached.fields;
-    }
-    fields = rhUsableFields(fields);
-    return sortRunningHubFields(fields);
-}
-function runningHubRunNeedsPrompt(sourceSettings=settings){
-    if((sourceSettings || settings).engine !== 'runninghub') return true;
-    if(runningHubSelectedModel(sourceSettings)) return true;
-    const fields = rhActiveFields(sourceSettings);
-    const promptFields = fields.filter(field => rhFieldRole(field) === 'prompt');
-    if(!promptFields.length) return false;
-    return promptFields.some(field => field.required === true && !rhDefaultValue(field).trim());
-}
 function smartRunNeedsPrompt(sourceSettings=settings){
-    sourceSettings = sourceSettings || settings;
-    if(sourceSettings.engine === 'runninghub') return runningHubRunNeedsPrompt(sourceSettings);
     return true;
-}
-function sortRunningHubFields(fields){
-    return [...(fields || [])].sort((a, b) => {
-        const ak = rhFieldKind(a), bk = rhFieldKind(b);
-        if(ak === 'image' && bk === 'image'){
-            const ao = Number(a.imageOrder) || 9999;
-            const bo = Number(b.imageOrder) || 9999;
-            if(ao !== bo) return ao - bo;
-        }
-        if(ak === 'image' && bk !== 'image') return -1;
-        if(ak !== 'image' && bk === 'image') return 1;
-        return String(a.nodeId || '').localeCompare(String(b.nodeId || ''), undefined, {numeric:true}) || String(a.fieldName || '').localeCompare(String(b.fieldName || ''));
-    });
 }
 function chatApiProviders(){
     return (apiProviders || []).filter(p => p.enabled !== false && (p.chat_models || []).length);
@@ -3128,24 +3022,21 @@ function notifySmartApiSelectionFallback(before, target=settings, {notify=false}
 }
 function renderCatalogModelControl(kind){
     const video = kind === 'video';
-    const workflowSelected = settings.engine === 'comfy' && settings.comfyMode === 'custom';
     const providerId = video ? settings.videoProvider : settings.provider_id;
     const model = video ? settings.videoModel : settings.model;
-    const current = workflowSelected ? null : smartCatalogEntry(kind, providerId, model);
+    const current = smartCatalogEntry(kind, providerId, model);
     const entries = smartModelCatalog(kind);
-    const workflows = comfyWorkflows.filter(item => item.capability?.output_kind === kind);
     const param = video ? 'videoModelChoice' : 'modelChoice';
     const title = video ? tr('smart.videoModel') : tr('smart.imageModel');
     const noModelLabel = video ? tr('smart.noVideoModel') : tr('smart.noImageModel');
-    const available = entries.length || workflows.length;
-    const unavailable = !workflowSelected && !current && model
+    const available = entries.length;
+    const unavailable = !current && model
         ? `<option value="__unavailable_model__" selected disabled>${escapeHtml(trf('smart.modelUnavailableLabel', {model:smartModelSelectionLabel(providerId, model)}))}</option>`
         : '';
-    const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelVendorOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${entry.id === current?.id ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('')
-        + (workflows.length ? `<option value="__workflow_heading__" disabled>${escapeHtml(tr('smart.workflow'))}</option>${workflows.map(workflow => `<option value="${escapeAttr(`workflow:${workflow.name}`)}" data-start-icon="workflow" ${workflowSelected && workflow.name === settings.comfyWorkflow ? 'selected' : ''}>${escapeHtml(workflow.title || workflow.name.replace(/\.json$/i,''))}</option>`).join('')}` : '');
+    const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelVendorOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${entry.id === current?.id ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('');
     return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-legal-combination="model-picker-vertical-manual-label" ${available ? '' : 'disabled'}>
         ${options || `<option value="__no_model__" selected disabled>${escapeHtml(noModelLabel)}</option>`}
-        <span slot="start" aria-hidden="true">${workflowSelected ? '<ic-icon name="workflow" size="small"></ic-icon>' : smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)}</span>
+        <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)}</span>
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select>`;
 }
@@ -3287,12 +3178,6 @@ function sanitizeSmartApiSelection(target=settings, options={}){
         if(!allowAuto && target.resolution === 'auto') target.resolution = '1k';
     }
     return finish();
-}
-function modelscopeProvider(){
-    return (apiProviders || []).find(p => p.id === 'modelscope' && p.enabled !== false) || null;
-}
-function modelscopeImageModels(){
-    return modelscopeProvider()?.image_models || ['Tongyi-MAI/Z-Image-Turbo'];
 }
 const DEFAULT_VIDEO_MODELS = ['veo3-fast','veo3','sora','runway','kling','pika','minimax-video','wan-v2','seedance-1.0-pro','jimeng-vide-3.0','jimeng-video-3.0-pro'];
 function videoApiProviders(){
@@ -3504,21 +3389,6 @@ function normalizeApiSizeSettings(prefix=''){
     if(!allowAuto && settings[resKey] === 'auto') settings[resKey] = '1k';
     if(settings[resKey] === 'auto' && !settings[ratioKey]) settings[ratioKey] = 'square';
 }
-async function ensureComfyWorkflow(name){
-    if(!name) return null;
-    if(comfyWorkflowCache[name]) return comfyWorkflowCache[name];
-    const data = await fetch(`/api/workflows/${encodeURIComponent(name)}`).then(r => r.ok ? r.json() : null).catch(() => null);
-    if(data) comfyWorkflowCache[name] = data;
-    return data;
-}
-function currentComfyFields(){
-    return comfyWorkflowCache[settings.comfyWorkflow]?.config?.fields || [];
-}
-function comfyParamValue(field){
-    settings.comfyParams = settings.comfyParams || {};
-    if(settings.comfyParams[field.id] !== undefined) return settings.comfyParams[field.id];
-    return field.default ?? (field.type === 'boolean' ? false : (field.type === 'number' || field.type === 'slider' ? 0 : ''));
-}
 function updateProviderModels(){ renderDynamicParams(); }
 let dynamicParamsRefreshTimer = 0;
 let dynamicParamsRefreshIdle = 0;
@@ -3594,9 +3464,9 @@ function renderDynamicParams({force=false}={}){
     }
     const keepOpen = openControlState();
     const scrollState = dynamicParamsScrollSnapshot();
-    settings.engine = ['api','volcengine','modelscope','comfy','runninghub'].includes(settings.engine) ? settings.engine : 'api';
+    settings.engine = ['api','volcengine'].includes(settings.engine) ? settings.engine : 'api';
     settings.apiKind = settings.apiKind === 'video' ? 'video' : 'image';
-    dynamicParams.classList.toggle('video-flow', (isApiLikeEngine(settings.engine) && settings.apiKind === 'video') || smartComfyOutputKind(settings) === 'video');
+    dynamicParams.classList.toggle('video-flow', isApiLikeEngine(settings.engine) && settings.apiKind === 'video');
     clearVolcengineSelectionOutsideVolcengine(settings);
     engineSelect.value = settings.engine;
     syncApiKindToggleVisibility();
@@ -3608,9 +3478,6 @@ function renderDynamicParams({force=false}={}){
         if(settings.apiKind === 'video') renderVolcengineVideoParams();
         else renderVolcengineParams();
     }
-    else if(settings.engine === 'modelscope') renderMsParams();
-    else if(settings.engine === 'runninghub') renderRunningHubParams();
-    else renderComfyParams();
     bindDynamicParams();
     restoreOpenControl(keepOpen);
     restoreDynamicParamsScroll(scrollState);
@@ -3687,191 +3554,6 @@ function renderVolcengineVideoParams(){
         ${renderVideoTrustedAssetControl()}
     `;
 }
-function renderRunningHubParams(){
-    const ref = selectedRunningHubRef();
-    const fields = rhActiveFields();
-    settings.rhPayment = settings.rhPayment === 'wallet' ? 'wallet' : 'free';
-    settings.rhParams = settings.rhParams || {};
-    settings.rhRandomActive = settings.rhRandomActive || {};
-    if(!ref){
-        dynamicParams.innerHTML = `
-            ${renderRhConfigControl(null)}
-            <div class="muted-note">${escapeHtml(tr('smart.rhNeedConfig'))}</div>
-        `;
-        return;
-    }
-    if(ref.kind === 'model'){
-        settings.provider_id = 'runninghub';
-        settings.model = ref.id;
-        normalizeApiSizeSettings('');
-        dynamicParams.innerHTML = `
-            ${renderRhConfigControl(ref)}
-            ${renderSizePickerControl('', true)}
-            ${renderCountVisualControl()}
-        `;
-        return;
-    }
-    const mediaFields = fields.filter(f => ['image','video','audio'].includes(rhFieldRole(f))).length;
-    const promptFields = fields.filter(f => rhFieldRole(f) === 'prompt').length;
-    dynamicParams.innerHTML = `
-        ${renderRhConfigControl(ref)}
-        ${renderRhPaymentControl()}
-        ${renderRhMachineControl()}
-        <div class="rh-mini-summary">${escapeHtml(trf('smart.rhSummary', {media: mediaFields, prompts: promptFields}))}</div>
-        ${fields.length ? fields.filter(f => !['image','video','audio','prompt'].includes(rhFieldRole(f))).map(renderRhSettingField).join('') : `<div class="muted-note">${escapeHtml(tr('smart.rhNeedFields'))}</div>`}
-    `;
-}
-function renderRhConfigControl(ref){
-    const models = runningHubEntries('model');
-    const apps = runningHubEntries('app');
-    const workflows = runningHubEntries('workflow');
-    const selected = ref ? runningHubEntryKey(ref.kind, ref.id) : '';
-    const optionHtml = (kind, entries, label) => entries.map(entry => {
-            const id = runningHubEntryId(entry, kind);
-            const key = runningHubEntryKey(kind, id);
-            const icon = kind === 'workflow' ? 'workflow' : kind === 'model' ? 'box' : 'sparkles';
-            const iconAttributes = kind === 'model'
-                ? smartModelVendorOptionAttributes(id, 'runninghub', 'RunningHub')
-                : `data-start-icon="${icon}"`;
-            return `<option value="${escapeAttr(key)}" ${iconAttributes} ${key === selected ? 'selected' : ''}>${escapeHtml(label)} · ${escapeHtml(runningHubEntryLabel(entry, kind))}</option>`;
-        }).join('');
-    const options = optionHtml('model', models, tr('smart.rhModelApi'))
-        + optionHtml('app', apps, tr('smart.rhAiApp'))
-        + optionHtml('workflow', workflows, tr('smart.workflow'));
-    return `<ic-select class="rh-config-select" name="runninghub-config" aria-label="${escapeAttr(tr('smart.rhConfig'))}" hierarchy="quiet" placement="top" data-smart-select-param="rhConfigKey" ${options ? '' : 'disabled'}>
-        ${options || `<option value="__no_config__" selected disabled>${escapeHtml(tr('smart.rhNeedConfig'))}</option>`}
-        <ic-icon name="workflow" size="small" slot="start" aria-hidden="true"></ic-icon>
-        <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-    </ic-select>`;
-}
-function renderRhPaymentControl(){
-    const value = settings.rhPayment === 'wallet' ? 'wallet' : 'free';
-    const labels = {free:tr('smart.rhFreeKey'), wallet:tr('smart.rhWalletKey')};
-    return `<ic-select class="rh-payment-select" name="runninghub-payment" aria-label="${escapeAttr(tr('smart.rhKey'))}" hierarchy="quiet" placement="top" data-smart-select-param="rhPayment">
-        ${Object.entries(labels).map(([key, label]) => `<option value="${escapeAttr(key)}" ${key === value ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}
-        <ic-icon name="credits" size="small" slot="start" aria-hidden="true"></ic-icon>
-        <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-    </ic-select>`;
-}
-function renderRhMachineControl(){
-    const value = settings.rhInstanceType === 'plus' ? 'plus' : '';
-    const labels = {'':'24G', plus:'48G'};
-    return `<ic-select class="rh-machine-select" name="runninghub-machine" aria-label="${escapeAttr(tr('smart.rhMachine'))}" hierarchy="quiet" placement="top" data-smart-select-param="rhInstanceType">
-        ${Object.entries(labels).map(([key, label]) => `<option value="${escapeAttr(key || '__default__')}" ${key === value ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}
-        <ic-icon name="settings" size="small" slot="start" aria-hidden="true"></ic-icon>
-        <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-    </ic-select>`;
-}
-function renderMsParams(){
-    const requestedMode = String(settings.msgenModel || '').trim();
-    if(!requestedMode){
-        settings.msgenModel = 'zimage';
-    } else if(!MS_GEN_MODELS[requestedMode]){
-        notifySmartSettingUnavailable(tr('smart.imageModel'), requestedMode);
-    }
-    if(settings.msgenModel === 'custom'){
-        const customModels = modelscopeImageModels();
-        if(!settings.msCustomModel){
-            settings.msCustomModel = customModels[0] || '';
-        } else if(!customModels.includes(settings.msCustomModel)){
-            notifySmartSettingUnavailable(
-                tr('smart.imageModel'),
-                settings.msCustomModel
-            );
-        }
-    }
-    normalizeApiSizeSettings('ms');
-    dynamicParams.innerHTML = `
-        ${renderMsFunctionControl()}
-        ${renderMsCustomModelPill()}
-        ${renderSizePickerControl('ms', false, false)}
-        ${renderCountVisualControl()}
-    `;
-}
-function renderComfyVideoParams(capability){
-    const options = smartComfyVideoOptions(settings, capability);
-    settings.comfyDuration = options.duration;
-    settings.comfyResolution = options.resolution;
-    settings.comfyAspect = options.aspect_ratio;
-    const durations = capability.durations || [];
-    const node = activeComposerNode() || window.SmartCanvasModules.viewportSelection.selection.node();
-    const videoRefs = videoRefsOnly(node ? promptAuthoring.resolve({node,settings}).refs : []);
-    const state = {
-        aspect_ratios:capability.aspect_ratios,
-        video_resolutions:capability.resolutions,
-        duration_seconds:{minimum:durations[0],maximum:durations[durations.length-1],step:durations.length > 1 ? durations[1]-durations[0] : 1},
-        resolution_label:smartComfyVideoResolutionLabel(settings, capability)
-    };
-    dynamicParams.innerHTML = `${renderCatalogModelControl('video')}
-        ${renderVideoGenerationSettingsControl(state, {videoDuration:options.duration,videoResolution:options.resolution,videoAspect:options.aspect_ratio}, 'workflow')}
-        ${videoRefs.map((ref,index) => `<ic-switch class="generation-setting-switch" name="workflow-video-audio-${index}" label="${escapeAttr(trf('smart.workflowVideoAudio', {number:index+1}))}" size="s" data-comfy-video-audio="${escapeAttr(inputRefKey(ref))}" ${settings.comfyVideoAudio?.[inputRefKey(ref)] === true ? 'checked' : ''}></ic-switch>`).join('')}`;
-}
-function smartComfyVideoResolutionLabel(source=settings, capability=smartComfyCapability(source)){
-    const options = smartComfyVideoOptions(source, capability);
-    const size = capability?.resolution_sizes?.[options.resolution]?.[options.aspect_ratio];
-    return size ? `${tr('smart.videoResolution')} · ${size.width} × ${size.height}` : tr('smart.videoResolution');
-}
-function syncComfyVideoPickerResolutionLabel(){
-    if(smartComfyCapability(settings)?.adapter !== 'h3') return;
-    const picker = dynamicParams?.querySelector('ic-generation-settings-picker[data-smart-generation-mode="workflow"]');
-    if(!picker) return;
-    const label = smartComfyVideoResolutionLabel();
-    // The open picker owns interaction. Update its derived caption now, while
-    // the Composer's full redraw remains deferred until the overlay closes.
-    if(picker.getAttribute('resolution-label') !== label) picker.setAttribute('resolution-label', label);
-}
-function renderComfyParams(){
-    const capability = smartComfyCapability(settings);
-    if(capability?.output_kind === 'video' && capability?.adapter === 'h3'){
-        renderComfyVideoParams(capability);
-        return;
-    }
-    settings.comfyMode = ['text','custom'].includes(settings.comfyMode) ? settings.comfyMode : 'text';
-    const modeOptions = [
-        ['text', tr('canvas.comfyModeText')],
-        ['custom', tr('canvas.comfyModeCustom')]
-    ];
-    if(settings.comfyMode === 'custom'){
-        const workflowAvailable = comfyWorkflows.some(
-            workflow => workflow.name === settings.comfyWorkflow
-        );
-        if(settings.comfyWorkflow && !workflowAvailable){
-            notifySmartSettingUnavailable(
-                tr('smart.workflow'),
-                settings.comfyWorkflow
-            );
-        }
-        if(workflowAvailable && !comfyWorkflowCache[settings.comfyWorkflow]){
-            ensureComfyWorkflow(settings.comfyWorkflow).then(renderDynamicParams);
-        }
-    }
-    let html = '';
-    if(settings.comfyMode === 'text'){
-        html += `<ic-number-input class="generation-number-input" name="comfy-width" label="${escapeAttr(tr('smart.width'))}" size="small" min="1" step="1" data-param="width" value="${Number(settings.width || 1024)}"></ic-number-input>
-            <ic-number-input class="generation-number-input" name="comfy-height" label="${escapeAttr(tr('smart.height'))}" size="small" min="1" step="1" data-param="height" value="${Number(settings.height || 1024)}"></ic-number-input>`;
-    } else {
-        const wf = comfyWorkflowCache[settings.comfyWorkflow];
-        const fields = (wf?.config?.fields || []).filter(f => window.SmartCanvasModules.generationProvider.fieldKind(f) === 'setting');
-        html += renderComfyWorkflowControl();
-        html += fields.length ? fields.map(renderComfySettingField).join('') : (settings.comfyWorkflow ? '' : `<div class="muted-note">${escapeHtml(tr('smart.noWorkflow'))}</div>`);
-    }
-    dynamicParams.innerHTML = `
-        <ic-select class="comfy-mode-select" name="comfy-mode" aria-label="${escapeAttr(tr('smart.comfyMode'))}" hierarchy="quiet" placement="top" data-smart-select-param="comfyMode">
-            ${modeOptions.map(([value, label]) => `<option value="${escapeAttr(value)}" ${value === settings.comfyMode ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('')}
-            <ic-icon name="workflow" size="small" slot="start" aria-hidden="true"></ic-icon>
-            <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-        </ic-select>
-        ${html}
-    `;
-}
-function renderComfyWorkflowControl(){
-    if(!comfyWorkflows.length) return `<div class="muted-note">${escapeHtml(tr('smart.noWorkflow'))}</div>`;
-    return `<ic-select class="comfy-workflow-select" name="comfy-workflow" aria-label="${escapeAttr(tr('smart.workflow'))}" hierarchy="quiet" placement="top" data-smart-select-param="comfyWorkflow">
-        ${comfyWorkflows.map(workflow => `<option value="${escapeAttr(workflow.name)}" ${workflow.name === settings.comfyWorkflow ? 'selected' : ''}>${escapeHtml(workflow.title || workflow.name.replace('.json',''))}</option>`).join('')}
-        <ic-icon name="workflow" size="small" slot="start" aria-hidden="true"></ic-icon>
-        <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-    </ic-select>`;
-}
 function applySourceRatioToSettings(prefix=''){
     const ratioKey = prefix ? `${prefix}Ratio` : 'ratio';
     if(settings[ratioKey] !== 'source') return;
@@ -3901,40 +3583,7 @@ function renderModelControl(models){
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select>`;
 }
-function msModelLabel(key){
-    if(key === 'custom') return tr('smart.custom');
-    return MS_GEN_MODELS[key]?.label || key;
-}
-function renderMsFunctionControl(){
-    return `<ic-select class="catalog-model-select" name="modelscope-function" aria-label="${escapeAttr(tr('smart.msFunction'))}" hierarchy="quiet" placement="top" data-smart-select-param="msgenModel" data-component-variant="model-picker" data-legal-combination="model-picker-vertical-manual-label">
-        ${Object.keys(MS_GEN_MODELS).map(key => `<option value="${escapeAttr(key)}" ${smartModelVendorOptionAttributes('', 'modelscope', 'ModelScope')} ${key === settings.msgenModel ? 'selected' : ''}>${escapeHtml(msModelLabel(key))}</option>`).join('')}
-        <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup('', 'modelscope', 'ModelScope')}</span>
-        <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-    </ic-select>`;
-}
-function renderMsCustomModelPill(){
-    if(settings.msgenModel !== 'custom') return '';
-    const models = modelscopeImageModels();
-    return `<ic-select class="catalog-model-select" name="modelscope-custom-model" aria-label="${escapeAttr(tr('smart.msCustomModel'))}" hierarchy="quiet" placement="top" data-smart-select-param="msCustomModel" data-component-variant="model-picker" data-legal-combination="model-picker-vertical-manual-label" ${models.length ? '' : 'disabled'}>
-        ${models.map(model => `<option value="${escapeAttr(model)}" ${smartModelVendorOptionAttributes(model, 'modelscope', 'ModelScope')} ${model === settings.msCustomModel ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('') || `<option value="__no_model__" selected disabled>${escapeHtml(tr('smart.noMsModel'))}</option>`}
-        <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup(settings.msCustomModel, 'modelscope', 'ModelScope')}</span>
-        <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-    </ic-select>`;
-}
 function smartImageCapabilitySelection(prefix=''){
-    if(prefix === 'ms'){
-        const model = settings.msgenModel === 'custom'
-            ? settings.msCustomModel
-            : (MS_GEN_MODELS[settings.msgenModel || 'zimage']?.modelId || settings.msgenModel || 'zimage');
-        return {providerId:'modelscope',modelId:String(model || '')};
-    }
-    if(settings.engine === 'runninghub'){
-        const ref = selectedRunningHubRef(settings);
-        return {providerId:'runninghub',modelId:String(ref?.id || settings.model || '')};
-    }
-    if(settings.engine === 'comfy'){
-        return {providerId:'comfyui',modelId:String(settings.comfyWorkflow || settings.comfyMode || '')};
-    }
     return {providerId:String(settings.provider_id || ''),modelId:String(settings.model || '')};
 }
 function smartImageCapabilityReferences(){
@@ -4162,212 +3811,9 @@ function renderCountVisualControl(){
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select>`;
 }
-function renderComfySettingField(field){
-    const value = comfyParamValue(field);
-    const label = field.name || field.input || field.id;
-    if(field.type === 'boolean') return `<ic-switch class="generation-setting-switch" name="comfy-${escapeAttr(field.id)}" label="${escapeAttr(label)}" size="s" data-comfy-bool="${escapeAttr(field.id)}" ${value ? 'checked' : ''}></ic-switch>`;
-    if(field.type === 'dropdown'){
-        const opts = field.options || [];
-        return `<ic-select class="comfy-setting-select" name="comfy-${escapeAttr(field.id)}" aria-label="${escapeAttr(label)}" hierarchy="quiet" placement="top" data-comfy-pick="${escapeAttr(field.id)}" ${opts.length ? '' : 'disabled'}>
-            ${opts.map(option => `<option value="${escapeAttr(option)}" ${String(option) === String(value) ? 'selected' : ''}>${escapeHtml(option)}</option>`).join('') || `<option value="__no_option__" selected disabled>${escapeHtml(tr('smart.noOption'))}</option>`}
-            <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-        </ic-select>`;
-    }
-    if(field.type === 'textarea') return `<ic-textarea class="generation-textarea" name="comfy-${escapeAttr(field.id)}" aria-label="${escapeAttr(label)}" placeholder="${escapeAttr(label)}" resize="vertical" rows="2" data-comfy-param="${escapeAttr(field.id)}" value="${escapeAttr(value)}"></ic-textarea>`;
-    const type = (field.type === 'number' || field.type === 'slider') ? 'number' : 'text';
-    const min = field.min !== undefined ? ` min="${escapeHtml(field.min)}"` : '';
-    const max = field.max !== undefined ? ` max="${escapeHtml(field.max)}"` : '';
-    const step = field.step !== undefined ? ` step="${escapeHtml(field.step)}"` : '';
-    const isNumeric = type === 'number';
-    const inputHtml = isNumeric
-        ? `<ic-number-input class="generation-number-input" name="comfy-${escapeAttr(field.id)}" label="${escapeAttr(label)}" size="small" data-comfy-param="${escapeAttr(field.id)}" value="${escapeAttr(value)}"${min}${max}${step}></ic-number-input>`
-        : `<ic-input class="generation-text-input" name="comfy-${escapeAttr(field.id)}" aria-label="${escapeAttr(label)}" size="small" data-comfy-param="${escapeAttr(field.id)}" value="${escapeAttr(value)}"></ic-input>`;
-    if(isNumeric && comfyRandomEnabledField(field)){
-        const active = smartComfyRandomActive(field.id);
-        return `<div class="generation-field-with-action" title="${escapeAttr(label)}">
-            ${inputHtml}
-            <ic-icon-button type="button" class="generation-random-toggle" size="xs" hierarchy="quiet" icon="random" label="${escapeAttr(active ? tr('smart.diceOn') : tr('smart.diceOff'))}" toggle ${active ? 'pressed' : ''} data-comfy-random="${escapeAttr(field.id)}"></ic-icon-button>
-        </div>`;
-    }
-    return inputHtml;
-}
-const RH_KNOWN_FIELD_OPTIONS = {
-    aspectRatio:['1:1','16:9','9:16','4:3','3:4','4:5','5:4','3:2','2:3','21:9','9:21'],
-    aspect_ratio:['1:1','16:9','9:16','4:3','3:4','4:5','5:4','3:2','2:3','21:9','9:21'],
-    ratio:['1:1','16:9','9:16','21:9','9:21','4:3','3:4','4:5','5:4','3:2','2:3'],
-    resolution:['1k','2k','4k','8k'],
-    size:['512','768','1024','1280','1536','2048'],
-    quality:['low','medium','high','best'],
-    scheduler:['normal','karras','exponential','sgm_uniform','simple','ddim_uniform'],
-    sampler:['euler','euler_ancestral','heun','dpm_2','dpm_2_ancestral','lms','dpmpp_2m','dpmpp_sde','ddim','uni_pc']
-};
-function rhParamKey(nodeId, fieldName){
-    return `${nodeId ?? ''}::${fieldName ?? ''}`;
-}
-function rhFieldKind(field){
-    const type = String(field?.fieldType || '').trim().toUpperCase();
-    if(type === 'IMAGE') return 'image';
-    if(type === 'VIDEO') return 'video';
-    if(type === 'AUDIO') return 'audio';
-    if(type === 'SLIDER') return 'slider';
-    if(['NUMBER','FLOAT','INTEGER','INT'].includes(type)) return 'number';
-    if(['BOOLEAN','BOOL'].includes(type)) return 'boolean';
-    const key = `${field?.fieldName || ''} ${field?.fieldValue || ''}`.toLowerCase();
-    if(/\b(image|img|mask|photo|picture)\b/.test(key) || /\.(png|jpe?g|webp|gif|bmp)(\?|$)/i.test(key)) return 'image';
-    if(/\b(video|movie|mp4)\b/.test(key) || /\.(mp4|webm|mov|m4v|mkv)(\?|$)/i.test(key)) return 'video';
-    if(/\b(audio|sound|music|voice)\b/.test(key) || /\.(mp3|wav|ogg|m4a|flac|aac)(\?|$)/i.test(key)) return 'audio';
-    return 'text';
-}
-function rhFieldRole(field){
-    const kind = rhFieldKind(field);
-    if(['image','video','audio','number','slider','boolean'].includes(kind)) return kind;
-    const text = `${field?.fieldName || ''} ${field?.label || ''} ${field?.group || ''}`.toLowerCase();
-    if(/prompt|positive|negative|text|caption|description|关键词|提示词|正向|负向/.test(text)) return 'prompt';
-    return 'text';
-}
-function rhExtractFieldOptions(field){
-    const candidates = [field?.fieldData, field?.options, field?.list, field?.values, field?.enum, field?.choices, field?.items, field?.selectOptions, field?.dropdown];
-    for(const candidate of candidates){
-        if(!Array.isArray(candidate) || !candidate.length) continue;
-        if(candidate.every(x => ['string','number'].includes(typeof x))) return candidate.map(String);
-        if(candidate.every(x => x && typeof x === 'object' && ('value' in x || 'label' in x || 'name' in x))){
-            return candidate.map(x => x.value ?? x.label ?? x.name).filter(v => v !== undefined && v !== null).map(String);
-        }
-    }
-    const name = String(field?.fieldName || '').trim();
-    if(name){
-        if(RH_KNOWN_FIELD_OPTIONS[name]) return RH_KNOWN_FIELD_OPTIONS[name].map(String);
-        const hit = Object.keys(RH_KNOWN_FIELD_OPTIONS).find(k => k.toLowerCase() === name.toLowerCase());
-        if(hit) return RH_KNOWN_FIELD_OPTIONS[hit].map(String);
-    }
-    return null;
-}
-function rhDefaultValue(field){
-    let value = field?.fieldValue;
-    if(Array.isArray(value)) value = value[0];
-    if(value === undefined || value === null || typeof value === 'object') return '';
-    return String(value);
-}
-function rhIsWorkflowLinkValue(value){
-    return Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && Number.isInteger(value[1]);
-}
-function rhRandomEnabled(field){
-    return rhFieldKind(field) === 'number' && field?.random_enabled === true;
-}
-function smartRhRandomActive(key){
-    return smartRhRandomActiveFor(settings, key);
-}
-function smartRhRandomActiveFor(sourceSettings=settings, key){
-    sourceSettings = sourceSettings || settings;
-    sourceSettings.rhRandomActive = sourceSettings.rhRandomActive || {};
-    return sourceSettings.rhRandomActive[key] !== false;
-}
-function toggleSmartRhRandom(key){
-    const field = rhActiveFields().find(f => rhParamKey(f.nodeId, f.fieldName) === key);
-    if(!rhRandomEnabled(field)) return;
-    settings.rhRandomActive = settings.rhRandomActive || {};
-    settings.rhRandomActive[key] = !smartRhRandomActive(key);
-    persistActiveSmartSettings();
-    renderDynamicParams();
-    canvasPersistence.schedule();
-}
-function smartRhRandomValue(field){
-    return smartComfyRandomValue({
-        input:field.fieldName,
-        name:field.label || field.fieldName,
-        min:field.min,
-        max:field.max,
-        step:field.step,
-        type:'number'
-    });
-}
-function rhParamValue(field, media=null, sourceSettings=settings, fields=null, randomValues=smartRhRandomValues){
-    sourceSettings = sourceSettings || settings;
-    sourceSettings.rhParams = sourceSettings.rhParams || {};
-    const key = rhParamKey(field.nodeId, field.fieldName);
-    const param = sourceSettings.rhParams[key];
-    const kind = rhFieldKind(field);
-    if(['image','video','audio'].includes(kind)){
-        const idx = rhFieldIndexes(fields || rhActiveFields(sourceSettings))[key] || 0;
-        const up = media?.[kind]?.[idx]?.url || '';
-        if(rhCurrentKind(sourceSettings) === 'workflow' && kind === 'image' && field.required !== true && !up) return '';
-        return up || param?.value || rhDefaultValue(field);
-    }
-    if(rhRandomEnabled(field) && smartRhRandomActiveFor(sourceSettings, key)){
-        if(randomValues[key] === undefined) randomValues[key] = smartRhRandomValue(field);
-        return randomValues[key];
-    }
-    if(rhFieldRole(field) === 'prompt') return param?.value ?? (media?.prompt || rhDefaultValue(field));
-    return param?.value ?? rhDefaultValue(field);
-}
-function rhUserParamValue(field){
-    settings.rhParams = settings.rhParams || {};
-    const key = rhParamKey(field.nodeId, field.fieldName);
-    return settings.rhParams[key]?.value ?? '';
-}
-function rhPromptPlaceholder(field){
-    return rhDefaultValue(field) || field?.label || field?.fieldName || tr('smart.promptPlaceholder');
-}
-function rhDefaultPromptSuggestion(){
-    if(settings.engine !== 'runninghub') return '';
-    const fields = rhActiveFields().filter(field => rhFieldRole(field) === 'prompt');
-    for(const field of fields){
-        const value = rhDefaultValue(field).trim();
-        if(value) return value;
-    }
-    return '';
-}
 function updatePromptPlaceholder(){
     if(!promptInput) return;
-    const suggestion = rhDefaultPromptSuggestion();
-    promptInput.dataset.placeholder = suggestion || tr('smart.promptPlaceholder');
-}
-function rhFieldIndexes(fields){
-    const counters = {image:0, video:0, audio:0};
-    const map = {};
-    sortRunningHubFields(fields).forEach(field => {
-        const kind = rhFieldKind(field);
-        if(['image','video','audio'].includes(kind)){
-            map[rhParamKey(field.nodeId, field.fieldName)] = counters[kind]++;
-        }
-    });
-    return map;
-}
-async function ensureRunningHubWorkflow(workflowId){
-    workflowId = String(workflowId || '').trim();
-    if(!workflowId) return null;
-    if(runningHubWorkflowCache[workflowId]) return runningHubWorkflowCache[workflowId];
-    const res = await fetch(`/api/runninghub/workflows/${encodeURIComponent(workflowId)}`);
-    if(!res.ok){
-        delete runningHubWorkflowCache[workflowId];
-        return null;
-    }
-    const data = await res.json();
-    runningHubWorkflowCache[workflowId] = data.workflow || null;
-    return runningHubWorkflowCache[workflowId];
-}
-async function currentRunningHubWorkflowConfig(sourceSettings=settings){
-    const ref = selectedRunningHubRef(sourceSettings);
-    if(ref?.kind !== 'workflow') return null;
-    const cached = await ensureRunningHubWorkflow(ref.id).catch(() => null);
-    return {
-        ...(ref.entry || {}),
-        ...(cached || {}),
-        workflowId:ref.id,
-        fields:Array.isArray(cached?.fields) && cached.fields.length ? cached.fields : rhEntryFields(ref.entry),
-        optionalImageMode:ref.entry?.optionalImageMode || cached?.optionalImageMode || 'prune-workflow',
-        workflowJson:rhWorkflowJsonFromSources(cached?.workflowJson, ref.entry?.workflowJson, ref.entry?.raw?.workflowJson, ref.entry?.raw?.prompt)
-    };
-}
-function rhMediaForRun(prompt, refs){
-    const cleanRefs = (refs || []).filter(ref => ref?.url);
-    return {
-        refs:cleanRefs,
-        image:imageRefsOnly(cleanRefs),
-        video:videoRefsOnly(cleanRefs),
-        audio:audioRefsOnly(cleanRefs),
-        prompt:String(prompt || '').trim()
-    };
+    promptInput.dataset.placeholder = tr('smart.promptPlaceholder');
 }
 function tempShUploadedUrlFor(url, sourceSettings=settings, reference=null){
     const source = String(url || '');
@@ -4555,196 +4001,30 @@ async function uploadCurrentSmartVideosToCloud(){
         if(btn) btn.disabled = false;
     }
 }
-function rhRequiredLabel(field){
-    return field?.label || field?.fieldName || `#${field?.nodeId || ''}`;
-}
-function rhPruneWorkflowForMissingFields(workflowJson, missingFields){
-    if(!workflowJson || typeof workflowJson !== 'object' || !missingFields?.length) return null;
-    const workflow = JSON.parse(JSON.stringify(workflowJson));
-    const removeIds = new Set();
-    missingFields.forEach(field => {
-        const node = workflow[String(field.nodeId)];
-        if(node?.inputs && Object.prototype.hasOwnProperty.call(node.inputs, field.fieldName)){
-            delete node.inputs[field.fieldName];
-        }
-        if(node && (!node.inputs || !Object.keys(node.inputs).length)){
-            removeIds.add(String(field.nodeId));
-        }
-    });
-    removeIds.forEach(id => delete workflow[id]);
-    Object.values(workflow).forEach(node => {
-        if(!node?.inputs || typeof node.inputs !== 'object') return;
-        Object.entries(node.inputs).forEach(([name, value]) => {
-            if(rhIsWorkflowLinkValue(value) && removeIds.has(String(value[0]))) delete node.inputs[name];
-        });
-    });
-    return workflow;
-}
-async function rhBuildWorkflowRequestExtras(media, nodeInfoList, sourceSettings=settings){
-    const config = await currentRunningHubWorkflowConfig(sourceSettings);
-    if(!config || (config.optionalImageMode || 'prune-workflow') !== 'prune-workflow') return {};
-    const fields = rhActiveFields(sourceSettings);
-    const indexes = rhFieldIndexes(fields);
-    const missingOptional = [];
-    for(const field of fields){
-        if(rhFieldKind(field) !== 'image') continue;
-        const key = rhParamKey(field.nodeId, field.fieldName);
-        const idx = indexes[key] || 0;
-        const hasInput = Boolean(media.image?.[idx]?.url);
-        if(field.required === true && !hasInput) throw new Error(trf('canvas.rhRequiredImageMissing', {name: rhRequiredLabel(field)}));
-        if(field.required !== true && !hasInput) missingOptional.push(field);
-    }
-    if(!missingOptional.length) return {};
-    missingOptional.forEach(field => {
-        const key = rhParamKey(field.nodeId, field.fieldName);
-        const idx = nodeInfoList.findIndex(item => rhParamKey(item.nodeId, item.fieldName) === key);
-        if(idx >= 0) nodeInfoList.splice(idx, 1);
-    });
-    const workflow = rhPruneWorkflowForMissingFields(config.workflowJson || {}, missingOptional);
-    return workflow ? {workflow} : {};
-}
-async function rhUploadValueIfNeeded(value, sourceSettings=settings){
-    const text = String(value || '').trim();
-    if(!text) return '';
-    if(!/^https?:\/\//i.test(text) && !text.startsWith('/assets/')) return text;
-    const res = await fetch('/api/runninghub/upload-asset', {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({url:text, useWallet:(sourceSettings || settings).rhPayment === 'wallet'})
-    });
-    const data = await res.json();
-    if(!res.ok || data.success === false) throw new Error(data.detail || data.error || tr('smart.rhUploadFailed'));
-    return data.data?.fileName || text;
-}
-async function rhBuildNodeInfoList(media, sourceSettings=settings, randomValues=smartRhRandomValues){
-    const fields = rhActiveFields(sourceSettings);
-    const result = [];
-    const indexes = rhFieldIndexes(fields);
-    const mode = rhCurrentKind(sourceSettings);
-    for(const field of fields){
-        const kind = rhFieldKind(field);
-        const key = rhParamKey(field.nodeId, field.fieldName);
-        if(mode === 'workflow' && field.sourceFromUpstream === false && !['image','video','audio'].includes(kind)) continue;
-        if(mode === 'workflow' && kind === 'image'){
-            const idx = indexes[key] || 0;
-            if(field.required !== true && !media.image?.[idx]?.url) continue;
-        }
-        let value = rhParamValue(field, media, sourceSettings, fields, randomValues);
-        if(rhFieldRole(field) === 'prompt' && !String(value || '').trim()) value = rhDefaultValue(field);
-        if(['image','video','audio'].includes(kind)) value = await rhUploadValueIfNeeded(value, sourceSettings);
-        if(['number','slider'].includes(kind) && String(value ?? '').trim() !== '' && !Number.isNaN(Number(value))) value = Number(value);
-        result.push({nodeId:field.nodeId, fieldName:field.fieldName, fieldValue:value});
-    }
-    return result;
-}
-function renderRhSettingField(field){
-    const key = rhParamKey(field.nodeId, field.fieldName);
-    const kind = rhFieldRole(field);
-    const label = field.label || field.fieldName || 'Field';
-    const value = rhParamValue(field, null);
-    const options = rhExtractFieldOptions(field);
-    if(kind === 'boolean'){
-        const active = String(value).toLowerCase() === 'true';
-        return `<ic-switch class="generation-setting-switch" name="runninghub-${escapeAttr(key)}" label="${escapeAttr(label)}" size="s" data-rh-bool="${escapeAttr(key)}" ${active ? 'checked' : ''}></ic-switch>`;
-    }
-    if(kind === 'slider'){
-        const min = Number.isFinite(Number(field.min)) ? Number(field.min) : 0;
-        const max = Number.isFinite(Number(field.max)) && Number(field.max) > min ? Number(field.max) : 1;
-        const step = Number.isFinite(Number(field.step)) && Number(field.step) > 0 ? Number(field.step) : 0.01;
-        const numericValue = Number.isFinite(Number(value)) ? Number(value) : min;
-        return `<ic-slider class="rh-slider-input" name="runninghub-${escapeAttr(key)}" label="${escapeAttr(label)}" data-rh-param="${escapeAttr(key)}" data-rh-type="slider" min="${escapeAttr(min)}" max="${escapeAttr(max)}" step="${escapeAttr(step)}" value="${escapeAttr(numericValue)}" value-text="${escapeAttr(numericValue)}"></ic-slider>`;
-    }
-    if(options?.length){
-        return `<ic-select class="rh-setting-select" name="runninghub-${escapeAttr(key)}" aria-label="${escapeAttr(label)}" hierarchy="quiet" placement="top" data-rh-pick="${escapeAttr(key)}">
-            ${options.map(option => `<option value="${escapeAttr(option)}" ${String(option) === String(value) ? 'selected' : ''}>${escapeHtml(option)}</option>`).join('')}
-            <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
-        </ic-select>`;
-    }
-    const type = kind === 'number' ? 'number' : 'text';
-    const inputHtml = type === 'number'
-        ? `<ic-number-input class="generation-number-input" name="runninghub-${escapeAttr(key)}" label="${escapeAttr(label)}" size="small" data-rh-param="${escapeAttr(key)}" value="${escapeAttr(value)}"></ic-number-input>`
-        : `<ic-input class="generation-text-input" name="runninghub-${escapeAttr(key)}" aria-label="${escapeAttr(label)}" size="small" data-rh-param="${escapeAttr(key)}" value="${escapeAttr(value)}"></ic-input>`;
-    if(kind === 'number' && rhRandomEnabled(field)){
-        const active = smartRhRandomActive(key);
-        return `<div class="generation-field-with-action" title="${escapeAttr(label)}">
-            ${inputHtml}
-            <ic-icon-button type="button" class="generation-random-toggle" size="xs" hierarchy="quiet" icon="random" label="${escapeAttr(active ? tr('smart.diceOn') : tr('smart.diceOff'))}" toggle ${active ? 'pressed' : ''} data-rh-random="${escapeAttr(key)}"></ic-icon-button>
-        </div>`;
-    }
-    return inputHtml;
-}
-function comfyRandomEnabledField(field){ return field?.type === 'number' && field.random_enabled === true; }
-function smartComfyRandomActive(fieldId){
-    return smartComfyRandomActiveFor(settings, fieldId);
-}
-function smartComfyRandomActiveFor(source, fieldId){
-    const active = source?.comfyRandomActive || {};
-    return active[fieldId] !== false;
-}
-function toggleSmartComfyRandom(fieldId){
-    settings.comfyRandomActive = settings.comfyRandomActive || {};
-    settings.comfyRandomActive[fieldId] = !smartComfyRandomActive(fieldId);
-    persistActiveSmartSettings();
-    renderDynamicParams();
-    canvasPersistence.schedule();
-}
-function smartComfyRandomValue(field){
-    const isFloat = Number(field.step) > 0 && Number(field.step) < 1;
-    let min = Number.isFinite(Number(field.min)) ? Number(field.min) : null;
-    let max = Number.isFinite(Number(field.max)) ? Number(field.max) : null;
-    const name = `${field.input || ''} ${field.name || ''}`.toLowerCase();
-    const looksSeed = name.includes('seed') || name.includes('noise') || name.includes('随机') || name.includes('噪');
-    if(min === null) min = looksSeed ? 1 : 0;
-    if(max === null || max <= min) max = looksSeed ? 4294967295 : 999999;
-    if(looksSeed) max = Math.min(max, 4294967295);
-    const value = min + Math.random() * (max - min);
-    if(isFloat){
-        const precision = Math.min(8, Math.max(1, String(field.step).split('.')[1]?.length || 2));
-        return Number(value.toFixed(precision));
-    }
-    return Math.floor(value);
-}
 function setDynamicSetting(key, value){
     const requestedKey = key;
-    if(key === 'rhInstanceType' && value === '__default__') value = '';
     if(key === 'imageFormat'){
         settings.transparentPng = value === 'transparent_png';
         settings.outputCompression = '';
         key = 'outputFormat';
         value = ['gif','svg'].includes(value) ? value : '';
     }
-    const capabilityModelKeys = new Set(['modelChoice','model','msgenModel','msCustomModel','comfyWorkflow','rhConfigKey']);
+    const capabilityModelKeys = new Set(['modelChoice','model']);
     const changesImageModel = capabilityModelKeys.has(requestedKey);
-    const capabilityPrefix = settings.engine === 'modelscope' ? 'ms' : '';
+    const capabilityPrefix = '';
     const capabilityTransitionStart = changesImageModel
         ? smartImageCapabilityTransitionStart(capabilityPrefix)
         : null;
-    if((key === 'modelChoice' || key === 'videoModelChoice') && String(value).startsWith('workflow:')){
-        const workflowName = String(value).slice('workflow:'.length);
-        const workflow = comfyWorkflows.find(item => item.name === workflowName && item.capability);
-        if(!workflow) return;
-        settings.engine = 'comfy';
-        settings.comfyMode = 'custom';
-        settings.comfyWorkflow = workflowName;
-        settings.apiKind = workflow.capability.output_kind === 'video' ? 'video' : 'image';
-        settings.comfyParams = {};
-        persistActiveSmartSettings();
-        rememberRecentSmartSettings(settings, activeSettingsSubject());
-        renderDynamicParams();
-        canvasPersistence.schedule();
-        return;
-    }
     if(key === 'modelChoice' || key === 'videoModelChoice'){
         const video = key === 'videoModelChoice';
         const entry = smartModelCatalog(video ? 'video' : 'image').find(item => item.id === value);
         if(!entry) return;
-        if(settings.engine === 'comfy') settings.engine = 'api';
         settings.apiKind = video ? 'video' : 'image';
         if(video){ settings.videoProvider = entry.provider_id; settings.videoModel = entry.model; key = 'videoModel'; value = entry.model; }
         else { settings.provider_id = entry.provider_id; settings.model = entry.model; key = 'model'; value = entry.model; }
     }
-    const numericKeys = new Set(['count','frameCount','frameDurationMs','outputCompression','width','height','comfyDuration','videoDuration','customRatioWidth','customRatioHeight','customWidth','customHeight','msCustomRatioWidth','msCustomRatioHeight','msCustomWidth','msCustomHeight']);
-    const layoutKeys = new Set(['outputFormat','frameCount','frameSize','comfyDuration','comfyResolution','comfyAspect','provider_id','model','resolution','ratio','msgenModel','msCustomModel','msResolution','msRatio','videoProvider','videoModel','videoAspect','videoResolution','videoReferenceMode','comfyMode','comfyWorkflow','quality','count','rhConfigKey','rhPayment','rhInstanceType']);
+    const numericKeys = new Set(['count','frameCount','frameDurationMs','outputCompression','videoDuration','customRatioWidth','customRatioHeight','customWidth','customHeight']);
+    const layoutKeys = new Set(['outputFormat','frameCount','frameSize','provider_id','model','resolution','ratio','videoProvider','videoModel','videoAspect','videoResolution','videoReferenceMode','quality','count']);
     settings[key] = numericKeys.has(key) && value !== '' ? Number(value) : value;
     if(key === 'outputFormat' && value === 'svg') settings.count = 1;
     if(changesImageModel){
@@ -4752,7 +4032,7 @@ function setDynamicSetting(key, value){
         delete settings._imageCapabilityWarning;
         delete settings._imageCapabilityWarningKey;
     }
-    if(['ratio','resolution','quality','msRatio','msResolution'].includes(key)){
+    if(['ratio','resolution','quality'].includes(key)){
         delete settings._imageCapabilityWarning;
         delete settings._imageCapabilityWarningKey;
     }
@@ -4771,34 +4051,19 @@ function setDynamicSetting(key, value){
         settings.videoReferenceMode = settings.videoUseFrameRoles ? 'first_last_frames' : 'image_to_video';
     }
     normalizeSmartVideoModeSettings(settings, key === 'videoUseFrameRoles');
-    if(key === 'comfyMode') applyRecentSmartSettingsForCurrentMode();
     if(key === 'resolution'){
         if(settings.resolution === 'custom') settings.ratio = '';
         else if(!settings.ratio) settings.ratio = 'square';
     }
     if(key === 'ratio') applySourceRatioToSettings('');
     if(key === 'ratio') settings._imageRatioExplicit = value !== 'source';
-    if(key === 'msResolution'){
-        if(settings.msResolution === 'custom') settings.msRatio = '';
-        else if(!settings.msRatio) settings.msRatio = 'square';
-    }
-    if(key === 'msRatio') applySourceRatioToSettings('ms');
-    if(key === 'msRatio') settings._imageRatioExplicit = value !== 'source';
     if(key === 'customRatioWidth' || key === 'customRatioHeight'){
         settings.customRatio = settings.customRatioWidth && settings.customRatioHeight ? `${settings.customRatioWidth}:${settings.customRatioHeight}` : '';
         settings.ratio = 'custom';
     }
-    if(key === 'msCustomRatioWidth' || key === 'msCustomRatioHeight'){
-        settings.msCustomRatio = settings.msCustomRatioWidth && settings.msCustomRatioHeight ? `${settings.msCustomRatioWidth}:${settings.msCustomRatioHeight}` : '';
-        settings.msRatio = 'custom';
-    }
     if(key === 'customWidth' || key === 'customHeight'){
         settings.customSize = settings.customWidth && settings.customHeight ? `${settings.customWidth}x${settings.customHeight}` : '';
         settings.resolution = 'custom';
-    }
-    if(key === 'msCustomWidth' || key === 'msCustomHeight'){
-        settings.msCustomSize = settings.msCustomWidth && settings.msCustomHeight ? `${settings.msCustomWidth}x${settings.msCustomHeight}` : '';
-        settings.msResolution = 'custom';
     }
     const sizeKeys = new Set(['resolution','ratio','customRatio','customRatioWidth','customRatioHeight','customWidth','customHeight','customSize']);
     const unlockOutpaintSize = settings.outpaintResolutionLocked && sizeKeys.has(key);
@@ -4807,19 +4072,10 @@ function setDynamicSetting(key, value){
         const subject = activeSettingsSubject();
         if(subject) delete subject.outpaintSize;
     }
-    if(key === 'comfyWorkflow') {
-        settings.comfyParams = {};
-        ensureComfyWorkflow(settings.comfyWorkflow).then(renderDynamicParams);
-    }
-    if(key === 'rhConfigKey'){
-        settings.rhParams = {};
-        settings.rhRandomActive = {};
-    }
     persistActiveSmartSettings();
     rememberRecentSmartSettings(settings, activeSettingsSubject());
-    if(['comfyAspect','comfyResolution'].includes(key)) syncComfyVideoPickerResolutionLabel();
     if(layoutKeys.has(key)) renderDynamicParams();
-    if(['provider_id','model','modelChoice','msgenModel','msCustomModel','rhConfigKey'].includes(key)){
+    if(['provider_id','model','modelChoice'].includes(key)){
         loadSmartImageCapabilityForCurrentSettings({notify:true}).then(() => renderDynamicParams()).catch(() => {});
     }
     if(['videoProvider','videoModel','videoModelChoice','videoReferenceMode'].includes(requestedKey)){
@@ -4843,14 +4099,13 @@ function bindDynamicParams(){
                 return;
             }
             const video = picker.dataset.smartGenerationMode === 'video';
-            const workflow = picker.dataset.smartGenerationMode === 'workflow';
-            if(!video && !workflow && !prefix && settings.outputFormat === 'gif' && ['frameSize','frameCount','frameDurationMs'].includes(field)){
+            if(!video && !prefix && settings.outputFormat === 'gif' && ['frameSize','frameCount','frameDurationMs'].includes(field)){
                 setDynamicSetting(field,event.detail.value);
                 syncSmartGifSettingsPicker(picker);
                 syncRunButtonState();
                 return;
             }
-            const key = workflow ? (field === 'ratio' ? 'comfyAspect' : field === 'resolution' ? 'comfyResolution' : field === 'duration' ? 'comfyDuration' : '') : video
+            const key = video
                 ? (field === 'ratio' ? 'videoAspect' : field === 'resolution' ? 'videoResolution' : field === 'duration' ? 'videoDuration' : '')
                 : field === 'ratio'
                     ? (prefix ? `${prefix}Ratio` : 'ratio')
@@ -4915,105 +4170,12 @@ function bindDynamicParams(){
             }
         };
     });
-    dynamicParams.querySelectorAll('ic-switch[data-comfy-video-audio]').forEach(control => {
-        control.onchange = () => {
-            settings.comfyVideoAudio = {...(settings.comfyVideoAudio || {}),[control.dataset.comfyVideoAudio]:control.checked};
-            persistActiveSmartSettings();
-            canvasPersistence.schedule();
-        };
-    });
-    dynamicParams.querySelectorAll('ic-switch[data-comfy-bool]').forEach(switchControl => {
-        switchControl.onchange = event => {
-            event.stopPropagation();
-            settings.comfyParams = settings.comfyParams || {};
-            const id = switchControl.dataset.comfyBool;
-            settings.comfyParams[id] = switchControl.checked;
-            persistActiveSmartSettings();
-            renderDynamicParams();
-            canvasPersistence.schedule();
-        };
-    });
-    dynamicParams.querySelectorAll('[data-comfy-param]').forEach(input => {
-        input.onclick = event => event.stopPropagation();
-        input.oninput = input.onchange = event => {
-            event?.stopPropagation?.();
-            settings.comfyParams = settings.comfyParams || {};
-            const field = currentComfyFields().find(f => f.id === input.dataset.comfyParam);
-            if(field?.type === 'number' || field?.type === 'slider') settings.comfyParams[input.dataset.comfyParam] = Number(input.value) || 0;
-            else settings.comfyParams[input.dataset.comfyParam] = input.value;
-            persistActiveSmartSettings();
-            canvasPersistence.schedule();
-        };
-    });
-    dynamicParams.querySelectorAll('ic-select[data-comfy-pick]').forEach(select => {
-        select.onchange = event => {
-            event.stopPropagation();
-            settings.comfyParams = settings.comfyParams || {};
-            settings.comfyParams[select.dataset.comfyPick] = select.value;
-            void select.hide();
-            persistActiveSmartSettings();
-            canvasPersistence.schedule();
-        };
-    });
-    dynamicParams.querySelectorAll('[data-comfy-random]').forEach(btn => {
-        btn.onclick = event => {
-            event.preventDefault();
-            event.stopPropagation();
-            toggleSmartComfyRandom(btn.dataset.comfyRandom);
-        };
-    });
-    dynamicParams.querySelectorAll('ic-switch[data-rh-bool]').forEach(switchControl => {
-        switchControl.onchange = event => {
-            event.stopPropagation();
-            settings.rhParams = settings.rhParams || {};
-            const key = switchControl.dataset.rhBool;
-            const cur = settings.rhParams[key] || {};
-            settings.rhParams[key] = {...cur, value:String(switchControl.checked)};
-            persistActiveSmartSettings();
-            renderDynamicParams();
-            canvasPersistence.schedule();
-        };
-    });
-    dynamicParams.querySelectorAll('[data-rh-param]').forEach(input => {
-        input.onclick = event => event.stopPropagation();
-        input.oninput = input.onchange = event => {
-            event?.stopPropagation?.();
-            const key = input.dataset.rhParam;
-            settings.rhParams = settings.rhParams || {};
-            const cur = settings.rhParams[key] || {};
-            settings.rhParams[key] = {...cur, value:input.value};
-            if(input.localName === 'ic-slider') input.valueText = String(input.value);
-            persistActiveSmartSettings();
-            canvasPersistence.schedule();
-        };
-    });
-    dynamicParams.querySelectorAll('ic-select[data-rh-pick]').forEach(select => {
-        select.onchange = event => {
-            event.stopPropagation();
-            const key = select.dataset.rhPick;
-            settings.rhParams = settings.rhParams || {};
-            const cur = settings.rhParams[key] || {};
-            settings.rhParams[key] = {...cur, value:select.value};
-            void select.hide();
-            persistActiveSmartSettings();
-            canvasPersistence.schedule();
-        };
-    });
-    dynamicParams.querySelectorAll('[data-rh-random]').forEach(btn => {
-        btn.onclick = event => {
-            event.preventDefault();
-            event.stopPropagation();
-            toggleSmartRhRandom(btn.dataset.rhRandom);
-        };
-    });
 }
 async function loadConfig(){
     try {
         const cfg = await fetch('/api/config').then(r => r.json());
         apiProviders = Array.isArray(cfg.api_providers) ? cfg.api_providers : [];
         availableModels = cfg.available_models && typeof cfg.available_models === 'object' ? cfg.available_models : availableModels;
-        comfyInstanceCount = Math.max(1, (Array.isArray(cfg.comfy_instances) ? cfg.comfy_instances : []).filter(Boolean).length || 1);
-        // 提供商配置已就绪即先渲染参数面板，避免等工作流/RunningHub 预取完成后参数才「突然刷新出来」。
         sanitizeSmartApiSelection(settings, {notify:true});
         await Promise.all([
             loadSmartImageCapabilityForCurrentSettings(),
@@ -5022,17 +4184,7 @@ async function loadConfig(){
         sanitizeSmartApiSelection(settings, {notify:true});
         await loadSmartVideoCapabilityForCurrentSettings();
         updateProviderModels();
-        const wf = await fetch('/api/workflows').then(r => r.json()).catch(() => ({workflows:[]}));
-        comfyWorkflows = Array.isArray(wf.workflows) ? wf.workflows : [];
-        runningHubWorkflowCache = {};
-        const rhProvider = apiProviders.find(p => p.id === 'runninghub');
-        const rhWorkflowIds = (rhProvider?.rh_workflows || []).map(item => String(item.workflowId || item.id || '').trim()).filter(Boolean);
-        await Promise.all(rhWorkflowIds.map(async workflowId => {
-            try { await ensureRunningHubWorkflow(workflowId); } catch(_) {}
-        }));
         lastConfigRefreshAt = Date.now();
-        sanitizeSmartApiSelection(settings, {notify:true});
-        updateProviderModels();
     } catch(e) {
         toast(tr('smart.toastApiSettingsFail'));
     }
@@ -5041,10 +4193,10 @@ let smartImageCapabilityLoadSequence = 0;
 async function loadSmartImageCapabilityForCurrentSettings({notify=false}={}){
     if(settings.apiKind === 'video') return null;
     const sequence = ++smartImageCapabilityLoadSequence;
-    const selection = smartImageCapabilitySelection(settings.engine === 'modelscope' ? 'ms' : '');
+    const selection = smartImageCapabilitySelection('');
     const capability = await window.SmartCanvasModules.imageCapabilities.load(selection.providerId, selection.modelId, smartImageCapabilityReferences().length ? 'image.edit' : 'image.generate');
     if(sequence !== smartImageCapabilityLoadSequence) return capability;
-    const prefix = settings.engine === 'modelscope' ? 'ms' : '';
+    const prefix = '';
     const reconciled = window.SmartCanvasModules.imageCapabilities.reconcile(
         settings,
         capability,
@@ -5936,54 +5088,6 @@ function clearCompletedNodeBusyStates(){
         changed = true;
     });
     if(clearCompletedSourceBusyStates()) changed = true;
-    return changed;
-}
-function usedCanvasOutputUrls(){
-    const used = new Set();
-    (nodes || []).forEach(node => (node.images || []).forEach(img => {
-        if(img?.url && !img.loopInputPreview) used.add(img.url);
-    }));
-    return used;
-}
-function successfulRecentComfyLogOutputs(sourceNodeId='', withinMs=30 * 60 * 1000){
-    const cutoff = Date.now() - withinMs;
-    const logs = (canvas?.logs || [])
-        .filter(log => log && log.status === 'success' && Number(log.createdAt || 0) >= cutoff)
-        .filter(log => log.request?.workflow_json || String(log.platform || '').toLowerCase().includes('comfy'))
-        .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
-    const scoped = sourceNodeId ? logs.filter(log => log.nodeId === sourceNodeId) : logs;
-    const usable = scoped.length ? scoped : logs.filter(log => !log.nodeId);
-    return usable.flatMap(log => (log.outputs || []).map(url => ({url, createdAt:log.createdAt, nodeId:log.nodeId}))).filter(item => item.url);
-}
-function recoverStuckLoopOutputsFromLogs(){
-    const used = usedCanvasOutputUrls();
-    let changed = false;
-    const slots = (nodes || [])
-        .filter(node => node && isSmartImageNode(node) && !isHistoryGroupNode(node))
-        .filter(node => (node.loopSourceId || node.loopRootId || Number.isFinite(Number(node.loopSlotIndex))) && !smartNodeHasDisplayResult(node))
-        .filter(node => (
-            node.pending
-            || node.running
-            || node.queued
-        ) && !smartNodePendingTasks(node).length)
-        .sort((a, b) => (Number(a.loopSlotIndex || 0) - Number(b.loopSlotIndex || 0)) || (Number(a.y || 0) - Number(b.y || 0)));
-    slots.forEach(slot => {
-        const sourceId = slot.loopRootId || slot.sourceNodeId || '';
-        const output = successfulRecentComfyLogOutputs(sourceId).find(item => !used.has(item.url));
-        if(!output) return;
-        const kind = mediaKindForUrls([output.url], 'image');
-        const ext = kind === 'video' ? 'mp4' : kind === 'audio' ? 'mp3' : kind === 'text' ? 'txt' : 'png';
-        slot.images = [nameCreatedMedia(stripImageGenerationMeta({url:output.url, name:`comfy-recovered-${Number(slot.loopSlotIndex || 0) + 1}.${ext}`, kind, generatedResult:true}), window.SmartCanvasModules.mediaNaming.generationPrefix(slot,kind), null, {id:`${slot.generationOperationId || slot.id}:${output.url}`})];
-        markSmartNodeComplete(slot);
-        if(kind) slot.outputKind = kind;
-        slot.title = slot.title || 'Image';
-        slot.scale = mediaNodeDefaultScale(slot);
-        delete slot.w;
-        delete slot.h;
-        used.add(output.url);
-        changed = true;
-        clearSourceBusyStateIfDownstreamDone(nodes.find(n => n.id === sourceId));
-    });
     return changed;
 }
 let composerSubmission = null;
@@ -6885,6 +5989,7 @@ function smartPlaybackSelectAndPlayVideo(nodeId, imageIndex=0){
         : null;
 }
 function smartPlaybackReconcileSelection(){
+    if(!world.getElementsByTagName('audio').length) return;
     const soleNodeId = selectedIds.length === 0 ? selectedId : '';
     world.querySelectorAll('video[data-inline-video-active="1"],audio[data-url]').forEach(media => {
         if(media.tagName.toLowerCase() === 'video') return;
@@ -7036,6 +6141,7 @@ function smartPlaybackResetForCanvas(){
     smartPlaybackSession.previewKey = '';
 }
 function smartPlaybackPruneEntries(){
+    if(!smartPlaybackSession.entries.size && !smartPlaybackSession.activeKey) return;
     const valid = new Set();
     nodes.forEach(node => (node.images || []).forEach((image, index) => {
         if(mediaKindForItem(image) === 'video' || mediaKindForItem(image) === 'audio'){
@@ -7205,6 +6311,9 @@ function reconcileGenerationPendingNode(oldNodeEl, newNodeEl){
 }
 function captureMediaPlaybackStates(){
     const states = new Map();
+    if(!world.getElementsByTagName('video').length && !world.getElementsByTagName('audio').length){
+        return states;
+    }
     world.querySelectorAll('video[data-url], audio[data-url]').forEach(media => {
         const target = smartPlaybackTargetFromElement(media);
         if(target) states.set(target.key, captureMediaPlaybackState(media));
@@ -7220,17 +6329,7 @@ function restoreMediaPlaybackStates(states){
 }
 function smartRunTaskLabel(run){
     const s = run?.settings || {};
-    if(s.engine === 'comfy'){
-        const workflow = comfyWorkflows.find(item => item.name === s.comfyWorkflow);
-        if(workflow?.title) return workflow.title;
-        if(s.comfyMode === 'custom') return s.comfyWorkflow || 'ComfyUI';
-        const labels = {text:tr('canvas.comfyModeText')};
-        return labels[s.comfyMode || 'text'] || 'ComfyUI';
-    }
     if(run?.kind === 'video') return s.videoModel || tr('smart.kindVideo');
-    if(s.engine === 'modelscope'){
-        return s.msgenModel === 'custom' ? (s.msCustomModel || 'Modelscope') : (MS_GEN_MODELS[s.msgenModel]?.label || s.msgenModel || 'Modelscope');
-    }
     const catalogEntry = smartModelCatalog('image').find(entry =>
         entry.provider_id === s.provider_id && entry.model === s.model
     );
@@ -7497,15 +6596,11 @@ function downloadSmartGroupImages(group){
 }
 function smartRunPlatformLabel(run){
     const s = run?.settings || {};
-    if(s.engine === 'comfy') return 'ComfyUI';
-    if(s.engine === 'modelscope') return 'Modelscope';
     if(run?.kind === 'video') return videoProviderById(s.videoProvider || '')?.name || s.videoProvider || 'Video';
     return apiProviderById(s.provider_id || '')?.name || s.provider_id || 'API';
 }
 function smartRunRequestMeta(run){
     const s = run?.settings || {};
-    if(s.engine === 'comfy') return {workflow_json:s.comfyWorkflow || '', mode:s.comfyMode || 'text',...(smartComfyOutputKind(s) === 'video' ? smartComfyVideoOptions(s) : {})};
-    if(s.engine === 'modelscope') return {backend:'Modelscope', model:s.msgenModel || '', custom_model:s.msCustomModel || ''};
     if(run?.kind === 'video') return {provider_id:s.videoProvider || '', model:s.videoModel || '', duration:s.videoDuration || '', aspect_ratio:s.videoAspect || '', resolution:s.videoResolution || ''};
     return {provider_id:s.provider_id || '', model:s.model || '', size:run?.size || '', quality:s.quality || '', n:s.count || 1};
 }
@@ -7664,7 +6759,6 @@ function addSmartGenerationLog({run, outputs=[], runMs=0, error='', status='', t
     }
     canvas.logs = [entry, ...canvas.logs].slice(0, 500);
     void persistSmartCanvasLog(entry);
-    if(!error && recoverStuckLoopOutputsFromLogs()) render();
     return entry;
 }
 function reportLayerDecompositionFailure({node=null,task=null,taskId='',message='',technicalError='',errorCode='',recoverable=false}={}){
@@ -8119,29 +7213,6 @@ function generationPendingNodeLabel(kind, state, count=1){
         ? trf('smart.generatingCount', {count})
         : tr('smart.imageGenerating');
 }
-function generationPendingWorkflowProgress(node){
-    const task = (node?.pendingTasks || []).find(item => item.transport === 'comfy' || item.type === 'comfy');
-    if(!task) return null;
-    const labels = {
-        'comfy-queued':'smart.workflowProgressQueued',
-        'comfy-preparing':'smart.workflowProgressPreparing',
-        'comfy-sampling-first':'smart.workflowProgressFirst',
-        'comfy-upscaling':'smart.workflowProgressUpscaling',
-        'comfy-sampling-second':'smart.workflowProgressSecond',
-        'comfy-encoding':'smart.workflowProgressEncoding',
-        'comfy-saving':'smart.workflowProgressSaving',
-        'workflow-saving':'smart.workflowProgressSaveRetry'
-    };
-    const stage = task.stage || '';
-    const label = labels[stage] ? tr(labels[stage]) : tr('smart.videoGenerating');
-    let description = '';
-    if(stage === 'comfy-queued' && task.queue_position != null){
-        description = trf('smart.workflowQueuePosition', {count:task.queue_position});
-    } else if(task.progress_current != null && Number(task.progress_total) > 0){
-        description = trf('smart.workflowProgressSteps', {current:task.progress_current,total:task.progress_total});
-    }
-    return {kind:task.kind || 'video',state:stage === 'comfy-queued' ? 'queued' : 'generating',label,description};
-}
 function generationPendingNodeElapsed(node){
     return node?.runStartedAt ? formatRunDuration(nodeRunElapsedMs(node)) : '';
 }
@@ -8551,8 +7622,6 @@ function nodeBodyHtml(node, layout){
     if(node.layerDecompositionJob && imgs.length === 0){
         return smartLayerDecomposition.pendingHtml({node, layout, elapsed:generationPendingNodeElapsed(node)});
     }
-    const workflowProgress = imgs.length === 0 ? generationPendingWorkflowProgress(node) : null;
-    if(workflowProgress) return generationPendingNodeHtml({...workflowProgress,elapsed:generationPendingNodeElapsed(node)});
     if(node.imageProcessorJob?.active && imgs.length === 0){
         return generationPendingNodeHtml({
             kind:'image',
@@ -9582,41 +8651,47 @@ function hideRunTimerForNode(node){
 }
 function refreshRunTimerPills(){
     const active = nodes.some(n => (n.type !== 'smart-prompt' || n.textGenerationOutput) && !n.runTimerHidden && (n.pending || n.running || n.jimengPending || n.textGenerationPending || n.runFinishedAt));
-    document.querySelectorAll('ic-generation-pending[data-generation-pending-node]').forEach(el => {
-        const nodeId = el.closest('.image-node')?.dataset.id || '';
-        const node = nodes.find(item => item.id === nodeId);
-        if(!node || node.runTimerHidden || !node.runStartedAt){
-            el.removeAttribute('elapsed');
-            return;
-        }
-        const elapsed = formatRunDuration(nodeRunElapsedMs(node));
-        if(el.getAttribute('elapsed') !== elapsed) el.setAttribute('elapsed', elapsed);
-    });
-    document.querySelectorAll('[data-run-timer]').forEach(el => {
-        const node = nodes.find(n => n.id === el.dataset.runTimer);
-        if(!node || node.runTimerHidden || (node.type === 'smart-prompt' && !node.textGenerationOutput)) {
-            el.remove();
-            return;
-        }
-        const running = Boolean(node.pending || node.running || node.jimengPending || node.textGenerationPending);
-        el.textContent = runTimePillText(node);
-        const complete = Boolean(!running && node.runFinishedAt);
-        const tone = running ? 'info' : 'neutral';
-        if(el.getAttribute('tone') !== tone) el.setAttribute('tone', tone);
-        if(running && el.getAttribute('loading-animation') !== 'orb') el.setAttribute('loading-animation', 'orb');
-        if(el.hasAttribute('loading') !== running) el.toggleAttribute('loading', running);
-        const timerState = running ? 'running' : 'complete';
-        if(el.dataset.runTimerState !== timerState) el.dataset.runTimerState = timerState;
-        el.classList.toggle('done', complete);
-    });
+    const lookupNode = id => (smartCanvasRenderNodesById ? smartCanvasRenderNodesById.get(id) : nodes.find(item => item.id === id));
+    if(document.getElementsByTagName('ic-generation-pending').length){
+        document.querySelectorAll('ic-generation-pending[data-generation-pending-node]').forEach(el => {
+            const nodeId = el.closest('.image-node')?.dataset.id || '';
+            const node = lookupNode(nodeId);
+            if(!node || node.runTimerHidden || !node.runStartedAt){
+                el.removeAttribute('elapsed');
+                return;
+            }
+            const elapsed = formatRunDuration(nodeRunElapsedMs(node));
+            if(el.getAttribute('elapsed') !== elapsed) el.setAttribute('elapsed', elapsed);
+        });
+    }
+    if(active || runTimerInterval || world.querySelector('[data-run-timer]')){
+        document.querySelectorAll('[data-run-timer]').forEach(el => {
+            const node = lookupNode(el.dataset.runTimer);
+            if(!node || node.runTimerHidden || (node.type === 'smart-prompt' && !node.textGenerationOutput)) {
+                el.remove();
+                return;
+            }
+            const running = Boolean(node.pending || node.running || node.jimengPending || node.textGenerationPending);
+            el.textContent = runTimePillText(node);
+            const complete = Boolean(!running && node.runFinishedAt);
+            const tone = running ? 'info' : 'neutral';
+            if(el.getAttribute('tone') !== tone) el.setAttribute('tone', tone);
+            if(running && el.getAttribute('loading-animation') !== 'orb') el.setAttribute('loading-animation', 'orb');
+            if(el.hasAttribute('loading') !== running) el.toggleAttribute('loading', running);
+            const timerState = running ? 'running' : 'complete';
+            if(el.dataset.runTimerState !== timerState) el.dataset.runTimerState = timerState;
+            el.classList.toggle('done', complete);
+        });
+    }
     if(active && !runTimerInterval) runTimerInterval = setInterval(refreshRunTimerPills, 1000);
     if(!active && runTimerInterval){ clearInterval(runTimerInterval); runTimerInterval = null; }
 }
 function rememberInlineVideoActivations(){
+    if(!world.getElementsByTagName('video').length) return;
     world.querySelectorAll('.image-node [data-image-index] video[data-inline-video-active="1"]').forEach(video => {
         const nodeEl = video.closest('.image-node');
         const itemEl = video.closest('[data-image-index]');
-        const node = nodes.find(n => n.id === nodeEl?.dataset.id);
+        const node = smartCanvasRenderNodesById ? smartCanvasRenderNodesById.get(nodeEl?.dataset.id) : nodes.find(n => n.id === nodeEl?.dataset.id);
         const index = Number(itemEl?.dataset.imageIndex ?? 0);
         const image = node?.images?.[index];
         if(image && mediaKindForItem(image) === 'video') image._inlineVideoActive = true;
@@ -9689,17 +8764,16 @@ function beginSmartCanvasDetailRecovery(lodState){
 }
 window.beginSmartCanvasDetailRecovery = beginSmartCanvasDetailRecovery;
 function smartCanvasNodeRenderSignature(node){
-    const copy = JSON.parse(JSON.stringify(node || {}, (key, value) => (
-        key === '_dom' ? undefined : value
-    )));
-    delete copy.x;
-    delete copy.y;
-    return JSON.stringify([
-        copy,
-        window.SmartCanvasModules?.localGenerationSubmissions?.forNode(node),
-        smartCanvasNodeUsesFarPresentation(node.id) ? 'far' : 'detail',
-        window.StudioI18n?.lang?.() || 'zh'
-    ]);
+    const target = node || {};
+    const nodeJson = JSON.stringify(target, function(key, value){
+        if(key === '_dom') return undefined;
+        if(this === target && (key === 'x' || key === 'y')) return undefined;
+        return value;
+    });
+    const submission = window.SmartCanvasModules?.localGenerationSubmissions?.forNode(node);
+    const presentation = smartCanvasNodeUsesFarPresentation(node.id) ? 'far' : 'detail';
+    const lang = window.StudioI18n?.lang?.() || 'zh';
+    return `${nodeJson}|${submission === undefined ? '' : JSON.stringify(submission)}|${presentation}|${lang}`;
 }
 function smartCanvasActiveEditorWithin(nodeElement){
     const activeElement = document.activeElement;
@@ -9811,11 +8885,28 @@ function render(options={}){
     smartCanvasRenderInProgress = true;
     const renderStartedAt = globalThis.performance?.now?.() ?? Date.now();
     const previousNodeGeometrySession = smartCanvasNodeGeometrySession;
+    const previousRenderNodesById = smartCanvasRenderNodesById;
+    const previousRenderNodeRectCache = smartCanvasRenderNodeRectCache;
+    const renderNodesById = new Map();
+    const liveNodeIds = new Set();
+    for(let i = 0; i < nodes.length; i += 1){
+        const candidate = nodes[i];
+        if(!candidate) continue;
+        const candidateId = String(candidate.id || '');
+        if(candidateId){
+            renderNodesById.set(candidate.id, candidate);
+            liveNodeIds.add(candidateId);
+        }
+    }
+    smartCanvasRenderNodesById = renderNodesById;
+    smartCanvasRenderNodeRectCache = new Map();
     smartCanvasNodeGeometrySession = nodeGeometry.createSession({
         nodes,
+        nodesById:renderNodesById,
         connections:canvas?.connections || []
     });
     try {
+    const runRenderPass = () => {
     const virtualizationState = canvasVirtualization.reconcile({
         fullSync:fullVirtualizationSync,
         nodeIds:dirtyVirtualizationNodeIds
@@ -9824,30 +8915,60 @@ function render(options={}){
     const materializationNodeIds = targetedReconciliation
         ? new Set(dirtyVirtualizationNodeIds.map(String).filter(id => renderNodeIds.has(id)))
         : renderNodeIds;
-    const liveNodeIds = new Set(nodes.map(node => String(node?.id || '')).filter(Boolean));
     smartPlaybackResetForCanvas();
     rememberInlineVideoActivations();
     smartPlaybackReconcileSelection();
     smartPlaybackPruneEntries();
     smartCanvasPruneWarmNodes(liveNodeIds);
-    world.classList.toggle('smart-multi-selected', window.SmartCanvasModules.viewportSelection.selection.ids().length > 1);
-    world.querySelectorAll(':scope > .image-node').forEach(element => {
-        const node = nodes.find(candidate => candidate.id === element.dataset.id);
+    const selectionApi = window.SmartCanvasModules.viewportSelection.selection;
+    world.classList.toggle('smart-multi-selected', selectionApi.ids().length > 1);
+    const mountedNodeEls = new Map();
+    const reusableNodes = new Map();
+    let removedNodeCount = 0;
+    for(let i = world.children.length - 1; i >= 0; i -= 1){
+        const element = world.children[i];
+        if(!element.classList?.contains('image-node')) continue;
+        const elementId = element.dataset.id || '';
+        const node = renderNodesById.get(elementId);
         if(smartContainer.isImageMember(node)){
             element.remove();
-            return;
+            removedNodeCount += 1;
+            continue;
         }
-        element.classList.toggle(
-            'selected',
-            window.SmartCanvasModules.viewportSelection.selection.has(element.dataset.id)
-        );
+        element.classList.toggle('selected', selectionApi.has(elementId));
+        if(elementId){
+            mountedNodeEls.set(elementId, element);
+            if(smartNodeHasLiveMedia(node)) reusableNodes.set(elementId, element);
+        }
+    }
+    if(targetedReconciliation){
+        dirtyVirtualizationNodeIds.forEach(nodeId => {
+            const key = String(nodeId);
+            if(liveNodeIds.has(key)) return;
+            const staleEl = mountedNodeEls.get(key);
+            if(staleEl){
+                staleEl.remove();
+                mountedNodeEls.delete(key);
+                removedNodeCount += 1;
+            }
+        });
+    }
+    if(!targetedReconciliation) mountedNodeEls.forEach((element, nodeId) => {
+        if(!renderNodeIds.has(nodeId)){
+            const node = renderNodesById.get(nodeId);
+            if(!smartNodeHasLiveMedia(node) || !smartCanvasRememberWarmNode(nodeId,element)){
+                element.remove();
+            }
+            mountedNodeEls.delete(nodeId);
+            removedNodeCount += 1;
+        }
     });
     const mediaStates = captureMediaPlaybackStates();
-    const reusableNodes = new Map();
-    world.querySelectorAll('.image-node').forEach(el => {
-        const node = nodes.find(n => n.id === el.dataset.id);
-        if(smartNodeHasLiveMedia(node)) reusableNodes.set(node.id, el);
-    });
+    const activeInteractionIds = canvasInteraction.active()?.nodeIds || [];
+    const activeInteractionSet = new Set(activeInteractionIds);
+    const moveInteractionNodeIds = canvasInteraction.active('move-nodes')?.nodeIds || [];
+    const moveInteractionSet = new Set(moveInteractionNodeIds);
+    const renderMetaById = new Map();
     const canvasFarMode = canvasLevelOfDetail.diagnostics().mode === 'far';
     const nodeHtmlEntries = nodes
         .filter(node =>
@@ -9863,6 +8984,46 @@ function render(options={}){
             return rank(a) - rank(b);
         })
         .map(node => {
+        const signature = smartCanvasNodeRenderSignature(node);
+        const mountedExisting = mountedNodeEls.get(node.id) || null;
+        const existing = mountedExisting || smartCanvasWarmNodeCache.get(node.id)?.element || null;
+        const activeEditor = smartCanvasActiveEditorWithin(existing);
+        const retainsInteractiveDom = Boolean(activeEditor)
+            || Boolean(smartFrameCapture?.valid() && existing?.contains(smartFrameCapture.video))
+            || Boolean(existing?.contains(smartPlaybackSession.previewPresentation?.placeholder || null))
+            || activeInteractionSet.has(node.id)
+            || preserveMountedNodes;
+        if(
+            existing
+            && (
+                existing._smartCanvasRenderSignature === signature
+                || retainsInteractiveDom
+            )
+        ){
+            const reusePresentation = smartContainer.presentation(node);
+            const reuseLayout = reusePresentation || nodeRect(node);
+            const position = reusePresentation
+                ? {x:reusePresentation.x,y:reusePresentation.y}
+                : {x:node.x,y:node.y};
+            renderMetaById.set(node.id, {
+                signature,
+                existing,
+                fromWarm:!mountedExisting,
+                activeEditor,
+                retainsInteractiveDom,
+                reused:true,
+                layout:reuseLayout
+            });
+            return {node,position,html:''};
+        }
+        renderMetaById.set(node.id, {
+            signature,
+            existing,
+            fromWarm:!mountedExisting && Boolean(existing),
+            activeEditor,
+            retainsInteractiveDom,
+            reused:false
+        });
         const imgs = node.images || [];
         const generationKind = referenceGenerationKind(node);
         const mediaKinds = new Set(imgs.map(mediaKindForItem));
@@ -9934,8 +9095,8 @@ function render(options={}){
                 mediaGroup:isGroup,
                 history:isHistory,
                 compact:isCompactMember,
-                selected:window.SmartCanvasModules.viewportSelection.selection.has(node.id),
-                dragging:Boolean(canvasInteraction.active('move-nodes')?.nodeIds.includes(node.id)),
+                selected:selectionApi.has(node.id),
+                dragging:moveInteractionSet.has(node.id),
                 running:Boolean(node.running),
                 pending:isPending,
                 failed:isFailed
@@ -9961,77 +9122,58 @@ function render(options={}){
         });
         return {node,position,html};
     });
-    const tpl = document.createElement('template');
-    tpl.innerHTML = nodeHtmlEntries.map(entry => entry.html).join('');
+    const uncachedHtmlParts = [];
+    for(let i = 0; i < nodeHtmlEntries.length; i += 1){
+        const html = nodeHtmlEntries[i].html;
+        if(html) uncachedHtmlParts.push(html);
+    }
     const renderedNodeEls = new Map();
-    [...tpl.content.children].forEach(fresh => {
-        const nodeId = fresh.dataset?.id || '';
-        if(nodeId) renderedNodeEls.set(nodeId, fresh);
-    });
-    const mountedNodeEls = new Map();
-    world.querySelectorAll(':scope > .image-node').forEach(element => {
-        if(element.dataset.id) mountedNodeEls.set(element.dataset.id, element);
-    });
-    if(targetedReconciliation){
-        dirtyVirtualizationNodeIds.forEach(nodeId => {
-            if(liveNodeIds.has(String(nodeId))) return;
-            mountedNodeEls.get(String(nodeId))?.remove();
+    if(uncachedHtmlParts.length){
+        const tpl = document.createElement('template');
+        tpl.innerHTML = uncachedHtmlParts.join('');
+        [...tpl.content.children].forEach(fresh => {
+            const nodeId = fresh.dataset?.id || '';
+            if(nodeId) renderedNodeEls.set(nodeId, fresh);
         });
     }
-    if(!targetedReconciliation) mountedNodeEls.forEach((element, nodeId) => {
-        if(!renderNodeIds.has(nodeId)){
-            const node = nodes.find(item => item.id === nodeId);
-            if(!smartNodeHasLiveMedia(node) || !smartCanvasRememberWarmNode(nodeId,element)){
-                element.remove();
-            }
-        }
-    });
     reconcileConnectionLayer();
     const materializedNodeEls = [];
+    const freshNodeEls = [];
+    let domStructureChanged = removedNodeCount > 0;
     nodeHtmlEntries.forEach(entry => {
-        const fresh = renderedNodeEls.get(entry.node.id);
-        if(!fresh) return;
-        const signature = smartCanvasNodeRenderSignature(entry.node);
-        fresh._smartCanvasRenderSignature = signature;
-        const existing = mountedNodeEls.get(entry.node.id)
-            || smartCanvasTakeWarmNode(entry.node.id);
-        let materialized = fresh;
-        const activeInteractionIds = canvasInteraction.active()?.nodeIds || [];
-        const activeEditor = smartCanvasActiveEditorWithin(existing);
-        const retainsInteractiveDom = Boolean(activeEditor)
-            || Boolean(smartFrameCapture?.valid() && existing?.contains(smartFrameCapture.video))
-            || Boolean(existing?.contains(smartPlaybackSession.previewPresentation?.placeholder || null))
-            || activeInteractionIds.includes(entry.node.id)
-            || preserveMountedNodes;
+        const meta = renderMetaById.get(entry.node.id);
+        const signature = meta.signature;
+        const existing = meta.fromWarm
+            ? smartCanvasTakeWarmNode(entry.node.id)
+            : meta.existing;
+        const activeEditor = meta.activeEditor;
         if(
             activeEditor
             && existing?._smartCanvasRenderSignature !== signature
         ){
             smartCanvasDeferRenderUntilEditorBlur(activeEditor);
         }
-        if(
-            existing
-            && (
-                existing._smartCanvasRenderSignature === signature
-                || retainsInteractiveDom
-            )
-        ){
-            materialized = existing;
-            materialized.style.left = `${entry.position.x || 0}px`;
-            materialized.style.top = `${entry.position.y || 0}px`;
-            materialized.style.width = fresh.style.width;
-            materialized.style.height = fresh.style.height;
-            materialized.classList.toggle(
-                'selected',
-                window.SmartCanvasModules.viewportSelection.selection.has(
-                    entry.node.id
-                )
-            );
-            materialized.classList.toggle(
-                'dragging',
-                activeInteractionIds.includes(entry.node.id)
-            );
-        } else if(existing && reconcileGenerationPendingNode(existing, fresh)){
+        if(meta.reused && existing){
+            const materialized = existing;
+            const nextLeft = `${Number(entry.position.x) || 0}px`;
+            const nextTop = `${Number(entry.position.y) || 0}px`;
+            const nextWidth = `${Math.max(1, Number(meta.layout.width) || 1)}px`;
+            const nextHeight = `${Math.max(1, Number(meta.layout.height) || 1)}px`;
+            if(materialized.style.left !== nextLeft) materialized.style.left = nextLeft;
+            if(materialized.style.top !== nextTop) materialized.style.top = nextTop;
+            if(materialized.style.width !== nextWidth) materialized.style.width = nextWidth;
+            if(materialized.style.height !== nextHeight) materialized.style.height = nextHeight;
+            materialized.classList.toggle('selected', selectionApi.has(entry.node.id));
+            materialized.classList.toggle('dragging', activeInteractionSet.has(entry.node.id));
+            if(meta.fromWarm) domStructureChanged = true;
+            materializedNodeEls.push(materialized);
+            return;
+        }
+        const fresh = renderedNodeEls.get(entry.node.id);
+        if(!fresh) return;
+        fresh._smartCanvasRenderSignature = signature;
+        let materialized = fresh;
+        if(existing && reconcileGenerationPendingNode(existing, fresh)){
             materialized = existing;
         } else if(existing){
             const sameLodMode = existing.classList.contains('canvas-lod-node-far')
@@ -10042,34 +9184,70 @@ function render(options={}){
             }
             existing.replaceWith(fresh);
         }
+        domStructureChanged = true;
+        freshNodeEls.push(materialized);
         materializedNodeEls.push(materialized);
     });
-    materializedNodeEls.forEach((element,index) => {
-        if(element.isConnected) return;
-        const nextConnected = materializedNodeEls
-            .slice(index + 1)
-            .find(candidate => candidate.isConnected);
-        world.insertBefore(element,nextConnected || null);
-    });
-    canvasFarPresentation.queueThumbnails(world);
-    restoreMediaPlaybackStates(mediaStates);
-    bindNodeEvents();
+    let nextConnectedElement = null;
+    for(let i = materializedNodeEls.length - 1; i >= 0; i -= 1){
+        const element = materializedNodeEls[i];
+        if(!element.isConnected){
+            world.insertBefore(element, nextConnectedElement);
+            domStructureChanged = true;
+        }
+        nextConnectedElement = element;
+    }
+    if(freshNodeEls.length){
+        freshNodeEls.forEach(el => canvasFarPresentation.queueThumbnails(el));
+    }
+    if(mediaStates.size && freshNodeEls.length){
+        restoreMediaPlaybackStates(mediaStates);
+    }
+    if(freshNodeEls.length){
+        bindNodeEvents(freshNodeEls);
+    }
     if(focusedPromptNodeId){
-        const focusedNode = nodes.find(item => item.id === focusedPromptNodeId);
+        const focusedNode = renderNodesById.get(focusedPromptNodeId);
         if(!focusedNode || !nodeKinds.isPromptFamily(focusedNode) || focusedNode.textGenerationPending){
             setPromptNodeFocused('', false);
         }
     }
+    smartCanvasRenderNodeRectCache = null;
     updateComposer({skipDynamicParamsRefresh});
     syncSmartNodeFloatingPortal();
     window.SmartCanvasModules.viewportSelection.viewport.refresh();
-    if(window.lucide) lucide.createIcons();
-    bindSmartPreviewImageFallbacks(world);
+    if(freshNodeEls.length){
+        freshNodeEls.forEach(el => {
+            refreshIcons(el);
+            bindSmartPreviewImageFallbacks(el);
+        });
+        measureSmartNodeImages(freshNodeEls);
+    }
     scheduleSmartAdaptiveImageResolution(0);
-    measureSmartNodeImages();
     refreshRunTimerPills();
     const materializationDuration = (globalThis.performance?.now?.() ?? Date.now()) - renderStartedAt;
-    const mountedNodeCount = world.querySelectorAll(':scope > .image-node').length;
+    let resourceCounts = smartCanvasLastResourceCounts;
+    if(domStructureChanged || smartCanvasAdaptivePreviewDirty || !resourceCounts){
+        let mountedNodeCount = 0;
+        for(let i = 0; i < world.children.length; i += 1){
+            if(world.children[i].classList?.contains('image-node')) mountedNodeCount += 1;
+        }
+        const imagePreviewCounts = {512:0,1024:0,2048:0,other:0};
+        world.querySelectorAll(':scope > .image-node img[data-preview-src]').forEach(image => {
+            const size = Number(image.dataset.previewSize)
+                || smartPreviewSizeFromUrl(image.dataset.previewSrc || image.getAttribute('src'));
+            if([512,1024,2048].includes(size)) imagePreviewCounts[size] += 1;
+            else imagePreviewCounts.other += 1;
+        });
+        resourceCounts = {
+            mountedNodeCount,
+            imagePreviewCounts,
+            videoElementCount:world.getElementsByTagName('video').length
+        };
+        smartCanvasLastResourceCounts = resourceCounts;
+        smartCanvasAdaptivePreviewDirty = false;
+    }
+    const mountedNodeCount = resourceCounts.mountedNodeCount;
     const warmNodeCount = smartCanvasWarmNodeCache.size;
     const warmMediaCount = smartCanvasWarmNodeMediaCount();
     canvasVirtualization.noteMaterialization({
@@ -10078,24 +9256,22 @@ function render(options={}){
         warmNodeCount:smartCanvasWarmNodeCache.size,
         warmMediaCount
     });
-    const imagePreviewCounts = {512:0,1024:0,2048:0,other:0};
-    world.querySelectorAll(':scope > .image-node img[data-preview-src]').forEach(image => {
-        const size = Number(image.dataset.previewSize)
-            || smartPreviewSizeFromUrl(image.dataset.previewSrc || image.getAttribute('src'));
-        if([512,1024,2048].includes(size)) imagePreviewCounts[size] += 1;
-        else imagePreviewCounts.other += 1;
-    });
     canvasLevelOfDetail.noteResources({
         renderSetCount:renderNodeIds.size,
         mountedNodeCount,
         warmNodeCount,
         warmMediaCount,
-        imagePreviewCounts,
-        videoElementCount:world.querySelectorAll(':scope > .image-node video').length,
+        imagePreviewCounts:resourceCounts.imagePreviewCounts,
+        videoElementCount:resourceCounts.videoElementCount,
         lastMaterializationDuration:materializationDuration
     });
+    };
+    if(typeof smartContainerWithIndex === 'function') smartContainerWithIndex(runRenderPass);
+    else runRenderPass();
     } finally {
         smartCanvasNodeGeometrySession = previousNodeGeometrySession;
+        smartCanvasRenderNodesById = previousRenderNodesById;
+        smartCanvasRenderNodeRectCache = previousRenderNodeRectCache;
         smartCanvasRenderInProgress = false;
         if(smartCanvasRenderQueued){
             smartCanvasRenderQueued = false;
@@ -10149,14 +9325,26 @@ function render(options={}){
     measureSmartNodeImages();
     refreshRunTimerPills();
 }
-function measureSmartNodeImages(){
-    world.querySelectorAll('.image-node img,.image-node video').forEach(imgEl => {
+function measureSmartNodeImages(targetNodeEls=null){
+    const mediaEls = [];
+    if(Array.isArray(targetNodeEls)){
+        for(let i = 0; i < targetNodeEls.length; i += 1){
+            const el = targetNodeEls[i];
+            if(!el?.querySelectorAll) continue;
+            el.querySelectorAll('img,video').forEach(media => mediaEls.push(media));
+        }
+    } else {
+        world.querySelectorAll('.image-node img,.image-node video').forEach(media => mediaEls.push(media));
+    }
+    if(!mediaEls.length) return;
+    const lookupNodeById = smartCanvasRenderNodesById || new Map(nodes.map(n => [n.id, n]));
+    mediaEls.forEach(imgEl => {
         const nodeEl = imgEl.closest('.image-node');
         const itemEl = imgEl.closest('[data-image-index]');
-        const containerNode = nodes.find(n => n.id === nodeEl?.dataset.id);
+        const containerNode = lookupNodeById.get(nodeEl?.dataset.id);
         const targetNodeId = itemEl?.dataset.refNodeId || nodeEl?.dataset.id;
         const index = Number(itemEl?.dataset.refImageIndex ?? itemEl?.dataset.imageIndex ?? 0);
-        const node = nodes.find(n => n.id === targetNodeId);
+        const node = lookupNodeById.get(targetNodeId);
         const image = node?.images?.[index];
         if(imgEl.tagName?.toLowerCase() === 'img' && image?.url) bindImageProxyFallback(imgEl, image);
         if(!node || !image) return;
@@ -11500,11 +10688,14 @@ shell.addEventListener('pointerleave', () => {
     setSmartConnectionPointerHover(null);
 });
 function bindNodeEvents(){
-    world.querySelectorAll('.image-node').forEach(el => {
+    const targetNodeEls = Array.isArray(arguments[0])
+        ? arguments[0]
+        : world.querySelectorAll(':scope > .image-node');
+    targetNodeEls.forEach(el => {
         if(el.dataset.smartEventsBound === '1') return;
         el.dataset.smartEventsBound = '1';
         const id = el.dataset.id;
-        const nodeForControls = nodes.find(n => n.id === id);
+        const nodeForControls = smartCanvasRenderNodesById ? smartCanvasRenderNodesById.get(id) : nodes.find(n => n.id === id);
         const nodeVideoIndex = (nodeForControls?.images || []).findIndex(image => mediaKindForItem(image) === 'video');
         if(nodeVideoIndex >= 0){
             el.tabIndex = 0;
@@ -12468,13 +11659,12 @@ function smartRunInfoText(node){
         trf('smart.runTime', {value: node?.runAt ? new Date(node.runAt).toLocaleString() : tr('smart.unknown')}),
         trf('smart.runElapsed', {value: elapsedMs == null ? tr('smart.unknown') : formatRunDuration(elapsedMs)}),
         trf('smart.engineInfo', {value: runSettings.engine || tr('smart.unknown')}),
-        trf('smart.modelInfo', {value: runSettings.engine === 'comfy' ? (comfyWorkflows.find(item => item.name === runSettings.comfyWorkflow)?.title || runSettings.comfyWorkflow || 'ComfyUI') : runSettings.model || runSettings.videoModel || runSettings.msCustomModel || runSettings.rhConfigKey || tr('smart.unknown')}),
+        trf('smart.modelInfo', {value: runSettings.model || runSettings.videoModel || tr('smart.unknown')}),
         trf('smart.promptInfo', {value: smartRunInfoPrompt(node) || tr('smart.none')})
     ];
-    const workflowVideo = runSettings.engine === 'comfy' && smartComfyOutputKind(runSettings) === 'video';
-    const size = workflowVideo ? `${runSettings.comfyResolution || ''} · ${runSettings.comfyAspect || ''}` : runSettings.customSize || runSettings.videoResolution || runSettings.resolution || runSettings.ratio || '';
+    const size = runSettings.customSize || runSettings.videoResolution || runSettings.resolution || runSettings.ratio || '';
     if(size) lines.push(trf('smart.sizeInfo', {value: size}));
-    const duration = workflowVideo ? runSettings.comfyDuration : runSettings.videoDuration;
+    const duration = runSettings.videoDuration;
     if(duration && smartRunInfoOutputKind(node) === 'video'){
         lines.push(trf('smart.durationInfo', {value:duration}));
     }
@@ -13766,9 +12956,11 @@ function scheduleComposerUpdate(delay=120){
     }, Math.max(0, Number(delay) || 0));
 }
 function syncPromptAuthoringHeight(){
-    if(!promptInput || composer?.classList.contains('focused')) return;
+    if(!promptInput || composer?.classList.contains('focused') || !composer?.classList.contains('open')) return;
     const shell = promptInput.closest('.prompt-editor-shell');
     if(!shell) return;
+    const cacheKey = `${promptInput.innerHTML}|${shell.clientWidth}`;
+    if(smartCanvasPromptAuthoringCacheKey === cacheKey) return;
     const shellStyle = getComputedStyle(shell);
     const minHeight = parseFloat(shellStyle.minHeight) || 0;
     const maxHeight = parseFloat(shellStyle.maxHeight) || Infinity;
@@ -13781,6 +12973,7 @@ function syncPromptAuthoringHeight(){
     promptInput.style.overflowY = contentHeight > Math.max(0, height - statusHeight)
         ? 'auto'
         : 'hidden';
+    smartCanvasPromptAuthoringCacheKey = cacheKey;
 }
 let composerFocusRevision = 0;
 let composerFocusTransitionFrame = 0;
@@ -13895,6 +13088,7 @@ function setPromptNodeFocused(nodeId, focused){
 function setPromptAuthoringFocused(focused){
     const active = Boolean(focused && composer?.classList.contains('open'));
     const stateChanged = active !== composer?.classList.contains('focused');
+    if(!stateChanged && !active && !composer?.hasAttribute('role')) return;
     if(stateChanged) composerFocusRevision++;
     finishComposerFocusTransition();
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -13954,7 +13148,7 @@ function updateComposer({skipDynamicParamsRefresh=false}={}){
         return;
     }
     composer.classList.toggle('open', !!node);
-    if(!node) setPromptAuthoringFocused(false);
+    if(!node && composer.classList.contains('focused')) setPromptAuthoringFocused(false);
     if(!isSmartRunnableNode(node)){
         hideInputTextPreviewTooltip();
         savePromptDraftForCurrent();
@@ -14107,7 +13301,6 @@ function renderInputThumbsRow(node){
     if(inputThumbsRow.dataset.thumbsSig === thumbsSignature) return;
     hideInputTextPreviewTooltip();
     inputThumbsRow.dataset.thumbsSig = thumbsSignature;
-    if(smartComfyCapability(settings)?.adapter === 'h3') scheduleDynamicParamsRefresh(80);
     inputThumbsRow.classList.toggle('has-items', Boolean(node));
     if(!node){ inputThumbsRow.innerHTML = ''; return; }
     const addButtonLabel = tr('smart.uploadLocalReference');
@@ -14898,18 +14091,7 @@ function sizeForRun(sourceSettings=settings, targetAspectRatio=''){
 }
 function expectedOutputSize(sourceSettings=settings){
     sourceSettings = sourceSettings || settings;
-    if(sourceSettings.engine === 'comfy'){
-        if(sourceSettings.comfyMode === 'text'){
-            const w = Number(sourceSettings.width) || 1024;
-            const h = Number(sourceSettings.height) || 1024;
-            return {w, h};
-        }
-        return {w:1024, h:1024};
-    }
-    if(sourceSettings.engine === 'runninghub') return {w:1024, h:1024};
-    const sizeStr = sourceSettings.engine === 'modelscope'
-        ? apiImageSize(sourceSettings.msRatio || 'square', sourceSettings.msResolution || '1k', sourceSettings.msCustomRatio || '', sourceSettings.msCustomSize || '')
-        : sizeForRun(sourceSettings);
+    const sizeStr = sizeForRun(sourceSettings);
     const parsed = parseSizeValue(sizeStr);
     if(parsed){
         return {w: Number(parsed.width) || 1024, h: Number(parsed.height) || 1024};
@@ -14918,8 +14100,8 @@ function expectedOutputSize(sourceSettings=settings){
 }
 function explicitRequestOutputSizeForPending(sourceSettings=settings){
     sourceSettings = sourceSettings || settings;
-    if((isApiLikeEngine(sourceSettings.engine) && sourceSettings.apiKind === 'video') || smartComfyOutputKind(sourceSettings) === 'video'){
-        const ratio = String(sourceSettings.engine === 'comfy' ? smartComfyVideoOptions(sourceSettings).aspect_ratio : sourceSettings.videoAspect || '').match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+    if(isApiLikeEngine(sourceSettings.engine) && sourceSettings.apiKind === 'video'){
+        const ratio = String(sourceSettings.videoAspect || '').match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
         if(ratio && Number(ratio[1]) > 0 && Number(ratio[2]) > 0){
             return {w:Number(ratio[1]), h:Number(ratio[2])};
         }
@@ -14927,16 +14109,6 @@ function explicitRequestOutputSizeForPending(sourceSettings=settings){
     if(isApiLikeEngine(sourceSettings.engine) && sourceSettings.apiKind !== 'video'){
         const parsed = parseSizeValue(sizeForRun(sourceSettings));
         if(parsed) return {w:Number(parsed.width) || 1024, h:Number(parsed.height) || 1024};
-    }
-    if(sourceSettings.engine === 'modelscope'){
-        const sizeStr = apiImageSize(sourceSettings.msRatio || 'square', sourceSettings.msResolution || '1k', sourceSettings.msCustomRatio || '', sourceSettings.msCustomSize || '');
-        const parsed = parseSizeValue(sizeStr);
-        if(parsed) return {w:Number(parsed.width) || 1024, h:Number(parsed.height) || 1024};
-    }
-    if(sourceSettings.engine === 'comfy' && sourceSettings.comfyMode === 'text'){
-        const w = Number(sourceSettings.width) || 1024;
-        const h = Number(sourceSettings.height) || 1024;
-        return {w, h};
     }
     return null;
 }
@@ -16559,7 +15731,6 @@ async function runPromptLLMNode(nodeId, options={}){
                 videos,
                 model,
                 provider,
-                ms_model: provider === 'modelscope' ? model : '',
                 system_prompt:systemEnabled ? (systemPrompt || 'You are a helpful prompt assistant.') : '',
                 catalog_revision:textCapability?.catalog_revision || '',
                 canvas_id:canvasId,
@@ -16807,9 +15978,6 @@ function createNodeFromMenu(type){
             ...smartSettingsForNode(created),
             apiKind:'image'
         });
-        if(created.runSettings.engine === 'comfy'){
-            created.referenceGenerationKind = smartComfyOutputKind(created.runSettings);
-        }
         render({syncVirtualization:false,nodeIds:[created.id]});
         canvasPersistence.schedule();
     } else {
@@ -18520,6 +17688,7 @@ document.getElementById('imageEditStage').addEventListener('wheel', event => {
     stage.scrollTop = contentY * scale - my;
 }, {passive:false});
 window.addEventListener('resize', () => {
+    invalidateSmartCanvasLayoutCaches();
     if(cropState) syncImageEditOverflow();
     if(panoramaState.enabled) resizePanoramaViewer();
     positionCanvasFloatingOverlays();
@@ -18529,7 +17698,7 @@ window.addEventListener('studio-theme-change', event => applyTheme(event.detail?
 try {
     const apiChannel = new BroadcastChannel('studio-api');
     apiChannel.onmessage = async event => {
-        if(event.data?.type === 'providers-changed' || event.data?.type === 'models-changed' || event.data?.type === 'workflows-changed' || event.data?.type === 'comfy-instances-changed'){
+        if(event.data?.type === 'providers-changed' || event.data?.type === 'models-changed'){
             await refreshSmartConfigFromSettings();
         }
         if(event.data?.type === 'canvas_updated') canvasPersistence.receive({message:event.data});
@@ -18541,7 +17710,7 @@ window.addEventListener('focus', () => {
 window.addEventListener('message', event => {
     if(event.origin && event.origin !== location.origin) return;
     if(event.data?.type === 'studio-theme') applyTheme(event.data.theme || 'light');
-    if(event.data?.type === 'providers-changed' || event.data?.type === 'models-changed' || event.data?.type === 'workflows-changed' || event.data?.type === 'comfy-instances-changed') refreshSmartConfigFromSettings();
+    if(event.data?.type === 'providers-changed' || event.data?.type === 'models-changed') refreshSmartConfigFromSettings();
     if(event.data?.type === 'canvas_updated') canvasPersistence.receive({message:event.data});
     if(event.data?.type === 'studio-lang' && window.StudioI18n) {
         window.StudioI18n.set(event.data.lang || 'zh');
@@ -18566,14 +17735,26 @@ window.addEventListener('studio-lang-change', () => {
     render();
 });
 function configureSmartCanvasVirtualization(){
+    if(typeof ResizeObserver === 'function' && shell && !shell._smartCanvasResizeObserved){
+        shell._smartCanvasResizeObserved = true;
+        new ResizeObserver(entries => {
+            const rect = entries[0]?.contentRect;
+            if(rect && rect.width > 0 && rect.height > 0){
+                smartCanvasCachedShellSize = {width:Math.round(rect.width), height:Math.round(rect.height)};
+            } else {
+                smartCanvasCachedShellSize = null;
+            }
+        }).observe(shell);
+    }
     canvasVirtualization.configure({
         getNodes:() => nodes.filter(node =>
             node.id !== SMART_LOG_PREVIEW_NODE_ID
             && !smartContainer.isImageMember(node)
         ),
         measureNode:node => smartContainer.presentation(node) || nodeRect(node),
+        withSyncBatch:fn => typeof smartContainerWithIndex === 'function' ? smartContainerWithIndex(fn) : fn(),
         getViewport:() => viewport,
-        getShellSize:() => ({width:shell.clientWidth,height:shell.clientHeight}),
+        getShellSize:smartCanvasShellSize,
         getPinnedNodeIds:smartCanvasPinnedNodeIds,
         onRefresh:() => render({syncVirtualization:false})
     });

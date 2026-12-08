@@ -57,18 +57,6 @@ function promptAuthoringDreaminaReferenceLabels(refs){
     });
 }
 
-function promptAuthoringH3ReferenceLabels(refs, sourceSettings={}){
-    // Video soundtracks precede standalone audio in the H3 conditioning graph.
-    const videoAudio = refs.filter(ref => promptAuthoringMediaKind(ref) === 'video'
-        && sourceSettings.comfyVideoAudio?.[inputRefKey(ref)] === true).length;
-    const counts = {image:0,video:0,audio:videoAudio};
-    const names = {image:'Picture',video:'Video',audio:'Audio'};
-    return refs.map(ref => {
-        const kind = promptAuthoringMediaKind(ref);
-        return `<${names[kind]} ${++counts[kind]}>`;
-    });
-}
-
 function promptAuthoringQuickTrigger(text='', caret=0){
     const before = String(text || '').slice(0, Math.max(0, Number(caret) || 0));
     const match = before.match(/(?:^|\s)([\/@])([^\/@\n]*)$/);
@@ -196,8 +184,8 @@ function promptAuthoringDefaultImages(node, overrideDefaultImages=null, consumeD
     }
     const storedOnlyReferencesOwnOutput = stored.length > 0
         && stored.every(ref => promptAuthoringReferenceBelongsToNode(ref, node));
-    if(stored.length && !(storedOnlyReferencesOwnOutput && connected.length)){
-        return uniqueReferenceImages([...stored, ...connected, ...manual]);
+    if(stored.length && !storedOnlyReferencesOwnOutput){
+        return uniqueReferenceImages([...stored, ...manual]);
     }
     return defaultReferenceImagesFor(node, consumeDefault, context);
 }
@@ -335,14 +323,10 @@ function resolvePromptAuthoring(node, overrideDefaultImages=null, consumeDefault
     const dreaminaAllAround = sourceSettings?.apiKind === 'video'
         && sourceSettings?.videoProvider === 'jimeng'
         && sourceSettings?.videoReferenceMode === 'multimodal_all_around';
-    const h3Workflow = typeof smartComfyCapability === 'function'
-        && smartComfyCapability(sourceSettings)?.adapter === 'h3';
-    const promptLabels = h3Workflow ? promptAuthoringH3ReferenceLabels(refs, sourceSettings)
-        : dreaminaAllAround ? promptAuthoringDreaminaReferenceLabels(refs) : referenceLabels;
+    const promptLabels = dreaminaAllAround ? promptAuthoringDreaminaReferenceLabels(refs) : referenceLabels;
     const refMap = new Map();
     refs.forEach((img, index) => refMap.set(inputRefKey(img), promptLabels[index]));
     let body = '';
-    let missingWorkflowReference = false;
     parts.forEach(part => {
         if(part.type === 'text'){
             body += part.text;
@@ -352,7 +336,6 @@ function resolvePromptAuthoring(node, overrideDefaultImages=null, consumeDefault
         hasMentionToken = true;
         const mentionedKey = inputRefKey(part);
         if(blockedRefs.has(mentionedKey) || !refMap.has(mentionedKey)){
-            if(h3Workflow) missingWorkflowReference = true;
             body += `@${part.name || promptAuthoringText('smart.kindImage')}`;
             return;
         }
@@ -363,9 +346,7 @@ function resolvePromptAuthoring(node, overrideDefaultImages=null, consumeDefault
     const localTextRefs = promptAuthoringLocalTextReferences(node);
     const textInputs = promptAuthoringOrderedTextInputs(node, textRefs, localTextRefs, context);
     const validationErrors = promptAuthoringLocalTextValidation(localTextRefs);
-    if(missingWorkflowReference) validationErrors.push(promptAuthoringText('smart.workflowErrorPromptReference'));
     body = promptAuthoringJoinUnique([...textInputs.map(entry => entry.text), body]);
-    if(!body && sourceSettings?.engine === 'runninghub') body = rhDefaultPromptSuggestion();
     const displayPrompt = originalPrompt || body;
     const resolvedRefs = refs.map((img, index) => ({
         url:img.url,
@@ -376,7 +357,6 @@ function resolvePromptAuthoring(node, overrideDefaultImages=null, consumeDefault
         outputId:img.outputId || '',
         inputInstanceId:img.inputInstanceId || '',
         asset_uris:img.asset_uris || {},
-        ...(h3Workflow ? {include_audio:sourceSettings.comfyVideoAudio?.[inputRefKey(img)] === true, duration:Number(img.duration || 0)} : {}),
         ...Object.fromEntries(
             ['natural_w','natural_h','naturalWidth','naturalHeight','width','height','w','h']
                 .map(key => [key, Number(img[key])])
@@ -405,29 +385,6 @@ function resolvePromptAuthoringFromNodeDraft(node, defaultImages, context=null, 
     }
 }
 
-// One-shot storage migration uses this pure snapshot path from Node.js. Keep
-// normalization here, beside the live Composer resolver, so migration and the
-// browser cannot silently grow two different definitions of Prompt Authoring.
-const promptAuthoringMigrationSettingKeys = Object.freeze([
-    'engine','apiKind','provider_id','model','ratio','resolution','customRatio',
-    'customRatioWidth','customRatioHeight','customSize','customWidth','customHeight','pixelWidth','pixelHeight',
-    'quality','count','videoProvider','videoModel','videoDuration','videoAspect',
-    'videoResolution','videoEnhancePrompt','videoEnableUpsample','videoWatermark',
-    'videoCameraFixed','videoGenerateAudio','videoReferenceMode','videoMultimodal',
-    'videoUseFrameRoles','msgenModel','msCustomModel','msRatio','msResolution',
-    'msCustomRatio','msCustomRatioWidth','msCustomRatioHeight','msCustomSize',
-    'msCustomWidth','msCustomHeight','comfyMode','comfyWorkflow','comfyParams',
-    'comfyDuration','comfyResolution','comfyAspect','comfyVideoAudio',
-    'rhConfigKey','rhPayment','rhInstanceType','rhParams','rhRandomActive',
-    'width','height'
-]);
-function promptAuthoringMigrationClone(value, fallback){
-    try {
-        return JSON.parse(JSON.stringify(value));
-    } catch(e) {
-        return fallback;
-    }
-}
 function promptAuthoringNormalizeMigrationPrompt(value){
     return String(value || '')
         .replace(/\r\n?/g, '\n')
@@ -436,27 +393,7 @@ function promptAuthoringNormalizeMigrationPrompt(value){
         .replace(/\n{3,}/g, '\n\n')
         .trim();
 }
-function promptAuthoringMigrationRefKey(ref={}){
-    if(!ref?.url) return '';
-    if(ref.inputInstanceId) return `instance|${ref.inputInstanceId}`;
-    if(ref.outputId) return `output|${ref.outputId}`;
-    const nodeId = String(ref.nodeId || '');
-    const imageIndex = Number.isFinite(Number(ref.imageIndex))
-        ? String(Number(ref.imageIndex))
-        : '';
-    if(nodeId && imageIndex !== '') return `${nodeId}|${imageIndex}`;
-    return `url|${ref.url}`;
-}
-function promptAuthoringMigrationUniqueRefs(refs=[]){
-    const seen = new Set();
-    return (refs || []).filter(ref => {
-        const key = promptAuthoringMigrationRefKey(ref);
-        if(!key || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-    });
-}
-function promptAuthoringMigrationOrderRefs(node, refs=[], keyForRef=promptAuthoringMigrationRefKey){
+function promptAuthoringMigrationOrderRefs(node, refs=[], keyForRef=inputRefKey){
     const values = [...(refs || [])];
     const order = Array.isArray(node?.inputRefOrder) ? node.inputRefOrder.filter(Boolean) : [];
     if(!order.length || values.length < 2) return values;
@@ -473,154 +410,6 @@ function promptAuthoringMigrationReferenceRole(index, frameRoles=false, existing
         if(index === 1) return 'last_frame';
     }
     return String(existingRole || `image_${index + 1}`);
-}
-function promptAuthoringMigrationSourceImages(source, connection={}){
-    const images = Array.isArray(source?.images) ? source.images : [];
-    const pinned = String(connection?.sourceOutputId || '');
-    let selected = images;
-    if(pinned) selected = images.filter(image => String(image?.outputId || '') === pinned);
-    else if(source?.generationOutputNode && images.length > 1){
-        const active = String(source?.activeOutputId || '');
-        selected = active
-            ? images.filter(image => String(image?.outputId || '') === active)
-            : images.slice(0, 1);
-    }
-    return selected.filter(image => image?.url).map((image, index) => ({
-        ...promptAuthoringMigrationClone(image, {}),
-        nodeId:String(source?.id || ''),
-        imageIndex:Number.isFinite(Number(image?.imageIndex))
-            ? Number(image.imageIndex)
-            : images.indexOf(image),
-        kind:image?.kind || 'image',
-        name:image?.name || promptAuthoringText('canvas.imageNumber', {number:index + 1})
-    }));
-}
-function promptAuthoringMigrationConnectedRefs(canvas, node){
-    const nodeMap = new Map((canvas?.nodes || []).map(item => [String(item?.id || ''), item]));
-    const connections = (canvas?.connections || []).filter(connection => (
-        String(connection?.to || '') === String(node?.id || '')
-        && (connection?.kind || 'flow') === 'input'
-    ));
-    const legacyIds = connections.length
-        ? []
-        : (Array.isArray(node?.inputNodeIds) ? node.inputNodeIds : []);
-    return [
-        ...connections.flatMap(connection => (
-            promptAuthoringMigrationSourceImages(
-                nodeMap.get(String(connection?.from || '')),
-                connection
-            )
-        )),
-        ...legacyIds.flatMap(sourceId => (
-            promptAuthoringMigrationSourceImages(nodeMap.get(String(sourceId || '')))
-        ))
-    ];
-}
-function promptAuthoringMigrationTextInputs(canvas, node){
-    const nodeMap = new Map((canvas?.nodes || []).map(item => [String(item?.id || ''), item]));
-    const sourceIds = (canvas?.connections || [])
-        .filter(connection => (
-            String(connection?.to || '') === String(node?.id || '')
-            && (connection?.kind || 'flow') === 'input'
-        ))
-        .map(connection => String(connection?.from || ''));
-    if(!sourceIds.length && Array.isArray(node?.inputNodeIds)){
-        sourceIds.push(...node.inputNodeIds.map(value => String(value || '')));
-    }
-    return [...new Set(sourceIds)].map(id => nodeMap.get(id))
-        .filter(source => source?.type === 'smart-prompt')
-        .map(source => ({key:`text|${source.id}`,text:promptAuthoringNormalizeMigrationPrompt(source.text)}));
-}
-
-function promptAuthoringMigrationDraftText(node, inputText=''){
-    const inputPrompt = promptAuthoringNormalizeMigrationPrompt(inputText);
-    return promptAuthoringNormalizeMigrationPrompt(
-        promptAuthoringDraftFromInput(node, inputPrompt).text
-    );
-}
-function promptAuthoringMigrationPrompt(canvas, node, inputSnapshot={}){
-    const textInputs = promptAuthoringMigrationTextInputs(canvas, node);
-    const inputPrompt = promptAuthoringJoinUnique(textInputs.map(entry => entry.text));
-    const draftPrompt = promptAuthoringMigrationDraftText(node, inputPrompt);
-    const ordered = promptAuthoringMigrationOrderRefs(node, [
-        ...textInputs,
-        ...(Array.isArray(node?.localTextRefs) ? node.localTextRefs : []).map(ref => ({
-            key:promptAuthoringMigrationRefKey(ref),
-            text:promptAuthoringNormalizeMigrationPrompt(ref?.textSnapshot)
-        }))
-    ], entry => entry.key);
-    const prompt = promptAuthoringJoinUnique([...ordered.map(entry => entry.text), draftPrompt]);
-    if(inputPrompt) return prompt;
-    return promptAuthoringNormalizeMigrationPrompt(
-        node?.runModelPrompt || inputSnapshot.prompt || prompt
-    );
-}
-function promptAuthoringMigrationCriticalSettings(settingsValue={}){
-    const source = settingsValue && typeof settingsValue === 'object' ? settingsValue : {};
-    return Object.fromEntries(promptAuthoringMigrationSettingKeys
-        .filter(key => Object.prototype.hasOwnProperty.call(source, key))
-        .map(key => [key, promptAuthoringMigrationClone(source[key], null)]));
-}
-function promptAuthoringIsMigrationResultNode(node){
-    if(!node || typeof node !== 'object') return false;
-    if(node.generationOutputNode === true) return true;
-    const hasOutput = Array.isArray(node.images) && node.images.some(item => item?.url);
-    if(!hasOutput) return false;
-    return Boolean(
-        node.runAt != null
-        || String(node.runPrompt || '').trim()
-        || String(node.runModelPrompt || '').trim()
-        || (node.generationInputSnapshot && typeof node.generationInputSnapshot === 'object')
-    );
-}
-function promptAuthoringMigrationSnapshot(canvas, node){
-    const inputSnapshot = node?.generationInputSnapshot && typeof node.generationInputSnapshot === 'object'
-        ? node.generationInputSnapshot
-        : {};
-    const settingsValue = node?.runSettings && typeof node.runSettings === 'object'
-        ? node.runSettings
-        : (inputSnapshot.settings && typeof inputSnapshot.settings === 'object' ? inputSnapshot.settings : {});
-    const connected = promptAuthoringMigrationConnectedRefs(canvas, node);
-    const manual = Array.isArray(node?.manualInputRefs) ? node.manualInputRefs.filter(ref => ref?.url && ref?.kind !== 'text') : [];
-    const storedKeys = ['recipeSourceRefs','runInputRefs','runPromptRefs'];
-    const hasStoredRefs = storedKeys.some(key => Array.isArray(node?.[key]))
-        || Array.isArray(inputSnapshot.refs);
-    const stored = storedKeys
-        .map(key => Array.isArray(node?.[key]) ? node[key].filter(ref => ref?.url) : [])
-        .find(items => items.length)
-        || (Array.isArray(inputSnapshot.refs) ? inputSnapshot.refs.filter(ref => ref?.url) : []);
-    const self = promptAuthoringMigrationSourceImages(node);
-    let refs = connected.length
-        ? [...connected, ...manual]
-        : stored.length
-        ? [...stored, ...manual]
-        : hasStoredRefs
-        ? [...manual]
-        : [...self, ...manual];
-    const blocked = new Set(Array.isArray(node?.blockedInputRefs) ? node.blockedInputRefs : []);
-    refs = promptAuthoringMigrationUniqueRefs(refs)
-        .filter(ref => !blocked.has(promptAuthoringMigrationRefKey(ref)));
-    refs = promptAuthoringMigrationOrderRefs(node, refs);
-    const frameRoles = settingsValue?.apiKind === 'video' && settingsValue?.videoUseFrameRoles;
-    refs = refs.map((ref, index) => ({
-        ...promptAuthoringMigrationClone(ref, {}),
-        url:String(ref?.url || ''),
-        name:String(ref?.name || promptAuthoringText('canvas.imageNumber', {number:index + 1})),
-        kind:String(ref?.kind || 'image'),
-        nodeId:String(ref?.nodeId || ''),
-        imageIndex:ref?.imageIndex ?? '',
-        outputId:String(ref?.outputId || ''),
-        inputInstanceId:String(ref?.inputInstanceId || ''),
-        role:promptAuthoringMigrationReferenceRole(index, frameRoles, ref?.role)
-    }));
-    const prompt = promptAuthoringMigrationPrompt(canvas, node, inputSnapshot);
-    return {
-        nodeId:String(node?.id || ''),
-        prompt,
-        refs,
-        settings:promptAuthoringMigrationClone(settingsValue, {}),
-        criticalSettings:promptAuthoringMigrationCriticalSettings(settingsValue)
-    };
 }
 
 const promptAuthoringEditorContexts = new WeakMap();
@@ -707,12 +496,5 @@ window.SmartCanvasModules.promptAuthoring = Object.freeze({
         const target = node || (nodeId ? nodes.find(item => item.id === nodeId) : null);
         if(!target) return {prompt:'', displayPrompt:'', refs:[], textRefs:[], mentioned:false};
         return resolvePromptAuthoringFromNodeDraft(target, defaultImages, context, sourceSettings || settings);
-    },
-    migrationSnapshot({canvas:sourceCanvas=null, node=null}={}){
-        if(!node) return {nodeId:'', prompt:'', refs:[], settings:{}, criticalSettings:{}};
-        return promptAuthoringMigrationSnapshot(sourceCanvas || {nodes:[],connections:[]}, node);
-    },
-    isMigrationResultNode(node){
-        return promptAuthoringIsMigrationResultNode(node);
     },
 });

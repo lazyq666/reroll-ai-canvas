@@ -386,21 +386,29 @@ function smartViewportSelectionSyncMinimapScene(){
         positionCanvasFloatingOverlays();
     }
     if(typeof minimap === 'undefined' || !minimap) return;
-    const frameColors = smartViewportSelectionMinimapFrameColors();
     const smartContainer = window.SmartCanvasModules?.smartContainer;
-    const items = nodes
-        .filter(node =>
-            node.id !== SMART_LOG_PREVIEW_NODE_ID
-            && !smartContainer?.groupFor?.(node.id)
-        )
-        .map(node => ({
-            id:node.id,
-            kind:smartViewportSelectionMinimapKind(node),
-            frameColor:smartViewportSelectionMinimapKind(node) === 'frame'
-                ? node.frameColor || 'slate'
-                : frameColors.get(node.id) || '',
-            ...smartViewportSelectionDisplayRect(node)
-        }));
+    const buildItems = () => {
+        const frameColors = smartViewportSelectionMinimapFrameColors();
+        return nodes
+            .filter(node =>
+                node.id !== SMART_LOG_PREVIEW_NODE_ID
+                && !smartContainer?.groupFor?.(node.id)
+            )
+            .map(node => {
+                const kind = smartViewportSelectionMinimapKind(node);
+                return {
+                    id:node.id,
+                    kind,
+                    frameColor:kind === 'frame'
+                        ? node.frameColor || 'slate'
+                        : frameColors.get(node.id) || '',
+                    ...smartViewportSelectionDisplayRect(node)
+                };
+            });
+    };
+    const items = typeof smartContainerWithIndex === 'function'
+        ? smartContainerWithIndex(buildItems)
+        : buildItems();
     minimap.scene = {
         items,
         viewport:smartViewportSelectionMinimapViewport(),

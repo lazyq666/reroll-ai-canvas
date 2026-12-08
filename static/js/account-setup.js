@@ -7,8 +7,6 @@
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const catalog = [
     {id:'apimart', name:'APIMart', mark:'A'},
-    {id:'modelscope', name:'ModelScope', image:'/static/images/providers/modelscope.gif?v=asset-38f8e5e8ce17'},
-    {id:'runninghub', name:'RunningHub', image:'/static/images/providers/RunningHub-B.png?v=asset-7a7a959db978'},
     {id:'volcengine', key:'volc', image:'/static/images/providers/volcengine-theme-light.svg?v=asset-30b84f5159c0'},
     {id:'other', key:'other', mark:'+'},
     {id:'jimeng', key:'jimeng', image:'/static/images/providers/jimeng.svg?v=asset-fe7127df2913', cli:true},

@@ -2006,7 +2006,6 @@ async function canvasPersistenceLoad(){
             }
         });
         const cleanedCompletedState = clearCompletedNodeBusyStates();
-        const recoveredLoopOutputs = recoverStuckLoopOutputsFromLogs();
         const hiddenCompletedTimers = hideCompletedRunTimers();
         const cleanedDetachedInputs = cleanupDetachedRunInputRefs();
         normalizeSmartVideoModeSettings(settings,true);
@@ -2017,12 +2016,6 @@ async function canvasPersistenceLoad(){
         });
         canvasDefaultSmartSettings = cloneSmartSettings(settings);
         loadRecentSmartSettings();
-        if(settings.comfy_workflow && !settings.comfyWorkflow){
-            settings.comfyWorkflow = settings.comfy_workflow;
-        }
-        if(settings.comfy_params && !settings.comfyParams){
-            settings.comfyParams = settings.comfy_params;
-        }
         updateProviderModels();
         await viewportRestore;
         render();
@@ -2048,7 +2041,6 @@ async function canvasPersistenceLoad(){
             || migratedPromptSplits
             || cleanedDetachedInputs
             || cleanedCompletedState
-            || recoveredLoopOutputs
             || hiddenCompletedTimers
         ){
             canvasPersistencePendingSave = true;

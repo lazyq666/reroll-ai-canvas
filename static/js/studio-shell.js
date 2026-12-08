@@ -3,8 +3,8 @@
   const CANVAS_ROUTE_KEY = 'studio_canvas_route';
   const SIDEBAR_PINNED_KEY = 'studio_sidebar_pinned';
   const DEFAULT_PAGE_ID = 'canvas';
-  const PAGE_IDS = ['lab', 'online', 'canvas', 'account-management', 'model-providers', 'comfyui-settings', 'prompt-optimization-settings'];
-  const SETTINGS_PAGE_IDS = ['account-management', 'model-providers', 'comfyui-settings', 'prompt-optimization-settings'];
+  const PAGE_IDS = ['lab', 'online', 'canvas', 'account-management', 'model-providers', 'prompt-optimization-settings'];
+  const SETTINGS_PAGE_IDS = ['account-management', 'model-providers', 'prompt-optimization-settings'];
   const canonicalPage = id => ['api-settings', 'available-model-management'].includes(id) ? 'model-providers' : id;
   const CANVAS_EDITOR_PATHS = new Set(['/static/smart-canvas.html']);
 
@@ -256,7 +256,7 @@
   }
 
   function forwardStudioApiChange(data) {
-    if (!data || !['providers-changed', 'models-changed', 'workflows-changed', 'comfy-instances-changed'].includes(data.type)) return;
+    if (!data || !['providers-changed', 'models-changed'].includes(data.type)) return;
     document.querySelectorAll('.stage iframe').forEach(frame => {
       try { frame.contentWindow?.postMessage(data, '*'); } catch (_) {}
     });

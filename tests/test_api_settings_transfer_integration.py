@@ -21,9 +21,6 @@ for _key in list(os.environ):
         os.environ[_key] = ""
 for _key in (
     "COMFLY_API_KEY",
-    "MODELSCOPE_API_KEY",
-    "RUNNINGHUB_API_KEY",
-    "RUNNINGHUB_WALLET_API_KEY",
     "ARK_API_KEY",
     "VOLCENGINE_ACCESS_KEY_ID",
     "VOLCENGINE_SECRET_ACCESS_KEY",
@@ -37,7 +34,6 @@ class TransferHarness:
     def __init__(self, providers=None):
         self.providers = [dict(item) for item in providers or []]
         self.model_order = {"image": [], "video": [], "text": []}
-        self.workflows = {}
         self.environment = {}
 
     def normalize_provider(self, raw):
@@ -90,8 +86,6 @@ class TransferHarness:
     def provider_api_key(self, provider_id):
         key = {
             "comfly": "COMFLY_API_KEY",
-            "modelscope": "MODELSCOPE_API_KEY",
-            "runninghub": "RUNNINGHUB_API_KEY",
             "volcengine": "ARK_API_KEY",
         }.get(provider_id)
         if key is None:
@@ -110,12 +104,7 @@ class TransferHarness:
                 dict(item) for item in self.providers
             ],
             available_models=self.available_models,
-            load_runninghub_workflows=lambda: dict(self.workflows),
             provider_api_key=self.provider_api_key,
-            runninghub_wallet_key=lambda: self.environment.get(
-                "RUNNINGHUB_WALLET_API_KEY",
-                "",
-            ),
             volcengine_access_key=lambda: self.environment.get(
                 "VOLCENGINE_ACCESS_KEY_ID",
                 "",
@@ -133,11 +122,6 @@ class TransferHarness:
                 for kind, values in self.model_order.items()
             },
             save_model_order=self.save_model_order,
-            save_runninghub_workflows=lambda store: setattr(
-                self,
-                "workflows",
-                dict(store),
-            ),
             update_env_values=self.update_env_values,
             reload_env_globals=lambda: None,
             public_providers=lambda: [
@@ -171,8 +155,8 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
     def test_export_payload_contains_non_cli_providers_and_expected_secrets(self):
         providers = [
             {
-                "id": "modelscope",
-                "name": "ModelScope",
+                "id": "comfly",
+                "name": "Comfly",
                 "protocol": "openai",
                 "image_models": ["image-a"],
                 "chat_models": [],
@@ -180,9 +164,9 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
                 "enabled": True,
             },
             {
-                "id": "runninghub",
-                "name": "RunningHub",
-                "protocol": "runninghub",
+                "id": "apimart",
+                "name": "APIMart",
+                "protocol": "apimart",
                 "image_models": [],
                 "chat_models": [],
                 "video_models": [],
@@ -217,23 +201,19 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
             },
         ]
         keys = {
-            "modelscope": "ms-secret",
-            "runninghub": "rh-secret",
+            "comfly": "comfly-secret",
+            "apimart": "apimart-secret",
             "volcengine": "ark-secret",
             "custom-api": "custom-secret",
             "codex": "must-not-export",
         }
         harness = TransferHarness(providers)
-        harness.workflows = {
-            "workflow-a": {"workflowId": "workflow-a"}
-        }
         harness.environment.update(
             {
-                "MODELSCOPE_API_KEY": keys["modelscope"],
-                "RUNNINGHUB_API_KEY": keys["runninghub"],
+                "COMFLY_API_KEY": keys["comfly"],
+                "API_PROVIDER_APIMART_KEY": keys["apimart"],
                 "ARK_API_KEY": keys["volcengine"],
                 "API_PROVIDER_CUSTOM_API_KEY": keys["custom-api"],
-                "RUNNINGHUB_WALLET_API_KEY": "wallet-secret",
                 "VOLCENGINE_ACCESS_KEY_ID": "access-secret",
                 "VOLCENGINE_SECRET_ACCESS_KEY": "asset-secret",
             }
@@ -248,7 +228,7 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
         ).import_encrypted(package, "strong-password")
 
         self.assertEqual(
-            ["modelscope", "runninghub", "volcengine", "custom-api"],
+            ["comfly", "apimart", "volcengine", "custom-api"],
             [provider["id"] for provider in destination.providers],
         )
         self.assertNotIn(
@@ -256,8 +236,12 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
             [provider["id"] for provider in destination.providers],
         )
         self.assertEqual(
-            "wallet-secret",
-            destination.environment["RUNNINGHUB_WALLET_API_KEY"],
+            "comfly-secret",
+            destination.environment["COMFLY_API_KEY"],
+        )
+        self.assertEqual(
+            "apimart-secret",
+            destination.environment["API_PROVIDER_APIMART_KEY"],
         )
         self.assertEqual(
             "access-secret",
@@ -268,20 +252,16 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
             destination.environment["VOLCENGINE_SECRET_ACCESS_KEY"],
         )
         self.assertEqual(
-            {"workflow-a": {"workflowId": "workflow-a"}},
-            destination.workflows,
-        )
-        self.assertEqual(
-            ["modelscope", "runninghub", "volcengine", "custom-api"],
+            ["comfly", "apimart", "volcengine", "custom-api"],
             [item["id"] for item in result["imported"]],
         )
 
     def test_import_merge_updates_non_cli_and_preserves_cli(self):
         current = [
             {
-                "id": "modelscope",
-                "name": "Old ModelScope",
-                "protocol": "openai",
+                "id": "apimart",
+                "name": "Old APIMart",
+                "protocol": "apimart",
             },
             {
                 "id": "codex",
@@ -292,9 +272,9 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
         ]
         imported = [
             {
-                "id": "modelscope",
-                "name": "New ModelScope",
-                "protocol": "openai",
+                "id": "apimart",
+                "name": "New APIMart",
+                "protocol": "apimart",
                 "primary": True,
             },
             {
@@ -318,18 +298,18 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
         merged = harness.providers
 
         self.assertEqual(
-            ["modelscope", "codex", "custom-api"],
+            ["apimart", "codex", "custom-api"],
             [provider["id"] for provider in merged],
         )
-        self.assertEqual("New ModelScope", merged[0]["name"])
+        self.assertEqual("New APIMart", merged[0]["name"])
         self.assertFalse(merged[0]["primary"])
         self.assertEqual("GPT CLI", merged[1]["name"])
         self.assertTrue(merged[1]["primary"])
 
     def test_secret_import_allowlist_does_not_clear_or_import_cli(self):
         providers = [
-            {"id": "modelscope", "name": "ModelScope", "protocol": "openai"},
-            {"id": "runninghub", "name": "RunningHub", "protocol": "runninghub"},
+            {"id": "comfly", "name": "Comfly", "protocol": "openai"},
+            {"id": "apimart", "name": "APIMart", "protocol": "apimart"},
             {"id": "volcengine", "name": "Volcengine", "protocol": "volcengine"},
         ]
         harness = TransferHarness()
@@ -340,11 +320,8 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
                     "version": 1,
                     "providers": providers,
                     "secrets": {
-                        "modelscope": {"api_key": "ms-secret"},
-                        "runninghub": {
-                            "api_key": "rh-secret",
-                            "wallet_api_key": "wallet-secret",
-                        },
+                        "comfly": {"api_key": "comfly-secret"},
+                        "apimart": {"api_key": "apimart-secret"},
                         "volcengine": {
                             "api_key": "ark-secret",
                             "access_key_id": "access-secret",
@@ -359,11 +336,8 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
         )
         updates = harness.environment
 
-        self.assertEqual("ms-secret", updates["MODELSCOPE_API_KEY"])
-        self.assertEqual("rh-secret", updates["RUNNINGHUB_API_KEY"])
-        self.assertEqual(
-            "wallet-secret", updates["RUNNINGHUB_WALLET_API_KEY"]
-        )
+        self.assertEqual("comfly-secret", updates["COMFLY_API_KEY"])
+        self.assertEqual("apimart-secret", updates["API_PROVIDER_APIMART_KEY"])
         self.assertEqual("ark-secret", updates["ARK_API_KEY"])
         self.assertEqual(
             "access-secret", updates["VOLCENGINE_ACCESS_KEY_ID"]
@@ -420,13 +394,13 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
                         "version": 1,
                         "providers": [
                             {
-                                "id": "modelscope",
-                                "name": "ModelScope",
-                                "protocol": "openai",
+                                "id": "apimart",
+                                "name": "APIMart",
+                                "protocol": "apimart",
                             }
                         ],
                         "secrets": {
-                            "modelscope": {
+                            "apimart": {
                                 "api_key": "first-line\nsecond-line"
                             }
                         },
@@ -435,7 +409,7 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
                 "strong-password",
             )
 
-    def test_import_replaces_workflows_and_validates_model_order(self):
+    def test_import_validates_model_order_and_preserves_existing_secret(self):
         harness = TransferHarness(
             [
                 {
@@ -447,27 +421,26 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
             ]
         )
         harness.model_order["image"] = ["local-api:local-image"]
-        harness.workflows = {"old": {"workflowId": "old"}}
-        harness.environment["RUNNINGHUB_API_KEY"] = "keep-existing-key"
+        harness.environment["API_PROVIDER_APIMART_KEY"] = "keep-existing-key"
         payload = {
             "schema": "infinite-canvas.api-settings",
             "version": 1,
             "providers": [
                 {
-                    "id": "runninghub",
-                    "name": "RunningHub",
-                    "protocol": "runninghub",
-                    "image_models": ["rh-a", "rh-b"],
+                    "id": "apimart",
+                    "name": "APIMart",
+                    "protocol": "apimart",
+                    "image_models": ["img-a", "img-b"],
                 }
             ],
             "model_order": {
                 "image": [
                     {
-                        "provider_id": "runninghub",
-                        "model": "rh-b",
+                        "provider_id": "apimart",
+                        "model": "img-b",
                     },
                     {
-                        "provider_id": "runninghub",
+                        "provider_id": "apimart",
                         "model": "missing",
                     },
                     {
@@ -476,10 +449,7 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
                     },
                 ]
             },
-            "runninghub_workflows": {
-                "new": {"workflowId": "new"}
-            },
-            "secrets": {"runninghub": {"api_key": ""}},
+            "secrets": {"apimart": {"api_key": ""}},
         }
 
         ApiSettingsPackage(harness.adapter()).import_encrypted(
@@ -488,19 +458,15 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            {"new": {"workflowId": "new"}},
-            harness.workflows,
-        )
-        self.assertEqual(
             [
-                "runninghub:rh-b",
+                "apimart:img-b",
                 "local-api:local-image",
             ],
             harness.model_order["image"],
         )
         self.assertEqual(
             "keep-existing-key",
-            harness.environment["RUNNINGHUB_API_KEY"],
+            harness.environment["API_PROVIDER_APIMART_KEY"],
         )
 
     def test_duplicate_imported_provider_id_is_rejected(self):

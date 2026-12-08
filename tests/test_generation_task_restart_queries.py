@@ -77,7 +77,6 @@ class GenerationTaskRestartQueryTests(unittest.IsolatedAsyncioTestCase):
         routes = (
             (main.get_canvas_image_task, "image"),
             (main.get_canvas_layer_decomposition_task, "image"),
-            (main.get_canvas_comfy_task, "workflow"),
             (main.get_canvas_video_task, "video"),
             (main.get_canvas_llm_task, "text"),
         )

@@ -98,7 +98,7 @@ class OnboardingTests(unittest.TestCase):
         self.connect()
         before = dict(self.providers["apimart"])
         self.valid = False
-        self.assertEqual("connection_failed", self.connect("modelscope")[-1]["code"])
+        self.assertEqual("connection_failed", self.connect("volcengine")[-1]["code"])
         self.assertEqual(before, self.providers["apimart"])
         self.assertEqual({"apimart"}, set(self.client.get("/api/admin/onboarding").json()["services"]))
         self.assertEqual(200, self.client.post("/api/admin/onboarding/complete", json={}).status_code)
@@ -118,7 +118,7 @@ class OnboardingTests(unittest.TestCase):
     def test_defer_after_failure_preserves_existing_configuration(self):
         self.connect()
         self.valid = False
-        self.connect("modelscope")
+        self.connect("volcengine")
         before = json.dumps(self.providers, sort_keys=True)
         records = self.auth.onboarding_status()["services"]
         self.assertEqual(200, self.client.post("/api/admin/onboarding/complete", json={"intent": "defer"}).status_code)

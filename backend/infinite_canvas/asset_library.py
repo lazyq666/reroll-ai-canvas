@@ -170,16 +170,83 @@ class WorkspaceAssetLibrary:
         self.path = Path(path)
         self.capacity = max(1, int(capacity))
         self._lock = lock or threading.RLock()
+        self._read_cache_key: tuple[int, int, int, int] | None = None
+        self._read_cache_index: dict[str, object] | None = None
+
+    def _file_stat_key(self) -> tuple[int, int, int, int] | None:
+        try:
+            st = os.stat(self.path)
+            return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _invalidate_read_cache(self) -> None:
+        self._read_cache_key = None
+        self._read_cache_index = None
+
+    def _build_read_index(self, payload: Mapping[str, object]) -> dict[str, object]:
+        all_entries = payload.get("entries")
+        entries_list = all_entries if isinstance(all_entries, list) else []
+        folders_raw = payload.get("folders")
+        folders_list = folders_raw if isinstance(folders_raw, list) else []
+        sorted_entries = tuple(self._sort(entries_list))
+        indexed_entries = tuple(
+            (
+                entry,
+                str(entry.get("published_at") or ""),
+                normalize_asset_query(entry.get("name")),
+            )
+            for entry in sorted_entries
+        )
+        by_folder: dict[str, list[tuple[Mapping[str, object], str, str]]] = {}
+        for record in indexed_entries:
+            fid = str(record[0].get("folder_id") or "")
+            if fid:
+                by_folder.setdefault(fid, []).append(record)
+        folder_ids = frozenset(
+            str(folder.get("id") or "")
+            for folder in folders_list
+            if isinstance(folder, dict) and str(folder.get("id") or "")
+        )
+        public_folders = tuple(self._public_folders(folders_list, entries_list))
+        return {
+            "total_entries": len(entries_list),
+            "indexed_entries": indexed_entries,
+            "by_folder": {fid: tuple(items) for fid, items in by_folder.items()},
+            "folder_ids": folder_ids,
+            "public_folders": public_folders,
+        }
+
+    def _load_read_index(self) -> dict[str, object]:
+        stat_key = self._file_stat_key()
+        if stat_key is None:
+            self._invalidate_read_cache()
+            return self._build_read_index(self._empty())
+        if (
+            self._read_cache_index is not None
+            and self._read_cache_key == stat_key
+        ):
+            return self._read_cache_index
+        payload = self._load()
+        index = self._build_read_index(payload)
+        stat_after = self._file_stat_key()
+        if stat_after is not None and stat_after == stat_key:
+            self._read_cache_key = stat_key
+            self._read_cache_index = index
+        else:
+            self._invalidate_read_cache()
+        return index
 
     @staticmethod
     def _empty() -> dict[str, object]:
         return {"version": 2, "folders": [], "entries": []}
 
     def _load(self) -> dict[str, object]:
-        if not self.path.exists():
-            return self._empty()
         try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
+            with self.path.open("r", encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except FileNotFoundError:
+            return self._empty()
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise AssetLibraryError(
                 "catalog_unavailable",
@@ -207,6 +274,7 @@ class WorkspaceAssetLibrary:
                 encoding="utf-8",
             )
             os.replace(temporary, self.path)
+            self._invalidate_read_cache()
         except OSError as exc:
             raise AssetLibraryError(
                 "catalog_unavailable",
@@ -400,42 +468,35 @@ class WorkspaceAssetLibrary:
             raise AssetLibraryError("invalid_cursor", "文件夹已变化，请重新加载资产库")
 
         with self._lock:
-            payload = self._load()
-            all_entries = payload["entries"]
-            folders = payload.get("folders", [])
-            total_entries = len(all_entries)
-            entries = self._sort(all_entries)
+            index = self._load_read_index()
+        total_entries = int(index["total_entries"])
+        folder_ids = index["folder_ids"]
         if selected_folder_id:
-            if not any(
-                str(folder.get("id") or "") == selected_folder_id
-                for folder in folders
-                if isinstance(folder, dict)
-            ):
+            if selected_folder_id not in folder_ids:
                 raise AssetLibraryError(
                     "folder_not_found", "该文件夹不存在，可能已被删除", status_code=404
                 )
-            entries = [
-                entry
-                for entry in entries
-                if str(entry.get("folder_id") or "") == selected_folder_id
-            ]
+            records = index["by_folder"].get(selected_folder_id, ())
+        else:
+            records = index["indexed_entries"]
         snapshot = str(cursor_payload.get("snapshot") or "")
         if not snapshot:
-            snapshot = str(entries[0].get("published_at") or "") if entries else ""
-        if snapshot:
-            entries = [
+            snapshot = records[0][1] if records else ""
+        if not normalized_query and (
+            not snapshot or not records or records[0][1] <= snapshot
+        ):
+            total_matched = len(records)
+            page_entries = [item[0] for item in records[offset : offset + page_limit]]
+        else:
+            matched_entries = [
                 entry
-                for entry in entries
-                if str(entry.get("published_at") or "") <= snapshot
+                for entry, published_at, normalized_name in records
+                if (not snapshot or published_at <= snapshot)
+                and (not normalized_query or normalized_query in normalized_name)
             ]
-        if normalized_query:
-            entries = [
-                entry
-                for entry in entries
-                if normalized_query in normalize_asset_query(entry.get("name"))
-            ]
-        page = entries[offset : offset + page_limit]
-        next_offset = offset + len(page)
+            total_matched = len(matched_entries)
+            page_entries = matched_entries[offset : offset + page_limit]
+        next_offset = offset + len(page_entries)
         next_cursor = (
             _encode_cursor(
                 {
@@ -445,17 +506,17 @@ class WorkspaceAssetLibrary:
                     "folder_id": selected_folder_id,
                 }
             )
-            if next_offset < len(entries)
+            if next_offset < total_matched
             else ""
         )
         return {
-            "items": [self._public(entry, actor) for entry in page],
+            "items": [self._public(entry, actor) for entry in page_entries],
             "next_cursor": next_cursor,
             "limit": page_limit,
             "capacity": self.capacity,
             "at_capacity": total_entries >= self.capacity,
             "all_count": total_entries,
-            "folders": self._public_folders(folders, all_entries),
+            "folders": [dict(folder) for folder in index["public_folders"]],
         }
 
     def create_folder(

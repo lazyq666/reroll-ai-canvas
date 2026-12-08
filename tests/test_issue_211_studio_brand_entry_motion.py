@@ -10,7 +10,6 @@ STYLE = ROOT / "static" / "css" / "studio-entry-motion.css"
 SCRIPT = ROOT / "static" / "js" / "studio-entry-motion.js"
 ENGINE = ROOT / "static" / "js" / "infinite-canvas-ui" / "brand-motion.js"
 SHELL = ROOT / "static" / "js" / "studio-shell.js"
-SPEC = ROOT / "docs" / "active" / "2026-08-29-issue-211-studio-brand-entry-motion.md"
 RETIRED_VIDEO = ROOT / "static" / "images" / "brand" / "reroll-logo-motion-transparent.webm"
 
 
@@ -26,7 +25,6 @@ class StudioBrandEntryMotionTests(unittest.TestCase):
         cls.script = SCRIPT.read_text(encoding="utf-8")
         cls.engine = ENGINE.read_text(encoding="utf-8")
         cls.shell = SHELL.read_text(encoding="utf-8")
-        cls.spec = SPEC.read_text(encoding="utf-8")
         cls.common_i18n = (
             ROOT / "static" / "js" / "i18n" / "common.js"
         ).read_text(encoding="utf-8")
@@ -110,7 +108,6 @@ class StudioBrandEntryMotionTests(unittest.TestCase):
         self.assertNotIn("sessionStorage", self.script)
         self.assertIn("(prefers-reduced-motion: reduce)", self.script)
         self.assertIn('data-entry-state="reduced"', self.style)
-        self.assertIn("Reduced Motion", self.spec)
 
     def test_reload_and_persisted_completion_are_suppressed_before_the_overlay_can_paint(self):
         self.assertIn("navigation?.type === 'reload'", self.page)

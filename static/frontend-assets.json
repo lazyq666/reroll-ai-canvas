@@ -2,7 +2,7 @@
   "schema_version": 1,
   "assets": {
     "static/account-management.html": {
-      "version": "asset-81dde50092ef",
+      "version": "asset-d42b3b261052",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/account-management.css",
@@ -17,7 +17,7 @@
       ]
     },
     "static/api-settings.html": {
-      "version": "asset-f33a48d3f4c7",
+      "version": "asset-d72365b262c9",
       "dependencies": [
         "static/css/api-settings-t18.css",
         "static/css/api-settings-t19.css",
@@ -41,7 +41,7 @@
       ]
     },
     "static/available-model-management.html": {
-      "version": "asset-6305d490b35b",
+      "version": "asset-dbb6878395ce",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/i18n.js",
@@ -50,7 +50,7 @@
       ]
     },
     "static/canvas-list.html": {
-      "version": "asset-fca38730b1e7",
+      "version": "asset-437e69192073",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-list.css",
@@ -69,7 +69,7 @@
       ]
     },
     "static/canvas.html": {
-      "version": "asset-0ba4bb7cd805",
+      "version": "asset-8eff18e531c4",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/images/brand/favicon.png",
@@ -77,20 +77,6 @@
         "static/js/i18n.js",
         "static/js/infinite-canvas-ui/core.js",
         "static/js/page-zoom-guard.js"
-      ]
-    },
-    "static/comfyui-settings.html": {
-      "version": "asset-19e80bfda7a8",
-      "dependencies": [
-        "static/css/comfyui-settings.css",
-        "static/css/design-tokens.css",
-        "static/css/theme.css",
-        "static/images/brand/favicon.png",
-        "static/js/comfyui-settings.js",
-        "static/js/i18n.js",
-        "static/js/infinite-canvas-ui/core.js",
-        "static/js/page-zoom-guard.js",
-        "static/js/theme.js"
       ]
     },
     "static/css/account-avatar.css": {
@@ -120,15 +106,15 @@
       ]
     },
     "static/css/api-settings-t18.css": {
-      "version": "asset-dab587580207",
+      "version": "asset-1e2d7bf8a5ec",
       "dependencies": []
     },
     "static/css/api-settings-t19.css": {
-      "version": "asset-a4cfd0594ed7",
+      "version": "asset-4daf0e3e13a0",
       "dependencies": []
     },
     "static/css/api-settings.css": {
-      "version": "asset-216ce30de9a7",
+      "version": "asset-be83bab35023",
       "dependencies": []
     },
     "static/css/available-model-management.css": {
@@ -153,10 +139,6 @@
     },
     "static/css/cli-updates.css": {
       "version": "asset-3ba4cc278f6d",
-      "dependencies": []
-    },
-    "static/css/comfyui-settings.css": {
-      "version": "asset-a39dfb659d2b",
       "dependencies": []
     },
     "static/css/design-token-explorer.css": {
@@ -234,7 +216,7 @@
       "dependencies": []
     },
     "static/css/smart-canvas.css": {
-      "version": "asset-ba1849650e8c",
+      "version": "asset-e8f21f3a10f0",
       "dependencies": [
         "static/css/page-loading.css",
         "static/vendor/css/fonts.css"
@@ -251,7 +233,7 @@
       ]
     },
     "static/css/theme.css": {
-      "version": "asset-f59222b3057c",
+      "version": "asset-773d72d0b799",
       "dependencies": []
     },
     "static/css/ui-component-library-preview.css": {
@@ -273,7 +255,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/action-case.html": {
-      "version": "asset-89d3fae61475",
+      "version": "asset-48ba89e2eb70",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -282,7 +264,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/actions-contract.html": {
-      "version": "asset-019ac1b8c678",
+      "version": "asset-8b5dc66400d7",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -298,14 +280,14 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/click-spark-reference.html": {
-      "version": "asset-ffafc8a8bb62",
+      "version": "asset-0cdb18ac2fc8",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/click-spark-reference.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/composer.html": {
-      "version": "asset-32f8326f6621",
+      "version": "asset-71a41a3dc10c",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -316,7 +298,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/containers-data-case.html": {
-      "version": "asset-86013360912b",
+      "version": "asset-1c45283130b2",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/component-name-tag.js",
@@ -324,7 +306,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/containers-data-contract.html": {
-      "version": "asset-52500606f406",
+      "version": "asset-b66d48dc026a",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -338,7 +320,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/design-tokens.html": {
-      "version": "asset-c5dd13f53daa",
+      "version": "asset-565308c11ea7",
       "dependencies": [
         "static/css/design-token-explorer.css",
         "static/css/design-tokens.css",
@@ -347,7 +329,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/dialog-case.html": {
-      "version": "asset-e5f0f3577603",
+      "version": "asset-ae8c90abe52a",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/generation-log-modal.css",
@@ -356,7 +338,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/dialog-contract.html": {
-      "version": "asset-40db4521e193",
+      "version": "asset-758ea84d1a0a",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -372,7 +354,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/empty-states.html": {
-      "version": "asset-96f14418b248",
+      "version": "asset-a28a82a525ce",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -380,7 +362,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/feedback-progress-case.html": {
-      "version": "asset-a554b270946d",
+      "version": "asset-d327c598c488",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/feedback-progress-case.js"
@@ -395,7 +377,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/file-media-input-case.html": {
-      "version": "asset-d3436992a479",
+      "version": "asset-d078b781d7f7",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/component-name-tag.js",
@@ -417,7 +399,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/foundation-case.html": {
-      "version": "asset-8fa509dbcbc7",
+      "version": "asset-eb617e9fd273",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -434,7 +416,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/generation-failure-feedback.html": {
-      "version": "asset-45a1e013e958",
+      "version": "asset-beb4e7407272",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/i18n-core.js",
@@ -443,36 +425,29 @@
         "static/js/smart-canvas/generation-failure-feedback.js"
       ]
     },
-    "static/design-system/infinite-canvas-ui/generation-pending-halftone-prototype.html": {
-      "version": "asset-2ba5b983925e",
-      "dependencies": [
-        "static/css/design-tokens.css",
-        "static/js/infinite-canvas-ui/generation-pending-halftone-prototype.js"
-      ]
-    },
     "static/design-system/infinite-canvas-ui/generation-pending-halftone-reference.html": {
-      "version": "asset-1db1f57bccd7",
+      "version": "asset-1c1e24d59dad",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/generation-pending-halftone-reference.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/generation-pending-motion-reference.html": {
-      "version": "asset-7003c34fdcdb",
+      "version": "asset-064c8c7833fd",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/generation-pending-motion-reference.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/generation-pending-performance-prototype.html": {
-      "version": "asset-890ccd468b28",
+      "version": "asset-7c344745a19f",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/generation-pending-performance-prototype.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/heading-case.html": {
-      "version": "asset-b5a6b97f698c",
+      "version": "asset-69e95e8b7c77",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -489,7 +464,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-actions-v1.json": {
-      "version": "asset-d60e17655283",
+      "version": "asset-008c777487ec",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/actions.js",
@@ -498,21 +473,21 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-containers-data-v1.json": {
-      "version": "asset-42c41a8540a9",
+      "version": "asset-1bc4444838ec",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/containers-data.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-dialog-v1.json": {
-      "version": "asset-4fa93974eacc",
+      "version": "asset-793b52cf34c6",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/dialog.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-feedback-progress-v1.json": {
-      "version": "asset-f1b6c6b7857a",
+      "version": "asset-5050ac2f1779",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/feedback-progress.js",
@@ -532,7 +507,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-menu-popover-v1.json": {
-      "version": "asset-5c57a90c9c92",
+      "version": "asset-712eecbddedb",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/core.js",
@@ -541,7 +516,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-navigation-command-v1.json": {
-      "version": "asset-c27639d48080",
+      "version": "asset-10f6be1d822c",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/navigation-command.js"
@@ -559,21 +534,21 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-selection-adjustment-v1.json": {
-      "version": "asset-0ef98cab1f81",
+      "version": "asset-f2028b6a674a",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/selection-adjustment.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-text-entry-v1.json": {
-      "version": "asset-f88b68c298cb",
+      "version": "asset-0665588659ba",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/text-entry.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/image-edit-controls.html": {
-      "version": "asset-1b3a6e5673db",
+      "version": "asset-df5b9b94a159",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -583,7 +558,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/image-edit-mode-toolbar.html": {
-      "version": "asset-3f539f776cad",
+      "version": "asset-ca198fb20be3",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/component-name-tag.js",
@@ -591,7 +566,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/menu-popover-case.html": {
-      "version": "asset-cc72db7a4300",
+      "version": "asset-54c299fb0bb8",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/i18n-core.js",
@@ -600,7 +575,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/menu-popover-contract.html": {
-      "version": "asset-ff9516de3d0a",
+      "version": "asset-1075a0d0aedb",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -616,7 +591,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/navigation-command-case.html": {
-      "version": "asset-8725c334b7ad",
+      "version": "asset-f806e8b1438a",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/component-name-tag.js",
@@ -624,7 +599,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/navigation-command-contract.html": {
-      "version": "asset-330e8ad759d1",
+      "version": "asset-fbafd367f900",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -638,7 +613,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/prompt-template-library.html": {
-      "version": "asset-9787ddfc5379",
+      "version": "asset-7dbf7f702474",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/core.js"
@@ -649,7 +624,7 @@
       "dependencies": []
     },
     "static/design-system/infinite-canvas-ui/scrollbar.html": {
-      "version": "asset-667121a088d1",
+      "version": "asset-0bb1d6423f60",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-scrollbar-case.css",
@@ -658,7 +633,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/search-navigation-sidebar.html": {
-      "version": "asset-7d5454334810",
+      "version": "asset-8c6f463f6c6c",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/component-name-tag.js",
@@ -666,7 +641,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/selection-adjustment-case.html": {
-      "version": "asset-8dd745e3af3a",
+      "version": "asset-36200da5c16c",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -674,7 +649,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/selection-adjustment-contract.html": {
-      "version": "asset-1ae35002ec0d",
+      "version": "asset-9c084ff468c1",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -690,11 +665,11 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json": {
-      "version": "asset-38a7466db9c5",
+      "version": "asset-34ac7e8b77f8",
       "dependencies": []
     },
     "static/design-system/infinite-canvas-ui/smart-canvas-dock.html": {
-      "version": "asset-d448f086e858",
+      "version": "asset-edbdfb4cb1ca",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/component-name-tag.js",
@@ -702,7 +677,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/smart-minimap.html": {
-      "version": "asset-4e43d215601e",
+      "version": "asset-493d988a106a",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/component-name-tag.js",
@@ -710,7 +685,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/smart-node-context-menu.html": {
-      "version": "asset-a4c4ff6bd9ed",
+      "version": "asset-358a6cfb4d96",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/component-name-tag.js",
@@ -718,7 +693,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/smart-node-toolbar.html": {
-      "version": "asset-1b1df9579181",
+      "version": "asset-efcd9db398cb",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/i18n.js",
@@ -727,7 +702,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/surface-manifest.json": {
-      "version": "asset-3fab6f2b0856",
+      "version": "asset-23cafaa75c4e",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-actions-v1.json",
         "static/design-system/infinite-canvas-ui/ic-containers-data-v1.json",
@@ -745,14 +720,14 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/text-entry-case.html": {
-      "version": "asset-f5cc15c69e63",
+      "version": "asset-659388d07b44",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/infinite-canvas-ui/text-entry-case.js"
       ]
     },
     "static/design-system/infinite-canvas-ui/text-entry-contract.html": {
-      "version": "asset-a4685a9d35e9",
+      "version": "asset-c960181db025",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -768,7 +743,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/tracer-case.html": {
-      "version": "asset-c2c93c8cacca",
+      "version": "asset-a7dc9677739b",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -785,14 +760,14 @@
       ]
     },
     "static/design-system/live-catalog/fixture-registry.json": {
-      "version": "asset-b2333acf4c11",
+      "version": "asset-a7ee3d237a6f",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css"
       ]
     },
     "static/design-system/live-catalog/manifest.json": {
-      "version": "asset-6b48d39e2abf",
+      "version": "asset-92219d40ee86",
       "dependencies": [
         "static/css/account-ui.css",
         "static/css/batch-generation.css",
@@ -803,8 +778,6 @@
         "static/css/smart-canvas.css",
         "static/css/theme.css",
         "static/images/brand/logo.png",
-        "static/images/providers/RunningHub-B.png",
-        "static/images/providers/RunningHub-W.png",
         "static/images/providers/chatgpt.svg",
         "static/images/providers/doubao.svg",
         "static/images/providers/flux.svg",
@@ -812,8 +785,6 @@
         "static/images/providers/grok.svg",
         "static/images/providers/jimeng.svg",
         "static/images/providers/midjourney.svg",
-        "static/images/providers/modelscope-1.gif",
-        "static/images/providers/modelscope.gif",
         "static/images/providers/volcengine-theme-dark.svg",
         "static/images/providers/volcengine-theme-light.svg",
         "static/vendor/css/fonts.css"
@@ -828,7 +799,7 @@
       ]
     },
     "static/design-system/token-adoption-review/index.html": {
-      "version": "asset-f0f383bae6b3",
+      "version": "asset-0fb3ad84a63e",
       "dependencies": []
     },
     "static/images/avatars/alpaca.png": {
@@ -987,14 +958,6 @@
       "version": "asset-be6ada70c4dc",
       "dependencies": []
     },
-    "static/images/providers/RunningHub-B.png": {
-      "version": "asset-7a7a959db978",
-      "dependencies": []
-    },
-    "static/images/providers/RunningHub-W.png": {
-      "version": "asset-72ce8c3c3601",
-      "dependencies": []
-    },
     "static/images/providers/chatgpt.svg": {
       "version": "asset-eafa1089c000",
       "dependencies": []
@@ -1023,14 +986,6 @@
       "version": "asset-79508a652339",
       "dependencies": []
     },
-    "static/images/providers/modelscope-1.gif": {
-      "version": "asset-cee529c910b2",
-      "dependencies": []
-    },
-    "static/images/providers/modelscope.gif": {
-      "version": "asset-38f8e5e8ce17",
-      "dependencies": []
-    },
     "static/images/providers/volcengine-theme-dark.svg": {
       "version": "asset-5c07bfa906f5",
       "dependencies": []
@@ -1044,7 +999,7 @@
       "dependencies": []
     },
     "static/index.html": {
-      "version": "asset-811cd61e5514",
+      "version": "asset-f50eeb6cb919",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/cli-updates.css",
@@ -1125,18 +1080,16 @@
       "dependencies": []
     },
     "static/js/account-setup.js": {
-      "version": "asset-47db3cd1ad42",
+      "version": "asset-e04927cffb3c",
       "dependencies": [
-        "static/images/providers/RunningHub-B.png",
         "static/images/providers/chatgpt.svg",
         "static/images/providers/gemini.svg",
         "static/images/providers/jimeng.svg",
-        "static/images/providers/modelscope.gif",
         "static/images/providers/volcengine-theme-light.svg"
       ]
     },
     "static/js/account-ui.js": {
-      "version": "asset-bcaa888713e9",
+      "version": "asset-b09cd1b2bc3b",
       "dependencies": []
     },
     "static/js/agent-access.js": {
@@ -1152,7 +1105,7 @@
       "dependencies": []
     },
     "static/js/api-settings.js": {
-      "version": "asset-1f8c011679c4",
+      "version": "asset-16e0a763771d",
       "dependencies": [
         "static/images/providers/chatgpt.svg",
         "static/images/providers/doubao.svg",
@@ -1198,24 +1151,16 @@
       "version": "asset-672387e62ee0",
       "dependencies": []
     },
-    "static/js/comfyui-settings.js": {
-      "version": "asset-c57ba6eed630",
-      "dependencies": []
-    },
     "static/js/frontend-update.js": {
       "version": "asset-01a1219e75dd",
       "dependencies": []
     },
-    "static/js/history-bulk-manager.js": {
-      "version": "asset-58863fb52948",
-      "dependencies": []
-    },
     "static/js/i18n-core.js": {
-      "version": "asset-976eaa307e53",
+      "version": "asset-31c5af178698",
       "dependencies": []
     },
     "static/js/i18n.js": {
-      "version": "asset-e66d851902f7",
+      "version": "asset-ab52ff36391e",
       "dependencies": [
         "static/js/cloud-records.js",
         "static/js/i18n-core.js",
@@ -1224,7 +1169,6 @@
         "static/js/i18n/batch-generation.js",
         "static/js/i18n/canvas.js",
         "static/js/i18n/cloud-storage.js",
-        "static/js/i18n/comfyui-settings.js",
         "static/js/i18n/common.js",
         "static/js/i18n/model-management.js",
         "static/js/i18n/music.js",
@@ -1237,7 +1181,7 @@
       ]
     },
     "static/js/i18n/api-settings.js": {
-      "version": "asset-0bbbe1164a01",
+      "version": "asset-07193535dac5",
       "dependencies": []
     },
     "static/js/i18n/auth.js": {
@@ -1249,19 +1193,15 @@
       "dependencies": []
     },
     "static/js/i18n/canvas.js": {
-      "version": "asset-28dcb54266bc",
+      "version": "asset-197b01d4bae0",
       "dependencies": []
     },
     "static/js/i18n/cloud-storage.js": {
       "version": "asset-d576e6096d48",
       "dependencies": []
     },
-    "static/js/i18n/comfyui-settings.js": {
-      "version": "asset-6700cf6d6c3f",
-      "dependencies": []
-    },
     "static/js/i18n/common.js": {
-      "version": "asset-8ec8ff88d043",
+      "version": "asset-a4916691b269",
       "dependencies": []
     },
     "static/js/i18n/model-management.js": {
@@ -1284,12 +1224,8 @@
       "version": "asset-00d851f75d8b",
       "dependencies": []
     },
-    "static/js/i18n/showcase.js": {
-      "version": "asset-c42e4d08fd69",
-      "dependencies": []
-    },
     "static/js/i18n/smart-canvas.js": {
-      "version": "asset-14c5d1b21f5a",
+      "version": "asset-6b90cf605ccc",
       "dependencies": []
     },
     "static/js/i18n/studio.js": {
@@ -1301,7 +1237,7 @@
       "dependencies": []
     },
     "static/js/image-dimensions.js": {
-      "version": "asset-2e74d26402f0",
+      "version": "asset-e99517fcbf8f",
       "dependencies": []
     },
     "static/js/image-preview.js": {
@@ -1309,7 +1245,7 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/action-case.js": {
-      "version": "asset-64592063dc0b",
+      "version": "asset-989a3b1ee6e3",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-actions-v1.json",
         "static/js/infinite-canvas-ui/core.js"
@@ -1320,7 +1256,7 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/actions-contract-review.js": {
-      "version": "asset-c032793579d6",
+      "version": "asset-0e5c624a0359",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-actions-v1.json"
       ]
@@ -1484,23 +1420,23 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/canvas-navigation.js": {
-      "version": "asset-92341c33c4cc",
+      "version": "asset-0f87762dde67",
       "dependencies": [
         "static/js/infinite-canvas-ui/canvas-navigation/index.js"
       ]
     },
     "static/js/infinite-canvas-ui/canvas-navigation/index.js": {
-      "version": "asset-71759c2c797b",
+      "version": "asset-099512bdbdd8",
       "dependencies": [
         "static/js/infinite-canvas-ui/canvas-navigation/smart-minimap.js"
       ]
     },
     "static/js/infinite-canvas-ui/canvas-navigation/smart-minimap.js": {
-      "version": "asset-4faa5073cd0b",
+      "version": "asset-dbf0717d04f1",
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/click-spark-reference.js": {
-      "version": "asset-5de246bf65d6",
+      "version": "asset-58d2a681aacd",
       "dependencies": [
         "static/js/infinite-canvas-ui/core.js"
       ]
@@ -1530,7 +1466,7 @@
       ]
     },
     "static/js/infinite-canvas-ui/containers-data-contract-review.js": {
-      "version": "asset-2005e09a7008",
+      "version": "asset-219689ef9a84",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-containers-data-v1.json"
       ]
@@ -1540,7 +1476,7 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/core.js": {
-      "version": "asset-a554ba70fd5a",
+      "version": "asset-9e2f07683551",
       "dependencies": [
         "static/css/webawesome-engine.css",
         "static/js/infinite-canvas-ui/actions.js",
@@ -1575,7 +1511,7 @@
       ]
     },
     "static/js/infinite-canvas-ui/dialog-case.js": {
-      "version": "asset-85c2ea5b0645",
+      "version": "asset-720ad8d4af6b",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/reverse-prompt-dialog-fixture.svg",
         "static/images/providers/chatgpt.svg",
@@ -1587,7 +1523,7 @@
       ]
     },
     "static/js/infinite-canvas-ui/dialog-contract-review.js": {
-      "version": "asset-89adec6a88ad",
+      "version": "asset-e391a4725796",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-dialog-v1.json"
       ]
@@ -1633,13 +1569,13 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/empty-states.js": {
-      "version": "asset-af50073e9cb0",
+      "version": "asset-ee349bc507be",
       "dependencies": [
         "static/js/infinite-canvas-ui/core.js"
       ]
     },
     "static/js/infinite-canvas-ui/feedback-progress-case.js": {
-      "version": "asset-21ca5113eba6",
+      "version": "asset-4bd270525e40",
       "dependencies": [
         "static/js/infinite-canvas-ui/component-name-tag.js",
         "static/js/infinite-canvas-ui/core.js",
@@ -1718,24 +1654,20 @@
       "version": "asset-f0901e6016db",
       "dependencies": []
     },
-    "static/js/infinite-canvas-ui/generation-pending-halftone-prototype.js": {
-      "version": "asset-3c03e8a0e6c8",
-      "dependencies": []
-    },
     "static/js/infinite-canvas-ui/generation-pending-halftone-reference.js": {
-      "version": "asset-067c8a0fec3f",
+      "version": "asset-27b7904930a9",
       "dependencies": [
         "static/js/infinite-canvas-ui/core.js"
       ]
     },
     "static/js/infinite-canvas-ui/generation-pending-motion-reference.js": {
-      "version": "asset-d66cd7f1f92a",
+      "version": "asset-d2c028728418",
       "dependencies": [
         "static/js/infinite-canvas-ui/core.js"
       ]
     },
     "static/js/infinite-canvas-ui/generation-pending-performance-prototype.js": {
-      "version": "asset-1b0b4633546a",
+      "version": "asset-3df0eddad4d4",
       "dependencies": [
         "static/js/infinite-canvas-ui/core.js"
       ]
@@ -1751,7 +1683,7 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/generation-settings-picker.js": {
-      "version": "asset-8fc1d5b6182e",
+      "version": "asset-58cc0321b305",
       "dependencies": [
         "static/js/image-dimensions.js",
         "static/js/infinite-canvas-ui/generation-option-order.js",
@@ -1764,7 +1696,7 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/heading-case.js": {
-      "version": "asset-bda3d3248291",
+      "version": "asset-49a7a50b87c3",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-heading-v1.json",
         "static/js/infinite-canvas-ui/core.js"
@@ -1794,14 +1726,14 @@
       ]
     },
     "static/js/infinite-canvas-ui/menu-popover-case.js": {
-      "version": "asset-e9e3550eb59f",
+      "version": "asset-2103889a661c",
       "dependencies": [
         "static/js/infinite-canvas-ui/component-name-tag.js",
         "static/js/infinite-canvas-ui/core.js"
       ]
     },
     "static/js/infinite-canvas-ui/menu-popover-contract-review.js": {
-      "version": "asset-5a42bd50d15d",
+      "version": "asset-5ae15afd076d",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-menu-popover-v1.json"
       ]
@@ -1819,7 +1751,7 @@
       ]
     },
     "static/js/infinite-canvas-ui/navigation-command-contract-review.js": {
-      "version": "asset-1f3643bcf2a8",
+      "version": "asset-41c8e6d64d3e",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-navigation-command-v1.json"
       ]
@@ -1957,7 +1889,7 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/scrollbar-case.js": {
-      "version": "asset-5284dad9c6bc",
+      "version": "asset-2cb7c4530960",
       "dependencies": [
         "static/js/infinite-canvas-ui/core.js"
       ]
@@ -1967,7 +1899,7 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/selection-adjustment-case.js": {
-      "version": "asset-d115672636eb",
+      "version": "asset-3ef7587c853a",
       "dependencies": [
         "static/images/providers/chatgpt.svg",
         "static/images/providers/doubao.svg",
@@ -1978,7 +1910,7 @@
       ]
     },
     "static/js/infinite-canvas-ui/selection-adjustment-contract-review.js": {
-      "version": "asset-13f69c1d5f24",
+      "version": "asset-0d6e82965fcc",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-selection-adjustment-v1.json"
       ]
@@ -2064,14 +1996,14 @@
       ]
     },
     "static/js/infinite-canvas-ui/text-entry-case.js": {
-      "version": "asset-8d755d374276",
+      "version": "asset-75f6340a7393",
       "dependencies": [
         "static/js/infinite-canvas-ui/component-name-tag.js",
         "static/js/infinite-canvas-ui/core.js"
       ]
     },
     "static/js/infinite-canvas-ui/text-entry-contract-review.js": {
-      "version": "asset-a02be5ea2502",
+      "version": "asset-a37b0e16ce76",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-text-entry-v1.json"
       ]
@@ -2131,10 +2063,6 @@
       "version": "asset-edc45d5648b1",
       "dependencies": []
     },
-    "static/js/ltx-director-timeline.js": {
-      "version": "asset-9ed65766811d",
-      "dependencies": []
-    },
     "static/js/model-capability-workbench.js": {
       "version": "asset-f2881350ccdf",
       "dependencies": [
@@ -2142,9 +2070,8 @@
       ]
     },
     "static/js/model-vendor-icons.js": {
-      "version": "asset-7200f8114f54",
+      "version": "asset-1a6965d50112",
       "dependencies": [
-        "static/images/providers/RunningHub-B.png",
         "static/images/providers/chatgpt.svg",
         "static/images/providers/doubao.svg",
         "static/images/providers/flux.svg",
@@ -2152,7 +2079,6 @@
         "static/images/providers/grok.svg",
         "static/images/providers/jimeng.svg",
         "static/images/providers/midjourney.svg",
-        "static/images/providers/modelscope.gif",
         "static/images/providers/volcengine-theme-light.svg"
       ]
     },
@@ -2186,7 +2112,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas.js": {
-      "version": "asset-96a2273167f2",
+      "version": "asset-de4803bf1ae5",
       "dependencies": [
         "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js",
         "static/js/smart-canvas/grid-gif.js",
@@ -2223,11 +2149,11 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-persistence.js": {
-      "version": "asset-fb619b04e562",
+      "version": "asset-941ba2049040",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-virtualization.js": {
-      "version": "asset-6da6d836a672",
+      "version": "asset-4df36416031b",
       "dependencies": []
     },
     "static/js/smart-canvas/click-spark-feedback.js": {
@@ -2239,7 +2165,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/connection-layer.js": {
-      "version": "asset-dd104f696fc9",
+      "version": "asset-7fa83ed23f8a",
       "dependencies": []
     },
     "static/js/smart-canvas/frame-image-export-host.js": {
@@ -2251,11 +2177,11 @@
       "dependencies": []
     },
     "static/js/smart-canvas/generation-cascade.js": {
-      "version": "asset-ea5e76989d97",
+      "version": "asset-75b1090cc736",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-failure-feedback.js": {
-      "version": "asset-f72ac4078f73",
+      "version": "asset-8226f395cbe3",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-log-modal.js": {
@@ -2271,19 +2197,19 @@
       "dependencies": []
     },
     "static/js/smart-canvas/generation-provider.js": {
-      "version": "asset-c452fcfe653f",
+      "version": "asset-0407279b1fc3",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-recovery.js": {
-      "version": "asset-d62bf4561182",
+      "version": "asset-89f3f7313adf",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-run.js": {
-      "version": "asset-58a0fe11e6c1",
+      "version": "asset-615346041e25",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-settings.js": {
-      "version": "asset-311b85bc03ab",
+      "version": "asset-4b00db60ce29",
       "dependencies": []
     },
     "static/js/smart-canvas/grid-gif-worker.js": {
@@ -2299,7 +2225,7 @@
       ]
     },
     "static/js/smart-canvas/image-capabilities.js": {
-      "version": "asset-9c99a25d7ef1",
+      "version": "asset-54b6ca085a5b",
       "dependencies": []
     },
     "static/js/smart-canvas/image-edit-controls.js": {
@@ -2317,7 +2243,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/image-repair-geometry.js": {
-      "version": "asset-c54593c5724b",
+      "version": "asset-35a0780a846a",
       "dependencies": []
     },
     "static/js/smart-canvas/image-repair-presets.js": {
@@ -2333,7 +2259,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/image-studio.js": {
-      "version": "asset-23665700c3b4",
+      "version": "asset-8fc4a3269eca",
       "dependencies": []
     },
     "static/js/smart-canvas/layer-decomposition-draft.js": {
@@ -2363,11 +2289,11 @@
       ]
     },
     "static/js/smart-canvas/local-generation-submissions.js": {
-      "version": "asset-d38a67f47829",
+      "version": "asset-956efdbe8e98",
       "dependencies": []
     },
     "static/js/smart-canvas/media-naming.js": {
-      "version": "asset-cda8bca65681",
+      "version": "asset-5da8b2be3d81",
       "dependencies": []
     },
     "static/js/smart-canvas/model-capabilities.js": {
@@ -2383,7 +2309,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/node-geometry.js": {
-      "version": "asset-9951fd2f4c38",
+      "version": "asset-7c716331025a",
       "dependencies": []
     },
     "static/js/smart-canvas/node-kinds.js": {
@@ -2395,7 +2321,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/node-reference.js": {
-      "version": "asset-b4cc991eba3a",
+      "version": "asset-a3c4158d0630",
       "dependencies": []
     },
     "static/js/smart-canvas/node-review-fixture.js": {
@@ -2406,7 +2332,7 @@
       ]
     },
     "static/js/smart-canvas/prompt-authoring.js": {
-      "version": "asset-081e358dc1a0",
+      "version": "asset-79e315620dcc",
       "dependencies": []
     },
     "static/js/smart-canvas/prompt-generation-composer.js": {
@@ -2430,7 +2356,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/smart-container.js": {
-      "version": "asset-96a4fd4f079d",
+      "version": "asset-5877cb2e6d5f",
       "dependencies": []
     },
     "static/js/smart-canvas/smart-depth-map.js": {
@@ -2474,7 +2400,7 @@
       ]
     },
     "static/js/smart-canvas/viewport-selection.js": {
-      "version": "asset-00d6ac084a64",
+      "version": "asset-16a586eb16f8",
       "dependencies": []
     },
     "static/js/smart-image-resolution.js": {
@@ -2488,7 +2414,7 @@
       ]
     },
     "static/js/studio-shell.js": {
-      "version": "asset-c178ad7e0677",
+      "version": "asset-da80123cb377",
       "dependencies": []
     },
     "static/js/theme.js": {
@@ -2500,7 +2426,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/catalog-app.js": {
-      "version": "asset-d09649231048",
+      "version": "asset-475fbacd3d61",
       "dependencies": [
         "static/design-system/live-catalog/manifest.json"
       ]
@@ -2532,7 +2458,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/surface-app.js": {
-      "version": "asset-48f60d9ff90f",
+      "version": "asset-b72f26741321",
       "dependencies": [
         "static/css/ui-component-library-preview.css",
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
@@ -2553,7 +2479,7 @@
       "dependencies": []
     },
     "static/lab.html": {
-      "version": "asset-d41ca92c5b35",
+      "version": "asset-59b87ee5fc7d",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/music-lab.css",
@@ -2567,7 +2493,7 @@
       ]
     },
     "static/login.html": {
-      "version": "asset-24c9ae4e1b75",
+      "version": "asset-35cdf4893176",
       "dependencies": [
         "static/css/account-login.css",
         "static/css/design-tokens.css",
@@ -2583,7 +2509,7 @@
       ]
     },
     "static/music-create-prototype.html": {
-      "version": "asset-896b416819bf",
+      "version": "asset-ed32ee76ca64",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/music-create-prototype.css",
@@ -2596,7 +2522,7 @@
       ]
     },
     "static/online.html": {
-      "version": "asset-2cc37b1a602e",
+      "version": "asset-f30882a029b4",
       "dependencies": [
         "static/css/batch-generation.css",
         "static/css/design-tokens.css",
@@ -2614,7 +2540,7 @@
       ]
     },
     "static/prompt-optimization-settings.html": {
-      "version": "asset-0926d1b217a9",
+      "version": "asset-ac3e8b49ca2d",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/prompt-optimization-settings.css",
@@ -2629,33 +2555,8 @@
         "static/js/theme.js"
       ]
     },
-    "static/runninghub/api_providers.json": {
-      "version": "asset-92a17305f575",
-      "dependencies": [
-        "static/runninghub/thumbnails/workflow-2058541134623891458.jpg",
-        "static/runninghub/thumbnails/workflow-2058554058318897153.jpg",
-        "static/runninghub/thumbnails/workflow-2058818588181622785.jpg",
-        "static/runninghub/thumbnails/workflow-2058824859437850625.jpg"
-      ]
-    },
-    "static/runninghub/thumbnails/workflow-2058541134623891458.jpg": {
-      "version": "asset-a89e8f53952d",
-      "dependencies": []
-    },
-    "static/runninghub/thumbnails/workflow-2058554058318897153.jpg": {
-      "version": "asset-742c7876590b",
-      "dependencies": []
-    },
-    "static/runninghub/thumbnails/workflow-2058818588181622785.jpg": {
-      "version": "asset-2616b3d2b09b",
-      "dependencies": []
-    },
-    "static/runninghub/thumbnails/workflow-2058824859437850625.jpg": {
-      "version": "asset-a6cf42c11d16",
-      "dependencies": []
-    },
     "static/setup.html": {
-      "version": "asset-ddcca224ff8a",
+      "version": "asset-2f2c1aaaa35f",
       "dependencies": [
         "static/css/account-login.css",
         "static/css/account-setup.css",
@@ -2670,7 +2571,7 @@
       ]
     },
     "static/share.html": {
-      "version": "asset-2306b39e39ca",
+      "version": "asset-d25b8d4a1364",
       "dependencies": [
         "static/css/canvas-share.css",
         "static/css/design-tokens.css",
@@ -2690,7 +2591,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-6b5a7d94d8a9",
+      "version": "asset-f96c24f991f1",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",
@@ -2772,7 +2673,7 @@
       ]
     },
     "static/ui-component-library.html": {
-      "version": "asset-bffa9568a802",
+      "version": "asset-d02f65341c08",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/ui-component-library.css",
@@ -2789,7 +2690,7 @@
       ]
     },
     "static/update-notes.json": {
-      "version": "asset-26e1bb270df6",
+      "version": "asset-1fb04ef3bb6c",
       "dependencies": []
     },
     "static/vendor/css/fonts.css": {
@@ -2848,7 +2749,7 @@
       "dependencies": []
     },
     "static/workspace-handoff.html": {
-      "version": "asset-75dbf031592d",
+      "version": "asset-f015b9e43033",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/runtime-recovery.css",

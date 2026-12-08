@@ -12,7 +12,7 @@ const genericFilled = icons.markup('unknown-model', '', '', 'filled');
 const openAiAuto = icons.markup('gpt-image-2');
 const openAiFilled = icons.markup('gpt-image-2', '', '', 'filled');
 const openAiOutline = icons.markup('gpt-image-2', '', '', 'outline');
-const runningHubOutline = icons.markup('', 'runninghub', 'RunningHub', 'outline');
+const brandMarkOutline = icons.markup('', 'volcengine', '火山引擎', 'outline');
 
 assert.match(genericAuto, /data-icon-style="outline"/);
 assert.match(genericAuto, /fill="none"/);
@@ -25,4 +25,4 @@ assert.match(openAiFilled, /<img src="\/static\/images\/providers\/chatgpt\.svg\
 assert.match(openAiOutline, /data-icon-style="outline"/);
 assert.match(openAiOutline, /<feMorphology/);
 assert.match(openAiOutline, /<image href="\/static\/images\/providers\/chatgpt\.svg\?v=asset-[0-9a-f]{12}"/);
-assert.match(runningHubOutline, /preserveAspectRatio="xMinYMid slice"/);
+assert.match(brandMarkOutline, /preserveAspectRatio="xMinYMid slice"/);

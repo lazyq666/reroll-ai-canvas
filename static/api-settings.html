@@ -20,12 +20,12 @@
     </script>
     <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
     <script src="/static/js/theme.js?v=asset-1ddf24aab306"></script>
-    <script src="/static/js/i18n.js?v=asset-e66d851902f7"></script>
-    <script src="/static/js/model-vendor-icons.js?v=asset-7200f8114f54"></script>
-    <link rel="stylesheet" href="/static/css/theme.css?v=asset-f59222b3057c">
-    <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-216ce30de9a7">
-    <link rel="stylesheet" href="/static/css/api-settings-t18.css?v=asset-dab587580207">
-    <link rel="stylesheet" href="/static/css/api-settings-t19.css?v=asset-a4cfd0594ed7">
+    <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
+    <script src="/static/js/model-vendor-icons.js?v=asset-1a6965d50112"></script>
+    <link rel="stylesheet" href="/static/css/theme.css?v=asset-773d72d0b799">
+    <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-be83bab35023">
+    <link rel="stylesheet" href="/static/css/api-settings-t18.css?v=asset-1e2d7bf8a5ec">
+    <link rel="stylesheet" href="/static/css/api-settings-t19.css?v=asset-4daf0e3e13a0">
     <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-3ba4cc278f6d">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-105bebbed5a6">
     <link rel="stylesheet" href="/static/css/available-model-management.css?v=asset-1608f5a4cf38">
@@ -90,46 +90,6 @@
                                     </ic-form-field>
                                 </div>
                                 <p id="providerKeyHelp" class="provider-key-help"><span data-i18n="providers.keyHelp">在供应商网站创建 API 密钥，然后粘贴到这里。</span> <a id="providerKeyLink" target="_blank" rel="noopener noreferrer" data-i18n="providers.getKey" hidden>获取密钥 ↗</a></p>
-                                <div class="rh-key-stack">
-                                    <ic-card class="provider-key-card" size="small" tone="subtle" label="RH币 API Key · 必填" data-i18n-label="api.rhCoinApiKeyRequired">
-                                        <div class="provider-key-head">
-                                            <div>
-                                                <div class="provider-key-title" data-i18n="api.rhCoinApiKeyRequired">RH币 API Key · 必填</div>
-                                                <div class="provider-key-description" data-i18n="api.rhCoinKeyDesc">使用 RH币 接口时填写</div>
-                                            </div>
-                                            <ic-button-group class="provider-key-links" label="获取 Key" data-i18n-label="api.get">
-                                                <ic-button size="small" hierarchy="secondary" href="https://www.runninghub.cn/enterprise-api/consumerApi?inviteCode=rh-v1331" target="_blank"><ic-icon slot="start" name="link"></ic-icon><span data-i18n="api.cnKey">国内 Key</span></ic-button>
-                                                <ic-button size="small" hierarchy="secondary" href="https://www.runninghub.ai/enterprise-api/consumerApi?inviteCode=rh-v1331" target="_blank"><ic-icon slot="start" name="link"></ic-icon><span data-i18n="api.globalKey">国外 Key</span></ic-button>
-                                            </ic-button-group>
-                                        </div>
-                                        <div class="key-input-line">
-                                            <ic-input id="rhFreeKeyInput" name="runninghub_coin_key" type="password" label="RH币 API Key · 必填" data-i18n-label="api.rhCoinApiKeyRequired" data-auto-save="connection"></ic-input>
-                                            <div class="key-actions">
-                                                <ic-icon-button size="medium" type="button" hierarchy="quiet" tone="danger" icon="delete" label="清除 RH币 Key" data-i18n-label="api.clearRhCoinKeyTitle" onclick="clearRhKeyOnly('free')"></ic-icon-button>
-                                            </div>
-                                        </div>
-                                        <span id="rhFreeKeyHint" class="hint"></span>
-                                    </ic-card>
-                                    <ic-card class="provider-key-card" size="small" tone="subtle" label="账户余额 API Key · 可选" data-i18n-label="api.rhWalletApiKeyOptional">
-                                        <div class="provider-key-head">
-                                            <div>
-                                                <div class="provider-key-title" data-i18n="api.rhWalletApiKeyOptional">账户余额 API Key · 可选</div>
-                                                <div class="provider-key-description" data-i18n="api.rhWalletKeyDesc">使用账户余额接口时填写</div>
-                                            </div>
-                                            <ic-button-group class="provider-key-links" label="获取 Key" data-i18n-label="api.get">
-                                                <ic-button size="small" hierarchy="secondary" href="https://www.runninghub.cn/enterprise-api/sharedApi?inviteCode=rh-v1331" target="_blank"><ic-icon slot="start" name="link"></ic-icon><span data-i18n="api.cnKey">国内 Key</span></ic-button>
-                                                <ic-button size="small" hierarchy="secondary" href="https://www.runninghub.ai/enterprise-api/sharedApi?inviteCode=rh-v1331" target="_blank"><ic-icon slot="start" name="link"></ic-icon><span data-i18n="api.globalKey">国外 Key</span></ic-button>
-                                            </ic-button-group>
-                                        </div>
-                                        <div class="key-input-line">
-                                            <ic-input id="rhWalletKeyInput" name="runninghub_wallet_key" type="password" label="账户余额 API Key · 可选" data-i18n-label="api.rhWalletApiKeyOptional" data-auto-save="connection"></ic-input>
-                                            <div class="key-actions">
-                                                <ic-icon-button size="medium" type="button" hierarchy="quiet" tone="danger" icon="delete" label="清除账户余额 Key" data-i18n-label="api.clearRhWalletKeyTitle" onclick="clearRhKeyOnly('wallet')"></ic-icon-button>
-                                            </div>
-                                        </div>
-                                        <span id="rhWalletKeyHint" class="hint"></span>
-                                    </ic-card>
-                                </div>
                                 <div class="volcengine-key-stack" hidden>
                                     <ic-card class="provider-key-card" size="small" tone="subtle" label="方舟 API Key · 生成视频" data-i18n-label="api.volcengineArkKey">
                                         <div class="provider-key-head">
@@ -175,10 +135,6 @@
                                             </div>
                                         </div>
                                     </ic-card>
-                                </div>
-                                <div class="ms-hint form-supporting-text api-key-reference-hint">
-                                    <span class="ms-line"><span data-i18n="api.msTokenCn">获取 Token · 国内：</span><a href="https://www.modelscope.cn/my/access/token" target="_blank">https://www.modelscope.cn/my/access/token</a></span>
-                                    <span class="ms-line"><span data-i18n="api.msTokenGlobal">获取 Token · 国外：</span><a href="https://www.modelscope.ai/my/access/token" target="_blank">https://www.modelscope.ai/my/access/token</a></span>
                                 </div>
                             </div>
                             <ic-card id="jimengCliPanel" class="jimeng-cli-panel jimeng-cli-card" tone="plain" label="即梦 CLI 账户" data-i18n-label="api.jimengAccount" hidden>
@@ -235,7 +191,6 @@
                                     <option value="apimart">APIMart</option>
                                     <option value="gemini">Gemini</option>
                                     <option value="volcengine">Volcengine</option>
-                                    <option value="runninghub">RunningHub</option>
                                     <option value="jimeng">Jimeng</option>
                                     <option value="codex">Codex</option>
                                     <option value="gemini-cli">Antigravity</option>
@@ -250,30 +205,6 @@
                         </div>
                     </ic-card>
                     </details>
-
-                    <ic-card id="runninghubConfigBlock" class="runninghub-workspace-card" tone="plain" label="应用与工作流" data-i18n-label="api.appsAndWorkflows" hidden>
-                        <ic-heading slot="header" class="card-heading" level="3" subtitle="粘贴运行路径后，点击右侧创建卡片。" data-i18n="api.appsAndWorkflows" data-i18n-subtitle="api.appsAndWorkflowsDesc" data-legal-combination="h3-with-subtitle">应用与工作流</ic-heading>
-                        <ic-form-field class="rh-run-path-field" label="运行路径" data-i18n-label="api.runPath" hint="支持 AI 应用或工作流运行路径" data-i18n-hint="api.runPathHint">
-                            <ic-input id="rhPasteInput" slot="control" name="runninghub_run_path" type="text" placeholder="/run/ai-app/... 或 /run/workflow/..." data-i18n-placeholder="api.runPathPlaceholder" end-action>
-                                <ic-button slot="end" size="medium" hierarchy="quiet" type="button" onclick="createRhEntryFromPaste()"><ic-icon slot="start" name="add"></ic-icon><span data-i18n="api.create">创建</span></ic-button>
-                            </ic-input></ic-form-field>
-                        <div class="rh-entry-columns">
-                            <ic-card class="rh-entry-collection" size="small" tone="plain" label="AI 应用" data-i18n-label="api.aiApps">
-                                <div class="rh-entry-group-head">
-                                    <ic-heading class="rh-entry-group-title" level="3" data-i18n="api.aiApps" data-legal-combination="h3-title">AI 应用</ic-heading>
-                                    <ic-badge id="rhAppsCount" kind="count" tone="neutral">0</ic-badge>
-                                </div>
-                                <div id="rhAppsList" class="rh-entry-list"></div>
-                            </ic-card>
-                            <ic-card class="rh-entry-collection" size="small" tone="plain" label="工作流" data-i18n-label="api.workflows">
-                                <div class="rh-entry-group-head">
-                                    <ic-heading class="rh-entry-group-title" level="3" data-i18n="api.workflows" data-legal-combination="h3-title">工作流</ic-heading>
-                                    <ic-badge id="rhWorkflowsCount" kind="count" tone="neutral">0</ic-badge>
-                                </div>
-                                <div id="rhWorkflowsList" class="rh-entry-list"></div>
-                            </ic-card>
-                        </div>
-                    </ic-card>
 
                     <ic-card id="modelsCard" class="models-card" tone="plain" label="模型列表" data-i18n-label="api.modelsTitle">
                         <div slot="header" class="models-card-header">
@@ -344,23 +275,6 @@
                         <details id="modelRouting"><summary data-i18n="providers.modelProtocols">模型协议</summary><div id="modelProtocolList"></div></details>
                         </div>
                     </ic-card>
-
-                    <div class="model-grid" data-ui-density="small" id="modelExtensions" hidden>
-                        <ic-card id="msLoraBlock" class="model-section-card ms-lora-block" tone="plain" label="LoRA 管理" data-i18n-label="api.loraManager">
-                            <div slot="header" class="block-head">
-                                <div>
-                                    <ic-heading class="card-heading" level="3" subtitle="为 ModelScope 生图模型绑定可用 LoRA。Reroll 画布 MS 节点会按当前模型自动筛选。" data-i18n="api.loraManager" data-i18n-subtitle="api.loraManagerDesc" data-legal-combination="h3-with-subtitle">LoRA 管理</ic-heading>
-                                    <div class="ms-hint">
-                                        <span class="ms-line"><span data-i18n="api.msCnModels">中文模型库：</span><a href="https://www.modelscope.cn/aigc/models" target="_blank">https://www.modelscope.cn/aigc/models</a></span>
-                                        <span class="ms-line"><span data-i18n="api.msEnModels">英文模型库：</span><a href="https://www.modelscope.ai/civision/models" target="_blank">https://www.modelscope.ai/civision/models</a></span>
-                                    </div>
-                                </div>
-                                <ic-button hierarchy="secondary" type="button" onclick="addMsLora()"><ic-icon slot="start" name="add"></ic-icon><span>LoRA</span></ic-button>
-                            </div>
-                            <ic-divider slot="header" class="model-section-divider"></ic-divider>
-                            <div id="msLoraList" class="lora-list"></div>
-                        </ic-card>
-                </div>
                 </section>
         </div>
     </section>
@@ -430,35 +344,6 @@
             <ic-button slot="footer" type="button" hierarchy="secondary" onclick="closeGeminiCliHelp()" data-i18n="common.close">关闭</ic-button>
     </ic-dialog>
 
-    <ic-dialog id="rhWorkflowEditorOverlay" class="rh-workflow-editor-dialog" label="RunningHub 工作流" data-i18n-label="api.runningHubWorkflow" size="x-large" dismiss-policy="explicit">
-        <div class="rh-workflow-editor-shell">
-            <span id="rhWorkflowEditorSub" class="rh-workflow-editor-sub" data-i18n="api.runPath">运行路径</span>
-            <div class="rh-workflow-editor-body">
-                <section class="rh-workflow-editor-side" aria-label="工作流信息与预览" data-i18n-aria-label="api.workflowInfoPreview">
-                    <ic-form-field class="rh-editor-field" label="名称" data-i18n-label="api.name"><ic-input id="rhWorkflowEditName" slot="control" name="runninghub_workflow_name" oninput="updateRhWorkflowEditorMeta('title', this.value)"></ic-input></ic-form-field>
-                    <ic-form-field class="rh-editor-field" label="备注" data-i18n-label="api.note"><ic-textarea id="rhWorkflowEditNote" slot="control" name="runninghub_workflow_note" oninput="updateRhWorkflowEditorMeta('description', this.value)"></ic-textarea></ic-form-field>
-                    <div id="rhWorkflowEditorSummary" class="rh-editor-summary"></div>
-                    <div id="rhWorkflowEditorNodeList" class="rh-editor-node-list"></div>
-                </section>
-                <section class="rh-workflow-editor-canvas" aria-label="参数编辑画布" data-i18n-aria-label="api.parameterCanvas">
-                    <div id="rhWorkflowEditorGraphWrap" class="rh-editor-graph-wrap">
-                        <svg id="rhWorkflowEditorGraphSvg" class="rh-editor-graph-svg"></svg>
-                        <ic-toolbar class="rh-editor-graph-controls" appearance="plain" label="工作流画布缩放" data-i18n-label="api.workflowCanvasZoom">
-                            <ic-icon-button type="button" hierarchy="secondary" icon="zoom-out" label="缩小" onclick="rhEditorGraphZoom(-1)" data-i18n-label="canvas.decrease"></ic-icon-button>
-                            <ic-badge id="rhWorkflowEditorZoom" kind="label" tone="neutral">100%</ic-badge>
-                            <ic-icon-button type="button" hierarchy="secondary" icon="zoom-in" label="放大" onclick="rhEditorGraphZoom(1)" data-i18n-label="canvas.increase"></ic-icon-button>
-                            <ic-icon-button type="button" hierarchy="secondary" icon="fit" label="适应窗口" onclick="rhEditorGraphFit()" data-i18n-label="canvas.fit"></ic-icon-button>
-                        </ic-toolbar>
-                    </div>
-                </section>
-            </div>
-        </div>
-        <ic-file-input id="rhAssetFileInput" name="runninghub_asset" label="上传 RunningHub 素材" data-i18n-label="api.runningHubAsset" accept="image/*" hidden></ic-file-input>
-        <ic-button slot="footer" size="medium" type="button" hierarchy="secondary" onclick="closeRhWorkflowEditor()"><span data-i18n="common.close">关闭</span></ic-button>
-        <ic-button slot="footer" size="medium" type="button" hierarchy="secondary" onclick="fetchRhWorkflowEditor(true)"><span data-i18n="api.refetch">重新获取</span></ic-button>
-        <ic-button id="rhWorkflowSaveBtn" slot="footer" size="medium" type="button" hierarchy="primary" onclick="saveRhWorkflowEditor()"><span data-i18n="common.save">保存</span></ic-button>
-    </ic-dialog>
-
     <ic-confirmation-dialog id="apiActionConfirmation" label="确认操作" data-i18n-label="api.confirmActionTitle" description="确认执行此操作。" data-i18n-description="api.confirmActionDescription" cancel-label="取消" data-i18n-cancel-label="common.cancel" confirm-label="确定" data-i18n-confirm-label="common.confirm" consequence="destructive"><p data-confirmation-copy data-i18n="api.confirmActionDescription">确认执行此操作。</p></ic-confirmation-dialog>
 
     <ic-dialog id="capability-editor-dialog" class="capability-editor-dialog" label="模型详情" data-i18n-label="models.modelDetails" size="large" dismiss-policy="explicit">
@@ -491,9 +376,9 @@
         <ic-button slot="footer" hierarchy="primary" id="api-transfer-submit" data-i18n="api.continue">继续</ic-button>
     </ic-dialog>
     <ic-confirmation-dialog id="apiImportConfirmation" label="确认导入备份" data-i18n-label="api.confirmImportTitle" description="按平台 ID 更新或新增配置。" data-i18n-description="api.confirmPackageImport" cancel-label="取消" data-i18n-cancel-label="common.cancel" confirm-label="确认导入" data-i18n-confirm-label="api.confirmImportAction" consequence="neutral"><p data-confirmation-copy data-i18n="api.confirmPackageImport">按平台 ID 更新或新增配置。</p></ic-confirmation-dialog>
-    <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-a554ba70fd5a"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551"></script>
     <script src="/static/js/available-model-management.js?v=asset-01996ccd5100" defer></script>
     <script type="module" src="/static/js/model-capability-workbench.js?v=asset-f2881350ccdf"></script>
-    <script src="/static/js/api-settings.js?v=asset-1f8c011679c4" defer></script>
+    <script src="/static/js/api-settings.js?v=asset-16e0a763771d" defer></script>
 </body>
 </html>

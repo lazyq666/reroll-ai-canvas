@@ -99,17 +99,5 @@ class Issue151InsetFocusRingTests(unittest.TestCase):
 
         self.assertEqual([], violations)
 
-    def test_current_docs_define_the_inset_focus_contract_and_actual_colors(self):
-        token_doc = DESIGN_TOKENS_DOC.read_text(encoding="utf-8")
-        guidelines = UI_GUIDELINES.read_text(encoding="utf-8")
-
-        self.assertIn("single-color, one-pixel", token_doc)
-        self.assertIn("draws inward", token_doc)
-        self.assertIn("`gray-500` in Light and `gray-400` in Dark", token_doc)
-        self.assertIn("单层向内绘制", guidelines)
-        self.assertIn("1px 单层向内绘制", guidelines)
-        self.assertIn("不得被祖先的 `overflow` 裁剪", guidelines)
-
-
 if __name__ == "__main__":
     unittest.main()

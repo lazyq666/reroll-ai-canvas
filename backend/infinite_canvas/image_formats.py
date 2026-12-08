@@ -47,26 +47,29 @@ def validate_image_format(capability, parameters, image_count=0):
     if output_format == "svg":
         if image_count:
             reject("image")
-        if parameters.get("count", 1) != 1:
+        count = parameters.get("count", 1)
+        if isinstance(count, bool) or not isinstance(count, int) or count != 1:
             reject("count")
         if not str(parameters.get("svg_model") or "").strip():
             reject("svg_model", "svg_model_required")
     if output_format == "gif":
         if image_count > 16:
             reject("image")
-        if parameters.get("count", 1) not in (1, 2, 3, 4):
+        count = parameters.get("count", 1)
+        if isinstance(count, bool) or not isinstance(count, int) or count not in (1, 2, 3, 4):
             reject("count")
         for field in ("aspect_ratio", "resolution_tier", "custom_size"):
             if field in parameters:
                 reject(field)
         frames = parameters.get("frame_count", 9)
         duration = parameters.get("frame_duration_ms", 200)
-        if isinstance(duration, int) and duration % 10:
+        min_duration = capability.get("parameters", {}).get("frame_duration_ms", {}).get("minimum", 20)
+        if isinstance(duration, bool) or not isinstance(duration, int) or duration < min_duration or duration % 10:
             reject("frame_duration_ms")
         size = parameters.get("frame_size", "512x512")
-        match = re.fullmatch(r"([0-9]{1,5})x([0-9]{1,5})", str(size))
+        match = re.fullmatch(r"([0-9]{1,5})x([0-9]{1,5})", size) if isinstance(size, str) else None
         valid_size = False
-        if match and isinstance(frames, int) and 2 <= frames <= 16:
+        if match and not isinstance(frames, bool) and isinstance(frames, int) and 2 <= frames <= 16:
             width, height = map(int, match.groups())
             columns, rows = (4, 2) if frames <= 8 else (3, 3) if frames == 9 else (4, 3) if frames <= 12 else (4, 4)
             if width > 0 and height > 0 and width % 16 == height % 16 == 0:

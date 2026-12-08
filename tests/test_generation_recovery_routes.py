@@ -58,8 +58,7 @@ class RecoveryAdapter:
         if (
             isinstance(request, WorkflowRun)
             and request.operation in {
-                "runninghub-query",
-                "modelscope-angle-recovery",
+                "suno-query",
             }
         ):
             return Completed(
@@ -79,8 +78,6 @@ class RecoveryAdapter:
             provider_id = request.provider_id
         remote_ref = {
             "fake": "image-task-1",
-            "runninghub": "runninghub-task-1",
-            "modelscope": "angle-task-1",
             "jimeng": "jimeng-task-1",
         }[provider_id]
         return Pending(remote_ref, status="running")
@@ -88,21 +85,7 @@ class RecoveryAdapter:
 
 class GenerationRecoveryRouteTests(unittest.IsolatedAsyncioTestCase):
     generation_routes = {
-        "runninghub_submit": ("/api/runninghub/submit", "POST"),
-        "runninghub_workflow_submit": (
-            "/api/runninghub/workflow-submit",
-            "POST",
-        ),
-        "runninghub_query": ("/api/runninghub/query", "GET"),
-        "runninghub_upload_asset": (
-            "/api/runninghub/upload-asset",
-            "POST",
-        ),
         "jimeng_query_media": ("/api/jimeng/query-media", "POST"),
-        "generate_angle_cloud": ("/api/angle/generate", "POST"),
-        "generate_cloud": ("/generate", "POST"),
-        "ms_generate": ("/api/ms/generate", "POST"),
-        "run_workflow": ("/api/workflows/{name:path}/run", "POST"),
     }
 
     def setUp(self):
@@ -327,117 +310,6 @@ class GenerationRecoveryRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(0, main._GENERATION_RUNS.active_count())
         self.assertEqual(1, len(self.effects.publications))
 
-    async def test_runninghub_query_finishes_original_submission(self):
-        actor = {"id": "designer-1", "role": "designer"}
-        with (
-            mock.patch.object(main, "current_user", return_value=actor),
-            mock.patch(
-                "infinite_canvas.providers.runninghub_impl.runninghub_submit",
-                side_effect=AssertionError("legacy provider route called"),
-            ),
-            mock.patch(
-                "infinite_canvas.providers.runninghub_impl.runninghub_query",
-                side_effect=AssertionError("legacy provider route called"),
-            ),
-        ):
-            await main.runninghub_submit(
-                main.RunningHubSubmitRequest(useWallet=True)
-            )
-            first = await main.runninghub_query(
-                taskId="runninghub-task-1",
-                useWallet=True,
-            )
-            main._GENERATION_RUNS = self.runs()
-            repeated = await main.runninghub_query(
-                taskId="runninghub-task-1",
-                useWallet=True,
-            )
-
-        self.assertEqual(first, repeated)
-        self.assertEqual(2, len(self.adapter.calls))
-        self.assertEqual(0, main._GENERATION_RUNS.active_count())
-        recovery = self.adapter.calls[-1]
-        self.assertEqual("runninghub-query", recovery.operation)
-        self.assertEqual(True, recovery.payload["useWallet"])
-
-    async def test_runninghub_fresh_query_transient_never_returns_stale_none(self):
-        class TransientQueryAdapter:
-            def __init__(self):
-                self.calls = []
-
-            async def execute(self, request, checkpoint=None):
-                del checkpoint
-                self.calls.append(request)
-                if len(self.calls) == 1:
-                    raise HTTPException(
-                        status_code=503,
-                        detail="provider temporarily unavailable",
-                    )
-                return Completed(
-                    ProviderOutput(
-                        media=("done.png",),
-                        legacy={
-                            "status": "SUCCESS",
-                            "taskId": "fresh-runninghub-task",
-                            "urls": ["done.png"],
-                        },
-                    )
-                )
-
-        adapter = TransientQueryAdapter()
-        effects = Effects()
-        main._GENERATION_RUNS = GenerationRuns(
-            executor=adapter,
-            effects=effects,
-            store_path=lambda: self.store,
-        )
-        actor = {"id": "designer-1", "role": "designer"}
-        with mock.patch.object(
-            main, "current_user", return_value=actor
-        ):
-            with self.assertRaises(HTTPException) as raised:
-                await main.runninghub_query(
-                    taskId="fresh-runninghub-task",
-                    useWallet=True,
-                )
-            linked = main._GENERATION_RUNS.find_by_remote_ref(
-                "fresh-runninghub-task",
-                provider_id="runninghub",
-                owner="designer-1",
-            )
-            result = await main.runninghub_query(
-                taskId="fresh-runninghub-task",
-                useWallet=True,
-            )
-
-        self.assertEqual(503, raised.exception.status_code)
-        self.assertIsNotNone(linked)
-        self.assertIn(linked.status, {"running", "pending"})
-        self.assertTrue(linked.recoverable)
-        self.assertEqual(
-            {
-                "status": "SUCCESS",
-                "taskId": "fresh-runninghub-task",
-                "urls": ["done.png"],
-            },
-            result,
-        )
-        self.assertEqual(2, len(adapter.calls))
-        self.assertTrue(
-            all(
-                isinstance(call, WorkflowRun)
-                and call.operation == "runninghub-query"
-                for call in adapter.calls
-            )
-        )
-        terminal = main._GENERATION_RUNS.find_by_remote_ref(
-            "fresh-runninghub-task",
-            provider_id="runninghub",
-            owner="designer-1",
-        )
-        self.assertEqual(linked.id, terminal.id)
-        self.assertEqual("succeeded", terminal.status)
-
     async def test_repeated_fresh_404_queries_keep_stored_http_failure(self):
         class MissingQueryAdapter:
             def __init__(self):
@@ -473,14 +345,6 @@ class GenerationRecoveryRouteTests(unittest.IsolatedAsyncioTestCase):
             for query in (
                 lambda: main.query_image_task(image_payload),
                 lambda: main.query_image_task(image_payload),
-                lambda: main.runninghub_query(
-                    taskId="missing-runninghub-task",
-                    useWallet=True,
-                ),
-                lambda: main.runninghub_query(
-                    taskId="missing-runninghub-task",
-                    useWallet=True,
-                ),
             ):
                 with self.assertRaises(HTTPException) as raised:
                     await query()
@@ -490,21 +354,14 @@ class GenerationRecoveryRouteTests(unittest.IsolatedAsyncioTestCase):
                     raised.exception.detail,
                 )
 
-        self.assertEqual(2, len(adapter.calls))
+        self.assertEqual(1, len(adapter.calls))
         image_run = main._GENERATION_RUNS.find_by_remote_ref(
             "missing-image-task",
             provider_id="fake",
             owner="designer-1",
         )
-        runninghub_run = main._GENERATION_RUNS.find_by_remote_ref(
-            "missing-runninghub-task",
-            provider_id="runninghub",
-            owner="designer-1",
-        )
         self.assertEqual("failed", image_run.status)
-        self.assertEqual("failed", runninghub_run.status)
         self.assertIsNone(image_run.result)
-        self.assertIsNone(runninghub_run.result)
 
 
 

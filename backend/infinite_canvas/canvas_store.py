@@ -15,16 +15,20 @@ import hashlib
 import json
 import logging
 import math
+import os
+import pickle
 import re
 import sqlite3
+import threading
 import time
 import urllib.parse
 import uuid
+from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, Iterator, Mapping, Protocol
+from typing import Any, Dict, Iterable, Iterator, Mapping, Optional, Protocol
 
 from .canvas_permissions import (
     can_access_canvas,
@@ -50,6 +54,16 @@ SECRET_KEY_RE = re.compile(
     re.IGNORECASE,
 )
 LOGGER = logging.getLogger(__name__)
+_CANVAS_CACHE_TTL_SECONDS = 5.0
+_CANVAS_SNAPSHOT_CACHE_MAX_ENTRIES = 16
+
+
+def _path_stat_token(path: Path) -> Optional[tuple[int, int, int, int]]:
+    try:
+        st = os.stat(path)
+        return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
 MUTATION_CHANGE_ACTIONS = (
     "node_creates",
     "node_updates",
@@ -767,27 +781,110 @@ class SqliteCanvasStore:
         now_ms: Any = None,
     ) -> None:
         self.database_path = Path(database_path)
+        self._wal_path = Path(f"{self.database_path}-wal")
         self.workspace_id = str(workspace_id or "").strip()
         if not self.workspace_id:
             raise ValueError("workspace_id must not be empty")
         self._now_ms = now_ms or (lambda: int(time.time() * 1000))
+        self._cache_lock = threading.RLock()
+        self._write_epoch = 0
+        self._cache_signature: Optional[tuple[Any, ...]] = None
+        self._cache_loaded_at = 0.0
+        self._list_cache: Optional[tuple[tuple[Dict[str, Any], Dict[str, Any]], ...]] = None
+        self._snapshot_cache: OrderedDict[
+            str,
+            tuple[Dict[str, Any], bytes],
+        ] = OrderedDict()
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize()
+        self._invalidate_local_caches()
+
+    def _local_cache_enabled(self) -> bool:
+        return self.database_path is not None and hasattr(self, "_cache_lock")
+
+    def _clear_local_caches_locked(self) -> None:
+        self._list_cache = None
+        self._snapshot_cache.clear()
+        self._cache_signature = None
+        self._cache_loaded_at = 0.0
+
+    def _invalidate_local_caches(self) -> None:
+        if not self._local_cache_enabled():
+            return
+        with self._cache_lock:
+            self._write_epoch += 1
+            self._clear_local_caches_locked()
+
+    def _current_cache_signature(self) -> tuple[Any, ...]:
+        return (
+            self._write_epoch,
+            _path_stat_token(self.database_path),
+            _path_stat_token(self._wal_path),
+        )
+
+    def _ensure_local_cache_fresh_locked(self) -> tuple[Any, ...]:
+        signature = self._current_cache_signature()
+        now_mono = time.monotonic()
+        if (
+            self._cache_signature != signature
+            or (now_mono - self._cache_loaded_at) >= _CANVAS_CACHE_TTL_SECONDS
+        ):
+            self._clear_local_caches_locked()
+            self._cache_signature = signature
+            self._cache_loaded_at = now_mono
+        return signature
+
+    @staticmethod
+    def _access_fields(row: Mapping[str, Any] | sqlite3.Row) -> Dict[str, Any]:
+        return {
+            "canvas_id": str(row["canvas_id"]),
+            "kind": str(row["kind"]),
+            "owner_id": row["owner_id"],
+            "owner_username": row["owner_username"],
+            "visibility": row["visibility"],
+            "project_id": row["project_id"],
+            "deleted_at": int(row["deleted_at"] or 0),
+        }
+
+    @staticmethod
+    def _assemble_snapshot(
+        row_canvas: Mapping[str, Any],
+        payloads_json: str,
+        nodes_json: str,
+        connections_json: str,
+    ) -> Dict[str, Any]:
+        canvas = dict(row_canvas)
+        if payloads_json:
+            canvas.update(json.loads(payloads_json))
+        canvas["nodes"] = json.loads(nodes_json) if nodes_json else []
+        canvas["connections"] = json.loads(connections_json) if connections_json else []
+        return canvas
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(
-            str(self.database_path),
-            timeout=5,
-        )
+        try:
+            connection = sqlite3.connect(
+                str(self.database_path),
+                timeout=5,
+            )
+        except sqlite3.OperationalError:
+            self.database_path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(
+                str(self.database_path),
+                timeout=5,
+            )
         connection.row_factory = sqlite3.Row
+        before_changes = connection.total_changes
         try:
             connection.execute("PRAGMA busy_timeout = 5000")
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA synchronous = FULL")
             yield connection
         finally:
+            changed = connection.total_changes != before_changes
             connection.close()
+            if changed:
+                self._invalidate_local_caches()
 
     def _initialize(self) -> None:
         with self._connect() as connection:
@@ -1248,7 +1345,10 @@ class SqliteCanvasStore:
                         {
                             "cover_url": url,
                             "cover_custom": False,
-                            "cover_node_id": str(node.get("id") or f"node_{node_index}"),
+                            "cover_node_id": str(
+                                node.get("id")
+                                or f"node_{node.get('position', node_index)}"
+                            ),
                             "cover_image_index": image_index,
                         }
                     )
@@ -1283,6 +1383,55 @@ class SqliteCanvasStore:
     ) -> Dict[str, Any]:
         canvas_id = str(row["canvas_id"])
         canvas = self._row_canvas(row)
+        if self._local_cache_enabled():
+            payload_rows = connection.execute(
+                """
+                SELECT payload_key, payload_json
+                FROM canvas_top_level_payloads
+                WHERE canvas_id = ?
+                """,
+                (canvas_id,),
+            ).fetchall()
+            node_rows = connection.execute(
+                """
+                SELECT payload_json FROM canvas_nodes
+                WHERE canvas_id = ? ORDER BY position
+                """,
+                (canvas_id,),
+            ).fetchall()
+            connection_rows = connection.execute(
+                """
+                SELECT payload_json FROM canvas_connections
+                WHERE canvas_id = ? ORDER BY position
+                """,
+                (canvas_id,),
+            ).fetchall()
+            payloads_json = (
+                "{"
+                + ",".join(
+                    f"{json.dumps(str(item[0]))}:{item[1]}"
+                    for item in payload_rows
+                )
+                + "}"
+                if payload_rows
+                else "{}"
+            )
+            nodes_json = (
+                "[" + ",".join(item[0] for item in node_rows) + "]"
+                if node_rows
+                else "[]"
+            )
+            connections_json = (
+                "[" + ",".join(item[0] for item in connection_rows) + "]"
+                if connection_rows
+                else "[]"
+            )
+            return self._assemble_snapshot(
+                canvas,
+                payloads_json,
+                nodes_json,
+                connections_json,
+            )
         # One round trip for the document sections, even when the connection
         # is remote. Do not serialize generation logs into an opening snapshot.
         document = connection.execute(
@@ -3567,8 +3716,26 @@ class SqliteCanvasStore:
         self,
         actor: Mapping[str, Any] | None,
     ) -> tuple[Dict[str, Any], ...]:
+        local_cache = self._local_cache_enabled()
+        cache_signature: Optional[tuple[Any, ...]] = None
+        if local_cache:
+            with self._cache_lock:
+                cache_signature = self._ensure_local_cache_fresh_locked()
+                cached_entries = self._list_cache
+            if cached_entries is not None:
+                items: list[Dict[str, Any]] = []
+                for access_row, item in cached_entries:
+                    try:
+                        self._require_actor(access_row, actor, include_deleted=True)
+                    except CanvasStoreError as exc:
+                        if exc.code == "not_found":
+                            continue
+                        raise
+                    items.append(dict(item))
+                return tuple(items)
         with self._connect() as connection:
-            items: list[Dict[str, Any]] = []
+            all_entries: list[tuple[Dict[str, Any], Dict[str, Any]]] = []
+            items = []
             # Project only cover candidates, never full node bodies. Correlated
             # subqueries execute at the database, not as one HTTP call per card.
             for row in connection.execute(
@@ -3584,21 +3751,95 @@ class SqliteCanvasStore:
                         AS list_payloads,
                     (SELECT json_group_array(json_object(
                         'id', json_extract(payload_json, '$.id'),
+                        'position', position,
                         'images', json_extract(payload_json, '$.images')))
-                     FROM (SELECT payload_json FROM canvas_nodes
-                           WHERE canvas_id = canvases.canvas_id ORDER BY position))
+                     FROM (SELECT position, payload_json FROM canvas_nodes
+                           WHERE canvas_id = canvases.canvas_id
+                             AND instr(payload_json, '"images"') > 0
+                             AND json_array_length(payload_json, '$.images') > 0
+                           ORDER BY position))
                         AS list_nodes
                 FROM canvases
                 ORDER BY canvas_id
                 """
             ):
+                if local_cache:
+                    access_row = self._access_fields(row)
+                    projected_item = self._list_item(connection, row)
+                    all_entries.append((access_row, projected_item))
+                    try:
+                        self._require_actor(access_row, actor, include_deleted=True)
+                    except CanvasStoreError as exc:
+                        if exc.code == "not_found":
+                            continue
+                        raise
+                    items.append(dict(projected_item))
+                else:
+                    try:
+                        self._require_actor(row, actor, include_deleted=True)
+                    except CanvasStoreError as exc:
+                        if exc.code == "not_found":
+                            continue
+                        raise
+                    items.append(self._list_item(connection, row))
+        if local_cache and cache_signature is not None:
+            with self._cache_lock:
+                if self._current_cache_signature() == cache_signature:
+                    self._cache_signature = cache_signature
+                    self._cache_loaded_at = time.monotonic()
+                    self._list_cache = tuple(all_entries)
+        return tuple(items)
+
+    def list_authorized_smart_ids(
+        self,
+        actor: Mapping[str, Any] | None,
+        canvas_ids: Iterable[str],
+    ) -> tuple[str, ...]:
+        normalized = [str(cid or "").strip() for cid in canvas_ids if str(cid or "").strip()]
+        if not normalized:
+            return ()
+        requested = set(normalized)
+        if self._local_cache_enabled():
+            with self._cache_lock:
+                self._ensure_local_cache_fresh_locked()
+                cached_entries = self._list_cache
+            if cached_entries is not None:
+                visible: list[str] = []
+                for access_row, _item in cached_entries:
+                    cid = access_row["canvas_id"]
+                    if cid not in requested or access_row["kind"] != "smart":
+                        continue
+                    try:
+                        self._require_actor(access_row, actor, include_deleted=False)
+                    except CanvasStoreError as exc:
+                        if exc.code == "not_found":
+                            continue
+                        raise
+                    visible.append(cid)
+                return tuple(visible)
+        placeholders = ",".join("?" for _ in requested)
+        ordered_ids = sorted(requested)
+        with self._connect() as connection:
+            visible = []
+            for row in connection.execute(
+                f"""
+                SELECT canvas_id, kind, owner_id, owner_username,
+                       visibility, project_id, deleted_at
+                FROM canvases
+                WHERE kind = 'smart' AND deleted_at = 0
+                  AND canvas_id IN ({placeholders})
+                ORDER BY canvas_id
+                """,
+                tuple(ordered_ids),
+            ):
                 try:
-                    self._require_actor(row, actor, include_deleted=True)
+                    self._require_actor(row, actor, include_deleted=False)
                 except CanvasStoreError as exc:
                     if exc.code == "not_found":
                         continue
                     raise
-                items.append(self._list_item(connection, row))
+                visible.append(str(row["canvas_id"]))
+            return tuple(visible)
             return tuple(items)
 
     def read_shared(self, grant: CanvasShareGrant) -> CanvasRead:
@@ -3620,6 +3861,30 @@ class SqliteCanvasStore:
         actor: Mapping[str, Any] | None,
         projection: CanvasProjection,
     ) -> CanvasRead:
+        snapshot_cache_signature: Optional[tuple[Any, ...]] = None
+        cacheable_snapshot = self._local_cache_enabled() and projection.kind in {
+            CanvasProjectionKind.PUBLIC_SNAPSHOT,
+            CanvasProjectionKind.MIGRATION_VERIFICATION,
+        }
+        target_id = str(canvas_id or "")
+        if cacheable_snapshot:
+            with self._cache_lock:
+                snapshot_cache_signature = self._ensure_local_cache_fresh_locked()
+                cached_snapshot = self._snapshot_cache.get(target_id)
+                if cached_snapshot is not None:
+                    self._snapshot_cache.move_to_end(target_id)
+            if cached_snapshot is not None:
+                access_row, snapshot_blob = cached_snapshot
+                self._require_actor(
+                    access_row,
+                    actor,
+                    include_deleted=(
+                        projection.kind
+                        == CanvasProjectionKind.MIGRATION_VERIFICATION
+                    ),
+                )
+                return CanvasRead(canvas=pickle.loads(snapshot_blob))
+        snapshot_to_cache: Optional[tuple[Dict[str, Any], Dict[str, Any]]] = None
         with self._connect() as connection:
             if projection.kind == CanvasProjectionKind.GENERATION_TARGET:
                 row = connection.execute(
@@ -3656,7 +3921,11 @@ class SqliteCanvasStore:
                 CanvasProjectionKind.PUBLIC_SNAPSHOT,
                 CanvasProjectionKind.MIGRATION_VERIFICATION,
             }:
-                return CanvasRead(canvas=self._full_canvas(connection, row))
+                canvas_doc = self._full_canvas(connection, row)
+                if cacheable_snapshot and snapshot_cache_signature is not None:
+                    snapshot_to_cache = (self._access_fields(row), canvas_doc)
+                else:
+                    return CanvasRead(canvas=canvas_doc)
             if projection.kind == CanvasProjectionKind.LOG_DETAIL:
                 log_row = connection.execute(
                     """
@@ -3726,6 +3995,21 @@ class SqliteCanvasStore:
                     )
                 ]
                 return CanvasRead(canvas=canvas)
+        if snapshot_to_cache is not None and snapshot_cache_signature is not None:
+            access_row, canvas_doc = snapshot_to_cache
+            snapshot_blob = pickle.dumps(
+                canvas_doc,
+                protocol=pickle.HIGHEST_PROTOCOL,
+            )
+            with self._cache_lock:
+                if self._current_cache_signature() == snapshot_cache_signature:
+                    self._cache_signature = snapshot_cache_signature
+                    self._cache_loaded_at = time.monotonic()
+                    self._snapshot_cache[target_id] = (access_row, snapshot_blob)
+                    self._snapshot_cache.move_to_end(target_id)
+                    while len(self._snapshot_cache) > _CANVAS_SNAPSHOT_CACHE_MAX_ENTRIES:
+                        self._snapshot_cache.popitem(last=False)
+            return CanvasRead(canvas=canvas_doc)
         raise CanvasStoreError("unsupported_projection", "不支持的 Canvas projection")
 
     def integrity(self) -> Dict[str, Any]:

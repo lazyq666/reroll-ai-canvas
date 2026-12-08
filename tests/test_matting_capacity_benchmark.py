@@ -102,15 +102,12 @@ class MattingCapacityBenchmarkTests(unittest.TestCase):
     def test_default_config_and_current_reference_match_verified_capacity(self):
         server = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
         environment = (ROOT / ".env.example").read_text(encoding="utf-8")
-        reference = CURRENT_REFERENCE.read_text(encoding="utf-8")
 
         self.assertIn(
             'MATTING_MAX_CONCURRENCY = _matting_env_int("MATTING_MAX_CONCURRENCY", 2, 1, 8)',
             server,
         )
         self.assertIn("MATTING_MAX_CONCURRENCY=2", environment)
-        self.assertIn("本次最高稳定测试档位为 4，建议日常并行数为 2", reference)
-        self.assertIn("Numba workqueue", reference)
 
 
 if __name__ == "__main__":

@@ -71,28 +71,6 @@ class RuntimeDataLocationTests(unittest.TestCase):
                 cache.canvas_list_index("workspace-b"),
             )
 
-    def test_workspace_resources_and_user_workflows_are_separate(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            workspace = root / "workspace"
-            (workspace / "data").mkdir(parents=True)
-            (workspace / "assets").mkdir()
-            storage = WorkspaceStorage(
-                ROOT,
-                state_dir=root / "state",
-            )
-            storage.save_parent(workspace)
-            workflows = WorkspaceContent(
-                WorkspaceService(storage).current()
-            ).user_workflows
-            workspace = workspace.resolve()
-
-            self.assertTrue(workflows.is_relative_to(workspace))
-            self.assertNotEqual(
-                (ROOT / "resources" / "workflows").resolve(),
-                workflows,
-            )
-
 
 if __name__ == "__main__":
     unittest.main()

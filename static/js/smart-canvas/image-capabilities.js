@@ -137,7 +137,10 @@ function smartImageCapabilityPreferredResolution(capability={}){
         || declaredDefault;
 }
 function smartImageCustomActive(settings={}){
-    return String(settings.pixelWidth ?? '') !== '' || String(settings.pixelHeight ?? '') !== '';
+    if(globalThis.RerollImageDimensions?.active){
+        return globalThis.RerollImageDimensions.active(settings.pixelWidth, settings.pixelHeight);
+    }
+    return String(settings.pixelWidth ?? '').trim() !== '' || String(settings.pixelHeight ?? '').trim() !== '';
 }
 function smartImageCustomValidate(settings={}, capability={}){
     const reason = !capability.supports_custom_resolution ? 'unsupported'

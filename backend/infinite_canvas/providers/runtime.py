@@ -86,11 +86,9 @@ class ImageExecutors:
     """Concrete image behaviours required by the production registry."""
 
     http: ImageExecutor
-    modelscope: ImageExecutor
     codex: ImageExecutor
     gemini_cli: ImageExecutor
     jimeng: ImageExecutor
-    runninghub: ImageExecutor
     gemini_native: ImageExecutor
     volcengine: ImageExecutor
 
@@ -99,7 +97,6 @@ class ImageExecutors:
 class VideoExecutors:
     http: ImageExecutor
     jimeng: ImageExecutor
-    runninghub: ImageExecutor
 
 
 @dataclass(frozen=True)
@@ -169,25 +166,7 @@ class TextExecutors:
 @dataclass(frozen=True)
 class RecoveryExecutors:
     http: ImageExecutor
-    runninghub: ImageExecutor
     jimeng: ImageExecutor | None = None
-    modelscope: ImageExecutor | None = None
-
-
-@dataclass(frozen=True)
-class WorkflowExecutors:
-    comfyui: ImageExecutor
-    modelscope: ImageExecutor
-    modelscope_cloud: ImageExecutor
-    modelscope_angle: ImageExecutor
-    modelscope_angle_recovery: ImageExecutor
-    runninghub_submit: ImageExecutor
-    runninghub_query: ImageExecutor
-    runninghub_app_submit: ImageExecutor
-    runninghub_upload_asset: ImageExecutor
-    comfyui_saved: ImageExecutor | None = None
-    comfyui_recovery: ImageExecutor | None = None
-    modelscope_recovery: ImageExecutor | None = None
 
 
 def _protocol(provider: dict[str, Any]) -> str:
@@ -203,10 +182,8 @@ def _model_protocol(
 ) -> str:
     protocol = _protocol(provider)
     if _provider_id(provider) in {
-        "modelscope",
         "volcengine",
         "jimeng",
-        "runninghub",
     }:
         return protocol
     model = str(request.get("model") or "").strip()
@@ -482,21 +459,6 @@ def build_image_registry(executors: ImageExecutors) -> ProviderRegistry:
     registry.extend(
         [
             ProviderAdapter(
-                "modelscope",
-                lambda provider, _request: _provider_id(provider) == "modelscope",
-                {
-                    Capability.IMAGE: _image_call(
-                        executors.modelscope,
-                        require_checkpoint=True,
-                    )
-                },
-                priority=900,
-                metadata={
-                    "image_engine": "modelscope",
-                    "chat_image_enabled": False,
-                },
-            ),
-            ProviderAdapter(
                 "codex-cli",
                 lambda provider, _request: _protocol(provider) == "codex",
                 {Capability.IMAGE: _image_call(executors.codex)},
@@ -517,19 +479,6 @@ def build_image_registry(executors: ImageExecutors) -> ProviderRegistry:
                 {Capability.IMAGE: _jimeng_image_call(executors.jimeng)},
                 priority=830,
                 metadata={"image_engine": "api"},
-            ),
-            ProviderAdapter(
-                "runninghub",
-                lambda provider, _request: _protocol(provider) == "runninghub"
-                or _provider_id(provider) == "runninghub",
-                {
-                    Capability.IMAGE: _image_call(
-                        executors.runninghub,
-                        require_checkpoint=True,
-                    )
-                },
-                priority=820,
-                metadata={"image_engine": "runninghub"},
             ),
             ProviderAdapter(
                 "gemini-native",
@@ -598,41 +547,6 @@ def build_video_registry(executors: VideoExecutors) -> ProviderRegistry:
             output, normalized, status, nested
         ) or Completed(normalized)
 
-    async def runninghub_call(
-        *, provider, payload, checkpoint=None
-    ):
-        try:
-            return await video_call(
-                executors.runninghub,
-                provider=provider,
-                payload=payload,
-                checkpoint=checkpoint,
-            )
-        except HTTPException:
-            raise
-        except Exception as exc:
-            # Preserve the legacy HTTP error mapping without leaking it into
-            # route orchestration.
-            try:
-                import httpx
-
-                if isinstance(exc, httpx.HTTPStatusError):
-                    raise HTTPException(
-                        status_code=exc.response.status_code,
-                        detail=(
-                            "RunningHub 视频接口错误："
-                            f"{exc.response.text}"
-                        ),
-                    ) from exc
-                if isinstance(exc, httpx.HTTPError):
-                    raise HTTPException(
-                        status_code=502,
-                        detail=f"请求 RunningHub 视频接口失败：{exc}",
-                    ) from exc
-            except ImportError:
-                pass
-            raise
-
     async def jimeng_call(*, provider, payload, checkpoint=None):
         try:
             return await video_call(
@@ -664,13 +578,6 @@ def build_video_registry(executors: VideoExecutors) -> ProviderRegistry:
                     Capability.VIDEO: jimeng_call
                 },
                 priority=900,
-            ),
-            ProviderAdapter(
-                "runninghub-video",
-                lambda provider, _request: _protocol(provider) == "runninghub"
-                or _provider_id(provider) == "runninghub",
-                {Capability.VIDEO: runninghub_call},
-                priority=850,
             ),
             ProviderAdapter(
                 "http-video",
@@ -833,12 +740,10 @@ def build_recovery_registry(
                 "codex",
                 "gemini-cli",
                 "jimeng",
-                "modelscope",
-                "comfyui",
                 "local",
             }
             and _provider_id(provider)
-            not in {"jimeng", "modelscope", "comfyui"}
+            not in {"jimeng"}
         )
 
     async def recover(
@@ -890,24 +795,6 @@ def build_recovery_registry(
     registry.extend(
         [
             ProviderAdapter(
-                "modelscope-image-recovery",
-                lambda provider, _request: (
-                    executors.modelscope is not None
-                    and (
-                        _protocol(provider) == "modelscope"
-                        or _provider_id(provider) == "modelscope"
-                    )
-                ),
-                {
-                    Capability.IMAGE_RECOVERY: lambda **request: recover(
-                        executors.modelscope,
-                        provider=request["provider"],
-                        task_id=request["task_id"],
-                    )
-                },
-                priority=975,
-            ),
-            ProviderAdapter(
                 "jimeng-recovery",
                 lambda provider, _request: (
                     executors.jimeng is not None
@@ -928,215 +815,11 @@ def build_recovery_registry(
                 priority=950,
             ),
             ProviderAdapter(
-                "runninghub-recovery",
-                lambda provider, _request: _protocol(provider) == "runninghub"
-                or _provider_id(provider) == "runninghub",
-                {
-                    Capability.IMAGE_RECOVERY: lambda **request: recover(
-                        executors.runninghub,
-                        **request,
-                        include_kind=True,
-                    )
-                },
-                priority=900,
-            ),
-            ProviderAdapter(
                 "http-image-recovery",
                 supports_http_recovery,
                 {
                     Capability.IMAGE_RECOVERY: lambda **request: recover(
                         executors.http, **request, include_kind=True
-                    )
-                },
-            ),
-        ]
-    )
-    return registry
-
-
-def build_workflow_registry(
-    executors: WorkflowExecutors,
-) -> ProviderRegistry:
-    def operation(name: str):
-        return lambda _provider, request: request.get("operation") == name
-
-    async def workflow(
-        executor: ImageExecutor,
-        *,
-        provider,
-        payload,
-        operation,
-        checkpoint=None,
-        progress=None,
-    ):
-        options = {}
-        if progress is not None and operation in {
-            "comfyui", "comfyui-saved", "comfyui-recovery"
-        }:
-            try:
-                inspect.signature(executor).bind_partial(on_progress=progress)
-            except TypeError:
-                pass
-            else:
-                options["on_progress"] = _workflow_callback(progress)
-        output = await _call_with_remote_checkpoint(
-            executor,
-            payload,
-            checkpoint=_workflow_callback(checkpoint, wait=True),
-            **options,
-        )
-        normalized = _structured_output(output)
-        status = (
-            str(output.get("status") or "").strip().lower()
-            if isinstance(output, dict)
-            else ""
-        )
-        nested_status = (
-            str((output.get("data") or {}).get("status") or "").lower()
-            if isinstance(output, dict)
-            and isinstance(output.get("data"), dict)
-            else ""
-        )
-        failed = _failure_result(output, normalized, status, nested_status)
-        if failed is not None:
-            return failed
-        if operation in {
-            "runninghub-submit",
-            "runninghub-app-submit",
-        } and normalized.remote_refs:
-            return Queued(
-                normalized.remote_refs[0], raw=normalized
-            )
-        if status == "queued" or nested_status == "queued":
-            remote_ref = (
-                normalized.remote_refs[0]
-                if normalized.remote_refs
-                else nested_status or status
-            )
-            return Queued(remote_ref, raw=normalized)
-        if status in {"pending", "running", "timeout"} or nested_status in {
-            "pending",
-            "running",
-        }:
-            remote_ref = (
-                normalized.remote_refs[0] if normalized.remote_refs else status
-            )
-            pending_status = nested_status or status
-            if pending_status == "timeout":
-                pending_status = "pending"
-            return Pending(
-                remote_ref, raw=normalized, status=pending_status
-            )
-        return Completed(normalized)
-
-    registry = ProviderRegistry()
-    registry.extend(
-        [
-            ProviderAdapter(
-                "comfyui-workflow",
-                operation("comfyui"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.comfyui, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "comfyui-saved-workflow",
-                operation("comfyui-saved"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.comfyui_saved, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "comfyui-workflow-recovery",
-                operation("comfyui-recovery"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.comfyui_recovery, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "modelscope-workflow",
-                operation("modelscope"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.modelscope, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "modelscope-workflow-recovery",
-                operation("modelscope-recovery"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.modelscope_recovery, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "modelscope-cloud-workflow",
-                operation("modelscope-cloud"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.modelscope_cloud, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "modelscope-angle-workflow",
-                operation("modelscope-angle"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.modelscope_angle, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "modelscope-angle-recovery",
-                operation("modelscope-angle-recovery"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.modelscope_angle_recovery, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "runninghub-workflow-submit",
-                operation("runninghub-submit"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.runninghub_submit, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "runninghub-workflow-query",
-                operation("runninghub-query"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.runninghub_query, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "runninghub-ai-app-submit",
-                operation("runninghub-app-submit"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.runninghub_app_submit, **request
-                    )
-                },
-            ),
-            ProviderAdapter(
-                "runninghub-upload-asset",
-                operation("runninghub-upload-asset"),
-                {
-                    Capability.WORKFLOW: lambda **request: workflow(
-                        executors.runninghub_upload_asset, **request
                     )
                 },
             ),
@@ -1370,8 +1053,6 @@ class ProviderRuntime:
         provider = (
             self.provider_lookup(provider_id)
             if provider_id
-            and operation
-            not in {"comfyui", "comfyui-saved", "comfyui-recovery"}
             else {"id": operation, "protocol": "local"}
         )
         return await self.workflow_registry.execute(

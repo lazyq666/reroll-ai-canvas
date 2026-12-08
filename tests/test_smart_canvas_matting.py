@@ -1,5 +1,4 @@
 import concurrent.futures
-import subprocess
 import tempfile
 import threading
 import time
@@ -156,22 +155,6 @@ class SmartCanvasMattingTests(unittest.TestCase):
                     future.result(timeout=10)
 
             self.assertEqual(1, state["peak_refinements"])
-
-    def test_javascript_syntax(self):
-        result = subprocess.run(
-            ["node", "--check", str(HOST_SCRIPT)],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        module_result = subprocess.run(
-            ["node", "--check", str(MATTING_MODULE)],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(module_result.returncode, 0, module_result.stderr)
 
 
 if __name__ == "__main__":

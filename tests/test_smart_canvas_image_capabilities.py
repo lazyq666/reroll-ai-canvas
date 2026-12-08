@@ -45,6 +45,7 @@ class SmartCanvasImageCapabilityTests(unittest.TestCase):
                 unsupported:api.reconcile(settings,{...capability,supports_custom_resolution:false}),
                 partial:api.validateCustom({...settings,pixelHeight:''},capability),
                 invalid:api.validateCustom({...settings,pixelWidth:'abc'},capability),
+                zero:api.validateCustom({...settings,pixelWidth:'0'},capability),
             };
         })()""")
         self.assertEqual('1920x1088', value['submitted']['custom_size'])
@@ -55,7 +56,8 @@ class SmartCanvasImageCapabilityTests(unittest.TestCase):
         self.assertEqual('', value['unsupported']['settings']['pixelWidth'])
         self.assertEqual(['custom_size'], value['unsupported']['invalidated'])
         self.assertEqual('custom_size_incomplete', value['partial']['reason'])
-        self.assertEqual('custom_size_positive', value['invalid']['reason'])
+        self.assertEqual('custom_size_integer', value['invalid']['reason'])
+        self.assertEqual('custom_size_positive', value['zero']['reason'])
 
     def test_automatic_requires_exactly_one_supported_reference(self):
         value = self.run_module("({one:api.automatic([{url:'x',natural_w:1919,natural_h:1080}],api.fallback()),many:api.automatic([{url:'a',width:100,height:100},{url:'b',width:100,height:100}],api.fallback())})")

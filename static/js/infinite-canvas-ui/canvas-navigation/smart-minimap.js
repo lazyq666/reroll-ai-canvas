@@ -57,8 +57,14 @@ export function projectSmartMinimapScene({
   const safeHeight = Math.max(1, finite(height, 108));
   const safePadding = Math.max(0, finite(padding, 200));
   const rects = [...normalizedItems, normalizedViewport];
-  const minX = Math.min(...rects.map(rect => rect.x), -safePadding);
-  const minY = Math.min(...rects.map(rect => rect.y), -safePadding);
+  const minX = Math.min(
+    ...rects.map(rect => rect.x),
+    normalizedViewport.x - safePadding,
+  );
+  const minY = Math.min(
+    ...rects.map(rect => rect.y),
+    normalizedViewport.y - safePadding,
+  );
   const maxX = Math.max(
     ...rects.map(rect => rect.x + rect.width),
     normalizedViewport.x + normalizedViewport.width + safePadding,

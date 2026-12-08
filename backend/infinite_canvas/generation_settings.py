@@ -25,10 +25,6 @@ SHARED_PROVIDER_FIELDS = frozenset(
         "model_protocols",
         "image_capabilities",
         "default_image_resolution",
-        "ms_loras",
-        "ms_defaults_version",
-        "rh_apps",
-        "rh_workflows",
     }
 )
 LOCAL_PROVIDER_FIELDS = frozenset(

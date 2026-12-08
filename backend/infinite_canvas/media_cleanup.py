@@ -357,6 +357,26 @@ class WorkspaceMediaCleanup:
                     result.append(Candidate(str(path.relative_to(root)), fingerprint))
         return result
 
+    @staticmethod
+    def _safe_unlink_target(root: Path, relative: str) -> Path | None:
+        canonical_root = root.resolve(strict=True)
+        rel_path = Path(relative)
+        if rel_path.is_absolute() or not rel_path.parts:
+            return None
+        current = canonical_root
+        for part in rel_path.parts:
+            if part in {"", ".", ".."}:
+                return None
+            current = current / part
+            if current.is_symlink():
+                return None
+        resolved = current.resolve(strict=True)
+        if resolved != current or not resolved.is_relative_to(canonical_root):
+            return None
+        if (root / rel_path).resolve(strict=True) != resolved:
+            return None
+        return resolved
+
     def remove_record_files(self, root: Path, run_id: str, urls: list[str], *, sqlite_authority: bool) -> dict:
         """Reclaim only the terminal record's released, unshared local media.
 
@@ -386,11 +406,11 @@ class WorkspaceMediaCleanup:
             for item in candidates:
                 if eligible.get(item.relative) != item:
                     continue
-                path = root / item.relative
                 try:
-                    if path.resolve() != path or self._fingerprint(path) != item.fingerprint:
+                    target = self._safe_unlink_target(root, item.relative)
+                    if target is None or self._fingerprint(target) != item.fingerprint:
                         continue
-                    path.unlink()
+                    target.unlink()
                     removed += 1
                     total += item.size
                 except (OSError, MediaCleanupError):
@@ -431,14 +451,14 @@ class WorkspaceMediaCleanup:
             if eligible.get(item.relative) != item:
                 skipped += 1
                 continue
-            path = root / item.relative
             try:
                 # Recheck physical identity immediately before deletion, and
                 # never follow replaced parent directories out of Workspace.
-                if path.resolve() != path or self._fingerprint(path) != item.fingerprint:
+                target = self._safe_unlink_target(root, item.relative)
+                if target is None or self._fingerprint(target) != item.fingerprint:
                     skipped += 1
                     continue
-                path.unlink()
+                target.unlink()
                 removed += 1
                 total += item.size
             except (OSError, MediaCleanupError):

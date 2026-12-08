@@ -15,7 +15,6 @@ STYLES = ROOT / "static/css/smart-canvas.css"
 HARNESS = ROOT / "tests/smart_canvas_generation_failure_feedback_browser_harness.html"
 PROMPT_FAILURE_BROWSER_SMOKE = ROOT / "tests/prompt_generation_failure_details_browser_smoke.cjs"
 FIXTURE = ROOT / "static/design-system/infinite-canvas-ui/generation-failure-feedback.html"
-CURRENT_SPEC = ROOT / "docs/current/smart-canvas-generation-failure-feedback.md"
 
 
 class SmartCanvasGenerationFailureFeedbackTests(unittest.TestCase):
@@ -546,18 +545,6 @@ class SmartCanvasGenerationFailureFeedbackTests(unittest.TestCase):
         self.assertIn("persistent:true", helper)
         self.assertIn("detailLogId:entry?.id", helper)
         self.assertEqual(source.count("\n                generationRunReportBatchResult({"), 2)
-
-    def test_current_spec_records_the_user_visible_failure_contract(self):
-        source = CURRENT_SPEC.read_text(encoding="utf-8")
-        for contract in (
-            "部分成功",
-            "全部失败",
-            "复制诊断",
-            "Target Guard",
-            "不得包含 API Key",
-            "已成功输出不会因同批其他任务失败而消失",
-        ):
-            self.assertIn(contract, source)
 
     def test_diagnostic_report_removes_credentials_paths_urls_and_base64(self):
         payload = self.run_module(

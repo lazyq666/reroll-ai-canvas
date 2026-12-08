@@ -18,11 +18,9 @@ npm test
 
 ```bash
 .venv/bin/python -m unittest tests.test_local_tools_retirement
-node tests/local_tools_retirement_contract.cjs
-node tests/local_tools_retirement_browser.cjs
 ```
 
-The browser test uses the production Canvas page with an isolated local API fixture; no Provider credentials or existing Workspace data are required. The shell navigation is covered by the T30 server/test pair below.
+Shell navigation is covered by the T30 server/test pair below and the full-stack E2E suite.
 
 ## Browser tests
 
@@ -114,7 +112,7 @@ slow-client byte/count limits while a large initial snapshot is in flight.
 ## Committed-snapshot readiness
 
 Use Python 3.12 and Node 24 for the release candidate and follow the
-[Public readiness contract](../docs/current/public-readiness.md).
+Public readiness contract.
 A working-directory test result does not verify a commit with omitted files.
 
 ```bash
@@ -195,4 +193,21 @@ Stopped-session cleanup covers byte-identical recommendations, node differences,
 copy removal with verified backups, forbidden paths, WAL blockers, backup failures and cancellation/stop ordering.
 `node tests/workspace_handoff_browser.cjs` checks the production handoff page with controlled HTTP
 responses, language switching, themes, keyboard and narrow-window states. Real two-device OneDrive
-acceptance remains a separate gate in the [spec](../docs/active/2026-09-27-workspace-handoff.md).
+acceptance remains a separate gate in the spec.
+
+## End-to-End (E2E) core user flows
+
+Full-stack Playwright E2E tests for Reroll's 10 core user journeys live under
+`tests/e2e/` (see `tests/e2e/FEATURE_MAP.md` for the full flow matrix):
+
+```bash
+npm run test:e2e
+npm run test:e2e:list
+node tests/e2e/run_e2e.cjs --flow=ai-generation-e2e,realtime-collaboration
+```
+
+Each flow launches a disposable FastAPI + SQLite + WebSocket server
+(`tests/e2e/e2e_live_app.py`) with a local deterministic OpenAI-compatible mock
+provider, so no existing workspace data, credentials, or paid AI calls are used.
+Failures automatically capture full-page screenshots, console/network errors,
+and server logs into `<os.tmpdir()>/reroll-e2e-artifacts/`.

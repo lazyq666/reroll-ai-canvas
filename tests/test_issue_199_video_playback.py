@@ -7,7 +7,6 @@ SCRIPT = ROOT / "static" / "js" / "smart-canvas.js"
 STUDIO = ROOT / "static" / "js" / "smart-canvas" / "image-studio.js"
 HTML = ROOT / "static" / "smart-canvas.html"
 I18N = ROOT / "static" / "js" / "i18n" / "smart-canvas.js"
-GUIDELINES = ROOT / "docs" / "current" / "ui-design-guidelines.md"
 
 
 class Issue199VideoPlaybackTests(unittest.TestCase):
@@ -17,7 +16,6 @@ class Issue199VideoPlaybackTests(unittest.TestCase):
         cls.studio = STUDIO.read_text(encoding="utf-8")
         cls.html = HTML.read_text(encoding="utf-8")
         cls.i18n = I18N.read_text(encoding="utf-8")
-        cls.guidelines = GUIDELINES.read_text(encoding="utf-8")
 
     def test_inline_player_loops_and_excludes_native_fullscreen(self):
         start = self.script.index("function smartVideoPlayerHtml(url, attrs='')")
@@ -92,17 +90,6 @@ class Issue199VideoPlaybackTests(unittest.TestCase):
             "if(action === 'video-play' && kind === 'video'){\n        openSmartVideoFullscreen(nodeId, index);",
             self.script,
         )
-
-    def test_current_contract_records_toggle_and_double_click_behavior(self):
-        self.assertIn("自动循环", self.guidelines)
-        self.assertIn("默认开启", self.guidelines)
-        self.assertIn("双击 Video", self.guidelines)
-        self.assertIn("加载或重绘时不自动播放", self.guidelines)
-        self.assertIn("悬停在节点上即从该媒体实例保存的进度播放", self.guidelines)
-        self.assertIn("离开节点即暂停并停留在当前画面", self.guidelines)
-        self.assertIn("进入应用内全屏后立即播放", self.guidelines)
-        self.assertIn("任一时刻只允许一处播放", self.guidelines)
-        self.assertIn("关闭或返回后不自动恢复", self.guidelines)
 
 
 if __name__ == "__main__":

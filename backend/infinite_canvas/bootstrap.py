@@ -21,7 +21,6 @@ from .workspace_storage import (
     application_state_directory,
     choose_workspace_parent_directory,
 )
-from .controlled_storage_migration import ControlledStorageMigration
 from .device_state import DeviceState
 from .generation_runs import generation_run_control
 from .installation import installation_identity
@@ -793,10 +792,6 @@ def create_default_application(
     )
     restart_signal = RestartSignal()
     initializer = LegacyInitializer()
-    storage_migration = ControlledStorageMigration(
-        content_provider=initializer.current_workspace_content,
-        workspace_id_provider=initializer.current_workspace_id,
-    )
     runtime = ApplicationRuntime(
         initializer=initializer,
         local_state_dir=state_dir,
@@ -816,7 +811,6 @@ def create_default_application(
             runtime,
             workspace_recovery=recovery,
             runtime_authorization=LegacyRuntimeAuthorization(),
-            storage_migration=storage_migration,
             workspace_handoff=initializer,
             installation_id=installation_identity(project_dir),
         ),

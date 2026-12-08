@@ -7,9 +7,7 @@
     flux: { label: 'Black Forest Labs', src: '/static/images/providers/flux.svg?v=asset-a0b5fed35e0c', monochrome: true },
     doubao: { label: '豆包', src: '/static/images/providers/doubao.svg?v=asset-14ef96341f24' },
     jimeng: { label: '即梦', src: '/static/images/providers/jimeng.svg?v=asset-fe7127df2913', monochrome: true },
-    modelscope: { label: 'ModelScope', src: '/static/images/providers/modelscope.gif?v=asset-38f8e5e8ce17', brandMark: true },
     volcengine: { label: '火山引擎', src: '/static/images/providers/volcengine-theme-light.svg?v=asset-30b84f5159c0', brandMark: true },
-    runninghub: { label: 'RunningHub', src: '/static/images/providers/RunningHub-B.png?v=asset-7a7a959db978', brandMark: true },
   });
   const styles = Object.freeze(['auto', 'outline', 'filled']);
   let outlineFilterSequence = 0;
@@ -22,9 +20,7 @@
     if (/(?:grok|x[-_ ]?ai)/.test(value)) return 'grok';
     if (/(?:flux|black[-_ ]forest)/.test(value)) return 'flux';
     if (/(?:gpt|chatgpt|dall[-_ ]?e|openai|codex|(?:^|[/._:-])o[134](?:$|[/._:-]))/.test(value)) return 'openai';
-    if (/modelscope/.test(value)) return 'modelscope';
     if (/(?:volcengine|火山引擎)/.test(value)) return 'volcengine';
-    if (/runninghub/.test(value)) return 'runninghub';
     return '';
   };
 

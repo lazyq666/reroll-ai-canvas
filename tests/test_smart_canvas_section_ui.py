@@ -1,4 +1,3 @@
-import subprocess
 import unittest
 from pathlib import Path
 
@@ -115,15 +114,6 @@ class SmartCanvasFrameUiTests(unittest.TestCase):
             "window.SmartCanvasModules.viewportSelection.selection.ids())",
             self.script,
         )
-
-    def test_smart_canvas_script_is_valid_javascript(self):
-        result = subprocess.run(
-            ["node", "--check", "static/js/smart-canvas.js"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

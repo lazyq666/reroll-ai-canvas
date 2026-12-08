@@ -15,7 +15,6 @@ class PackageHarness:
         self.providers = [dict(item) for item in providers or []]
         self.environment = {}
         self.model_order = {"image": [], "video": [], "text": []}
-        self.workflows = {}
         self.lock = threading.RLock()
 
     def normalize_provider(self, raw):
@@ -56,8 +55,6 @@ class PackageHarness:
     def provider_api_key(self, provider_id):
         special = {
             "comfly": "COMFLY_API_KEY",
-            "modelscope": "MODELSCOPE_API_KEY",
-            "runninghub": "RUNNINGHUB_API_KEY",
             "volcengine": "ARK_API_KEY",
         }
         key = special.get(provider_id)
@@ -77,12 +74,7 @@ class PackageHarness:
                 dict(provider) for provider in self.providers
             ],
             available_models=self.available_models,
-            load_runninghub_workflows=lambda: dict(self.workflows),
             provider_api_key=self.provider_api_key,
-            runninghub_wallet_key=lambda: self.environment.get(
-                "RUNNINGHUB_WALLET_API_KEY",
-                "",
-            ),
             volcengine_access_key=lambda: self.environment.get(
                 "VOLCENGINE_ACCESS_KEY_ID",
                 "",
@@ -111,11 +103,6 @@ class PackageHarness:
                     for kind, values in order.items()
                 },
             ),
-            save_runninghub_workflows=lambda workflows: setattr(
-                self,
-                "workflows",
-                dict(workflows),
-            ),
             update_env_values=lambda updates: self.environment.update(
                 updates
             ),
@@ -136,35 +123,35 @@ class ApiSettingsTransferTests(unittest.TestCase):
         source = PackageHarness(
             [
                 {
-                    "id": "modelscope",
-                    "name": "ModelScope",
-                    "protocol": "openai",
+                    "id": "apimart",
+                    "name": "APIMart",
+                    "protocol": "apimart",
                 }
             ]
         )
-        source.environment["MODELSCOPE_API_KEY"] = "secret-token-value"
+        source.environment["API_PROVIDER_APIMART_KEY"] = "secret-token-value"
 
         encrypted = source.package().export_encrypted(
             "strong-password"
         )
 
         self.assertNotIn(b"secret-token-value", encrypted)
-        self.assertNotIn(b"modelscope", encrypted)
+        self.assertNotIn(b"apimart", encrypted)
         destination = PackageHarness()
         result = destination.package().import_encrypted(
             encrypted,
             "strong-password",
         )
         self.assertEqual(
-            ["modelscope"],
+            ["apimart"],
             [provider["id"] for provider in destination.providers],
         )
         self.assertEqual(
             "secret-token-value",
-            destination.environment["MODELSCOPE_API_KEY"],
+            destination.environment["API_PROVIDER_APIMART_KEY"],
         )
         self.assertEqual(
-            [{"id": "modelscope", "name": "ModelScope"}],
+            [{"id": "apimart", "name": "APIMart"}],
             result["added"],
         )
 
@@ -172,9 +159,9 @@ class ApiSettingsTransferTests(unittest.TestCase):
         source = PackageHarness(
             [
                 {
-                    "id": "modelscope",
-                    "name": "ModelScope",
-                    "protocol": "openai",
+                    "id": "apimart",
+                    "name": "APIMart",
+                    "protocol": "apimart",
                 }
             ]
         )
@@ -207,8 +194,8 @@ class ApiSettingsTransferTests(unittest.TestCase):
     def test_export_excludes_every_cli_protocol(self):
         source = PackageHarness(
             [
-                {"id": "modelscope", "protocol": "openai"},
-                {"id": "runninghub", "protocol": "runninghub"},
+                {"id": "comfly", "protocol": "openai"},
+                {"id": "openai-gateway", "protocol": "openai"},
                 {"id": "volcengine", "protocol": "volcengine"},
                 {"id": "custom-api", "protocol": "gemini"},
                 {"id": "apimart", "protocol": "apimart"},
@@ -230,8 +217,8 @@ class ApiSettingsTransferTests(unittest.TestCase):
 
         self.assertEqual(
             [
-                "modelscope",
-                "runninghub",
+                "comfly",
+                "openai-gateway",
                 "volcengine",
                 "custom-api",
                 "apimart",

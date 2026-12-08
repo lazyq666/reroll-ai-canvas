@@ -12,9 +12,20 @@ from infinite_canvas.generation_runs import (
     GenerationOutputPorts, GenerationOutputSaveError, GenerationRuns,
     VideoRun, WorkflowRun, WorkspaceGenerationEffects,
 )
-from infinite_canvas.providers.core import Pending
+from infinite_canvas.providers.core import Completed, Pending
 from infinite_canvas.providers.runtime import ProviderOutput
-from tests.test_comfy_workflow_progress import executor
+
+
+def executor(submit, recover=None):
+    class _StubWorkflowExecutor:
+        async def execute(self, request, checkpoint=None, progress=None):
+            if request.operation == "suno-query":
+                result = await (recover or submit)(request.payload, on_progress=progress)
+            else:
+                result = await submit(request.payload, on_remote=checkpoint, on_progress=progress)
+            return Completed(ProviderOutput(legacy=result))
+
+    return _StubWorkflowExecutor()
 
 
 class Publication:
@@ -68,8 +79,8 @@ class WorkflowManagedDeliveryTests(unittest.IsolatedAsyncioTestCase):
                 )
                 runs = GenerationRuns(executor=executor(submit, recover), effects=effects,
                                       store_path=store_path, lifecycle_store=lifecycle)
-                request = WorkflowRun("comfyui", {"prompt": "one GPU submission"},
-                                      provider_id="comfyui", publication="history",
+                request = WorkflowRun("suno-submit", {"prompt": "one GPU submission"},
+                                      provider_id="suno", publication="history",
                                       effect_context={"require_managed_media": True})
                 try:
                     with self.assertRaisesRegex(GenerationOutputSaveError, "generation.output_save_failed"):

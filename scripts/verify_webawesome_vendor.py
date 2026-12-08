@@ -61,19 +61,22 @@ def verify_release() -> dict[str, object]:
             for path in package_root.rglob("*")
             if path.is_file()
         }
-        if archived.keys() != installed.keys():
+        pruned_runtime_only = bool(metadata.get("prunedRuntimeOnly"))
+        extra = sorted(installed.keys() - archived.keys())
+        if extra:
+            raise ValueError(f"unexpected files not in official archive: extra={extra[:5]}")
+        if not pruned_runtime_only:
             missing = sorted(archived.keys() - installed.keys())
-            extra = sorted(installed.keys() - archived.keys())
-            raise ValueError(
-                f"package file set mismatch: missing={missing[:5]}, extra={extra[:5]}"
-            )
+            if missing:
+                raise ValueError(f"package file set mismatch: missing={missing[:5]}")
 
-        for relative, member in archived.items():
+        for relative, path in installed.items():
+            member = archived[relative]
             archived_file = archive.extractfile(member)
             if archived_file is None:
                 raise ValueError(f"cannot read archived file: {relative}")
             expected = hashlib.sha256(archived_file.read()).digest()
-            actual = hashlib.sha256(installed[relative].read_bytes()).digest()
+            actual = hashlib.sha256(path.read_bytes()).digest()
             if actual != expected:
                 raise ValueError(f"package file differs from archive: {relative}")
 
@@ -97,6 +100,7 @@ def verify_release() -> dict[str, object]:
         "license": package["license"],
         "archiveFiles": len(archived),
         "installedFiles": len(installed),
+        "prunedRuntimeOnly": pruned_runtime_only,
         "sha256": actual_sha256,
         "npmIntegrity": actual_integrity,
         "runtimeDistribution": metadata["runtimeDistribution"],

@@ -56,7 +56,7 @@ class ModelCapabilityCatalogTests(unittest.TestCase):
         for context, configurable in (
             (ModelCapabilityContext(), True),
             (ModelCapabilityContext(protocol="openai", base_url="https://video.example"), True),
-            (ModelCapabilityContext(protocol="runninghub"), False),
+            (ModelCapabilityContext(protocol="openai", base_url="https://api.yuli.host"), False),
         ):
             with self.subTest(context=context):
                 capability = registry.resolve("custom", "future-video", "video.generate", context=context)

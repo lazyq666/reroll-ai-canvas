@@ -95,7 +95,7 @@ class StudioShellUiRegressionTests(unittest.TestCase):
             'data-i18n-aria-label="common.mainContent"',
         ):
             self.assertIn(attribute, self.page)
-        self.assertEqual(7, self.page.count("data-i18n-title="))
+        self.assertEqual(6, self.page.count("data-i18n-title="))
         self.assertIn('data-i18n-title="providers.title"', self.page)
         self.assertIn('data-i18n-title="smart.optimize.settingsTitle"', self.page)
 

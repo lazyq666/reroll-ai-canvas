@@ -43,7 +43,7 @@ class Issue86ScrollbarFoundationTests(unittest.TestCase):
 
     def test_product_pages_all_load_the_ui_core(self):
         pages = sorted(STATIC.glob("*.html"))
-        self.assertEqual(len(pages), 17)
+        self.assertEqual(len(pages), 16)
         self.assertIn(STATIC / "lab.html", pages)
         self.assertIn(STATIC / "music-create-prototype.html", pages)
         self.assertIn(STATIC / "workspace-handoff.html", pages)

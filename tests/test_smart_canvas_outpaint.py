@@ -104,7 +104,7 @@ class SmartCanvasOutpaintTests(unittest.TestCase):
             }};
             vm.createContext(sandbox);
             const settingsSource=fs.readFileSync('static/js/smart-canvas/generation-settings.js','utf8');
-            vm.runInContext(settingsSource.slice(settingsSource.indexOf('function isApiLikeEngine('),settingsSource.indexOf('function smartComfyCapability(')),sandbox);
+            vm.runInContext(settingsSource.slice(settingsSource.indexOf('function isApiLikeEngine('),settingsSource.indexOf('function smartLoopRoundSettings(')),sandbox);
             vm.runInContext(source,sandbox);
             sandbox.window.SmartCanvasModules.generationRun.processor({{
               nodeId:'padded',input:{{url:'working.png',kind:'image'}},width:1536,height:896,prompt:'Fill scene',

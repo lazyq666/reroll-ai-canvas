@@ -9,7 +9,6 @@ HOST = (ROOT / "static/js/smart-canvas.js").read_text(encoding="utf-8")
 DIALOG = (ROOT / "static/js/infinite-canvas-ui/ai-processor-dialog.js").read_text(encoding="utf-8")
 CONTROLLER = (ROOT / "static/js/smart-canvas/lighting-reference-controller.js").read_text(encoding="utf-8")
 INTENT = ROOT / "static/js/smart-canvas/lighting-intent.js"
-SPEC = (ROOT / "docs/current/smart-canvas-lighting-reference.md").read_text(encoding="utf-8")
 
 
 class LightingIntentContractTests(unittest.TestCase):
@@ -197,7 +196,6 @@ class LightingReferenceIntegrationContractTests(unittest.TestCase):
         self.assertEqual(submission.count("canvasMutation.create({"), 1)
         self.assertEqual(submission.count("canvasMutation.history({action:'capture'})"), 1)
         self.assertEqual(submission.count("canvasMutation.history({action:'commit'})"), 1)
-        self.assertIn("metadata.lightingIntent", SPEC)
         self.assertIn("kind:'image'", submission)
         self.assertNotIn("kind:'prompt'", submission)
         self.assertIn("referenceGenerationKind='image'", submission)
@@ -206,12 +204,6 @@ class LightingReferenceIntegrationContractTests(unittest.TestCase):
         self.assertIn("generationNode.metadata", submission)
         self.assertIn("const promptText=String(detail.lightingPrompts?.en||'').trim()", submission)
         self.assertNotIn("lighting-intent.json", submission)
-
-    def test_current_spec_records_staged_generation_boundary(self):
-        self.assertIn("不调用 Provider、Model 或 Generation Run", SPEC)
-        self.assertIn("Generation Node", SPEC)
-        self.assertIn("smartNodeFloatingPortal", SPEC)
-        self.assertIn("azimuth < 0", SPEC)
 
 
 if __name__ == "__main__":

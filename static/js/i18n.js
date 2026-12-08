@@ -1,7 +1,7 @@
 (function(){
     const scripts = [
-        '/static/js/i18n-core.js?v=asset-976eaa307e53',
-        '/static/js/i18n/common.js?v=asset-8ec8ff88d043',
+        '/static/js/i18n-core.js?v=asset-31c5af178698',
+        '/static/js/i18n/common.js?v=asset-a4916691b269',
         '/static/js/i18n/auth.js?v=asset-e53e0e071b46',
         '/static/js/i18n/onboarding.js?v=asset-c0905b266684',
         '/static/js/i18n/workspace.js?v=asset-0d228a852242',
@@ -13,10 +13,9 @@
         '/static/js/i18n/runtime.js?v=asset-00d851f75d8b',
         '/static/js/i18n/music.js?v=asset-0a39d18bfaa5',
         '/static/js/i18n/studio.js?v=asset-1b9c7049dc10',
-        '/static/js/i18n/api-settings.js?v=asset-0bbbe1164a01',
-        '/static/js/i18n/canvas.js?v=asset-28dcb54266bc',
-        '/static/js/i18n/smart-canvas.js?v=asset-14c5d1b21f5a',
-        '/static/js/i18n/comfyui-settings.js?v=asset-6700cf6d6c3f',
+        '/static/js/i18n/api-settings.js?v=asset-07193535dac5',
+        '/static/js/i18n/canvas.js?v=asset-197b01d4bae0',
+        '/static/js/i18n/smart-canvas.js?v=asset-6b90cf605ccc',
     ];
     const tags = scripts.map(src => '<script src="' + src + '"></script>').join('');
     if(document.readyState === 'loading' && document.currentScript){

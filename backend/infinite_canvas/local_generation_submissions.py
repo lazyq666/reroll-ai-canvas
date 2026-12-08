@@ -71,7 +71,15 @@ class LocalSubmissionJournal:
         operation_id = str(command.get("operation_id") or "")
         canvas_id = str(command.get("canvas_id") or "")
         index = command.get("request_index", 0)
-        if not workspace_id or not owner or not canvas_id or not operation_id or not isinstance(index, int) or not 0 <= index < 8:
+        if (
+            not workspace_id
+            or not owner
+            or not canvas_id
+            or not operation_id
+            or isinstance(index, bool)
+            or not isinstance(index, int)
+            or not 0 <= index < 8
+        ):
             raise LocalSubmissionError("local_generation_invalid", 422)
         identity = json.dumps([workspace_id, owner, operation_id, index])
         submission_id = hashlib.sha256(identity.encode()).hexdigest()

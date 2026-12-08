@@ -61,6 +61,7 @@ Desktop.ini
 # Build and package outputs
 build/
 dist/
+!static/vendor/webawesome/3.10.0/package/dist/
 *.egg-info/
 node_modules/
 

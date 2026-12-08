@@ -44,13 +44,18 @@
     function resize(box, factor, minimum=box){
         const [a,b]=box.ratio.split(':').map(Number);
         const cx=box.x+box.width/2,cy=box.y+box.height/2;
-        const minW=2*Math.max(cx-minimum.x,minimum.x+minimum.width-cx);
-        const minH=2*Math.max(cy-minimum.y,minimum.y+minimum.height-cy);
+        const reqLeft=Math.floor(minimum.x),reqRight=Math.ceil(minimum.x+minimum.width);
+        const reqTop=Math.floor(minimum.y),reqBottom=Math.ceil(minimum.y+minimum.height);
+        const minW=Math.max(reqRight-reqLeft,2*Math.max(cx-minimum.x,minimum.x+minimum.width-cx));
+        const minH=Math.max(reqBottom-reqTop,2*Math.max(cy-minimum.y,minimum.y+minimum.height-cy));
         const lower=Math.ceil(Math.max(minW/a,minH/b,1));
         const upper=Math.floor(Math.min(Math.sqrt(40000000/(a*b)),30000/Math.max(a,b)));
         if(lower>upper)return box;
         const step=clamp(Math.round(box.width*factor/a),lower,upper);
-        return {...box,x:Math.round(cx-a*step/2),y:Math.round(cy-b*step/2),width:a*step,height:b*step};
+        const width=a*step,height=b*step;
+        const x=clamp(Math.round(cx-width/2),reqRight-width,reqLeft);
+        const y=clamp(Math.round(cy-height/2),reqBottom-height,reqTop);
+        return {...box,x,y,width,height};
     }
     function edge(box, point, tolerance){
         if(!box)return '';

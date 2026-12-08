@@ -46,10 +46,13 @@ def ensure_canvas_access_fields(
             canvas[key] = value
             changed = True
     owner = owner or initial_admin
+    owner_id = str(owner.get("id") or "").strip() if owner else ""
+    canvas_owner_id = str(canvas.get("owner_id") or "").strip()
     if (
         not canvas.get("owner_username")
         and owner
-        and str(owner.get("id") or "") == str(canvas.get("owner_id") or "")
+        and owner_id
+        and owner_id == canvas_owner_id
         and str(owner.get("username") or "").strip()
     ):
         canvas["owner_username"] = str(owner["username"]).strip()
@@ -65,7 +68,9 @@ def user_owns_canvas(
 ) -> bool:
     if not user:
         return False
-    if str(canvas.get("owner_id") or "") == str(user.get("id") or ""):
+    owner_id = str(canvas.get("owner_id") or "").strip()
+    user_id = str(user.get("id") or "").strip()
+    if owner_id and user_id and owner_id == user_id:
         return True
     owner_username = str(canvas.get("owner_username") or "").strip().casefold()
     username = str(user.get("username") or "").strip().casefold()

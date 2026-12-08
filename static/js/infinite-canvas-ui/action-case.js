@@ -23,11 +23,11 @@ document.body.dataset.content = context.content;
 document.body.dataset.locale = context.locale;
 
 const [contract] = await Promise.all([
-  fetch('/static/design-system/infinite-canvas-ui/ic-actions-v1.json?v=asset-d60e17655283').then(response => {
+  fetch('/static/design-system/infinite-canvas-ui/ic-actions-v1.json?v=asset-008c777487ec').then(response => {
     if (!response.ok) throw new Error(`Actions contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-a554ba70fd5a'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551'),
 ]);
 await Promise.all([
   customElements.whenDefined('ic-button'),

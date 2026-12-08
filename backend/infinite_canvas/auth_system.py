@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -38,6 +39,17 @@ from .instance_state import InstanceState
 
 
 SESSION_COOKIE = "ic_session"
+SESSION_LAST_SEEN_UPDATE_INTERVAL_SECONDS = 60
+_AUTH_CACHE_MAX_ENTRIES = 512
+_AUTH_CACHE_TTL_SECONDS = 5.0
+
+
+def _path_stat_token(path: Path) -> Optional[tuple[int, int, int, int]]:
+    try:
+        st = os.stat(path)
+        return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
 VALID_ROLES = {"admin", "designer", "guest"}
 VALID_STATUSES = {"active", "disabled"}
 _CURRENT_USER: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar(
@@ -70,11 +82,7 @@ PUBLIC_PREFIXES = (
 ADMIN_ONLY_PREFIXES = (
     "/api/admin/",
     "/api/providers",
-    "/api/config/token",
-    "/api/comfyui/instances",
     "/api/workspace-storage-settings",
-    "/api/runninghub/workflows",
-    "/api/runninghub/app-info",
     "/api/jimeng/login",
     "/api/jimeng/logout",
     "/api/jimeng/help",
@@ -91,7 +99,6 @@ ADMIN_ONLY_HTML = {
     "/static/account-management.html",
     "/static/api-settings.html",
     "/static/available-model-management.html",
-    "/static/comfyui-settings.html",
     "/static/prompt-optimization-settings.html",
     "/static/ui-component-library.html",
 }
@@ -179,8 +186,18 @@ class AuthSystem:
     ) -> None:
         self.onboarding_scope = onboarding_scope
         self.database_path = Path(database_path)
+        self._wal_path = Path(f"{self.database_path}-wal")
+        self._shm_path = Path(f"{self.database_path}-shm")
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self.secure_directory = bool(secure_directory)
+        self._cache_lock = threading.RLock()
+        self._write_epoch = 0
+        self._cache_signature: Optional[tuple[Any, ...]] = None
+        self._cache_loaded_at = 0.0
+        self._needs_setup_cache: Optional[bool] = None
+        self._session_cache: Dict[str, tuple[Optional[Dict[str, Any]], int, int]] = {}
+        self._project_ids_cache: Dict[tuple[str, str], Optional[tuple[str, ...]]] = {}
+        self._secured_inodes: Dict[str, int] = {}
         self._secure_storage_permissions()
         self.session_ttl_seconds = int(session_ttl_seconds)
         self.secure_cookies = bool(secure_cookies)
@@ -191,6 +208,39 @@ class AuthSystem:
         )
         self._backup_existing_database_once()
         self._initialize()
+        self._secure_storage_permissions(force=True)
+        self._invalidate_caches()
+
+    def _clear_caches_locked(self) -> None:
+        self._needs_setup_cache = None
+        self._session_cache.clear()
+        self._project_ids_cache.clear()
+        self._cache_signature = None
+        self._cache_loaded_at = 0.0
+
+    def _invalidate_caches(self) -> None:
+        with self._cache_lock:
+            self._write_epoch += 1
+            self._clear_caches_locked()
+
+    def _current_cache_signature(self) -> tuple[Any, ...]:
+        return (
+            self._write_epoch,
+            _path_stat_token(self.database_path),
+            _path_stat_token(self._wal_path),
+        )
+
+    def _ensure_cache_fresh_locked(self) -> tuple[Any, ...]:
+        signature = self._current_cache_signature()
+        now_mono = time.monotonic()
+        if (
+            self._cache_signature != signature
+            or (now_mono - self._cache_loaded_at) >= _AUTH_CACHE_TTL_SECONDS
+        ):
+            self._clear_caches_locked()
+            self._cache_signature = signature
+            self._cache_loaded_at = now_mono
+        return signature
 
     def agent_settings(self, user_id: str = "") -> dict:
         with self._connect() as connection:
@@ -271,21 +321,32 @@ class AuthSystem:
             connection.execute('UPDATE agent_tokens SET last_used_at=?,last_ip=? WHERE id=?', (now, ip, row['id']))
         return self.public_user(user), {"id": row['id'], "scopes": json.loads(row['scopes'])}
 
-    def _secure_storage_permissions(self) -> None:
+    def _secure_storage_permissions(self, *, force: bool = False) -> None:
         if self.secure_directory:
             try:
-                self.database_path.parent.chmod(0o700)
+                parent = self.database_path.parent
+                parent_key = str(parent)
+                parent_ino = parent.stat().st_ino
+                if force or self._secured_inodes.get(parent_key) != parent_ino:
+                    parent.chmod(0o700)
+                    self._secured_inodes[parent_key] = parent_ino
             except OSError:
                 pass
         for path in (
             self.database_path,
-            Path(f"{self.database_path}-wal"),
-            Path(f"{self.database_path}-shm"),
+            self._wal_path,
+            self._shm_path,
         ):
-            if not path.exists():
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            path_key = str(path)
+            if not force and self._secured_inodes.get(path_key) == st.st_ino:
                 continue
             try:
                 path.chmod(0o600)
+                self._secured_inodes[path_key] = st.st_ino
             except OSError:
                 pass
 
@@ -314,17 +375,31 @@ class AuthSystem:
             pass
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
+    def _connect(
+        self,
+        *,
+        read_only: bool = False,
+        invalidate_cache: bool = True,
+    ) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(str(self.database_path), timeout=5)
+        changed = False
         try:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA busy_timeout = 5000")
             connection.execute("PRAGMA foreign_keys = ON")
-            with connection:
+            if read_only:
                 yield connection
+            else:
+                before_changes = connection.total_changes
+                with connection:
+                    yield connection
+                changed = connection.total_changes != before_changes
         finally:
             connection.close()
-            self._secure_storage_permissions()
+            if changed:
+                if invalidate_cache:
+                    self._invalidate_caches()
+                self._secure_storage_permissions()
 
     def _initialize(self) -> None:
         with self._connect() as connection:
@@ -739,10 +814,20 @@ class AuthSystem:
             connection.execute("UPDATE onboarding_progress SET pending = 0 WHERE id = 1 AND scope = ?", (self.onboarding_scope,))
 
     def needs_initial_setup(self) -> bool:
-        with self._connect() as connection:
-            return not bool(
+        with self._cache_lock:
+            signature = self._ensure_cache_fresh_locked()
+            if self._needs_setup_cache is not None:
+                return self._needs_setup_cache
+        with self._connect(read_only=True) as connection:
+            needs = not bool(
                 connection.execute("SELECT 1 FROM users LIMIT 1").fetchone()
             )
+        with self._cache_lock:
+            if self._current_cache_signature() == signature:
+                self._cache_signature = signature
+                self._cache_loaded_at = time.monotonic()
+                self._needs_setup_cache = needs
+        return needs
 
     def create_initial_admin(
         self,
@@ -987,7 +1072,13 @@ class AuthSystem:
         normalized_workspace_id = str(workspace_id or "").strip()
         if not normalized_user_id or not normalized_workspace_id:
             return None
-        with self._connect() as connection:
+        cache_key = (normalized_user_id, normalized_workspace_id)
+        with self._cache_lock:
+            signature = self._ensure_cache_fresh_locked()
+            if cache_key in self._project_ids_cache:
+                cached = self._project_ids_cache[cache_key]
+                return list(cached) if cached is not None else None
+        with self._connect(read_only=True) as connection:
             configured = connection.execute(
                 """
                 SELECT 1 FROM user_project_access_scopes
@@ -995,17 +1086,31 @@ class AuthSystem:
                 """,
                 (normalized_user_id, normalized_workspace_id),
             ).fetchone()
-            if not configured:
-                return None
-            rows = connection.execute(
-                """
-                SELECT project_id FROM user_project_permissions
-                WHERE user_id = ? AND workspace_id = ?
-                ORDER BY project_id
-                """,
-                (normalized_user_id, normalized_workspace_id),
-            ).fetchall()
-        return [str(row["project_id"]) for row in rows]
+            rows = (
+                connection.execute(
+                    """
+                    SELECT project_id FROM user_project_permissions
+                    WHERE user_id = ? AND workspace_id = ?
+                    ORDER BY project_id
+                    """,
+                    (normalized_user_id, normalized_workspace_id),
+                ).fetchall()
+                if configured
+                else None
+            )
+        result = (
+            None
+            if rows is None
+            else tuple(str(row["project_id"]) for row in rows)
+        )
+        with self._cache_lock:
+            if self._current_cache_signature() == signature:
+                if len(self._project_ids_cache) >= _AUTH_CACHE_MAX_ENTRIES:
+                    self._project_ids_cache.clear()
+                self._cache_signature = signature
+                self._cache_loaded_at = time.monotonic()
+                self._project_ids_cache[cache_key] = result
+        return None if result is None else list(result)
 
     def set_user_project_ids(
         self,
@@ -1457,10 +1562,61 @@ class AuthSystem:
         if not token:
             return None
         now = int(time.time())
-        with self._connect() as connection:
+        token_hash = self._token_hash(token)
+        with self._cache_lock:
+            signature = self._ensure_cache_fresh_locked()
+            cached = self._session_cache.get(token_hash)
+        if cached is not None:
+            cached_user, expires_at, last_seen_at = cached
+            if cached_user is None:
+                return None
+            if expires_at > now:
+                if now - last_seen_at >= SESSION_LAST_SEEN_UPDATE_INTERVAL_SECONDS:
+                    stale_signature = False
+                    updated = 0
+                    with self._connect(invalidate_cache=False) as write_conn:
+                        write_conn.execute("BEGIN IMMEDIATE")
+                        if self._current_cache_signature() != signature:
+                            stale_signature = True
+                        else:
+                            cursor = write_conn.execute(
+                                """
+                                UPDATE sessions
+                                SET last_seen_at = ?
+                                WHERE token_hash = ?
+                                  AND revoked_at IS NULL
+                                  AND expires_at > ?
+                                  AND EXISTS (
+                                      SELECT 1 FROM users
+                                      WHERE users.id = sessions.user_id
+                                        AND users.status = 'active'
+                                  )
+                                """,
+                                (now, token_hash, now),
+                            )
+                            updated = cursor.rowcount
+                    if stale_signature:
+                        self._invalidate_caches()
+                        with self._cache_lock:
+                            signature = self._ensure_cache_fresh_locked()
+                    elif updated <= 0:
+                        self._invalidate_caches()
+                        return None
+                    else:
+                        new_signature = self._current_cache_signature()
+                        with self._cache_lock:
+                            if self._cache_signature == signature:
+                                self._cache_signature = new_signature
+                                self._cache_loaded_at = time.monotonic()
+                                self._session_cache[token_hash] = (cached_user, expires_at, now)
+                        return dict(cached_user)
+                else:
+                    return dict(cached_user)
+        with self._connect(read_only=True) as connection:
             row = connection.execute(
                 """
-                SELECT users.*
+                SELECT users.*, sessions.expires_at AS session_expires_at,
+                       sessions.last_seen_at AS session_last_seen_at
                 FROM sessions
                 JOIN users ON users.id = sessions.user_id
                 WHERE sessions.token_hash = ?
@@ -1468,14 +1624,63 @@ class AuthSystem:
                   AND sessions.expires_at > ?
                   AND users.status = 'active'
                 """,
-                (self._token_hash(token), now),
+                (token_hash, now),
             ).fetchone()
-            if row:
-                connection.execute(
-                    "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
-                    (now, self._token_hash(token)),
-                )
-        return self.public_user(row) if row else None
+        if not row:
+            with self._cache_lock:
+                if self._current_cache_signature() == signature:
+                    if len(self._session_cache) >= _AUTH_CACHE_MAX_ENTRIES:
+                        self._session_cache.clear()
+                    self._cache_signature = signature
+                    self._cache_loaded_at = time.monotonic()
+                    self._session_cache[token_hash] = (None, 0, 0)
+            return None
+        public = self.public_user(row)
+        expires_at = int(row["session_expires_at"] or 0)
+        last_seen_at = int(row["session_last_seen_at"] or 0)
+        cacheable = True
+        if now - last_seen_at >= SESSION_LAST_SEEN_UPDATE_INTERVAL_SECONDS:
+            stale_signature = False
+            updated = 0
+            with self._connect(invalidate_cache=False) as write_conn:
+                write_conn.execute("BEGIN IMMEDIATE")
+                if self._current_cache_signature() != signature:
+                    stale_signature = True
+                else:
+                    cursor = write_conn.execute(
+                        """
+                        UPDATE sessions
+                        SET last_seen_at = ?
+                        WHERE token_hash = ?
+                          AND revoked_at IS NULL
+                          AND expires_at > ?
+                          AND EXISTS (
+                              SELECT 1 FROM users
+                              WHERE users.id = sessions.user_id
+                                AND users.status = 'active'
+                          )
+                        """,
+                        (now, token_hash, now),
+                    )
+                    updated = cursor.rowcount
+            if stale_signature:
+                self._invalidate_caches()
+                cacheable = False
+            elif updated <= 0:
+                self._invalidate_caches()
+                return None
+            else:
+                last_seen_at = now
+                signature = self._current_cache_signature()
+        if cacheable:
+            with self._cache_lock:
+                if self._current_cache_signature() == signature:
+                    if len(self._session_cache) >= _AUTH_CACHE_MAX_ENTRIES:
+                        self._session_cache.clear()
+                    self._cache_signature = signature
+                    self._cache_loaded_at = time.monotonic()
+                    self._session_cache[token_hash] = (public, expires_at, last_seen_at)
+        return dict(public)
 
     def revoke_session(self, token: str) -> None:
         if not token:
@@ -2079,8 +2284,6 @@ def _is_admin_only(path: str, method: str) -> bool:
         return True
     if any(path.startswith(prefix) for prefix in ADMIN_ONLY_PREFIXES):
         return True
-    if path.startswith("/api/workflows") and method not in {"GET", "HEAD"}:
-        return not path.rstrip("/").endswith("/run")
     return False
 
 
@@ -2121,6 +2324,8 @@ def install_access_control(
     async def account_access_control(request: Request, call_next):
         path = request.url.path
         method = request.method.upper()
+        if method == "OPTIONS" or any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES):
+            return await call_next(request)
         if auth.needs_initial_setup():
             setup_path = path in {
                 "/setup",

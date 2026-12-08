@@ -3,9 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from infinite_canvas.canvas_store import CanvasIntent
 from infinite_canvas.content import WorkspaceContent
-from infinite_canvas.sqlite_authority_publish import publish_sqlite_authority
-from infinite_canvas.sqlite_migration import prepare_sqlite_migration
+from infinite_canvas.sqlite_workspace_bootstrap import bootstrap_fresh_workspace_sqlite
 from infinite_canvas.workspace import Workspace
 from infinite_canvas.workspace_storage_composition import compose_workspace_storage
 
@@ -43,29 +43,10 @@ class WorkspaceStorageCompositionTests(unittest.TestCase):
         self.assertFalse(composition.sqlite_ready)
 
     def test_sqlite_authority_constructs_both_verified_stores_together(self):
-        canvases = self.data / "canvases"
-        canvases.mkdir()
-        (canvases / "canvas-1.json").write_text(
-            json.dumps(
-                {
-                    "id": "canvas-1",
-                    "kind": "smart",
-                    "title": "组合根画布",
-                    "owner_id": "designer-1",
-                    "owner_username": "designer",
-                    "visibility": "shared",
-                    "nodes": [],
-                    "connections": [],
-                }
-            ),
-            encoding="utf-8",
-        )
-        prepared = prepare_sqlite_migration(
+        bootstrap_fresh_workspace_sqlite(
             self.content,
             workspace_id="workspace-1",
-            migration_id="migration-storage-composition",
         )
-        publish_sqlite_authority(self.content, prepared)
 
         composition = compose_workspace_storage(
             self.content,
@@ -76,6 +57,23 @@ class WorkspaceStorageCompositionTests(unittest.TestCase):
         self.assertTrue(composition.sqlite_ready)
         self.assertIsNotNone(composition.canvas_store)
         self.assertIsNotNone(composition.generation_run_store)
+        composition.canvas_store.commit(
+            "canvas-1",
+            {"id": "designer-1", "username": "designer", "role": "admin"},
+            CanvasIntent.create_canvas(
+                {
+                    "id": "canvas-1",
+                    "kind": "smart",
+                    "title": "组合根画布",
+                    "owner_id": "designer-1",
+                    "owner_username": "designer",
+                    "visibility": "shared",
+                    "nodes": [],
+                    "connections": [],
+                },
+                operation_id="create:canvas-1",
+            ),
+        )
         self.assertTrue(composition.canvas_store.integrity()["ok"])
         self.assertTrue(composition.generation_run_store.integrity()["ok"])
 

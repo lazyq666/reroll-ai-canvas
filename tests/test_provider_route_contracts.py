@@ -792,39 +792,12 @@ class ProviderRouteContractTests(unittest.TestCase):
         self.assertEqual("Bearer dynamic-key", headers["Authorization"])
         self.assertEqual("dynamic-model", model)
 
-    def test_installed_comfy_ports_observe_replaced_workspace_resolver(self):
-        class Content:
-            def __init__(self, root):
-                self.root = root
-
-            def user_workflow(self, name):
-                return self.root / name
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            content = Content(root)
-            with (
-                mock.patch.object(
-                    main,
-                    "user_workflow_directory",
-                    return_value=str(root),
-                ),
-                mock.patch.object(
-                    main,
-                    "current_workspace_content",
-                    return_value=content,
-                ),
-            ):
-                path = main.workflow_path_from_name("custom/dynamic.json")
-
-        self.assertEqual(root / "dynamic.json", Path(path))
-
     def test_image_params_empty_and_unknown_ids_remain_generic_api(self):
         providers = [
             {
-                "id": "runninghub",
-                "name": "RunningHub",
-                "protocol": "runninghub",
+                "id": "volcengine",
+                "name": "Volcengine",
+                "protocol": "volcengine",
                 "enabled": True,
             }
         ]

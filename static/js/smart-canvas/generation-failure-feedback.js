@@ -30,12 +30,19 @@
         {category:'cancelled_or_replaced', retryability:'not_needed', statuses:[409], signals:['cancelled','canceled','run was replaced','任务被新运行替换','目标节点已删除']},
         {category:'invalid_parameter', retryability:'modify_then_retry', statuses:[400,422], signals:['invalid parameter','unsupported parameter','bad request']},
     ]);
-    const SECRET_PATTERN = /(?:api[_-]?key|token|authorization|cookie|password|secret|credential)/i;
+    const SECRET_PATTERN = /(?:api[\s_-]?key|token|authorization|cookie|password|secret|credential)/i;
 
     function safeText(value){
         return String(value || '')
             .replace(/(bearer\s+)[a-z0-9._~+/=-]+/gi, '$1[REDACTED]')
-            .replace(/((?:api[_-]?key|token|password|secret)\s*[:=]\s*)[^\s,;]+/gi, '$1[REDACTED]')
+            .replace(
+                /((?:api[\s_-]?key|access[\s_-]?token|refresh[\s_-]?token|auth[\s_-]?token|secret[\s_-]?key|token|password|secret)(?:\s+(?:provided|supplied|used|received|value|is))?\s*[:=]\s*["']?)[^\s,;'"()<>]*[^\s,;'"()<>.!?]/gi,
+                '$1[REDACTED]',
+            )
+            .replace(/(?<![a-z0-9_-])sk-(?:proj-|ant-|svcacct-|live-|test-)?[a-z0-9_-]{8,}/gi, '[REDACTED]')
+            .replace(/(?<![a-z0-9_-])AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
+            .replace(/(?<![a-z0-9_-])reroll_agent_[a-z0-9_-]{12,}/gi, '[REDACTED]')
+            .replace(/(?<![a-z0-9_-])(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})/g, '[REDACTED]')
             .replace(/data:[^\s,;]+;base64,[a-z0-9+/=]+/gi, '[BASE64 OMITTED]')
             .replace(/https?:\/\/[^\s]+/gi, '[URL OMITTED]')
             .replace(/(?:[a-z]:\\|\/(?:Users|home|private|var|tmp)\/)[^\s]+/gi, '[PATH OMITTED]')

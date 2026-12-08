@@ -432,14 +432,6 @@ class Workspace:
         return self._records_directory / "projects.json"
 
     @property
-    def user_workflows(self) -> Path:
-        return self._records_directory / "workflows"
-
-    @property
-    def runninghub_workflows(self) -> Path:
-        return self._records_directory / "runninghub_workflows.json"
-
-    @property
     def prompt_libraries(self) -> Path:
         return self.prompt_library_directory / "prompt_libraries.json"
 

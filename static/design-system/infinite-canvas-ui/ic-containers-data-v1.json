@@ -21,7 +21,7 @@
     "migration": {"status": "confirmed", "confirmedOn": "2026-08-10", "evidence": "Second human Gate approved Containers/Data migration eligibility; no business page migration was performed."}
   },
   "legacyCoverage": {
-    "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-38a7466db9c5",
+    "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-34ac7e8b77f8",
     "baselineRevision": "sha256:0dc5bd24c92e14ebaef22794cbe34dee41d03a7cf722d326fc1467a1e532965d",
     "sourceReviewStatus": "pending-human-confirmation",
     "evidenceInstanceCount": 56,

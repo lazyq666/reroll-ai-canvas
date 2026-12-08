@@ -58,11 +58,6 @@ class RestartRequest(BaseModel):
     cancel_active: bool = False
 
 
-class StorageMigrationRequest(BaseModel):
-    migration_id: str = ""
-    approved: bool = False
-
-
 class HandoffRequest(BaseModel):
     handoff_id: str = ""
     conflict_snapshot: str = ""
@@ -109,10 +104,6 @@ class WorkspaceRecovery(Protocol):
 
 class RuntimeAuthorization(Protocol):
     def role_for_session(self, token: str) -> str: ...
-
-
-class StorageMigration(Protocol):
-    def migrate(self, migration_id: str) -> object: ...
 
 
 def _cross_site_write(request: Request) -> bool:
@@ -254,12 +245,12 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-8be1fbdd11ea">
   <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-48cf584c51c9">
-  <script src="/static/js/i18n.js?v=asset-e66d851902f7"></script>
+  <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
   <script src="/static/js/theme.js?v=asset-1ddf24aab306"></script>
 </head>
 <body class="runtime-page">
   {page_content}
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-a554ba70fd5a"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551"></script>
   <script>
     const runtimeDetailKey = {detail_key!r};
     const runtimeDetailFallback = document.getElementById('runtime-detail')?.textContent || '';
@@ -311,7 +302,7 @@ def _recovery_page() -> str:
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-8be1fbdd11ea">
-  <script src="/static/js/i18n.js?v=asset-e66d851902f7"></script>
+  <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
 </head>
 <body class="runtime-page recovery-page">
   <main class="runtime-shell recovery-shell">
@@ -371,7 +362,7 @@ def _recovery_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-a554ba70fd5a"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551"></script>
   <script>
     const tr = key => window.StudioI18n?.t?.(key) || key;
     const input = document.getElementById('workspace-directory');
@@ -502,7 +493,7 @@ def _workspace_move_page() -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
   <title data-i18n="runtime.movePageTitle">工作区搬家进度 · Reroll</title>
-  <script src="/static/js/i18n.js?v=asset-e66d851902f7"></script>
+  <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
   <script src="/static/js/theme.js?v=asset-1ddf24aab306"></script>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
@@ -538,7 +529,7 @@ def _workspace_move_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-a554ba70fd5a"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551"></script>
   <script src="/static/js/workspace-move.js?v=asset-23ce42c27241" defer></script>
 </body>
 </html>"""
@@ -648,7 +639,6 @@ def create_app(
     *,
     workspace_recovery: Optional[WorkspaceRecovery] = None,
     runtime_authorization: Optional[RuntimeAuthorization] = None,
-    storage_migration: Optional[StorageMigration] = None,
     installation_id: str = "",
     workspace_handoff: Any = None,
 ) -> RuntimeGateway:
@@ -950,117 +940,6 @@ def create_app(
             ).public()
         except LocalSubmissionError as error:
             return JSONResponse(status_code=error.status_code, content={"code": error.code})
-
-    @shell.post("/api/runtime/storage-migration")
-    async def request_storage_migration(
-        request: Request,
-        payload: StorageMigrationRequest,
-    ):
-        if _cross_site_write(request):
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "已拒绝跨站存储迁移请求"},
-            )
-        if not _local_client(request):
-            return JSONResponse(
-                status_code=403,
-                content={"detail": "只能在运行 Reroll 的设备上迁移存储"},
-            )
-        authorization_error = _runtime_admin_error(
-            request,
-            runtime_authorization,
-        )
-        if authorization_error is not None:
-            return authorization_error
-        blocking = runtime.active_generation_runs()
-        if blocking:
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "detail": (
-                        f"仍有 {blocking} 个生成任务正在执行，"
-                        "请等待任务结束或手动取消后重试。"
-                    ),
-                    "reason": "active_generation_runs",
-                    "blocking_generation_runs": blocking,
-                    "next_step": "finish_or_cancel_generation_runs",
-                },
-            )
-        if not payload.approved:
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "detail": "请先确认已了解维护停服和恢复副本要求。",
-                    "reason": "explicit_approval_required",
-                    "next_step": "approve_storage_migration",
-                },
-            )
-        migration_id = payload.migration_id.strip()
-        if not migration_id:
-            return JSONResponse(
-                status_code=422,
-                content={"detail": "迁移请求缺少 migration_id"},
-            )
-        if storage_migration is None:
-            return JSONResponse(
-                status_code=503,
-                content={"detail": "存储迁移入口尚未完成配置"},
-            )
-
-        migration_error = ""
-        late_blocking = 0
-
-        async def prepare_storage_migration():
-            nonlocal late_blocking, migration_error
-            late_blocking = runtime.active_generation_runs()
-            if late_blocking:
-                raise WorkspaceStorageError(
-                    f"仍有 {late_blocking} 个生成任务正在执行"
-                )
-            try:
-                return await asyncio.to_thread(
-                    storage_migration.migrate,
-                    migration_id,
-                )
-            except WorkspaceStorageError as exc:
-                migration_error = str(exc)
-                raise
-
-        status = await runtime.request_maintenance_restart(
-            prepare_storage_migration,
-        )
-        if late_blocking:
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "detail": (
-                        f"仍有 {late_blocking} 个生成任务正在执行，"
-                        "请等待任务结束或手动取消后重试。"
-                    ),
-                    "reason": "active_generation_runs",
-                    "blocking_generation_runs": late_blocking,
-                    "next_step": "finish_or_cancel_generation_runs",
-                },
-            )
-        if migration_error:
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "detail": migration_error,
-                    "reason": "migration_preparation_failed",
-                    "next_step": "review_migration_report_and_retry",
-                },
-            )
-        if status.stage != RuntimeStage.STOPPING:
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "detail": status.message,
-                    "reason": "migration_restart_failed",
-                    "next_step": "review_runtime_status_and_retry",
-                },
-            )
-        return status.public()
 
     @shell.get("/api/runtime/diagnostics/{error_id}")
     async def runtime_diagnostic(error_id: str):

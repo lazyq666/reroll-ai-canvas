@@ -19,6 +19,63 @@ const SMART_CONTAINER_ARRANGE_PADDING = 18;
 const SMART_CONTAINER_ARRANGE_GAP = 16;
 const SMART_CONTAINER_ARRANGE_HEADER = 44;
 const SMART_GROUP_MEMBER_ORDER_VERSION = 1;
+let smartContainerReadBatchDepth = 0;
+let smartContainerIndexCache = null;
+
+function smartContainerInvalidateIndex(){
+    smartContainerIndexCache = null;
+}
+function smartContainerEnsureIndex(){
+    if(smartContainerIndexCache) return smartContainerIndexCache;
+    const nodeById = new Map();
+    const groupByMemberId = new Map();
+    const frameByMemberId = new Map();
+    for(let index = 0; index < nodes.length; index += 1){
+        const candidate = nodes[index];
+        if(!candidate || !candidate.id) continue;
+        nodeById.set(candidate.id, candidate);
+        if(smartContainerIsGroup(candidate) && Array.isArray(candidate.items)){
+            for(let itemIndex = 0; itemIndex < candidate.items.length; itemIndex += 1){
+                const memberId = candidate.items[itemIndex];
+                if(memberId && !groupByMemberId.has(memberId)){
+                    groupByMemberId.set(memberId, candidate);
+                }
+            }
+        } else if(smartContainerIsFrame(candidate) && Array.isArray(candidate.items)){
+            for(let itemIndex = 0; itemIndex < candidate.items.length; itemIndex += 1){
+                const memberId = candidate.items[itemIndex];
+                if(memberId && !frameByMemberId.has(memberId)){
+                    frameByMemberId.set(memberId, candidate);
+                }
+            }
+        }
+    }
+    smartContainerIndexCache = {
+        nodeById,
+        groupByMemberId,
+        frameByMemberId,
+        thumbLayoutByGroupId:new Map()
+    };
+    return smartContainerIndexCache;
+}
+function smartContainerWithIndex(callback){
+    smartContainerReadBatchDepth += 1;
+    try {
+        return callback();
+    } finally {
+        smartContainerReadBatchDepth = Math.max(0, smartContainerReadBatchDepth - 1);
+        if(smartContainerReadBatchDepth === 0){
+            smartContainerIndexCache = null;
+        }
+    }
+}
+function smartContainerFindNode(nodeId){
+    if(!nodeId) return null;
+    if(smartContainerReadBatchDepth > 0){
+        return smartContainerEnsureIndex().nodeById.get(nodeId) || null;
+    }
+    return nodes.find(candidate => candidate.id === nodeId) || null;
+}
 
 function smartContainerIsGroup(node){
     return Boolean(node && node.type === 'smart-group');
@@ -89,7 +146,7 @@ function smartContainerOrderedEntries(group){
             const kind = String(raw?.kind || '');
             const id = String(raw?.id || '');
             if(kind === 'node' && itemSet.has(id) && !seenNodes.has(id)){
-                const node = nodes.find(candidate => candidate.id === id);
+                const node = smartContainerFindNode(id);
                 if(node && node.id !== group.id && !smartContainerIsFrame(node)){
                     ordered.push({kind,id,node});
                     seenNodes.add(id);
@@ -107,7 +164,7 @@ function smartContainerOrderedEntries(group){
     });
     itemIds.forEach(id => {
         if(seenNodes.has(id)) return;
-        const node = nodes.find(candidate => candidate.id === id);
+        const node = smartContainerFindNode(id);
         if(!node || node.id === group.id || smartContainerIsFrame(node)) return;
         ordered.push({kind:'node',id,node});
         seenNodes.add(id);
@@ -116,6 +173,7 @@ function smartContainerOrderedEntries(group){
 }
 function smartContainerNormalizeOrder(group){
     if(!smartContainerIsGroup(group)) return;
+    smartContainerInvalidateIndex();
     group.images = Array.isArray(group.images) ? group.images : [];
     group.items = [...new Set(
         (Array.isArray(group.items) ? group.items : [])
@@ -147,7 +205,7 @@ function smartContainerFrameMembers(node){
     if(!smartContainerIsFrame(node)) return [];
     const ids = Array.isArray(node.items) ? node.items : [];
     const seen = new Set([node.id]);
-    return ids.map(id => nodes.find(item => item.id === id))
+    return ids.map(id => smartContainerFindNode(id))
         .filter(member => {
             if(!member || seen.has(member.id)) return false;
             seen.add(member.id);
@@ -181,6 +239,9 @@ function smartContainerExpand(nodeIds=[]){
 }
 function smartContainerGroupFor(nodeId){
     if(!nodeId) return null;
+    if(smartContainerReadBatchDepth > 0){
+        return smartContainerEnsureIndex().groupByMemberId.get(nodeId) || null;
+    }
     return nodes.find(node =>
         smartContainerIsGroup(node)
         && Array.isArray(node.items)
@@ -189,6 +250,9 @@ function smartContainerGroupFor(nodeId){
 }
 function smartContainerFrameFor(nodeId){
     if(!nodeId) return null;
+    if(smartContainerReadBatchDepth > 0){
+        return smartContainerEnsureIndex().frameByMemberId.get(nodeId) || null;
+    }
     return nodes.find(node =>
         smartContainerIsFrame(node)
         && Array.isArray(node.items)
@@ -196,6 +260,7 @@ function smartContainerFrameFor(nodeId){
     ) || null;
 }
 function smartContainerReconcileFrames(){
+    smartContainerInvalidateIndex();
     const frames = nodes.filter(smartContainerIsFrame);
     if(!frames.length) return false;
     const nextItems = new Map(window.SmartCanvasModules.nodeGeometry.frameMembership(nodes)
@@ -245,6 +310,7 @@ function smartContainerIsImageMember(node){
 }
 function smartContainerRemoveNodeReference(group, nodeId){
     if(!smartContainerIsGroup(group) || !nodeId) return false;
+    smartContainerInvalidateIndex();
     const before = Array.isArray(group.items) ? group.items.length : 0;
     group.items = (group.items || []).filter(id => id !== nodeId);
     if(Array.isArray(group.memberOrder)){
@@ -255,6 +321,7 @@ function smartContainerRemoveNodeReference(group, nodeId){
     return group.items.length !== before;
 }
 function smartContainerAddNode(group, child){
+    smartContainerInvalidateIndex();
     if(
         !smartContainerIsGroup(group)
         || !child
@@ -344,6 +411,16 @@ function smartContainerGridMetrics(items, cols, thumb, gap=8){
     return {rowHeights,rowOffsets,gridHeight};
 }
 function smartContainerThumbLayout(node){
+    if(smartContainerReadBatchDepth > 0 && node?.id){
+        const cache = smartContainerEnsureIndex().thumbLayoutByGroupId;
+        if(cache.has(node.id)) return cache.get(node.id);
+        const computed = smartContainerComputeThumbLayout(node);
+        cache.set(node.id, computed);
+        return computed;
+    }
+    return smartContainerComputeThumbLayout(node);
+}
+function smartContainerComputeThumbLayout(node){
     const slots = smartContainerPresentationItems(node);
     if(!slots.length) return null;
     const refs = slots.filter(entry => entry.kind === 'media');
@@ -532,6 +609,7 @@ function smartContainerPresentation(node){
 }
 function smartContainerArrange(group, options={}){
     if(!smartContainerIsGroup(group)) return false;
+    smartContainerInvalidateIndex();
     if(!options.skipUndo){
         smartContainerMutationModule.history({action:'push'});
     }
@@ -589,6 +667,7 @@ function smartContainerAdd(targetId, nodeIds=[], options={}){
     return true;
 }
 function smartContainerAddMedia(targetId, images=[], options={}){
+    smartContainerInvalidateIndex();
     const group = nodes.find(node => node.id === targetId);
     if(!smartContainerIsGroup(group)) return false;
     const additions = (Array.isArray(images) ? images : [])
@@ -625,6 +704,7 @@ function smartContainerAddMedia(targetId, images=[], options={}){
 }
 function smartContainerTakeMedia(group, index){
     if(!smartContainerIsGroup(group)) return null;
+    smartContainerInvalidateIndex();
     const safeIndex = Number(index);
     if(
         !Number.isInteger(safeIndex)
@@ -641,6 +721,7 @@ function smartContainerTakeMedia(group, index){
 }
 function smartContainerReorderMedia(group, fromIndex, toIndex){
     if(!smartContainerIsGroup(group)) return false;
+    smartContainerInvalidateIndex();
     const from = Number(fromIndex);
     const to = Number(toIndex);
     if(
@@ -676,6 +757,7 @@ function smartContainerReorderMedia(group, fromIndex, toIndex){
     return true;
 }
 function smartContainerRelease(nodeIds=[], groupId='', options={}){
+    smartContainerInvalidateIndex();
     const targetIds = new Set(nodeIds.filter(Boolean));
     const groups = nodes.filter(group =>
         smartContainerIsGroup(group)
@@ -714,6 +796,7 @@ function smartContainerRelease(nodeIds=[], groupId='', options={}){
 }
 function smartContainerPrune(nodeId){
     if(!nodeId) return false;
+    smartContainerInvalidateIndex();
     let changed = false;
     nodes.forEach(group => {
         if(
@@ -752,6 +835,7 @@ function smartContainerDragTarget(node, excludeIds=[]){
     return groups[0].group;
 }
 function smartContainerGroup(nodeIds=[], options={}){
+    smartContainerInvalidateIndex();
     const selected = nodeIds.map(id =>
         nodes.find(node => node.id === id)
     ).filter(node =>
@@ -816,6 +900,7 @@ function smartContainerGroup(nodeIds=[], options={}){
     return group;
 }
 function smartContainerUngroup(nodeId){
+    smartContainerInvalidateIndex();
     const group = nodes.find(node => node.id === nodeId);
     if(!smartContainerIsGroup(group)) return false;
     smartContainerMutationModule.history({action:'push'});
@@ -895,6 +980,7 @@ function smartContainerUngroup(nodeId){
     return true;
 }
 function smartContainerRemove(nodeIds=[], options={}){
+    smartContainerInvalidateIndex();
     const expanded = new Set(nodeIds);
     nodeIds.forEach(id => {
         const node = nodes.find(item => item.id === id);

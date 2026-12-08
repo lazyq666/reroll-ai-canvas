@@ -44,7 +44,6 @@ class ModalDialogRadiusContractTests(unittest.TestCase):
             ("static/css/smart-canvas.css", ".asset-dialog"),
             ("static/css/smart-canvas.css", ".image-edit-dialog::part(dialog)"),
             ("static/css/api-settings.css", ".picker-modal"),
-            ("static/css/api-settings.css", ".rh-workflow-editor-modal"),
         )
         for relative_path, selector in rules:
             with self.subTest(path=relative_path, selector=selector):

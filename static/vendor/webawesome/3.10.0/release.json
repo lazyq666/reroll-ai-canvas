@@ -19,7 +19,8 @@
   "npmShasum": "85930336d5aa5f54bc28f771a0439cf3d44b4c73",
   "packageRoot": "package",
   "runtimeDistribution": "package/dist-cdn",
-  "expectedFileCount": 2121,
+  "prunedRuntimeOnly": true,
+  "expectedFileCount": 103,
   "includesPro": false,
   "automaticUpdates": false
 }

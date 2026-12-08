@@ -7,12 +7,12 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from infinite_canvas.canvas_store import CanvasIntent, SqliteCanvasStore
 from infinite_canvas.generation_run_store import (
     GenerationRunState,
     SqliteGenerationRunStore,
 )
-from infinite_canvas.sqlite_authority_publish import publish_sqlite_authority
-from infinite_canvas.sqlite_migration import prepare_sqlite_migration
+from infinite_canvas.sqlite_workspace_bootstrap import bootstrap_fresh_workspace_sqlite
 from tests.runtime_env import (
     configure_test_workspace,
     ensure_test_workspace,
@@ -50,12 +50,20 @@ class MainSqliteAuthorityIntegrationTests(unittest.TestCase):
                 role="admin",
             )
             canvas_id = "sqlite-production-canvas"
-            canvas_path = Path(
-                bootstrap.current_workspace_content().smart_canvas(canvas_id)
+            content = bootstrap.current_workspace_content()
+            workspace_id = bootstrap.current_workspace_id()
+            bootstrap_fresh_workspace_sqlite(
+                content,
+                workspace_id=workspace_id,
             )
-            canvas_path.parent.mkdir(parents=True, exist_ok=True)
-            canvas_path.write_text(
-                json.dumps(
+            canvas_store = SqliteCanvasStore(
+                content.canvas_content,
+                workspace_id=workspace_id,
+            )
+            canvas_store.commit(
+                canvas_id,
+                {"id": admin["id"], "username": admin["username"], "role": "admin"},
+                CanvasIntent.create_canvas(
                     {
                         "id": canvas_id,
                         "kind": "smart",
@@ -72,18 +80,10 @@ class MainSqliteAuthorityIntegrationTests(unittest.TestCase):
                         "revision": 1,
                         "nodes": [],
                         "connections": [],
-                    }
+                    },
+                    operation_id=f"create:{canvas_id}",
                 ),
-                encoding="utf-8",
             )
-            content = bootstrap.current_workspace_content()
-            workspace_id = bootstrap.current_workspace_id()
-            prepared = prepare_sqlite_migration(
-                content,
-                workspace_id=workspace_id,
-                migration_id="main-sqlite-authority",
-            )
-            publish_sqlite_authority(content, prepared)
             run_id = "sqlite-restored-run"
             run_store = SqliteGenerationRunStore(
                 content.generation_run_store,

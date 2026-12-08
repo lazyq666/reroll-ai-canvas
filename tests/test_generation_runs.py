@@ -1009,24 +1009,24 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
         first = self.runs(Initial())
         bad = await first.start(
             WorkflowRun(
-                "modelscope-angle",
+                "suno-submit",
                 {"name": "bad", "api_key": "one-time"},
-                provider_id="modelscope",
+                provider_id="suno",
             ),
             owner="designer-1",
         )
         good = await first.start(
             WorkflowRun(
-                "modelscope-angle",
+                "suno-submit",
                 {"name": "good", "api_key": "configured-later"},
-                provider_id="modelscope",
+                provider_id="suno",
             ),
             owner="designer-1",
         )
 
         class MissingCredential(Exception):
             status_code = 400
-            detail = "未提供 ModelScope API Key"
+            detail = "未提供 API Key"
 
         class Recovery:
             def __init__(self):
@@ -1035,7 +1035,7 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
             async def execute(self, request, checkpoint=None):
                 del checkpoint
                 self.calls.append(request)
-                if request.payload.task_id == "task-bad":
+                if request.payload["task_id"] == "task-bad":
                     raise MissingCredential()
                 return Completed(
                     ProviderOutput(
@@ -1298,11 +1298,11 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
                     raise ServiceUnavailable()
                 return Completed(
                     ProviderOutput(
-                        media=("done.png",),
+                        media=("done.mp3",),
                         legacy={
                             "status": "SUCCESS",
-                            "taskId": "runninghub-fresh-1",
-                            "urls": ["done.png"],
+                            "task_id": "suno-fresh-1",
+                            "urls": ["done.mp3"],
                         },
                     )
                 )
@@ -1310,19 +1310,19 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
         adapter = Adapter()
         runs = self.runs(adapter)
         request = WorkflowRun(
-            "runninghub-query",
-            {"taskId": "runninghub-fresh-1", "useWallet": True},
-            provider_id="runninghub",
+            "suno-query",
+            {"task_id": "suno-fresh-1", "model": "chirp-v4"},
+            provider_id="suno",
         )
         with self.assertRaises(ServiceUnavailable):
             await runs.start(
                 request,
-                key="runninghub-recovery:runninghub-fresh-1",
+                key="suno-recovery:suno-fresh-1",
                 owner="designer-1",
             )
         linked = runs.find_by_remote_ref(
-            "runninghub-fresh-1",
-            provider_id="runninghub",
+            "suno-fresh-1",
+            provider_id="suno",
             owner="designer-1",
         )
         completed = await runs.resume(
@@ -1334,14 +1334,14 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             all(
                 isinstance(call, WorkflowRun)
-                and call.operation == "runninghub-query"
+                and call.operation == "suno-query"
                 for call in adapter.calls
             )
         )
         self.assertEqual(
             {
-                "taskId": "runninghub-fresh-1",
-                "useWallet": True,
+                "task_id": "suno-fresh-1",
+                "model": "chirp-v4",
             },
             adapter.calls[1].payload,
         )
@@ -1573,14 +1573,14 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
             async def execute(self, request):
                 self.calls.append(request)
                 if self.pending:
-                    return Pending("runninghub-task-1", status="running")
+                    return Pending("suno-task-1", status="running")
                 return Completed(
                     ProviderOutput(
-                        media=("result.png",),
+                        media=("result.mp3",),
                         legacy={
                             "status": "SUCCESS",
-                            "taskId": "runninghub-task-1",
-                            "urls": ["result.png"],
+                            "task_id": "suno-task-1",
+                            "urls": ["result.mp3"],
                         },
                     )
                 )
@@ -1588,9 +1588,9 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
         first = self.runs(Adapter())
         started = await first.start(
             WorkflowRun(
-                "runninghub-submit",
-                {"useWallet": True},
-                provider_id="runninghub",
+                "suno-submit",
+                {"model": "chirp-v4", "api_key": "test-key"},
+                provider_id="suno",
                 publication="history",
             ),
             owner="designer-1",
@@ -1599,8 +1599,8 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
         recovery_adapter = Adapter(pending=False)
         restarted = self.runs(recovery_adapter)
         linked = restarted.find_by_remote_ref(
-            "runninghub-task-1",
-            provider_id="runninghub",
+            "suno-task-1",
+            provider_id="suno",
             owner="designer-1",
         )
         completed = await restarted.resume(
@@ -1608,8 +1608,8 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
             owner="designer-1",
         )
         terminal = restarted.find_by_remote_ref(
-            "runninghub-task-1",
-            provider_id="runninghub",
+            "suno-task-1",
+            provider_id="suno",
             owner="designer-1",
         )
         repeated = await restarted.resume(
@@ -1624,71 +1624,17 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, len(recovery_adapter.calls))
         recovery = recovery_adapter.calls[0]
         self.assertIsInstance(recovery, WorkflowRun)
-        self.assertEqual("runninghub-query", recovery.operation)
+        self.assertEqual("suno-query", recovery.operation)
         self.assertEqual(
-            {"taskId": "runninghub-task-1", "useWallet": True},
+            {"model": "chirp-v4", "api_key": "[redacted]", "task_id": "suno-task-1"},
             recovery.payload,
         )
-        self.assertEqual(1, len(self.effects.publications))
-        published = self.effects.publications[0][1]
-        self.assertEqual("runninghub-submit", published.operation)
-
-    async def test_angle_remote_poll_finishes_original_run_once(self):
-        class Adapter:
-            def __init__(self, pending=True):
-                self.pending = pending
-                self.calls = []
-
-            async def execute(self, request):
-                self.calls.append(request)
-                if self.pending:
-                    return Pending("angle-task-1", status="pending")
-                return Completed(
-                    ProviderOutput(
-                        media=("angle.png",),
-                        legacy={"url": "angle.png"},
-                    )
-                )
-
-        first = self.runs(Adapter())
-        started = await first.start(
-            WorkflowRun(
-                "modelscope-angle",
-                {
-                    "api_key": "test-key",
-                    "client_id": "client-1",
-                },
-                publication="history",
-            ),
-            owner="designer-1",
-        )
-
-        recovery_adapter = Adapter(pending=False)
-        restarted = self.runs(recovery_adapter)
-        linked = restarted.find_by_remote_ref(
-            "angle-task-1",
-            owner="designer-1",
-        )
-        completed = await restarted.resume(
-            linked.id,
-            owner="designer-1",
-        )
-
-        self.assertEqual(started.id, linked.id)
-        self.assertEqual("succeeded", completed.status)
-        self.assertEqual(0, restarted.active_count())
-        self.assertEqual(1, len(recovery_adapter.calls))
-        recovery = recovery_adapter.calls[0]
-        self.assertIsInstance(recovery, WorkflowRun)
-        self.assertEqual("modelscope-angle-recovery", recovery.operation)
-        self.assertEqual("angle-task-1", recovery.payload.task_id)
-        self.assertEqual("", recovery.payload.api_key)
         stored_text = self.store.read_text(encoding="utf-8")
         self.assertNotIn("test-key", stored_text)
         self.assertIn("[redacted]", stored_text)
         self.assertEqual(1, len(self.effects.publications))
         published = self.effects.publications[0][1]
-        self.assertEqual("modelscope-angle", published.operation)
+        self.assertEqual("suno-submit", published.operation)
 
     async def test_persistent_store_redacts_nested_credentials(self):
         class PendingWorkflow:

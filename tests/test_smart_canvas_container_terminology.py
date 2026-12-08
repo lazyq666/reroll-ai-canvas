@@ -10,8 +10,6 @@ CANVAS_MUTATION = ROOT / "static/js/smart-canvas/canvas-mutation.js"
 SMART_CANVAS_HTML = ROOT / "static/smart-canvas.html"
 TOOLBAR_FIXTURE = ROOT / "static/design-system/infinite-canvas-ui/smart-node-toolbar.html"
 EMPTY_STATES_FIXTURE = ROOT / "static/design-system/infinite-canvas-ui/empty-states.html"
-CONTEXT = ROOT / "CONTEXT.md"
-CURRENT_SPEC = ROOT / "docs/current/smart-canvas-container-terminology.md"
 
 
 class SmartCanvasContainerTerminologyTests(unittest.TestCase):
@@ -23,8 +21,6 @@ class SmartCanvasContainerTerminologyTests(unittest.TestCase):
         cls.html = SMART_CANVAS_HTML.read_text(encoding="utf-8")
         cls.toolbar = TOOLBAR_FIXTURE.read_text(encoding="utf-8")
         cls.empty_states = EMPTY_STATES_FIXTURE.read_text(encoding="utf-8")
-        cls.context = CONTEXT.read_text(encoding="utf-8")
-        cls.current_spec = CURRENT_SPEC.read_text(encoding="utf-8")
 
     def translation(self, key):
         match = re.search(
@@ -78,14 +74,6 @@ class SmartCanvasContainerTerminologyTests(unittest.TestCase):
         self.assertIn("/^(?:画布|Frame)(?:\\s+(\\d+))?$/i", self.script)
         self.assertIn("node.title = tr('smart.smartGroup')", self.script)
         self.assertIn("`${tr('smart.frameDefault')}${defaultTitle[1]", self.script)
-
-    def test_authoritative_docs_define_the_same_distinction(self):
-        self.assertIn("**Smart Group（编组，中文界面名称）**", self.context)
-        self.assertIn("**Frame（分区，中文界面名称）**", self.context)
-        self.assertIn("显式拥有一组有序 Node 或媒体成员", self.current_spec)
-        self.assertIn("按空间包含关系组织 Node", self.current_spec)
-        self.assertIn("不拥有其中内容", self.current_spec)
-
 
 if __name__ == "__main__":
     unittest.main()

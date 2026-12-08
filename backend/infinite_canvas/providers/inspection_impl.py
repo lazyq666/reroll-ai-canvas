@@ -75,8 +75,6 @@ from .implementation import (
     jimeng_models_payload,
     looks_like_html_response,
     provider_protocol,
-    runninghub_models_payload,
-    runninghub_openapi_url,
     volcengine_task_probe_url,
 )
 
@@ -138,10 +136,6 @@ def api_key_from_payload(payload, protocol: str = ""):
     if explicit:
         return explicit
     if provider_id:
-        if provider_id == "runninghub":
-            value = os.getenv(_ports.runninghub_wallet_key_env(), "")
-            if value:
-                return value
         value = _ports.provider_env_key_value(provider_id)
         if value:
             return value
@@ -386,8 +380,6 @@ async def probe_volcengine_task_endpoint(client, base_url: str, api_key: str):
 def upstream_model_headers(api_key: str, protocol: str):
     if protocol == "gemini":
         return {"x-goog-api-key": api_key, "Accept": "application/json"}
-    if protocol == "runninghub":
-        return {"Authorization": _ports.bearer_auth_value(api_key), "Accept": "application/json"}
     return {"Authorization": _ports.bearer_auth_value(api_key), "Accept": "application/json"}
 
 async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str = "openai", image_request_mode: str = "openai"):
@@ -405,9 +397,6 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
         return payload
     if protocol == "jimeng":
         return await jimeng_models_payload()
-    if protocol == "runninghub":
-        provider = {"id": "runninghub", "name": "RunningHub", "base_url": base_url or _ports.RUNNINGHUB_DEFAULT_BASE_URL, "protocol": "runninghub", "api_key": api_key}
-        return await runninghub_models_payload(provider)
     base_url = (base_url or "").strip().rstrip("/")
     if not base_url:
         raise HTTPException(status_code=400, detail="请先填写请求地址")
@@ -426,7 +415,7 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.get(request_url, headers=upstream_model_headers(api_key, protocol))
-            endpoint_label = "/v1beta/models" if protocol == "gemini" else "/api/v3/models" if protocol == "volcengine" else "/openapi/v2/models" if protocol == "runninghub" else "/v1/models"
+            endpoint_label = "/v1beta/models" if protocol == "gemini" else "/api/v3/models" if protocol == "volcengine" else "/v1/models"
             if resp.status_code in (301, 302, 303, 307, 308):
                 location = resp.headers.get("Location") or resp.headers.get("location") or ""
                 suffix = f"：{location}" if location else ""
@@ -560,13 +549,8 @@ def protocol_from_payload(payload):
     provider_id = str(getattr(payload, "provider_id", "") or "").strip().lower()
     if provider_id == "volcengine":
         return "volcengine"
-    if provider_id == "runninghub":
-        return "runninghub"
     if provider_id == "jimeng":
         return "jimeng"
-    base_url = str(getattr(payload, "base_url", "") or "").strip().lower()
-    if "runninghub.cn" in base_url or "runninghub.ai" in base_url:
-        return "runninghub"
     protocol = str(getattr(payload, "protocol", "") or "openai").strip().lower()
     return protocol if protocol in _ports.SUPPORTED_PROVIDER_PROTOCOLS else "openai"
 
@@ -608,8 +592,6 @@ def upstream_models_url(base_url: str, protocol: str):
         return f"{base_url}/models" if base_url.endswith("/v1beta") else f"{base_url}/v1beta/models"
     if protocol == "volcengine":
         return f"{base_url}/models" if base_url.endswith("/api/v3") else f"{base_url}/api/v3/models"
-    if protocol == "runninghub":
-        return runninghub_openapi_url({"base_url": base_url}, "models")
     return f"{base_url}/models" if base_url.endswith("/v1") else f"{base_url}/v1/models"
 
 async def probe_async_endpoint(payload: TestConnectionPayload):
@@ -774,9 +756,7 @@ async def fetch_upstream_models(provider_id: str):
         return await fetch_models_from_upstream(
             "", "", "jimeng", provider.get("image_request_mode") or "openai"
         )
-    api_key = os.getenv(_ports.runninghub_wallet_key_env(), "") if provider["id"] == "runninghub" else ""
-    if not api_key:
-        api_key = _ports.provider_env_key_value(provider["id"])
+    api_key = _ports.provider_env_key_value(provider["id"])
     if not api_key:
         raise HTTPException(status_code=400, detail=f"{provider.get('name') or provider_id} 未配置 API Key")
     return await fetch_models_from_upstream(provider.get("base_url") or "", api_key, provider_protocol(provider), provider.get("image_request_mode") or "openai")
@@ -800,10 +780,10 @@ async def test_http_provider_connection(payload: TestConnectionPayload):
             if resp.status_code in (301, 302, 303, 307, 308):
                 location = resp.headers.get("Location") or resp.headers.get("location") or ""
                 suffix = f"：{location}" if location else ""
-                endpoint_label = "/v1beta/models" if protocol == "gemini" else "/api/v3/models" if protocol == "volcengine" else "/openapi/v2/models" if protocol == "runninghub" else "/v1/models"
+                endpoint_label = "/v1beta/models" if protocol == "gemini" else "/api/v3/models" if protocol == "volcengine" else "/v1/models"
                 return {"ok": False, "status": resp.status_code, "message": f"上游 {endpoint_label} 发生跳转{suffix}，请填写 API Base URL，不要填写网页登录地址"}
             if looks_like_html_response(resp.text):
-                endpoint_label = "/v1beta/models" if protocol == "gemini" else "/api/v3/models" if protocol == "volcengine" else "/openapi/v2/models" if protocol == "runninghub" else "/v1/models"
+                endpoint_label = "/v1beta/models" if protocol == "gemini" else "/api/v3/models" if protocol == "volcengine" else "/v1/models"
                 return {"ok": False, "status": resp.status_code, "message": f"上游 {endpoint_label} 返回网页 HTML，请检查请求地址是否为 API Base URL"}
             if resp.status_code >= 400:
                 if protocol == "volcengine":

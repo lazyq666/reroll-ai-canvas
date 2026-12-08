@@ -46,6 +46,7 @@ from infinite_canvas.frontend_assets import FrontendStaticFiles, frontend_revisi
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from infinite_canvas.auth_system import (
     SESSION_COOKIE,
     auth_from_environment,
@@ -240,12 +241,10 @@ from infinite_canvas.providers.runtime import (
     RecoveryExecutors,
     TextExecutors,
     VideoExecutors,
-    WorkflowExecutors,
     build_image_registry,
     build_recovery_registry,
     build_text_registry,
     build_video_registry,
-    build_workflow_registry,
 )
 
 # Temporary import compatibility for internal call sites and third-party
@@ -347,6 +346,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=5)
 
 manager = ConnectionManager()
 PRESENCE_MANAGER = RealtimePresenceManager(manager)
@@ -654,7 +654,6 @@ async def canvas_realtime_endpoint(
 
 # --- 配置区域 ---
 
-CLIENT_ID = str(uuid.uuid4())
 BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(BACKEND_DIR)
 DEVICE_STATE_DIR = str(application_state_directory(BASE_DIR))
@@ -1415,15 +1414,9 @@ def reconcile_workspace_move_status() -> None:
 reconcile_workspace_move_status()
 
 SETUP_STATE_DIR = os.path.join(DEVICE_STATE_DIR, "setup")
-RESOURCE_WORKFLOW_DIR = os.path.join(BASE_DIR, "resources", "workflows")
-WORKFLOW_PATH = os.path.join(RESOURCE_WORKFLOW_DIR, "Z-Image.json")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DESIGN_TOKEN_SOURCE = Path(STATIC_DIR) / "css" / "design-tokens.css"
 DESIGN_TOKEN_WORKBENCH = DesignTokenWorkbench(DESIGN_TOKEN_SOURCE)
-STATIC_RUNNINGHUB_DIR = os.path.join(STATIC_DIR, "runninghub")
-STATIC_RUNNINGHUB_THUMBNAIL_DIR = os.path.join(STATIC_RUNNINGHUB_DIR, "thumbnails")
-STATIC_RUNNINGHUB_API_PROVIDERS_FILE = os.path.join(STATIC_RUNNINGHUB_DIR, "api_providers.json")
-STATIC_RUNNINGHUB_MODEL_REGISTRY_FILE = os.path.join(STATIC_RUNNINGHUB_DIR, "models_registry.json")
 API_ENV_FILE = os.path.join(DEVICE_STATE_DIR, "api.env")
 PROVIDER_CONNECTIONS_FILE = os.path.join(
     DEVICE_STATE_DIR,
@@ -1458,7 +1451,6 @@ MAX_WORKFLOW_ARCHIVE_ENTRIES = int(
     os.getenv("INFINITE_CANVAS_MAX_WORKFLOW_ARCHIVE_ENTRIES", "500")
 )
 LOCAL_IMAGE_IMPORT_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-RUNNINGHUB_THUMBNAIL_EXTS = (".jpg",)
 
 
 def current_workspace_content() -> WorkspaceContent:
@@ -1471,14 +1463,6 @@ def current_workspace_artifacts() -> WorkspaceArtifacts:
 
 def generation_history_path() -> str:
     return str(current_workspace_content().generation_history)
-
-
-def user_workflow_directory() -> str:
-    return str(current_workspace_content().user_workflows)
-
-
-def runninghub_workflow_file() -> str:
-    return str(current_workspace_content().runninghub_workflows)
 
 
 def prompt_library_file() -> str:
@@ -1593,8 +1577,6 @@ def _matting_env_int(name, fallback, minimum, maximum):
         value = fallback
     return max(minimum, min(maximum, value))
 
-QUEUE = []
-QUEUE_LOCK = Lock()
 MATTING_QUEUE = None
 MATTING_WORKER_TASKS = []
 MATTING_RUNTIME_LOOP = None
@@ -1606,9 +1588,6 @@ MATTING_PER_USER_MAX = _matting_env_int("MATTING_PER_USER_MAX", 3, 1, 10)
 HISTORY_LOCK = Lock()
 GLOBAL_CONFIG_LOCK = RLock()
 CANVAS_LOCK = Lock()
-LOAD_LOCK = Lock()
-RUNNINGHUB_WORKFLOW_LOCK = GLOBAL_CONFIG_LOCK
-NEXT_TASK_ID = 1
 UPDATE_LOCK = Lock()
 JIMENG_LOGIN_SESSION = {
     "proc": None,
@@ -1618,26 +1597,9 @@ JIMENG_LOGIN_SESSION = {
 }
 
 PROVIDER_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{2,40}$")
-SUPPORTED_PROVIDER_PROTOCOLS = {"openai", "apimart", "gemini", "gemini-cli", "volcengine", "runninghub", "jimeng", "codex"}
+SUPPORTED_PROVIDER_PROTOCOLS = {"openai", "apimart", "gemini", "gemini-cli", "volcengine", "jimeng", "codex"}
 SUPPORTED_IMAGE_REQUEST_MODES = {"openai", "openai-json", "openai-video-proxy", "openai-responses"}
-RUNNINGHUB_DEFAULT_BASE_URL = "https://www.runninghub.cn"
-RUNNINGHUB_OPENAPI_BASE_URL = "https://www.runninghub.cn/openapi/v2"
-RUNNINGHUB_MODEL_REGISTRY_URL = "https://raw.githubusercontent.com/HM-RunningHub/ComfyUI_RH_OpenAPI/main/models_registry.json"
-RUNNINGHUB_LLM_BASE_URL = "https://llm.runninghub.cn/v1"
-RUNNINGHUB_FILE_HOST_REWRITES = {
-    "rh-images-1252422369.cos.ap-beijing.myqcloud.com": "rh-images.xiaoyaoyou.com",
-}
 LINGJING_DEFAULT_BASE_URL = "https://apistudio.vip"
-RUNNINGHUB_LLM_MODELS_URLS = [
-    "https://llm.runninghub.cn/v1/models",
-    "https://llm.runninghub.ai/v1/models",
-]
-RUNNINGHUB_FALLBACK_CHAT_MODELS = [
-    "google/gemini-3.1-flash-lite-preview",
-    "qwen/qwen3-vl-235b-a22b-instruct",
-    "qwen/qwen-plus",
-    "openai/gpt-5.1",
-]
 JIMENG_DEFAULT_IMAGE_MODELS = [
     "5.0",
     "5.0Pro",
@@ -1691,131 +1653,6 @@ except Exception:
 VOLCENGINE_DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
 VOLCENGINE_DEFAULT_PROJECT_NAME = "default"
 VOLCENGINE_DEFAULT_REGION = "cn-beijing"
-RUNNINGHUB_DEFAULT_IMAGE_MODELS = [
-    "gpt-image-2.0/text-to-image-channel-low-price",
-    "gpt-image-2.0/edit-channel-low-price",
-    "gpt-image-2/text-to-image-official-stable",
-    "gpt-image-2/image-to-image-official-stable",
-    "nano-banana/text-to-image-official-stable",
-    "nano-banana/edit-official-stable",
-]
-RUNNINGHUB_DEFAULT_VIDEO_MODELS = [
-    "google/veo3.1-fast/text-to-video-channel-low-price",
-    "sora-2/text-to-video-official-stable",
-    "seedance-2.0-global/text-to-video",
-    "seedance-2.0-global/image-to-video",
-]
-RUNNINGHUB_MODEL_ENDPOINT_ALIASES = {
-    "Seedance2.0 Image to Video": "bytedance/seedance-2.0-global/image-to-video",
-    "Seedance2.0 Text to Video": "bytedance/seedance-2.0-global/text-to-video",
-    "seedance2.0 image to video": "bytedance/seedance-2.0-global/image-to-video",
-    "seedance2.0 text to video": "bytedance/seedance-2.0-global/text-to-video",
-    "gpt-image-2.0/text-to-image-channel-low-price": "rhart-image-g-2/text-to-image",
-    "gpt-image-2/text-to-image-channel-low-price": "rhart-image-g-2/text-to-image",
-    "gpt-image-2.0/edit-channel-low-price": "rhart-image-g-2/image-to-image",
-    "gpt-image-2/edit-channel-low-price": "rhart-image-g-2/image-to-image",
-    "gpt-image-2.0/image-to-image-channel-low-price": "rhart-image-g-2/image-to-image",
-    "gpt-image-2/image-to-image-channel-low-price": "rhart-image-g-2/image-to-image",
-    "nano-banana/text-to-image-channel-low-price": "rhart-image-v1/text-to-image",
-    "nano-banana/edit-channel-low-price": "rhart-image-v1/edit",
-}
-RUNNINGHUB_DEFAULT_APPS = [
-    {
-        "id": "2058517022748798977",
-        "appId": "2058517022748798977",
-        "title": "2511-风格迁移",
-        "note": "",
-        "thumbnail": "",
-        "enabled": True,
-        "fields": [
-            {
-                "id": "100::image",
-                "nodeId": "100",
-                "fieldName": "image",
-                "fieldValue": "pasted/57ef7dc980b6446bca366caaf3f94eb12b22b23f78aa30e294b39cabd7d0187b.png",
-                "fieldType": "IMAGE",
-                "label": "image",
-                "enabled": True,
-                "sourceFromUpstream": True,
-                "group": "AI 应用参数",
-                "note": "image",
-                "options": [],
-                "random_enabled": False,
-                "min": "",
-                "max": "",
-                "step": "",
-                "imageOrder": 0,
-                "required": False,
-            },
-            {
-                "id": "112::image",
-                "nodeId": "112",
-                "fieldName": "image",
-                "fieldValue": "8cff63ee4b3e0285ca85ab90a52e26746df84ed0dec0be9d76c679cbb62a247d.png",
-                "fieldType": "IMAGE",
-                "label": "image",
-                "enabled": True,
-                "sourceFromUpstream": True,
-                "group": "AI 应用参数",
-                "note": "image",
-                "options": [],
-                "random_enabled": False,
-                "min": "",
-                "max": "",
-                "step": "",
-                "imageOrder": 0,
-                "required": False,
-            },
-            {
-                "id": "14::seed",
-                "nodeId": "14",
-                "fieldName": "seed",
-                "fieldValue": "3250470112",
-                "fieldType": "INT",
-                "label": "seed",
-                "enabled": True,
-                "sourceFromUpstream": True,
-                "group": "AI 应用参数",
-                "note": "seed",
-                "options": [],
-                "random_enabled": True,
-                "min": "1",
-                "max": "4294967295",
-                "step": "1",
-                "imageOrder": 0,
-                "required": False,
-            },
-        ],
-    },
-    {
-        "id": "1997622492837646338",
-        "appId": "1997622492837646338",
-        "title": "2511-光线迁移",
-        "note": "",
-        "thumbnail": "",
-        "enabled": True,
-    },
-]
-RUNNINGHUB_DEFAULT_WORKFLOWS = [
-    {
-        "id": "2058554058318897153",
-        "workflowId": "2058554058318897153",
-        "title": "GPT-Image-2-图片编辑",
-        "note": "",
-        "thumbnail": "",
-        "enabled": True,
-        "optionalImageMode": "prune-workflow",
-    },
-    {
-        "id": "2058541134623891458",
-        "workflowId": "2058541134623891458",
-        "title": "NanoBanana-2-图片编辑",
-        "note": "",
-        "thumbnail": "",
-        "enabled": True,
-        "optionalImageMode": "prune-workflow",
-    },
-]
 
 def ensure_runtime_config_files():
     """Create device-local configuration without inventing a workspace."""
@@ -1845,58 +1682,16 @@ def load_env_file():
 ensure_runtime_config_files()
 load_env_file()
 
-COMFYUI_INSTANCES = [s.strip() for s in os.getenv("COMFYUI_INSTANCES", "127.0.0.1:8188").split(",") if s.strip()]
-COMFYUI_ADDRESS = COMFYUI_INSTANCES[0]
-
 AI_BASE_URL = os.getenv("COMFLY_BASE_URL", "https://ai.comfly.chat").rstrip("/")
 AI_API_KEY = os.getenv("COMFLY_API_KEY", "")
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
 PUBLIC_MEDIA_BASE_URL = os.getenv("PUBLIC_MEDIA_BASE_URL", "").strip().rstrip("/")
-MODELSCOPE_API_KEY = os.getenv("MODELSCOPE_API_KEY", "")
-MODELSCOPE_CHAT_BASE_URL = "https://api-inference.modelscope.cn/v1"
-MODELSCOPE_DEFAULT_IMAGE_MODELS = [
-    "Tongyi-MAI/Z-Image-Turbo",
-    "Qwen/Qwen-Image-2512",
-    "Qwen/Qwen-Image-Edit-2511",
-]
-MODELSCOPE_DEFAULT_CHAT_MODELS = [
-    "Qwen/Qwen3-235B-A22B",
-    "Qwen/Qwen3-VL-235B-A22B-Instruct",
-    "MiniMax/MiniMax-M2.7:MiniMax",
-]
-_MODELSCOPE_CONFIGURED_CHAT_MODELS = [m.strip() for m in os.getenv("MODELSCOPE_CHAT_MODELS", "").split(",") if m.strip()]
-MODELSCOPE_CHAT_MODELS = list(dict.fromkeys([m for m in [*MODELSCOPE_DEFAULT_CHAT_MODELS, *_MODELSCOPE_CONFIGURED_CHAT_MODELS] if m]))
-MODELSCOPE_DEFAULT_IMAGE_MODEL = MODELSCOPE_DEFAULT_IMAGE_MODELS[0]
-MODELSCOPE_DEFAULT_CHAT_MODEL = "Qwen/Qwen3-235B-A22B"
-MODELSCOPE_DEFAULT_LORAS = [
-    {
-        "id": "Daniel8152/film",
-        "name": "Z-Image Film",
-        "target_model": "Tongyi-MAI/Z-Image-Turbo",
-        "strength": 0.8,
-        "enabled": True,
-        "note": "",
-    },
-    {
-        "id": "Daniel8152/Qwen-Image-2512-Film",
-        "name": "Qwen Image 2512 Film",
-        "target_model": "Qwen/Qwen-Image-2512",
-        "strength": 0.8,
-        "enabled": True,
-        "note": "",
-    },
-]
-MODELSCOPE_DEFAULTS_VERSION = 3
 CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
 IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gpt-image-2")
 MAX_HISTORY_MESSAGES = int(os.getenv("MAX_HISTORY_MESSAGES", "30"))
 AI_REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "1800"))
 IMAGE_POLL_INTERVAL = float(os.getenv("IMAGE_POLL_INTERVAL", "2"))
 IMAGE_TASK_TIMEOUT = float(os.getenv("IMAGE_TASK_TIMEOUT", str(AI_REQUEST_TIMEOUT)))
-COMFYUI_HISTORY_TIMEOUT = int(float(os.getenv("COMFYUI_HISTORY_TIMEOUT", "1800")))
-# 下载 ComfyUI 产物的 socket 超时（秒，作用于连接和每次 read）。没有它时一次网络卡顿会让 urlopen 永久挂起，
-# 导致 generate() 不返回、画布卡片一直转圈拿不到结果。给得足够大以容纳大视频/大图的正常下载。
-COMFYUI_DOWNLOAD_TIMEOUT = float(os.getenv("COMFYUI_DOWNLOAD_TIMEOUT", "120"))
 APIMART_IMAGE_TASK_TIMEOUT = float(os.getenv("APIMART_IMAGE_TASK_TIMEOUT", "1800"))
 APIMART_IMAGE_POLL_INTERVAL = float(os.getenv("APIMART_IMAGE_POLL_INTERVAL", "5"))
 APIMART_IMAGE_INITIAL_POLL_DELAY = float(os.getenv("APIMART_IMAGE_INITIAL_POLL_DELAY", "10"))
@@ -1950,9 +1745,8 @@ def model_list(env_name, primary, defaults):
 def reload_env_globals():
     """保存 API 设置后，将 os.environ 里最新的值同步回模块级全局变量，
     避免保存后需要重启才能生效。"""
-    global MODELSCOPE_API_KEY, AI_API_KEY, AI_BASE_URL
-    global IMAGE_MODELS, CHAT_MODELS, VIDEO_MODELS, MODELSCOPE_CHAT_MODELS
-    MODELSCOPE_API_KEY = os.getenv("MODELSCOPE_API_KEY", "")
+    global AI_API_KEY, AI_BASE_URL
+    global IMAGE_MODELS, CHAT_MODELS, VIDEO_MODELS
     AI_API_KEY = os.getenv("COMFLY_API_KEY", "")
     AI_BASE_URL = os.getenv("COMFLY_BASE_URL", "https://ai.comfly.chat").rstrip("/")
     IMAGE_MODELS = model_list("IMAGE_MODELS", os.getenv("IMAGE_MODEL", IMAGE_MODEL), ["nano-banana-pro"])
@@ -1972,8 +1766,6 @@ def reload_env_globals():
         "doubao-seedance-1-0-lite-t2v-250428",
         "doubao-seedance-1-0-lite-i2v-250428",
     ])
-    _configured = [m.strip() for m in os.getenv("MODELSCOPE_CHAT_MODELS", "").split(",") if m.strip()]
-    MODELSCOPE_CHAT_MODELS = list(dict.fromkeys([m for m in [*MODELSCOPE_DEFAULT_CHAT_MODELS, *_configured] if m]))
 
 CHAT_MODELS = model_list("CHAT_MODELS", CHAT_MODEL, ["gpt-4o-mini", "gemini-3.1-flash-image-preview-2k"])
 IMAGE_MODELS = model_list("IMAGE_MODELS", IMAGE_MODEL, ["nano-banana-pro"])
@@ -2000,16 +1792,9 @@ VIDEO_MODELS = model_list("VIDEO_MODELS", "veo3-fast", [
 def provider_key_env(provider_id):
     if provider_id == "comfly":
         return "COMFLY_API_KEY"
-    if provider_id == "modelscope":
-        return "MODELSCOPE_API_KEY"
-    if provider_id == "runninghub":
-        return "RUNNINGHUB_API_KEY"
     if provider_id == "volcengine":
         return "ARK_API_KEY"
     return f"API_PROVIDER_{re.sub(r'[^A-Za-z0-9]', '_', provider_id).upper()}_KEY"
-
-def runninghub_wallet_key_env():
-    return "RUNNINGHUB_WALLET_API_KEY"
 
 def volcengine_access_key_env():
     return "VOLCENGINE_ACCESS_KEY_ID"
@@ -2040,13 +1825,7 @@ def provider_env_key_value(provider_id: str) -> str:
     key = os.getenv(env_key, "") or read_api_env_value(env_key)
     if key:
         return key
-    if provider_id == "modelscope":
-        return MODELSCOPE_API_KEY or ""
     return ""
-
-def runninghub_wallet_key_value() -> str:
-    env_key = runninghub_wallet_key_env()
-    return os.getenv(env_key, "") or read_api_env_value(env_key)
 
 def volcengine_access_key_value() -> str:
     env_key = volcengine_access_key_env()
@@ -2083,40 +1862,6 @@ def default_api_providers():
     # 独立入口平台强制保留，其他平台均可自定义增删
     return [
         {
-            "id": "modelscope",
-            "name": "ModelScope",
-            "base_url": MODELSCOPE_CHAT_BASE_URL,
-            "protocol": "openai",
-            "image_request_mode": "openai",
-            "image_generation_endpoint": "",
-            "image_edit_endpoint": "",
-            "enabled": True,
-            "primary": False,
-            "image_models": MODELSCOPE_DEFAULT_IMAGE_MODELS,
-            "chat_models": MODELSCOPE_CHAT_MODELS,
-            "video_models": [],
-            "ms_loras": MODELSCOPE_DEFAULT_LORAS,
-            "ms_defaults_version": MODELSCOPE_DEFAULTS_VERSION,
-        },
-        {
-            "id": "runninghub",
-            "name": "RunningHub",
-            "base_url": RUNNINGHUB_DEFAULT_BASE_URL,
-            "protocol": "runninghub",
-            "image_request_mode": "openai",
-            "image_generation_endpoint": "",
-            "image_edit_endpoint": "",
-            "enabled": True,
-            "primary": False,
-            "image_models": [],
-            "chat_models": [],
-            "video_models": [],
-            "ms_loras": [],
-            "ms_defaults_version": 0,
-            "rh_apps": RUNNINGHUB_DEFAULT_APPS,
-            "rh_workflows": RUNNINGHUB_DEFAULT_WORKFLOWS,
-        },
-        {
             "id": "volcengine",
             "name": "火山引擎",
             "base_url": VOLCENGINE_DEFAULT_BASE_URL,
@@ -2129,8 +1874,6 @@ def default_api_providers():
             "image_models": [],
             "chat_models": [],
             "video_models": [],
-            "ms_loras": [],
-            "ms_defaults_version": 0,
             "volcengine_project_name": VOLCENGINE_DEFAULT_PROJECT_NAME,
             "volcengine_region": VOLCENGINE_DEFAULT_REGION,
         },
@@ -2138,41 +1881,6 @@ def default_api_providers():
 
 def merge_default_api_providers(providers, inject_missing=True):
     merged = [dict(item) for item in providers]
-    # 强制保留独立入口平台（不再强制 comfly）
-    ms_default = next((d for d in default_api_providers() if d["id"] == "modelscope"), None)
-    if ms_default:
-        current = next((item for item in merged if item.get("id") == "modelscope"), None)
-        if not current:
-            if inject_missing:
-                merged.append(ms_default)
-        else:
-            if not current.get("base_url"):
-                current["base_url"] = ms_default["base_url"]
-            seeded_version = int(current.get("ms_defaults_version") or 0)
-            if seeded_version < MODELSCOPE_DEFAULTS_VERSION:
-                image_models = model_list_from_values([*MODELSCOPE_DEFAULT_IMAGE_MODELS, *(current.get("image_models") or [])])
-                chat_models = model_list_from_values([*MODELSCOPE_DEFAULT_CHAT_MODELS, *(current.get("chat_models") or [])])
-                loras = normalize_ms_loras([*MODELSCOPE_DEFAULT_LORAS, *(current.get("ms_loras") or [])])
-                current["image_models"] = image_models
-                current["chat_models"] = chat_models
-                current["ms_loras"] = loras
-                current["ms_defaults_version"] = MODELSCOPE_DEFAULTS_VERSION
-    rh_default = load_static_runninghub_provider() or next((d for d in default_api_providers() if d["id"] == "runninghub"), None)
-    if rh_default:
-        current = next((item for item in merged if item.get("id") == "runninghub"), None)
-        if not current:
-            if inject_missing:
-                merged.append(rh_default)
-        else:
-            if not current.get("base_url"):
-                current["base_url"] = rh_default["base_url"]
-            if not current.get("protocol") or current.get("protocol") == "openai":
-                current["protocol"] = "runninghub"
-            current["image_models"] = model_list_from_values(current.get("image_models") or [])
-            current["chat_models"] = model_list_from_values(current.get("chat_models") or [])
-            current["video_models"] = model_list_from_values(current.get("video_models") or [])
-            current["rh_apps"] = merge_runninghub_system_entries(rh_default.get("rh_apps") or [], current.get("rh_apps") or [], "app")
-            current["rh_workflows"] = merge_runninghub_system_entries(rh_default.get("rh_workflows") or [], current.get("rh_workflows") or [], "workflow")
     volc_default = next((d for d in default_api_providers() if d["id"] == "volcengine"), None)
     if volc_default:
         current = next((item for item in merged if item.get("id") == "volcengine"), None)
@@ -2210,39 +1918,6 @@ def model_list_from_values(values):
             selected_model(item, item)
             deduped.append(item)
     return deduped
-
-def normalize_ms_loras(values):
-    normalized = []
-    seen = set()
-    for raw in values or []:
-        if not isinstance(raw, dict):
-            continue
-        lora_id = str(raw.get("id") or "").strip()
-        if not lora_id:
-            continue
-        target_model = str(raw.get("target_model") or raw.get("model") or "").strip()
-        if not target_model:
-            continue
-        key = (target_model, lora_id)
-        if key in seen:
-            continue
-        seen.add(key)
-        try:
-            strength = float(raw.get("strength", raw.get("default_strength", 0.8)))
-        except Exception:
-            strength = 0.8
-        strength = max(0.0, min(2.0, strength))
-        name = re.sub(r"\s+", " ", str(raw.get("name") or "").strip())[:80]
-        normalized.append({
-            "id": lora_id[:180],
-            "name": name or lora_id,
-            "target_model": target_model[:180],
-            "strength": strength,
-            "enabled": bool(raw.get("enabled", True)),
-            "note": str(raw.get("note") or "").strip()[:300],
-        })
-    return normalized
-
 
 def normalize_endpoint_override(value, label):
     endpoint = str(value or "").strip()
@@ -2343,9 +2018,6 @@ def normalize_provider(item):
         base_url = ""
     if protocol in {"codex", "gemini-cli"}:
         base_url = ""
-    if provider_id == "runninghub":
-        protocol = "runninghub"
-        base_url = base_url or RUNNINGHUB_DEFAULT_BASE_URL
     locked_rule = locked_recommended_provider_rule(provider_id, name, base_url)
     if locked_rule:
         protocol = locked_rule["protocol"]
@@ -2387,10 +2059,6 @@ def normalize_provider(item):
         "video_models": video_models,
         "model_names": normalize_model_name_map(item.get("model_names")),
         "model_protocols": normalize_model_protocols(item.get("model_protocols")),
-        "ms_loras": normalize_ms_loras(item.get("ms_loras") or []),
-        "ms_defaults_version": int(item.get("ms_defaults_version") or 0),
-        "rh_apps": normalize_runninghub_entries(item.get("rh_apps") or [], "app"),
-        "rh_workflows": normalize_runninghub_entries(item.get("rh_workflows") or [], "workflow"),
         "volcengine_project_name": volc_project,
         "volcengine_region": volc_region,
     }
@@ -2531,11 +2199,6 @@ CLI_UPDATE_MANAGER = build_cli_update_manager(
 )
 
 def public_provider(provider):
-    if provider.get("id") == "runninghub":
-        try:
-            provider = runninghub_provider_with_workflow_store(provider)
-        except Exception:
-            pass
     key = provider_env_key_value(provider["id"])
     item = {
         **provider,
@@ -2543,13 +2206,6 @@ def public_provider(provider):
         "key_preview": mask_secret(key),
         "key_env": provider_key_env(provider["id"]),
     }
-    if provider.get("id") == "runninghub":
-        wallet_key = runninghub_wallet_key_value()
-        item.update({
-            "has_wallet_key": bool(wallet_key),
-            "wallet_key_preview": mask_secret(wallet_key),
-            "wallet_key_env": runninghub_wallet_key_env(),
-        })
     if provider.get("id") == "volcengine":
         ak = volcengine_access_key_value()
         sk = volcengine_secret_key_value()
@@ -2775,15 +2431,15 @@ def save_available_model_names(names: Dict[str, str]) -> None:
             save_api_providers(providers)
 
 def get_primary_provider_id(providers=None):
-    """返回当前首选 provider 的 id；优先 primary=True 的，否则取第一个非 modelscope 的，再次取第一个。"""
+    """返回当前首选 provider 的 id；优先 primary=True 的，否则取第一个启用的，再次取第一个。"""
     providers = providers if providers is not None else load_api_providers()
     primary = next((p for p in providers if p.get("primary") and p.get("enabled", True)), None)
     if primary:
         return primary["id"]
-    non_ms = next((p for p in providers if p["id"] != "modelscope" and p.get("enabled", True)), None)
-    if non_ms:
-        return non_ms["id"]
-    return providers[0]["id"] if providers else "modelscope"
+    enabled = next((p for p in providers if p.get("enabled", True)), None)
+    if enabled:
+        return enabled["id"]
+    return providers[0]["id"] if providers else "volcengine"
 
 def get_api_provider(provider_id="comfly"):
     providers = load_api_providers()
@@ -2807,26 +2463,6 @@ def get_api_provider_exact(provider_id: str):
     if not provider.get("enabled", True):
         raise HTTPException(status_code=400, detail=f"API 平台已禁用：{provider.get('name') or target}")
     return provider
-
-def modelscope_provider_config():
-    return get_api_provider_exact("modelscope")
-
-def modelscope_api_key(explicit_key: str = ""):
-    return (
-        strip_auth_scheme(explicit_key, "Bearer")
-        or strip_auth_scheme(provider_env_key_value("modelscope"), "Bearer")
-        or strip_auth_scheme(MODELSCOPE_API_KEY, "Bearer")
-    )
-
-def modelscope_api_root(provider=None):
-    provider = provider or modelscope_provider_config()
-    base_root = str((provider or {}).get("base_url") or MODELSCOPE_CHAT_BASE_URL).strip().rstrip("/")
-    if not base_root:
-        base_root = MODELSCOPE_CHAT_BASE_URL
-    return base_root if base_root.endswith("/v1") else f"{base_root}/v1"
-
-def modelscope_image_api_root():
-    return MODELSCOPE_CHAT_BASE_URL.rstrip("/")
 
 def env_quote(value):
     text = str(value or "")
@@ -2875,8 +2511,6 @@ def update_env_values(updates):
                 os.unlink(temporary)
             except FileNotFoundError:
                 pass
-
-BACKEND_LOCAL_LOAD = {addr: 0 for addr in COMFYUI_INSTANCES}
 
 if WORKSPACE_CONFIGURED:
     current_workspace_artifacts().ensure_directories()
@@ -3866,46 +3500,9 @@ def rollback_update(req: RollbackRequest):
     finally:
         UPDATE_LOCK.release()
 
-class GenerateRequest(BaseModel):
-    workflow_inputs: Dict[str, Any] = Field(default_factory=dict)
-    prompt: str = ""
-    width: int = 1024
-    height: int = 1024
-    workflow_json: str = "Z-Image.json"
-    params: Dict[str, Any] = {}
-    type: str = "zimage"
-    client_id: str = ""
-    convert_to_jpg: bool = False
-    canvas_id: str = ""
-    node_id: str = ""
-    generation_operation_id: str = ""
-    generation_request_index: int = 0
-
 class DeleteHistoryRequest(BaseModel):
     timestamp: Optional[float] = None
     history_id: str = ""
-
-class TokenRequest(BaseModel):
-    token: str
-
-class CloudGenRequest(BaseModel):
-    prompt: str
-    api_key: str = ""
-    model: str = ""
-    resolution: str = "1024x1024"
-    type: str = "zimage"
-    image_urls: List[str] = []
-    loras: Optional[Any] = None
-    client_id: Optional[str] = None
-    canvas_id: str = ""
-    node_id: str = ""
-    generation_operation_id: str = ""
-    generation_request_index: int = 0
-
-class CloudPollRequest(BaseModel):
-    task_id: str
-    api_key: str = ""
-    client_id: Optional[str] = None
 
 class AIReference(BaseModel):
     url: str = ""
@@ -4001,30 +3598,6 @@ class CloudVideoUploadRequest(BaseModel):
     url: str = ""
     service: str = "auto"
 
-class RunningHubSubmitRequest(BaseModel):
-    webappId: str = ""
-    nodeInfoList: List[Dict[str, Any]] = []
-    instanceType: str = ""
-    useWallet: bool = False
-    canvas_id: str = ""
-    node_id: str = ""
-    generation_operation_id: str = ""
-    generation_request_index: int = 0
-
-class RunningHubWorkflowSubmitRequest(BaseModel):
-    workflowId: str = ""
-    nodeInfoList: List[Dict[str, Any]] = []
-    workflow: Any = None
-    useWallet: bool = False
-    canvas_id: str = ""
-    node_id: str = ""
-    generation_operation_id: str = ""
-    generation_request_index: int = 0
-
-class RunningHubUploadAssetRequest(BaseModel):
-    url: str = ""
-    useWallet: bool = False
-
 class JimengHelpRequest(BaseModel):
     command: str = ""
 
@@ -4037,34 +3610,6 @@ class GeminiCliHelpRequest(BaseModel):
 class JimengQueryMediaRequest(BaseModel):
     submit_id: str = ""
     kind: str = "image"
-
-class RunningHubWorkflowConfigField(BaseModel):
-    id: str = ""
-    nodeId: str = ""
-    fieldName: str = ""
-    fieldValue: str = ""
-    fieldType: str = "TEXT"
-    label: str = ""
-    enabled: bool = True
-    sourceFromUpstream: bool = True
-    group: str = ""
-    note: str = ""
-    options: List[str] = Field(default_factory=list)
-    random_enabled: bool = False
-    min: Any = ""
-    max: Any = ""
-    step: Any = ""
-    imageOrder: int = 0
-    required: bool = False
-
-class RunningHubWorkflowConfig(BaseModel):
-    workflowId: str = ""
-    title: str = ""
-    description: str = ""
-    fields: List[RunningHubWorkflowConfigField] = Field(default_factory=list)
-    workflowJson: Dict[str, Any] = Field(default_factory=dict)
-    optionalImageMode: str = "prune-workflow"
-    raw: Dict[str, Any] = Field(default_factory=dict)
 
 class ApiProviderPayload(BaseModel):
     id: str = ""
@@ -4081,18 +3626,12 @@ class ApiProviderPayload(BaseModel):
     video_models: List[str] = []
     model_names: Dict[str, str] = {}
     model_protocols: Dict[str, str] = {}
-    ms_loras: List[Dict[str, Any]] = []
-    ms_defaults_version: int = 0
-    rh_apps: List[Dict[str, Any]] = []
-    rh_workflows: List[Dict[str, Any]] = []
     volcengine_project_name: str = VOLCENGINE_DEFAULT_PROJECT_NAME
     volcengine_region: str = VOLCENGINE_DEFAULT_REGION
     volcengine_access_key_id: Optional[str] = None
     volcengine_secret_access_key: Optional[str] = None
     api_key: Optional[str] = None
-    wallet_api_key: Optional[str] = None
     clear_key: bool = False
-    clear_wallet_key: bool = False
     clear_volcengine_access_key_id: bool = False
     clear_volcengine_secret_access_key: bool = False
 
@@ -4112,21 +3651,6 @@ class DesignTokenChangePayload(BaseModel):
 class DesignTokenSavePayload(BaseModel):
     expected_revision: str
     changes: List[DesignTokenChangePayload] = Field(default_factory=list)
-
-class MsGenerateRequest(BaseModel):
-    prompt: str
-    api_key: str = ""
-    model: str = Field(min_length=1)
-    image_urls: List[str] = []
-    width: int = 0
-    height: int = 0
-    size: str = ""
-    loras: Optional[Any] = None
-    client_id: Optional[str] = None
-    canvas_id: str = ""
-    node_id: str = ""
-    generation_operation_id: str = ""
-    generation_request_index: int = 0
 
 class CanvasLLMRequest(BaseModel):
     message: str = Field(min_length=1, max_length=LLM_MESSAGE_MAX_LENGTH)
@@ -4324,38 +3848,7 @@ class PromptLibraryCategoryReorderRequest(BaseModel):
     library_id: str = ""
     category_ids: List[str] = []
 
-# --- 负载均衡 ---
-
-def check_images_exist(backend_addr, images):
-    if not images: return True
-    for img in images:
-        try:
-            url = f"http://{backend_addr}/view?filename={urllib.parse.quote(img)}&type=input"
-            r = requests.get(url, stream=True, timeout=0.5)
-            r.close()
-            if r.status_code != 200: return False
-        except: return False
-    return True
-
-MEDIA_INPUT_KEYS = ("image", "video", "audio", "mask", "filename", "file")
-MEDIA_INPUT_EXT_RE = re.compile(r"\.(png|jpe?g|webp|gif|bmp|tiff?|mp4|webm|mov|m4v|avi|mkv|mp3|wav|m4a|aac|ogg|flac)(?:\?|$)", re.I)
-
-
 # --- 辅助工具 ---
-
-
-# 纯预览/对比类节点：其输出只用于界面展示（PreviewImage、rgthree 的 Image Comparer 等），
-# 工作流里通常还有 SaveImage 产出真正结果，故有正式产出时应丢弃这些冗余预览/对比图。
-COMFY_PREVIEW_CLASS_HINTS = ("previewimage", "comparer", "imagecompare", "image compare")
-# show/utility 类调试文本节点：ShowText、各种 *Anything、CR Text、MathExpression、note 等，
-# 它们的 ui 文本基本是调试信息，不应混进最终结果。
-COMFY_DEBUG_TEXT_CLASS_HINTS = (
-    "showtext", "show text", "showanything", "show any", "preview any", "previewany",
-    "displaytext", "display text", "display any", "anything everywhere", "convertanything",
-    "easy show", "note", "mathexpression", "cr text", "text multiline", "string function",
-    "debug",
-)
-
 
 def now_ms():
     return int(time.time() * 1000)
@@ -4799,7 +4292,7 @@ RESPONSES_POLL_MAX_SECONDS = 1500.0
 # 单模型可覆盖的协议（仅 OpenAI / Gemini，二者可共用同一站点的 Base URL + Key）
 PER_MODEL_PROTOCOL_OPTIONS = {"openai", "gemini"}
 # 协议固定、不支持单模型覆盖的内置平台
-FIXED_PROTOCOL_PROVIDER_IDS = {"modelscope", "volcengine", "jimeng", "runninghub"}
+FIXED_PROTOCOL_PROVIDER_IDS = {"volcengine", "jimeng"}
 
 
 # ---- 数字人/真人认证：平台无关分发 ----
@@ -5860,7 +5353,7 @@ def filename_from_media_url(url: str, fallback: str = "download.bin") -> str:
     return sanitize_export_filename(name or fallback, fallback)
 
 def fetch_remote_media_bytes(url: str, timeout: float = 30.0, max_bytes: int = 200 * 1024 * 1024):
-    text = rewrite_runninghub_file_url(str(url or "").strip())
+    text = str(url or "").strip()
     parsed = urllib.parse.urlparse(text)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return None
@@ -5869,7 +5362,7 @@ def fetch_remote_media_bytes(url: str, timeout: float = 30.0, max_bytes: int = 2
             text,
             stream=True,
             timeout=timeout,
-            headers={"User-Agent": "ComfyUI-API-Modelscope/1.0"},
+            headers={"User-Agent": "Reroll-Canvas/1.0"},
         )
     except OutboundUrlError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -6580,9 +6073,6 @@ VOLCENGINE_RATIO_CHOICES = [
 ]
 
 
-RUNNINGHUB_ENTRY_MODEL_RE = re.compile(r"^(app|workflow):(.+)$")
-
-
 SEED_UINT32_MAX = 4294967295
 
 
@@ -6653,30 +6143,17 @@ async def ui_component_library_page():
 
 @app.get("/api/view")
 def view_image(filename: str, type: str = "input", subfolder: str = ""):
-    # 先按原逻辑去各 ComfyUI 后端找
-    for addr in COMFYUI_INSTANCES:
-        try:
-            url = f"http://{addr}/view"
-            params = {"filename": filename, "type": type, "subfolder": subfolder}
-            r = requests.get(url, params=params, timeout=1)
-            if r.status_code == 200:
-                return Response(content=r.content, media_type=r.headers.get('Content-Type'))
-        except Exception:
-            continue
-    # 后端都拿不到时回退本地 assets/<input|output>/
-    # 适用场景：画布通过 /api/ai/upload 把参考图直接落到本地 assets/input/，
-    # 但 ComfyUI 的 input 可能因为重启/清理而丢失，导致画布参考图预览 404
+    # 本地 assets/<input|output>/ 预览兜底
     if not subfolder and type in ("input", "output"):
         safe_name = os.path.basename(filename or "")
         if safe_name:
             local_path = output_path_for(safe_name, "input" if type == "input" else "output")
             if os.path.isfile(local_path):
                 return FileResponse(local_path, media_type=content_type_for_path(local_path))
-    raise HTTPException(status_code=404, detail="Image not found on any available backend")
+    raise HTTPException(status_code=404, detail="Image not found")
 
 @app.get("/api/download-output")
 def download_output(request: Request, url: str, name: str = "", inline: bool = False):
-    url = rewrite_runninghub_file_url(url)
     path = output_file_from_url(url)
     if not path:
         path = local_media_file_by_basename(filename_from_media_url(url, ""))
@@ -6688,7 +6165,7 @@ def download_output(request: Request, url: str, name: str = "", inline: bool = F
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise HTTPException(status_code=400, detail="无效的下载地址")
     try:
-        upstream_headers = {"User-Agent": "ComfyUI-API-Modelscope/1.0"}
+        upstream_headers = {"User-Agent": "Reroll-Canvas/1.0"}
         range_header = request.headers.get("range")
         if range_header:
             upstream_headers["Range"] = range_header
@@ -6720,45 +6197,6 @@ def download_output(request: Request, url: str, name: str = "", inline: bool = F
             upstream.close()
 
     return StreamingResponse(stream_remote(), media_type=content_type, headers=headers, status_code=upstream.status_code)
-
-@app.post("/api/upload")
-async def upload_image(files: List[UploadFile] = File(...), workflow_json: str = ""):
-    if len(files) > MAX_UPLOAD_FILES:
-        raise HTTPException(status_code=413, detail="一次上传的文件数量过多")
-    # Resolve the workflow before accepting media. A targeted upload chooses one
-    # configured device and returns its full identity for the execution snapshot.
-    # Device addresses are never persisted into Workspace workflow config.
-    target_backends = _provider_implementation.get_comfyui_instances()["instances"]
-    if workflow_json:
-        _provider_implementation.get_workflow(workflow_json)
-        target_backends = target_backends[:1]
-    uploaded_files = []
-    for file in files:
-        content = await read_upload_limited(file)
-        success_count = 0
-        last_result = None
-        for addr in target_backends:
-            try:
-                files_data = {'image': (file.filename, content, file.content_type)}
-                response = requests.post(f"http://{addr}/upload/image", files=files_data, timeout=5)
-                if response.status_code == 200:
-                    last_result = {**response.json(), "backend": addr}
-                    success_count += 1
-            except Exception as e:
-                print(f"Upload error for {addr}: {e}")
-
-        if success_count > 0 and last_result:
-            remote = {
-                "name": last_result.get("name", file.filename),
-                "subfolder": last_result.get("subfolder") or "",
-                "type": last_result.get("type") or "input",
-                "backend": last_result["backend"],
-            }
-            uploaded_files.append({"comfy_name": remote["name"], "comfy_upload": remote})
-        else:
-            raise HTTPException(status_code=500, detail="Failed to upload to any backend")
-
-    return {"files": uploaded_files}
 
 def decode_txt_reference_snapshot(content: bytes) -> tuple[str, str]:
     if len(content) > TXT_REFERENCE_MAX_BYTES:
@@ -6898,10 +6336,6 @@ async def upload_ai_base64(payload: Base64UploadRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"files": [imported.public()]}
 
-@app.post("/api/comfyui/upload-base64")
-async def upload_comfyui_base64(payload: Base64UploadRequest):
-    return await _provider_implementation.upload_comfyui_base64(payload)
-
 def _local_upload_kind_ext(filename, content_type):
     image_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
     video_exts = {".mp4", ".webm", ".mov", ".m4v", ".flv"}
@@ -7000,84 +6434,6 @@ async def import_local_ai_reference(payload: LocalImageImportRequest, request: R
             for path in requested
         ]
     }
-
-@app.get("/api/runninghub/app-info")
-async def runninghub_app_info(webappId: str = ""):
-    return await _provider_implementation.runninghub_app_info(webappId)
-
-@app.post("/api/runninghub/submit")
-async def runninghub_submit(payload: RunningHubSubmitRequest):
-    return await _run_generation_inline(
-        WorkflowRun(
-            "runninghub-app-submit",
-            payload,
-            provider_id="runninghub",
-        ),
-        payload,
-    )
-
-@app.post("/api/runninghub/workflow-submit")
-async def runninghub_workflow_submit(payload: RunningHubWorkflowSubmitRequest):
-    return await _run_generation_inline(
-        WorkflowRun(
-            "runninghub-submit",
-            payload,
-            provider_id="runninghub",
-        ),
-        payload,
-    )
-
-@app.get("/api/runninghub/workflow-info")
-async def runninghub_workflow_info(workflowId: str = ""):
-    return await _provider_implementation.runninghub_workflow_info(workflowId)
-
-@app.get("/api/runninghub/workflows")
-def list_runninghub_workflows():
-    return _provider_implementation.list_runninghub_workflows()
-
-@app.get("/api/runninghub/workflows/{workflow_id:path}")
-def get_runninghub_workflow(workflow_id: str):
-    return _provider_implementation.get_runninghub_workflow(workflow_id)
-
-@app.post("/api/runninghub/workflows/fetch")
-async def fetch_runninghub_workflow(payload: RunningHubWorkflowConfig):
-    return await _provider_implementation.fetch_runninghub_workflow(payload)
-
-@app.put("/api/runninghub/workflows/{workflow_id:path}")
-def save_runninghub_workflow(workflow_id: str, payload: RunningHubWorkflowConfig):
-    return _provider_implementation.save_runninghub_workflow(workflow_id, payload)
-
-@app.delete("/api/runninghub/workflows/{workflow_id:path}")
-def delete_runninghub_workflow(workflow_id: str):
-    return _provider_implementation.delete_runninghub_workflow(workflow_id)
-
-@app.get("/api/runninghub/query")
-async def runninghub_query(taskId: str = "", useWallet: bool = False):
-    actor = current_user() or {}
-    owner = str(actor.get("id") or "")
-    remote_ref = str(taskId or "").strip()
-    return await _query_generation_remote(
-        remote_ref,
-        provider_id="runninghub",
-        owner=owner,
-        fallback_request=WorkflowRun(
-            "runninghub-query",
-            {"taskId": remote_ref, "useWallet": useWallet},
-            provider_id="runninghub",
-        ),
-        fallback_key=f"runninghub-recovery:{remote_ref}",
-        failure_as_result=True,
-    )
-
-@app.post("/api/runninghub/upload-asset")
-async def runninghub_upload_asset(payload: RunningHubUploadAssetRequest):
-    return await _run_generation_inline(
-        WorkflowRun(
-            "runninghub-upload-asset",
-            payload,
-            provider_id="runninghub",
-        )
-    )
 
 @app.get("/api/codex/status")
 async def codex_status():
@@ -7195,7 +6551,6 @@ async def ai_config():
         "chat_models": CHAT_MODELS,
         "image_models": IMAGE_MODELS,
         "video_models": VIDEO_MODELS,
-        "comfy_instances": COMFYUI_INSTANCES,
         "api_providers": providers,
         "available_models": available_models(providers, include_hidden=False),
         "canvas_storage_authority": (
@@ -7207,8 +6562,6 @@ async def ai_config():
             else "json"
         ),
         "has_api_key": bool(AI_API_KEY),
-        "ms_chat_models": MODELSCOPE_CHAT_MODELS,
-        "has_ms_key": bool(modelscope_api_key()),
     }
 
 @app.get("/api/prompt-optimization-settings")
@@ -7296,9 +6649,6 @@ async def save_providers(payload: List[ApiProviderPayload]):
                 **provider.get("model_names", {}),
                 **current_names.get(provider["id"], {}),
             }
-            if provider["id"] == "runninghub":
-                provider = preserve_runninghub_hidden_overrides(provider)
-                prune_runninghub_workflow_store_for_provider(provider)
             if any(existing["id"] == provider["id"] for existing in providers):
                 raise HTTPException(status_code=400, detail=f"API 平台 ID 重复：{provider['id']}")
             providers.append(provider)
@@ -7307,12 +6657,6 @@ async def save_providers(payload: List[ApiProviderPayload]):
                 env_updates[key_env] = ""
             elif item.api_key is not None and item.api_key.strip():
                 env_updates[key_env] = item.api_key.strip()
-            if provider["id"] == "runninghub":
-                wallet_env = runninghub_wallet_key_env()
-                if item.clear_wallet_key:
-                    env_updates[wallet_env] = ""
-                elif item.wallet_api_key is not None and item.wallet_api_key.strip():
-                    env_updates[wallet_env] = item.wallet_api_key.strip()
             if provider["id"] == "volcengine":
                 ak_env = volcengine_access_key_env()
                 sk_env = volcengine_secret_key_env()
@@ -7326,8 +6670,6 @@ async def save_providers(payload: List[ApiProviderPayload]):
                     env_updates[sk_env] = item.volcengine_secret_access_key.strip()
             if provider["id"] == "comfly":
                 env_updates["COMFLY_BASE_URL"] = provider["base_url"]
-            if provider["id"] == "runninghub":
-                provider["protocol"] = "runninghub"
             if provider["id"] == "volcengine":
                 provider["protocol"] = "volcengine"
         if not providers:
@@ -7379,9 +6721,7 @@ def _configured_api_settings_package():
             mutation_lock=GLOBAL_CONFIG_LOCK,
             load_providers=load_api_providers,
             available_models=available_models,
-            load_runninghub_workflows=load_runninghub_workflow_store,
             provider_api_key=provider_env_key_value,
-            runninghub_wallet_key=runninghub_wallet_key_value,
             volcengine_access_key=volcengine_access_key_value,
             volcengine_secret_key=volcengine_secret_key_value,
             current_app_version=current_app_version,
@@ -7390,7 +6730,6 @@ def _configured_api_settings_package():
             save_providers=save_api_providers,
             load_model_order=_load_available_model_order,
             save_model_order=save_available_model_order,
-            save_runninghub_workflows=save_runninghub_workflow_store,
             update_env_values=update_env_values,
             reload_env_globals=reload_env_globals,
             public_providers=public_api_providers,
@@ -7398,7 +6737,6 @@ def _configured_api_settings_package():
                 api_providers_file(),
                 PROVIDER_CONNECTIONS_FILE,
                 available_models_file(),
-                runninghub_workflow_file(),
                 API_ENV_FILE,
                 str(MODEL_CAPABILITY_WORKBENCH.path),
             ),
@@ -7466,17 +6804,6 @@ async def import_encrypted_api_settings(
         ) from exc
 
 
-# --- ModelScope Token (从 env 读取，不再支持通过 UI 修改) ---
-
-@app.get("/api/config/token")
-async def get_global_token():
-    # 仅返回配置状态和掩码，永不向浏览器返回 API Key 明文。
-    saved_token = modelscope_api_key()
-    masked = ""
-    if saved_token:
-        masked = (saved_token[:4] + "…" + saved_token[-4:]) if len(saved_token) > 10 else "•" * 8
-    return {"configured": bool(saved_token), "masked": masked}
-
 # --- 在线生图 (COMFLY) ---
 
 class TestConnectionPayload(BaseModel):
@@ -7529,8 +6856,6 @@ async def _save_onboarding_provider(config, api_key, models, *, expected=None):
             item["enabled"] = existing.get("enabled", False)
         if api_key:
             item["api_key"] = api_key
-            if config["id"] == "runninghub":
-                item["wallet_api_key"] = api_key
         payloads = [
             ApiProviderPayload(**(item if p["id"] == item["id"] else p))
             for p in providers
@@ -7546,23 +6871,10 @@ def _onboarding_provider_fingerprint(provider):
               "image_models", "chat_models", "video_models", "enabled")
     snapshot = {field: provider.get(field) for field in fields}
     snapshot["credential"] = provider_env_key_value(provider["id"])
-    if provider["id"] == "runninghub":
-        snapshot["wallet_credential"] = runninghub_wallet_key_value()
     return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
 
 
 async def _test_onboarding_provider(config):
-    if config["id"] == "runninghub":
-        # A public model registry does not validate the user's credential.
-        key = provider_env_key_value(config["id"])
-        async with httpx.AsyncClient(timeout=20) as client:
-            response = await client.post(
-                config["base_url"].rstrip("/") + "/uc/openapi/accountStatus",
-                headers={"Authorization": "Bearer " + key}, json={"apikey": key},
-            )
-        payload = response.json() if response.is_success else {}
-        return {"ok": response.is_success and payload.get("code") == 0
-                and isinstance(payload.get("data"), dict), "protocol": "runninghub"}
     return await test_provider_connection(TestConnectionPayload(
         provider_id=config["id"], base_url=config["base_url"],
         protocol=config["protocol"], image_request_mode=config.get("image_request_mode", "openai"),
@@ -8698,69 +8010,6 @@ async def get_canvas_layer_decomposition_task(task_id: str):
     return _public_canvas_run(run)
 
 
-@app.post("/api/canvas-comfy-tasks")
-async def create_canvas_comfy_task(payload: GenerateRequest):
-    if not os.path.isfile(workflow_path_from_name(payload.workflow_json)):
-        raise HTTPException(status_code=404, detail="Workflow not found")
-    workflow_detail = _provider_implementation.get_workflow(payload.workflow_json)
-    capability = workflow_detail.get("capability") or {}
-    output_kind = capability.get("output_kind") or (workflow_detail.get("config") or {}).get("output_kind") or "image"
-    if output_kind not in {"image", "video", "audio", "text"}:
-        output_kind = "image"
-    owner, key, target = _generation_target(payload)
-    try:
-        run = await _GENERATION_RUNS.start(
-            WorkflowRun(
-                "comfyui",
-                payload,
-                provider_id="comfyui",
-                publication="history",
-                effect_context={"require_managed_media": True},
-            ),
-            key=key,
-            owner=owner,
-            delivery=Background(),
-            target=target,
-            public_metadata={
-                "type": "comfy",
-                "workflow_json": payload.workflow_json,
-                "output_kind": output_kind,
-            },
-        )
-    except Exception as exc:
-        _raise_generation_http(exc)
-    return {
-        "task_id": run.id,
-        "status": run.status or "queued",
-        "deduplicated": run.deduplicated,
-    }
-
-@app.get("/api/canvas-comfy-tasks/{task_id}")
-async def get_canvas_comfy_task(task_id: str):
-    actor = require_current_user("admin", "designer")
-    try:
-        run = await _GENERATION_RUNS.query(
-            task_id,
-            owner=str(actor.get("id") or ""),
-        )
-        if run.status not in {
-            "succeeded",
-            "failed",
-            "cancelled",
-            "discarded",
-        }:
-            run = await _GENERATION_RUNS.resume(
-                task_id,
-                owner=str(actor.get("id") or ""),
-                delivery=Background(),
-            )
-    except Exception as exc:
-        raise HTTPException(
-            status_code=404,
-            detail="ComfyUI 任务不存在，可能服务已重启或任务已过期",
-        ) from exc
-    return _public_canvas_run(run)
-
 # --- 图像生成参数 schema（供客户端动态渲染参数表单，避免把参数写死在前端） ---
 IMAGE_PARAM_RATIOS = [
     {"value": "1:1", "label": "1:1"},
@@ -8895,11 +8144,6 @@ def build_image_param_fields(engine: str, provider: dict, model: str):
         "options": [1, 2, 3, 4], "default": 1,
     }
     refs_field = {"key": "reference_images", "type": "refs", "label": "参考图", "max": ONLINE_IMAGE_REFERENCE_MAX}
-
-    if engine == "runninghub":
-        # RunningHub 参数按 app/工作流动态，需先选工作流再用 /api/runninghub/workflow-info 拉字段。
-        return [{"key": "_rh_notice", "type": "notice",
-                 "label": "RunningHub 工作流参数将按所选工作流动态加载（开发中）。"}]
 
     fields = [size_field]
     if engine in ("api", "volcengine"):
@@ -9831,14 +9075,27 @@ class CanvasPresenceSummaryRequest(BaseModel):
 async def canvas_presence_summary(payload: CanvasPresenceSummaryRequest):
     actor = require_current_user("admin", "designer")
     requested = set(payload.canvas_ids)
+    if not requested:
+        return JSONResponse(
+            {"canvases": {}},
+            headers={"Cache-Control": "no-store"},
+        )
     # Use current authorized list projections, not full canvas documents or
     # client-supplied project/visibility claims. This never opens editing sockets.
-    page = await asyncio.to_thread(list_canvas_page)
-    visible_ids = [
-        record["id"] for record in page.records
-        if record.get("id") in requested
-        and record.get("kind") == "smart"
-    ]
+    fast_ids = await asyncio.to_thread(
+        CANVAS_SYNC.filter_authorized_smart_canvas_ids,
+        actor,
+        requested,
+    )
+    if fast_ids is not None:
+        visible_ids = fast_ids
+    else:
+        page = await asyncio.to_thread(list_canvas_page)
+        visible_ids = [
+            record["id"] for record in page.records
+            if record.get("id") in requested
+            and record.get("kind") == "smart"
+        ]
     return JSONResponse(
         {"canvases": PRESENCE_MANAGER.member_summaries(
             visible_ids, viewer_id=str(actor["id"])
@@ -11736,155 +10993,6 @@ async def delete_history(req: DeleteHistoryRequest):
         history_id=req.history_id,
     )
 
-# --- ModelScope 角度控制 ---
-
-@app.post("/api/angle/generate")
-async def generate_angle_cloud(req: CloudGenRequest):
-    return await _run_generation_inline(
-        WorkflowRun(
-            "modelscope-angle",
-            req,
-            provider_id="modelscope",
-            publication="history",
-            effect_context={
-                "history": {
-                    "prompt": req.prompt,
-                    "type": "angle",
-                    "model": req.model,
-                }
-            },
-        ),
-        req,
-    )
-
-# --- ModelScope Z-Image 云端生图 ---
-
-@app.post("/generate")
-async def generate_cloud(req: CloudGenRequest):
-    return await _run_generation_inline(
-        WorkflowRun(
-            "modelscope-cloud",
-            req,
-            provider_id="modelscope",
-            publication="history",
-            effect_context={
-                "history": {
-                    "prompt": req.prompt,
-                    "type": "cloud",
-                }
-            },
-        ),
-        req,
-    )
-
-# --- ModelScope 通用图片生成（支持图生图） ---
-
-@app.post("/api/ms/generate")
-async def ms_generate(req: MsGenerateRequest):
-    return await _run_generation_inline(
-        WorkflowRun(
-            "modelscope",
-            req,
-            provider_id="modelscope",
-            publication="history",
-            effect_context={
-                "history": {
-                    "prompt": req.prompt,
-                    "type": "modelscope",
-                    "model": req.model,
-                }
-            },
-        ),
-        req,
-    )
-
-# --- ComfyUI 工作流管理 ---
-
-CUSTOM_WORKFLOW_FOLDER = "custom"
-LEGACY_CUSTOM_WORKFLOW_FOLDER = "自定义"
-HIDDEN_BUILTIN_WORKFLOWS = {
-    "Z-Image.json",
-}
-WORKFLOW_NAME_RE = re.compile(rf"^(?:(?:{CUSTOM_WORKFLOW_FOLDER}|{LEGACY_CUSTOM_WORKFLOW_FOLDER})/)?[a-zA-Z0-9_一-龥\.\-]+\.json$")
-
-class WorkflowField(BaseModel):
-    id: str
-    node: str = ""
-    input: str = ""
-    name: str = ""
-    type: str = "text"
-    default: Any = None
-    min: Optional[float] = None
-    max: Optional[float] = None
-    step: Optional[float] = None
-    options: List[str] = []
-    random_enabled: bool = False
-
-class WorkflowConfig(BaseModel):
-    adapter: str = ""
-    output_node_ids: List[str] = Field(default_factory=list)
-    output_kind: str = ""
-    title: str = ""
-    fields: List[WorkflowField] = []
-    mini_cards: Dict[str, Any] = {}
-
-class WorkflowUploadRequest(BaseModel):
-    name: str
-    workflow: Dict[str, Any]
-
-class WorkflowRunRequest(BaseModel):
-    workflow_inputs: Dict[str, Any] = Field(default_factory=dict)
-    prompt: str = ""
-    fields: Dict[str, Any] = {}
-    config: WorkflowConfig
-    client_id: str = ""
-
-
-class ComfyInstancesPayload(BaseModel):
-    instances: List[str] = []
-
-@app.get("/api/comfyui/instances")
-def get_comfyui_instances():
-    return _provider_implementation.get_comfyui_instances()
-
-@app.put("/api/comfyui/instances")
-def save_comfyui_instances(payload: ComfyInstancesPayload):
-    # 宽容校验：去前后空白、去 http(s):// 前缀、去尾部斜杠；要求形如 host:port
-    return _provider_implementation.save_comfyui_instances(payload)
-
-@app.get("/api/workflows")
-def list_workflows():
-    return _provider_implementation.list_workflows()
-
-@app.get("/api/workflows/{name:path}")
-def get_workflow(name: str):
-    return _provider_implementation.get_workflow(name)
-
-@app.post("/api/workflows")
-def upload_workflow(payload: WorkflowUploadRequest):
-    return _provider_implementation.upload_workflow(payload)
-
-@app.put("/api/workflows/{name:path}/config")
-def save_workflow_config(name: str, payload: WorkflowConfig):
-    return _provider_implementation.save_workflow_config(name, payload)
-
-@app.delete("/api/workflows/{name:path}")
-def delete_workflow(name: str):
-    return _provider_implementation.delete_workflow(name)
-
-@app.post("/api/workflows/{name:path}/run")
-async def run_workflow(name: str, payload: WorkflowRunRequest):
-    return await _run_generation_inline(
-        WorkflowRun(
-            "comfyui-saved",
-            {"name": name, "payload": payload},
-            provider_id="comfyui",
-            publication="history",
-            effect_context={"require_managed_media": True},
-        )
-    )
-
-
 # Provider implementations own vendor protocols; the application entrypoint
 # supplies explicit, typed ports.  Values remain late-bound to this application
 # module so runtime workspace switches and test/extension replacements are
@@ -11917,11 +11025,9 @@ _PROVIDER_RUNTIME = ProviderRuntime(
     image_registry=build_image_registry(
         ImageExecutors(
             http=_provider_implementation.generate_http_provider_image,
-            modelscope=_provider_implementation.generate_modelscope_provider_image,
             codex=_provider_implementation.generate_codex_provider_image,
             gemini_cli=_provider_implementation.generate_gemini_cli_provider_image,
             jimeng=_provider_implementation.generate_jimeng_provider_image,
-            runninghub=generate_runninghub_provider_image,
             gemini_native=_provider_implementation.generate_gemini_provider_image,
             volcengine=_provider_implementation.generate_volcengine_provider_image,
         )
@@ -11930,7 +11036,6 @@ _PROVIDER_RUNTIME = ProviderRuntime(
         VideoExecutors(
             http=_provider_implementation.generate_http_provider_video,
             jimeng=_provider_implementation.generate_jimeng_video,
-            runninghub=_provider_implementation.generate_runninghub_video,
         )
     ),
     text_registry=build_text_registry(
@@ -11946,47 +11051,7 @@ _PROVIDER_RUNTIME = ProviderRuntime(
     recovery_registry=build_recovery_registry(
         RecoveryExecutors(
             http=_provider_implementation.recover_http_image_task,
-            runninghub=_provider_implementation.recover_runninghub_image_task,
             jimeng=_provider_implementation.recover_jimeng_media,
-            modelscope=(
-                _provider_implementation.recover_modelscope_provider_image
-            ),
-        )
-    ),
-    workflow_registry=build_workflow_registry(
-        WorkflowExecutors(
-            comfyui=_provider_implementation.execute_comfyui_workflow,
-            comfyui_recovery=(
-                _provider_implementation.execute_comfyui_recovery
-            ),
-            comfyui_saved=(
-                _provider_implementation.execute_comfyui_saved_workflow
-            ),
-            modelscope=_provider_implementation.execute_modelscope_workflow,
-            modelscope_recovery=(
-                _provider_implementation.execute_modelscope_recovery
-            ),
-            modelscope_cloud=(
-                _provider_implementation.execute_modelscope_cloud_workflow
-            ),
-            modelscope_angle=(
-                _provider_implementation.execute_modelscope_angle_workflow
-            ),
-            modelscope_angle_recovery=(
-                _provider_implementation.execute_modelscope_angle_recovery
-            ),
-            runninghub_submit=(
-                _provider_implementation.execute_runninghub_workflow_submit
-            ),
-            runninghub_query=(
-                _provider_implementation.execute_runninghub_workflow_query
-            ),
-            runninghub_app_submit=(
-                _provider_implementation.execute_runninghub_app_submit
-            ),
-            runninghub_upload_asset=(
-                _provider_implementation.execute_runninghub_upload_asset
-            ),
         )
     ),
 )
@@ -11999,11 +11064,9 @@ _PROVIDER_INSPECTORS = build_inspector_runtime(
         gemini_cli_models=_provider_implementation.gemini_cli_models_payload,
         jimeng_status=_provider_implementation.jimeng_status,
         jimeng_models=_provider_implementation.jimeng_models_payload,
-        runninghub_models=_provider_implementation.runninghub_models_payload,
         fetch_models=_provider_implementation.fetch_upstream_models,
         jimeng_image_models=tuple(JIMENG_DEFAULT_IMAGE_MODELS),
         jimeng_video_models=tuple(JIMENG_DEFAULT_VIDEO_MODELS),
-        runninghub_default_base_url=RUNNINGHUB_DEFAULT_BASE_URL,
     )
 )
 
@@ -12048,6 +11111,26 @@ _GENERATION_EXECUTOR = LocalImageProcessorGenerationExecutor(
     ),
 )
 
+def save_text_output(value, prefix="studio_", name="", stable_id=""):
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
+    stem = sanitize_export_filename(name or "output.txt", "output.txt")
+    _, ext = os.path.splitext(stem)
+    if ext.lower() not in {".txt", ".json", ".csv", ".srt", ".vtt", ".md"}:
+        stem += ".txt"
+    clean_id = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(stable_id or "")).strip("_")[:100]
+    filename = f"{prefix}{clean_id}_{stem}" if clean_id else f"{prefix}{uuid.uuid4().hex[:10]}_{stem}"
+    path = output_path_for(filename, "output")
+    if clean_id and os.path.isfile(path):
+        return output_url_for(filename, "output")
+    temporary = f"{path}.{uuid.uuid4().hex}.tmp"
+    with open(temporary, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temporary, path)
+    return output_url_for(filename, "output")
+
+
 _GENERATION_OUTPUT_PORTS = GenerationOutputPorts(
     save_image=_provider_implementation.save_ai_image_to_output,
     image_meta=_provider_implementation.image_output_meta,
@@ -12057,7 +11140,7 @@ _GENERATION_OUTPUT_PORTS = GenerationOutputPorts(
     output_file_from_url=output_file_from_url,
     save_video=_provider_implementation.save_remote_video_to_output,
     save_asset=_provider_implementation.save_remote_asset_to_output,
-    save_text=_provider_implementation.save_comfy_text_output,
+    save_text=save_text_output,
     materialize_image=materialize_generation_image,
     compose_image_repair=materialize_image_repair,
 )
@@ -12088,7 +11171,7 @@ _GENERATION_EFFECTS = (
             output_file_from_url=output_file_from_url,
             save_video=_provider_implementation.save_remote_video_to_output,
             save_asset=_provider_implementation.save_remote_asset_to_output,
-            save_text=_provider_implementation.save_comfy_text_output,
+            save_text=save_text_output,
             materialize_image=materialize_generation_image,
             compose_image_repair=materialize_image_repair,
         )
@@ -12177,12 +11260,6 @@ def _local_generation_routes():
     return {
         "/api/canvas-image-tasks": (OnlineImageRequest, create_canvas_image_task),
         "/api/canvas-video-tasks": (CanvasVideoRequest, create_canvas_video_task),
-        "/api/canvas-comfy-tasks": (GenerateRequest, create_canvas_comfy_task),
-        "/api/runninghub/submit": (RunningHubSubmitRequest, runninghub_submit),
-        "/api/runninghub/workflow-submit": (RunningHubWorkflowSubmitRequest, runninghub_workflow_submit),
-        "/api/ms/generate": (MsGenerateRequest, ms_generate),
-        "/api/angle/generate": (CloudGenRequest, generate_angle_cloud),
-        "/generate": (CloudGenRequest, generate_cloud),
     }
 
 
@@ -12255,7 +11332,7 @@ async def _reconcile_local_generation(record):
     run = await _GENERATION_RUNS.find_by_key(owner=record["owner"], key=target.key(record["owner"]))
     if run is None:
         return None
-    if command["endpoint"] in {"/api/canvas-image-tasks", "/api/canvas-video-tasks", "/api/canvas-comfy-tasks"}:
+    if command["endpoint"] in {"/api/canvas-image-tasks", "/api/canvas-video-tasks"}:
         return {"task_id": run.id, "status": run.status, "actor_id": run.owner, "deduplicated": True}
     return run.result if isinstance(run.result, dict) else None
 

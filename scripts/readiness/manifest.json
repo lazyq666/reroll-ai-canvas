@@ -247,6 +247,28 @@
         ]
       },
       {
+        "id": "ui-boundary",
+        "argv": [
+          "{python}",
+          "scripts/audit_infinite_canvas_ui_boundary.py"
+        ]
+      },
+      {
+        "id": "layout-constants",
+        "argv": [
+          "{python}",
+          "scripts/sync_smart_canvas_layout_constants.py",
+          "--check"
+        ]
+      },
+      {
+        "id": "repo-contracts",
+        "argv": [
+          "{python}",
+          "scripts/lint_repo_contracts.py"
+        ]
+      },
+      {
         "id": "release-version",
         "argv": [
           "{python}",

@@ -1,10 +1,8 @@
-import asyncio
 import json
 import os
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
-import httpx
 from fastapi.testclient import TestClient
 from tests import test_main_account_integration as integration
 from tests.runtime_env import unload_main, ensure_test_workspace
@@ -32,23 +30,23 @@ class OnboardingAdapterTests(unittest.TestCase):
     def test_production_adapter_merges_services_and_persists_keys(self):
         self.assertIn('"stage": "complete"',self.connect('apimart').text)
         first=self.main.get_api_provider_exact('apimart')
-        self.assertIn('"stage": "complete"',self.connect('modelscope').text)
+        self.assertIn('"stage": "complete"',self.connect('volcengine').text)
         self.assertEqual(first,self.main.get_api_provider_exact('apimart'))
         self.assertEqual('fixture-key',self.main.provider_env_key_value('apimart'))
-        self.assertIn('gpt-image-2',self.main.get_api_provider_exact('modelscope')['image_models'])
+        self.assertIn('gpt-image-2',self.main.get_api_provider_exact('volcengine')['image_models'])
         self.assertEqual(2,len(self.client.get('/api/admin/onboarding').json()['services']))
 
     def test_reconnection_replaces_old_enabled_models_for_this_service_only(self):
         self.connect('apimart')
-        self.connect('modelscope')
-        before=self.main.get_api_provider_exact('modelscope')
+        self.connect('volcengine')
+        before=self.main.get_api_provider_exact('volcengine')
         providers=self.main.load_api_providers()
         for provider in providers:
             if provider['id']=='apimart':provider['image_models']=['flux-2']
         self.main.save_api_providers(providers)
         self.assertIn('"stage": "complete"',self.connect('apimart').text)
         self.assertEqual(['gpt-image-2'],self.main.get_api_provider_exact('apimart')['image_models'])
-        self.assertEqual(before,self.main.get_api_provider_exact('modelscope'))
+        self.assertEqual(before,self.main.get_api_provider_exact('volcengine'))
 
     def test_key_changed_during_validation_does_not_become_ready(self):
         async def changed(_payload):
@@ -74,15 +72,6 @@ class OnboardingAdapterTests(unittest.TestCase):
             self.assertEqual(200,response.status_code,response.text)
             self.assertTrue(main.AUTH_SYSTEM.onboarding_status()['pending'])
             self.assertEqual('/setup',client.get('/static/canvas-list.html',follow_redirects=False).headers['location'])
-
-    def test_runninghub_validates_account_key_not_public_catalog(self):
-        for payload,expected in [({'code':401,'msg':'invalid'},False),({'code':0,'data':{'remainCoins':'1'}},True)]:
-            response=httpx.Response(200,json=payload)
-            fake=AsyncMock();fake.__aenter__.return_value.post.return_value=response
-            with patch.object(self.main.httpx,'AsyncClient',return_value=fake),patch.object(self.main,'provider_env_key_value',return_value='fixture-key'):
-                result=asyncio.run(self.main._test_onboarding_provider({'id':'runninghub','base_url':'https://www.runninghub.cn'}))
-            self.assertEqual(expected,result['ok'])
-            self.assertEqual({'apikey':'fixture-key'},fake.__aenter__.return_value.post.call_args.kwargs['json'])
 
     def connection_events(self, key='fixture-valid', service='apimart'):
         response = self.client.post('/api/admin/onboarding/connect', json={'service':service,'api_key':key})
@@ -146,12 +135,12 @@ class OnboardingAdapterTests(unittest.TestCase):
 
     def test_failed_reconnect_invalidates_only_target(self):
         self.connect('apimart')
-        self.connect('modelscope')
-        before=self.main.get_api_provider_exact('modelscope')
+        self.connect('volcengine')
+        before=self.main.get_api_provider_exact('volcengine')
         with patch.object(self.main,'test_provider_connection',AsyncMock(return_value={'ok':False})):
             self.assertEqual('connection_failed',self.connection_events('fixture-new-invalid')[-1]['code'])
-        self.assertEqual(before,self.main.get_api_provider_exact('modelscope'))
-        self.assertEqual({'modelscope'},set(self.client.get('/api/admin/onboarding').json()['services']))
+        self.assertEqual(before,self.main.get_api_provider_exact('volcengine'))
+        self.assertEqual({'volcengine'},set(self.client.get('/api/admin/onboarding').json()['services']))
         self.assertEqual(200,self.client.post('/api/admin/onboarding/complete',json={}).status_code)
 
 

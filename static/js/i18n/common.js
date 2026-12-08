@@ -12,7 +12,6 @@
         "common.media.loopOff": { zh: "关闭循环", en: "Turn loop off" },
         "common.media.videoPlayer": { zh: "视频播放器", en: "Video player" },
         "common.apiSettings": { zh: "API 设置", en: "API settings" },
-        "common.comfyuiSettings": { zh: "工作流设置", en: "Workflow settings" },
         "common.darkMode": { zh: "深色模式", en: "Dark mode" },
         "common.lightMode": { zh: "浅色模式", en: "Light mode" },
         "common.language": { zh: "中文", en: "English" },

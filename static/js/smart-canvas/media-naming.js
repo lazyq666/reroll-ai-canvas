@@ -163,8 +163,6 @@
             if(node.mattingJob || node.mattingResult || node.mattingSourceNodeId) return 'cutout';
             if(node.lightingPrompt && node.metadata?.lightingIntent) return 'lighting';
         }
-        if((settings.engine==='comfy' && settings.comfyMode==='custom')
-            || (settings.engine==='runninghub' && !String(settings.rhConfigKey || '').startsWith('model:'))) return `workflow-${kind}`;
         if(kind==='video' && (node.generationInputSnapshot || node.runSettings)){
             refs=[...refs,...(settings.videoTempShLinks || []).filter(item=>item.manual && item.url)];
             if(!refs.length) return 'txt2video';
@@ -173,8 +171,6 @@
             return 'multi2video';
         }
         if(kind==='image' && (node.generationInputSnapshot || node.runSettings)){
-            if(settings.engine==='comfy' && (settings.comfyMode || 'text')==='text') return 't2i';
-            if(settings.engine==='modelscope' && (settings.msgenModel || 'zimage')==='zimage') return 't2i';
             return refs.some(ref=>(ref.kind || 'image')==='image') ? 'i2i' : 't2i';
         }
         return PREFIXES.has(kind) ? kind : 'image';

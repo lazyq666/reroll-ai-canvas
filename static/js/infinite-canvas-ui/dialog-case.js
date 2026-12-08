@@ -1,6 +1,6 @@
-import './core.js?v=asset-a554ba70fd5a';
+import './core.js?v=asset-9e2f07683551';
 await Promise.all([
-  import('../smart-canvas/generation-failure-feedback.js?v=asset-f72ac4078f73'),
+  import('../smart-canvas/generation-failure-feedback.js?v=asset-8226f395cbe3'),
   import('../smart-canvas/generation-log-modal.js?v=asset-ad3879b87435'),
 ]);
 

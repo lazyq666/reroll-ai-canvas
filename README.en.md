@@ -50,7 +50,7 @@ Reroll brings all of that onto one canvas.
 
 Open the same canvas and work together. You can see where everyone's pointer is. When someone edits a prompt, draws a link or hits generate, everyone sees it right away. Edits made at the same time are reconciled, and mistakes can be recovered.
 
-[Real-time collaboration →](docs/current/realtime-collaboration-performance.md)
+Real-time collaboration →
 
 </td>
 <td width="52%">
@@ -68,7 +68,7 @@ There are just three kinds of account: Administrators run things, Designers crea
 
 To show a client a draft, send a read-only link. They don't need to sign up, and you can take it back with one click when the project is done.
 
-[Accounts and permissions →](docs/PROJECT-MAP.md#用户和权限)
+Accounts and permissions →
 
 </td>
 <td width="52%">
@@ -86,7 +86,7 @@ Pick an image and split it into layers you can edit separately, change the camer
 
 Results appear right next to the original, ready to use or compare.
 
-[Generation pipeline →](docs/current/generation-pipeline.md)
+Generation pipeline →
 
 </td>
 <td width="52%">
@@ -102,7 +102,7 @@ https://github.com/user-attachments/assets/89c20860-08b5-4769-8cee-7f4639d38e58
 
 Save the prompts that work as templates and keep your go-to assets in the asset library. Next time, search, take a look and drop them back onto the canvas, without digging through chat history.
 
-[Asset library →](docs/current/workspace-asset-library.md)
+Asset library →
 
 </td>
 <td width="52%">
@@ -120,7 +120,7 @@ Reroll runs on your own computer. Canvases, images, videos and generation histor
 
 When you use an online model, generation requests are sent to the AI provider you configured.
 
-[Local and LAN access →](docs/current/local-network-access.md)
+Local and LAN access →
 
 </td>
 <td width="52%">
@@ -138,7 +138,7 @@ Want to try 4 prompts × 2 models? Set it up once in batch generation, check the
 
 On the canvas, **Batch run** swaps a set of variables in one by one and runs each step in turn.
 
-[Batch run →](docs/current/smart-canvas-batch-run-node.md)
+Batch run →
 
 </td>
 <td width="52%">
@@ -192,17 +192,17 @@ On your own computer, in the folder you choose. When you use an online model, ge
 The first install does. After that, it depends on whether you use online models or a local ComfyUI.
 
 **Can I put it on the public internet?**
-We don't recommend doing that directly. Reroll is built for individuals and small, trusted teams on a local network. To expose it publicly you'd need your own HTTPS, access control and backups, and it currently runs on a single machine only. To allow only this computer, set `INFINITE_CANVAS_HOST=127.0.0.1` in `.env` and restart. See [local and LAN access](docs/current/local-network-access.md).
+We don't recommend doing that directly. Reroll is built for individuals and small, trusted teams on a local network. To expose it publicly you'd need your own HTTPS, access control and backups, and it currently runs on a single machine only. To allow only this computer, set `INFINITE_CANVAS_HOST=127.0.0.1` in `.env` and restart. See local and LAN access.
 
 ---
 
 ## Going further
 
-- **Generate video with a local ComfyUI:** connect your ComfyUI and workflows in **Workflow settings**; see the [H3 workflow notes](docs/current/comfyui-h3-workflows.md).
+- **Generate video with a local ComfyUI:** connect your ComfyUI and workflows in **Workflow settings**; see the H3 workflow notes.
 - **Let Codex or Claude work on your canvas:** download the installer from **App connections** in the account menu, then click **Yes, allow** once in the browser to connect. An Administrator has to turn this on first. See the [MCP bridge guide](tools/reroll-mcp/README.md).
-- **Generate images from the terminal:** `reroll generate "your prompt" …` generates and downloads an image. CLI generation has no application concurrency cap after a server update and restart; existing CLI installations keep working. **Canvas tasks at once** applies only to Agent canvas tasks. See the [Reroll CLI guide](docs/current/reroll-cli.md).
-- **Start Reroll in the background with LaunchManager or similar:** if your online services need a proxy, configure that job's network environment; see [network setup for background launches](docs/current/generation-pipeline.md#后台启动的网络环境).
-- **Take turns on two computers (OneDrive):** before switching, use **Storage location → Close workspace for handoff**; see [workspace handoff](docs/active/2026-09-27-workspace-handoff.md). [Turso online handoff](docs/active/2026-09-29-online-workspace-handoff.md) skips typing the handoff code. Real two-device acceptance is still in progress.
+- **Generate images from the terminal:** `reroll generate "your prompt" …` generates and downloads an image. CLI generation has no application concurrency cap after a server update and restart; existing CLI installations keep working. **Canvas tasks at once** applies only to Agent canvas tasks. See the Reroll CLI guide.
+- **Start Reroll in the background with LaunchManager or similar:** if your online services need a proxy, configure that job's network environment; see network setup for background launches.
+- **Take turns on two computers (OneDrive):** before switching, use **Storage location → Close workspace for handoff**; see workspace handoff. Turso online handoff skips typing the handoff code. Real two-device acceptance is still in progress.
 
 ## Troubleshooting
 
@@ -226,7 +226,7 @@ To stop the service, press `Ctrl+C` in the launcher window; closing the window a
 
 Bug reports, feature requests and ideas are welcome. Search the [existing issues](https://github.com/lazyq666/reroll-ai-canvas/issues) first, and include steps to reproduce plus your OS and browser versions when reporting a bug. Keep API keys, cookies, private network addresses and local paths out of screenshots.
 
-Before changing code, read the [contributing guide](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). For product background, start with the [knowledge base](docs/README.md) and the [project map](docs/PROJECT-MAP.md). Please report security issues privately as described in the [security policy](SECURITY.md).
+Before changing code, read the [contributing guide](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). For product background, start with the knowledge base and the project map. Please report security issues privately as described in the [security policy](SECURITY.md).
 
 ---
 

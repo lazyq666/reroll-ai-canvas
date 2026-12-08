@@ -50,7 +50,7 @@ Reroll 把这些事都收进一块画布里。
 
 打开同一块画布就能一起干活，每个人的指针在哪儿都看得见。有人改了提示词、连了线、点了生成，所有人那边马上就变。几个人同时改也能协调好，改出问题还能恢复。
 
-[了解实时协作 →](docs/current/realtime-collaboration-performance.md)
+了解实时协作 →
 
 </td>
 <td width="52%">
@@ -68,7 +68,7 @@ https://github.com/user-attachments/assets/e67f68b3-e5dd-4e43-adef-dcd82fdc8c87
 
 给客户看稿，发一个只读链接就行，对方不用注册；项目结束，一键收回。
 
-[了解账号和权限 →](docs/PROJECT-MAP.md#用户和权限)
+了解账号和权限 →
 
 </td>
 <td width="52%">
@@ -86,7 +86,7 @@ https://github.com/user-attachments/assets/7ffc8d13-75d1-4b9d-a53f-a5849caf7fdd
 
 处理完的结果直接出现在原图旁边，接着用、拿来比都方便。
 
-[了解生成流程 →](docs/current/generation-pipeline.md)
+了解生成流程 →
 
 </td>
 <td width="52%">
@@ -102,7 +102,7 @@ https://github.com/user-attachments/assets/2ca6cc47-8b29-4feb-88f2-aa20c981b8d5
 
 把用得顺手的提示词存成模板，把常用素材收进资产库。下次搜一下、看一眼，一点就放回画布，不用再翻聊天记录。
 
-[了解资产库 →](docs/current/workspace-asset-library.md)
+了解资产库 →
 
 </td>
 <td width="52%">
@@ -120,7 +120,7 @@ Reroll 装在你自己的电脑上。画布、图片视频和生成记录，都�
 
 用在线模型生成时，生成请求会发给你自己配置的 AI 服务商。
 
-[了解本机与局域网访问 →](docs/current/local-network-access.md)
+了解本机与局域网访问 →
 
 </td>
 <td width="52%">
@@ -138,7 +138,7 @@ https://github.com/user-attachments/assets/b9573ee8-578e-4312-8c9d-a2d730834f62
 
 画布上也可以用“批量运行”，把一组变量依次换进去、挨个跑完。
 
-[了解批量运行 →](docs/current/smart-canvas-batch-run-node.md)
+了解批量运行 →
 
 </td>
 <td width="52%">
@@ -190,17 +190,17 @@ Reroll 本身不收费，个人和公司内部都可以用。用在线模型生�
 第一次安装需要。之后要不要联网，看你用的是在线模型，还是本地的 ComfyUI。
 
 **能放到公网上给外面的人用吗？**
-不建议直接这么做。Reroll 是给个人和互相信任的小团队在局域网里用的。真要放到公网，需要自己配好 HTTPS、访问控制和备份。另外，它目前只支持单机运行。只想让本机访问的话，在 `.env` 里设置 `INFINITE_CANVAS_HOST=127.0.0.1` 并重启。详见[本机与局域网访问](docs/current/local-network-access.md)。
+不建议直接这么做。Reroll 是给个人和互相信任的小团队在局域网里用的。真要放到公网，需要自己配好 HTTPS、访问控制和备份。另外，它目前只支持单机运行。只想让本机访问的话，在 `.env` 里设置 `INFINITE_CANVAS_HOST=127.0.0.1` 并重启。详见本机与局域网访问。
 
 ---
 
 ## 进阶用法
 
-- **用本地 ComfyUI 生成视频：** 在“工作流设置”里接入你的 ComfyUI 和工作流，见 [H3 工作流说明](docs/current/comfyui-h3-workflows.md)。
+- **用本地 ComfyUI 生成视频：** 在“工作流设置”里接入你的 ComfyUI 和工作流，见 H3 工作流说明。
 - **让 Codex 或 Claude 帮你操作画布：** 在账号菜单的“应用连接”里下载安装包，装好后在网页上点一次“同意”就能连上，管理员需要先开启这项功能。见 [MCP 桥接说明](tools/reroll-mcp/README.md)。
-- **在终端里直接生成图片：** 用 `reroll generate "提示词" …` 生成并下载图片。CLI 生图不设应用层并发上限；升级服务端并重启后生效，已有 CLI 无需重装。“画布并发”仅控制 Agent 画布任务，见 [Reroll CLI 说明](docs/current/reroll-cli.md)。
-- **用 LaunchManager 等工具在后台启动：** 如果在线服务需要代理，要给启动项单独配置网络环境，见[后台启动的网络环境](docs/current/generation-pipeline.md#后台启动的网络环境)。
-- **在两台电脑之间轮流使用（OneDrive）：** 换电脑前用“保存位置 → 安全关闭并交接”，见[工作区安全交接](docs/active/2026-09-27-workspace-handoff.md)；也可以用 [Turso 在线交接](docs/active/2026-09-29-online-workspace-handoff.md)，省去手动输入交接编号。真实双设备验收仍在进行中。
+- **在终端里直接生成图片：** 用 `reroll generate "提示词" …` 生成并下载图片。CLI 生图不设应用层并发上限；升级服务端并重启后生效，已有 CLI 无需重装。“画布并发”仅控制 Agent 画布任务，见 Reroll CLI 说明。
+- **用 LaunchManager 等工具在后台启动：** 如果在线服务需要代理，要给启动项单独配置网络环境，见后台启动的网络环境。
+- **在两台电脑之间轮流使用（OneDrive）：** 换电脑前用“保存位置 → 安全关闭并交接”，见工作区安全交接；也可以用 Turso 在线交接，省去手动输入交接编号。真实双设备验收仍在进行中。
 
 ## 遇到问题
 
@@ -224,7 +224,7 @@ Reroll 本身不收费，个人和公司内部都可以用。用在线模型生�
 
 欢迎提 Bug、需求和改进建议。提之前先搜一下[已有 Issues](https://github.com/lazyq666/reroll-ai-canvas/issues)；报 Bug 时附上复现步骤、系统和浏览器版本。截图里不要露出 API Key、Cookie、内网地址或本机路径。
 
-想改代码，先读[贡献指南](CONTRIBUTING.md)和 [AGENTS.md](AGENTS.md)。产品资料从[产品知识库](docs/README.md)和[项目地图](docs/PROJECT-MAP.md)开始看。安全问题请按[安全政策](SECURITY.md)私下报告。
+想改代码，先读[贡献指南](CONTRIBUTING.md)和 [AGENTS.md](AGENTS.md)。产品资料从产品知识库和项目地图开始看。安全问题请按[安全政策](SECURITY.md)私下报告。
 
 ---
 
