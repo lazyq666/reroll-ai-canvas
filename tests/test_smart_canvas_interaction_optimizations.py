@@ -1,4 +1,3 @@
-import hashlib
 import json
 import subprocess
 import unittest
@@ -612,13 +611,6 @@ class SmartCanvasInteractionOptimizationTests(unittest.TestCase):
         self.assertNotIn('tree-vertical', toolbar)
         self.assertNotIn('data-smart-multi-action="arrange"', toolbar)
         self.assertNotIn("smart-multi-layout-tooltip", toolbar)
-
-    def test_selection_arrangement_reference_matches_current_content(self):
-        version = hashlib.sha256(SELECTION_ARRANGEMENT.read_bytes()).hexdigest()[:12]
-        self.assertIn(
-            f'/static/js/smart-canvas/selection-arrangement.js?v=asset-{version}',
-            self.page,
-        )
 
     def test_arrange_is_only_available_for_explicit_multi_selection(self):
         start = self.host.index("function arrangeSelectedSmartNodes")

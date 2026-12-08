@@ -18,11 +18,9 @@ npm test
 
 ```bash
 .venv/bin/python -m unittest tests.test_local_tools_retirement
-node tests/local_tools_retirement_contract.cjs
-node tests/local_tools_retirement_browser.cjs
 ```
 
-The browser test uses the production Canvas page with an isolated local API fixture; no Provider credentials or existing Workspace data are required. The shell navigation is covered by the T30 server/test pair below.
+Shell navigation is covered by the T30 server/test pair below and the full-stack E2E suite.
 
 ## Browser tests
 
@@ -199,7 +197,7 @@ acceptance remains a separate gate in the spec.
 
 ## End-to-End (E2E) core user flows
 
-Full-stack Playwright E2E tests for Reroll's 7 core user journeys live under
+Full-stack Playwright E2E tests for Reroll's 10 core user journeys live under
 `tests/e2e/` (see `tests/e2e/FEATURE_MAP.md` for the full flow matrix):
 
 ```bash

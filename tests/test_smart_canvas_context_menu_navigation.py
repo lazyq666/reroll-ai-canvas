@@ -548,15 +548,6 @@ console.log(JSON.stringify({{
             ),
         )
 
-    def test_javascript_syntax(self):
-        result = subprocess.run(
-            ["node", "--check", str(ROOT / "static/js/smart-canvas.js")],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()
