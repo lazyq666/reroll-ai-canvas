@@ -1572,16 +1572,46 @@ class AuthSystem:
                 return None
             if expires_at > now:
                 if now - last_seen_at >= SESSION_LAST_SEEN_UPDATE_INTERVAL_SECONDS:
+                    stale_signature = False
+                    updated = 0
                     with self._connect(invalidate_cache=False) as write_conn:
-                        write_conn.execute(
-                            "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
-                            (now, token_hash),
-                        )
-                    with self._cache_lock:
-                        self._cache_signature = self._current_cache_signature()
-                        self._cache_loaded_at = time.monotonic()
-                        self._session_cache[token_hash] = (cached_user, expires_at, now)
-                return dict(cached_user)
+                        write_conn.execute("BEGIN IMMEDIATE")
+                        if self._current_cache_signature() != signature:
+                            stale_signature = True
+                        else:
+                            cursor = write_conn.execute(
+                                """
+                                UPDATE sessions
+                                SET last_seen_at = ?
+                                WHERE token_hash = ?
+                                  AND revoked_at IS NULL
+                                  AND expires_at > ?
+                                  AND EXISTS (
+                                      SELECT 1 FROM users
+                                      WHERE users.id = sessions.user_id
+                                        AND users.status = 'active'
+                                  )
+                                """,
+                                (now, token_hash, now),
+                            )
+                            updated = cursor.rowcount
+                    if stale_signature:
+                        self._invalidate_caches()
+                        with self._cache_lock:
+                            signature = self._ensure_cache_fresh_locked()
+                    elif updated <= 0:
+                        self._invalidate_caches()
+                        return None
+                    else:
+                        new_signature = self._current_cache_signature()
+                        with self._cache_lock:
+                            if self._cache_signature == signature:
+                                self._cache_signature = new_signature
+                                self._cache_loaded_at = time.monotonic()
+                                self._session_cache[token_hash] = (cached_user, expires_at, now)
+                        return dict(cached_user)
+                else:
+                    return dict(cached_user)
         with self._connect(read_only=True) as connection:
             row = connection.execute(
                 """
@@ -1608,21 +1638,48 @@ class AuthSystem:
         public = self.public_user(row)
         expires_at = int(row["session_expires_at"] or 0)
         last_seen_at = int(row["session_last_seen_at"] or 0)
+        cacheable = True
         if now - last_seen_at >= SESSION_LAST_SEEN_UPDATE_INTERVAL_SECONDS:
+            stale_signature = False
+            updated = 0
             with self._connect(invalidate_cache=False) as write_conn:
-                write_conn.execute(
-                    "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
-                    (now, token_hash),
-                )
-            last_seen_at = now
-            signature = self._current_cache_signature()
-        with self._cache_lock:
-            if self._current_cache_signature() == signature:
-                if len(self._session_cache) >= _AUTH_CACHE_MAX_ENTRIES:
-                    self._session_cache.clear()
-                self._cache_signature = signature
-                self._cache_loaded_at = time.monotonic()
-                self._session_cache[token_hash] = (public, expires_at, last_seen_at)
+                write_conn.execute("BEGIN IMMEDIATE")
+                if self._current_cache_signature() != signature:
+                    stale_signature = True
+                else:
+                    cursor = write_conn.execute(
+                        """
+                        UPDATE sessions
+                        SET last_seen_at = ?
+                        WHERE token_hash = ?
+                          AND revoked_at IS NULL
+                          AND expires_at > ?
+                          AND EXISTS (
+                              SELECT 1 FROM users
+                              WHERE users.id = sessions.user_id
+                                AND users.status = 'active'
+                          )
+                        """,
+                        (now, token_hash, now),
+                    )
+                    updated = cursor.rowcount
+            if stale_signature:
+                self._invalidate_caches()
+                cacheable = False
+            elif updated <= 0:
+                self._invalidate_caches()
+                return None
+            else:
+                last_seen_at = now
+                signature = self._current_cache_signature()
+        if cacheable:
+            with self._cache_lock:
+                if self._current_cache_signature() == signature:
+                    if len(self._session_cache) >= _AUTH_CACHE_MAX_ENTRIES:
+                        self._session_cache.clear()
+                    self._cache_signature = signature
+                    self._cache_loaded_at = time.monotonic()
+                    self._session_cache[token_hash] = (public, expires_at, last_seen_at)
         return dict(public)
 
     def revoke_session(self, token: str) -> None:

@@ -141,9 +141,8 @@ def apply_generation_node_changes(
             pending_before = max(0, int(updated.get("pending") or 0))
         except (TypeError, ValueError):
             pending_before = 0
-        pending_after = max(0, pending_before - 1)
         pending_tasks = updated.get("pendingTasks")
-        if isinstance(pending_tasks, list):
+        if isinstance(pending_tasks, list) and pending_tasks:
             remaining_tasks = [
                 copy.deepcopy(task)
                 for task in pending_tasks
@@ -153,11 +152,16 @@ def apply_generation_node_changes(
                 )
             ]
             if len(remaining_tasks) < len(pending_tasks):
-                pending_after = max(pending_after, len(remaining_tasks))
+                removed_count = len(pending_tasks) - len(remaining_tasks)
+                pending_after = max(len(remaining_tasks), max(0, pending_before - removed_count))
                 if remaining_tasks:
                     updated["pendingTasks"] = remaining_tasks
                 else:
                     updated.pop("pendingTasks", None)
+            else:
+                pending_after = max(pending_before, len(pending_tasks))
+        else:
+            pending_after = max(0, pending_before - 1)
         if "pending" in changes:
             changes["pending"] = pending_after
         if "running" in changes:

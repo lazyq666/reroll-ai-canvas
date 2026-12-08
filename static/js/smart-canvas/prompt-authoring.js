@@ -184,8 +184,8 @@ function promptAuthoringDefaultImages(node, overrideDefaultImages=null, consumeD
     }
     const storedOnlyReferencesOwnOutput = stored.length > 0
         && stored.every(ref => promptAuthoringReferenceBelongsToNode(ref, node));
-    if(stored.length && !(storedOnlyReferencesOwnOutput && connected.length)){
-        return uniqueReferenceImages([...stored, ...connected, ...manual]);
+    if(stored.length && !storedOnlyReferencesOwnOutput){
+        return uniqueReferenceImages([...stored, ...manual]);
     }
     return defaultReferenceImagesFor(node, consumeDefault, context);
 }

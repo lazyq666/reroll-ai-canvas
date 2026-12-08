@@ -59,30 +59,26 @@ class OutboundSecurityTests(unittest.TestCase):
                         resolver=resolver_for("93.184.216.34"),
                     )
 
-    @patch("infinite_canvas.outbound_security.requests.get")
-    @patch(
-        "infinite_canvas.outbound_security.validate_public_http_url"
-    )
+    @patch("infinite_canvas.outbound_security._requests_get_hop")
     def test_redirect_targets_are_validated_again(
         self,
-        validate_url,
-        requests_get,
+        requests_get_hop,
     ):
-        validate_url.side_effect = [
-            "https://public.example/file",
-            OutboundUrlError("不允许访问本机或局域网地址"),
-        ]
         redirect = Mock(
             status_code=302,
             headers={"location": "http://127.0.0.1:3000/private"},
         )
-        requests_get.return_value = redirect
+        requests_get_hop.return_value = redirect
 
         with self.assertRaises(OutboundUrlError):
-            requests_get_public("https://public.example/file", stream=True)
+            requests_get_public(
+                "https://public.example/file",
+                stream=True,
+                resolver=resolver_for("93.184.216.34"),
+            )
 
         redirect.close.assert_called_once()
-        self.assertEqual(validate_url.call_count, 2)
+        self.assertEqual(requests_get_hop.call_count, 1)
 
 
 if __name__ == "__main__":

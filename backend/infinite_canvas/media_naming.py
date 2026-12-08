@@ -7,8 +7,58 @@ undo; the public name and its provenance travel with the media when moved/copied
 from __future__ import annotations
 
 import copy
+import mimetypes
+from pathlib import PurePosixPath
 import re
 from typing import Any
+from urllib.parse import unquote, urlsplit
+
+_KIND_FALLBACK_EXTENSIONS = {
+    'image': '.png',
+    'video': '.mp4',
+    'audio': '.mp3',
+    'text': '.txt',
+}
+_EXTENSION_RE = re.compile(r'\.[a-z0-9]{2,8}')
+
+
+def _normalized_extension(value: Any) -> str:
+    text = str(value or '').strip().lower()
+    return text if _EXTENSION_RE.fullmatch(text) else ''
+
+
+def _extension_from_text(value: Any) -> str:
+    text = str(value or '').strip()
+    if not text:
+        return ''
+    if text.startswith('data:'):
+        mime = text[5:].split(';', 1)[0].strip().lower()
+        guessed = mimetypes.guess_extension(mime, strict=False) or ''
+        guessed = '.jpg' if guessed == '.jpe' else guessed
+        return _normalized_extension(guessed)
+    path = unquote(urlsplit(text).path)
+    return _normalized_extension(PurePosixPath(path).suffix)
+
+
+def _generation_extension(item: dict, kind: str) -> str:
+    name = str(item.get('name') or '').strip()
+    if name:
+        from_name = _normalized_extension(PurePosixPath(name).suffix)
+        if from_name:
+            return from_name
+    from_url = _extension_from_text(item.get('url'))
+    if from_url:
+        return from_url
+    for key in ('mime', 'mime_type', 'mimeType', 'content_type', 'contentType'):
+        mime = str(item.get(key) or '').split(';', 1)[0].strip().lower()
+        if not mime:
+            continue
+        guessed = mimetypes.guess_extension(mime, strict=False) or ''
+        guessed = '.jpg' if guessed == '.jpe' else guessed
+        normalized = _normalized_extension(guessed)
+        if normalized:
+            return normalized
+    return _KIND_FALLBACK_EXTENSIONS.get(kind, '.png')
 
 PREFIXES = frozenset({
     't2i', 'i2i', 'outpaint', 'angle', 'repair', 'cutout', 'depth', 'layers',
@@ -99,8 +149,8 @@ class MediaNameAllocator:
         suffix = str(request.get('suffix') or '')
         if not re.fullmatch(r'(?:-r\d{1,5}-c\d{1,5})?', suffix):
             suffix = ''
-        extension = str(request.get('extension') or '')
-        if not re.fullmatch(r'\.[a-z0-9]{2,8}', extension):
+        extension = _normalized_extension(request.get('extension'))
+        if not extension:
             extension = '.png'
         name = f'{source + "-" if source else ""}{prefix}-{number:02d}{suffix}{extension}'
         item['name'] = name
@@ -128,6 +178,8 @@ def generation_names(values: list, node: dict, peers: list, state: dict, run_id:
     allocator = MediaNameAllocator(peers, state)
     result = copy.deepcopy(values)
     for index, item in enumerate(result):
+        if not isinstance(item, dict) or not str(item.get('url') or '').strip():
+            continue
         kind = item.get('kind', 'image')
         old = existing.get((kind, item.get('url')))
         if old and old.get('name'):
@@ -138,7 +190,7 @@ def generation_names(values: list, node: dict, peers: list, state: dict, run_id:
         prefix = 'repair' if item.get('local_repair') else generation_prefix(node, kind)
         if not prefix:
             continue
-        extension = '.' + item['name'].rsplit('.', 1)[-1]
+        extension = _generation_extension(item, kind)
         item['autoName'] = {'id': f"{node.get('generationOperationId') or run_id}:{item.get('url', '')}", 'prefix': prefix, 'extension': extension}
         allocator.assign(item)
     return result

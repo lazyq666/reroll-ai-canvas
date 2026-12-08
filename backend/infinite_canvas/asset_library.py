@@ -229,8 +229,12 @@ class WorkspaceAssetLibrary:
             return self._read_cache_index
         payload = self._load()
         index = self._build_read_index(payload)
-        self._read_cache_key = self._file_stat_key()
-        self._read_cache_index = index
+        stat_after = self._file_stat_key()
+        if stat_after is not None and stat_after == stat_key:
+            self._read_cache_key = stat_key
+            self._read_cache_index = index
+        else:
+            self._invalidate_read_cache()
         return index
 
     @staticmethod
@@ -238,10 +242,11 @@ class WorkspaceAssetLibrary:
         return {"version": 2, "folders": [], "entries": []}
 
     def _load(self) -> dict[str, object]:
-        if not self.path.exists():
-            return self._empty()
         try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
+            with self.path.open("r", encoding="utf-8") as fh:
+                payload = json.load(fh)
+        except FileNotFoundError:
+            return self._empty()
         except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             raise AssetLibraryError(
                 "catalog_unavailable",

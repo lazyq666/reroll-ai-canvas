@@ -1,4 +1,4 @@
-import '/static/js/image-dimensions.js?v=asset-2e74d26402f0';
+import '/static/js/image-dimensions.js?v=asset-e99517fcbf8f';
 import { orderAspectRatios, orderResolutions } from './generation-option-order.js?v=asset-c2726cd96df4';
 import { closeTopLayer, isTopLayerOpen, openTopLayer } from './overlay-layer.js?v=asset-5c6dc85ecbcd';
 import {
@@ -343,7 +343,9 @@ export class IcGenerationSettingsPicker extends HTMLElement {
     this.setAttribute('pixel-width', width);
     this.setAttribute('pixel-height', height);
     this._syncingPixels = false;
-    const active = Boolean(width || height);
+    const active = globalThis.RerollImageDimensions?.active
+      ? globalThis.RerollImageDimensions.active(width, height)
+      : (String(width ?? '').trim() !== '' || String(height ?? '').trim() !== '');
     const reason = active ? globalThis.RerollImageDimensions.validate(width, height, limits) : '';
     const validation = {valid:!reason,reason};
     root.querySelectorAll('[data-standard-size]').forEach(section => {

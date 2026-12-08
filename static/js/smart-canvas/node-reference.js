@@ -33,6 +33,7 @@
             try {
                 const target = capture();
                 const text = format(target);
+                const uniqueCount = new Set(target.node_ids || []).size;
                 waiting = setTimeout(() => notify('referenceSaving'), 300);
                 // Start the clipboard operation in the original user gesture;
                 // its text promise resolves only after persistence and validation.
@@ -45,7 +46,7 @@
                 // A rejected data promise does not settle every browser's pending
                 // clipboard write promptly. Observe persistence independently.
                 await Promise.all([write(preparation), preparation]);
-                notify(target.node_ids.length === 1 ? 'referenceCopiedOne' : 'referenceCopiedMany', target.node_ids.length);
+                notify(uniqueCount === 1 ? 'referenceCopiedOne' : 'referenceCopiedMany', uniqueCount);
                 return true;
             } catch(error) {
                 // Consume a late save rejection if the browser rejected clipboard

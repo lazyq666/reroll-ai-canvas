@@ -13,8 +13,10 @@
 })(typeof globalThis !== 'undefined' ? globalThis : window, function createCanvasVirtualization(root) {
     const DEFAULT_CELL_SIZE = 1024;
     const DEFAULT_OVERSCAN_VIEWPORTS = 1;
+    const DEFAULT_MAX_NODE_CELLS = 256;
     const entries = new Map();
     const cells = new Map();
+    const largeEntries = new Set();
     const explicitPins = new Map();
     let configuration = null;
     let renderSet = new Set();
@@ -74,8 +76,17 @@
         };
     }
 
+    function cellCountForRange(range) {
+        return (range.maxX - range.minX + 1) * (range.maxY - range.minY + 1);
+    }
+
+    function maxNodeCells() {
+        return Math.max(1, Math.floor(finite(configuration?.maxNodeCells, DEFAULT_MAX_NODE_CELLS)));
+    }
+
     function cellKeys(rect) {
         const range = cellRange(rect);
+        if (cellCountForRange(range) > maxNodeCells()) return null;
         const keys = [];
         for (let y = range.minY; y <= range.maxY; y += 1) {
             for (let x = range.minX; x <= range.maxX; x += 1) keys.push(`${x}:${y}`);
@@ -87,6 +98,7 @@
         const key = String(nodeId || '');
         const previous = entries.get(key);
         if (!previous) return false;
+        largeEntries.delete(key);
         previous.cells.forEach(cellKey => {
             const bucket = cells.get(cellKey);
             bucket?.delete(key);
@@ -99,7 +111,9 @@
     function geometrySignature(node = {}) {
         const images = Array.isArray(node.images) ? node.images : [];
         const items = Array.isArray(node.items) ? node.items : null;
-        let signature = `${finite(node.x)}|${finite(node.y)}|${finite(node.w)}|${finite(node.h)}|${finite(node.scale, 1)}|${String(node.type || 'smart-image')}|${node.pending ? 1 : 0}|${node.queued ? 1 : 0}|${node.generationOutputNode ? 1 : 0}|${finite(node.generationMediaW)}|${finite(node.generationMediaH)}|${String(node.activeOutputId || '')}|${node.llmEnabled ? 1 : 0}|${node.llmSystemEnabled ? 1 : 0}|${node.promptSplitEnabled ? 1 : 0}|${finite(node.llmInstructionHeight)}|${finite(node.promptSplitPreviewHeight)}|`;
+        const manifest = node.layerDecompositionManifest;
+        const promptTextLength = typeof node.text === 'string' ? node.text.trim().length : 0;
+        let signature = `${finite(node.x)}|${finite(node.y)}|${finite(node.w)}|${finite(node.h)}|${finite(node.width)}|${finite(node.height)}|${finite(node.scale, 1)}|${String(node.type || 'smart-image')}|${node.pending ? 1 : 0}|${node.queued ? 1 : 0}|${node.generationOutputNode ? 1 : 0}|${finite(node.generationMediaW)}|${finite(node.generationMediaH)}|${String(node.activeOutputId || '')}|${node.llmEnabled ? 1 : 0}|${node.llmSystemEnabled ? 1 : 0}|${node.promptSplitEnabled ? 1 : 0}|${finite(node.llmInstructionHeight)}|${finite(node.promptSplitPreviewHeight)}|${promptTextLength}|${finite(manifest?.canvas_width)}|${finite(manifest?.canvas_height)}|`;
         if (items && items.length) {
             for (let i = 0; i < items.length; i += 1) {
                 signature += `${String(items[i] ?? '')},`;
@@ -108,7 +122,8 @@
         signature += '|';
         for (let i = 0; i < images.length; i += 1) {
             const image = images[i];
-            signature += `${String(image?.kind || '')},${String(image?.url || '')},${finite(image?.natural_w || image?.width || image?.w || image?.layout_w || image?.preview_w)},${finite(image?.natural_h || image?.height || image?.h || image?.layout_h || image?.preview_h)},${String(image?.outputId || '')};`;
+            const grid = image?.grid;
+            signature += `${String(image?.kind || '')},${String(image?.url || '')},${finite(image?.natural_w || image?.width || image?.w || image?.layout_w || image?.preview_w)},${finite(image?.natural_h || image?.height || image?.h || image?.layout_h || image?.preview_h)},${String(image?.outputId || '')},${String(grid?.type || '')},${finite(grid?.cols)},${finite(grid?.rows)};`;
         }
         return signature;
     }
@@ -140,15 +155,20 @@
         }
         const keys = cellKeys(rect);
         removeEntry(nodeId);
-        entries.set(nodeId, { nodeId, rect, signature, cells: keys });
-        keys.forEach(cellKey => {
-            let bucket = cells.get(cellKey);
-            if (!bucket) {
-                bucket = new Set();
-                cells.set(cellKey, bucket);
-            }
-            bucket.add(nodeId);
-        });
+        if (keys === null) {
+            entries.set(nodeId, { nodeId, rect, signature, cells: [] });
+            largeEntries.add(nodeId);
+        } else {
+            entries.set(nodeId, { nodeId, rect, signature, cells: keys });
+            keys.forEach(cellKey => {
+                let bucket = cells.get(cellKey);
+                if (!bucket) {
+                    bucket = new Set();
+                    cells.set(cellKey, bucket);
+                }
+                bucket.add(nodeId);
+            });
+        }
         return true;
     }
 
@@ -214,6 +234,17 @@
     function query(rect) {
         const ids = new Set();
         const range = cellRange(rect);
+        const queryCells = cellCountForRange(range);
+        if (queryCells > entries.size && queryCells > maxNodeCells()) {
+            for (const [nodeId, entry] of entries) {
+                if (intersects(entry.rect, rect)) ids.add(nodeId);
+            }
+            return ids;
+        }
+        for (const nodeId of largeEntries) {
+            const entry = entries.get(nodeId);
+            if (entry && intersects(entry.rect, rect)) ids.add(nodeId);
+        }
         for (let y = range.minY; y <= range.maxY; y += 1) {
             for (let x = range.minX; x <= range.maxX; x += 1) {
                 const bucket = cells.get(`${x}:${y}`);
@@ -429,6 +460,7 @@
     function reset() {
         entries.clear();
         cells.clear();
+        largeEntries.clear();
         explicitPins.clear();
         renderSet = new Set();
         expandedViewport = null;
