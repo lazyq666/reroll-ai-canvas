@@ -99,7 +99,20 @@ def _start_mock_provider_server(model_id: str, chat_model_id: str):
                 except json.JSONDecodeError:
                     parsed = {}
             else:
-                parsed = {"raw_bytes": len(raw_body), "content_type": content_type}
+                decoded_preview = raw_body.decode("latin-1", errors="ignore")
+                extracted_prompt = ""
+                marker = 'name="prompt"'
+                if marker in decoded_preview:
+                    after = decoded_preview.split(marker, 1)[1]
+                    parts = after.split("\r\n\r\n", 1)
+                    if len(parts) == 2:
+                        extracted_prompt = parts[1].split("\r\n--", 1)[0].strip()
+                parsed = {
+                    "raw_bytes": len(raw_body),
+                    "content_type": content_type,
+                    "prompt": extracted_prompt,
+                    "has_image_field": 'name="image"' in decoded_preview,
+                }
 
             with lock:
                 recorded_requests.append({"method": "POST", "path": path, "body": parsed})
@@ -128,6 +141,14 @@ def _start_mock_provider_server(model_id: str, chat_model_id: str):
                 return
 
             if path in {"/v1/chat/completions", "/chat/completions"}:
+                messages = parsed.get("messages") if isinstance(parsed, dict) else []
+                joined_text = json.dumps(messages, ensure_ascii=False)
+                has_image_input = "image_url" in joined_text or "input_image" in joined_text
+                reply = (
+                    "E2E reversed prompt: serene studio composition with crisp geometric color blocks and soft studio key light."
+                    if has_image_input
+                    else "Refined cinematic studio scene, volumetric twilight glow, crisp focal detail, balanced composition."
+                )
                 self._send_json(
                     200,
                     {
@@ -138,11 +159,16 @@ def _start_mock_provider_server(model_id: str, chat_model_id: str):
                                 "index": 0,
                                 "message": {
                                     "role": "assistant",
-                                    "content": "E2E deterministic text output.",
+                                    "content": reply,
                                 },
                                 "finish_reason": "stop",
                             }
                         ],
+                        "usage": {
+                            "prompt_tokens": 24,
+                            "completion_tokens": 18,
+                            "total_tokens": 42,
+                        },
                     },
                 )
                 return
@@ -222,6 +248,13 @@ def main() -> int:
                         "chat_models": [chat_model_id],
                     }
                 ]
+            )
+            application.save_prompt_optimization_settings(
+                Path(application.api_providers_file()).with_name("prompt-optimization.json"),
+                application.PromptOptimizationSettings(
+                    image={"provider": provider_id, "model": chat_model_id},
+                    video={"provider": provider_id, "model": chat_model_id},
+                ),
             )
 
         sock = socket.socket()

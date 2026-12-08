@@ -20,14 +20,10 @@ from infinite_canvas.generation_runs import (
     ImageRun,
     ProviderGenerationExecutor,
     RecoveryRun,
-    WorkflowRun,
 )
 from infinite_canvas.providers import (
     cli_impl,
-    comfyui_impl,
     http_impl,
-    modelscope_impl,
-    runninghub_impl,
 )
 from infinite_canvas.providers.core import Completed, Failed, Pending
 from infinite_canvas.providers.runtime import (
@@ -192,68 +188,6 @@ class ProviderRemoteCheckpointTransportTests(
                 )
 
         self.assertEqual([], checkpoints)
-
-    async def test_modelscope_checkpoints_submit_id_before_first_poll(self):
-        events = []
-        checkpoints = []
-
-        class FakeClient:
-            def __init__(self, *_args, **_kwargs):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_args):
-                return False
-
-            async def post(self, *_args, **_kwargs):
-                events.append("submit-response")
-                return _JsonResponse({"task_id": "ms-task-1"})
-
-            async def get(self, *_args, **_kwargs):
-                events.append("first-poll")
-                if events[:2] != ["submit-response", "checkpoint"]:
-                    raise AssertionError(
-                        "ModelScope polled before checkpointing task_id"
-                    )
-                raise _StopAtFirstPoll("stop after ordering assertion")
-
-        def checkpoint(result):
-            checkpoints.append(result)
-            events.append("checkpoint")
-
-        ports = replace(
-            main._PROVIDER_PORTS.modelscope_impl,
-            AI_REQUEST_TIMEOUT=1,
-            IMAGE_POLL_INTERVAL=0,
-            modelscope_api_key=lambda _value="": "fake-token",
-            modelscope_image_api_root=lambda: (
-                "https://modelscope.example/api/v1"
-            ),
-        )
-        with (
-            modelscope_impl.bind_ports(ports),
-            mock.patch.object(
-                modelscope_impl.httpx, "AsyncClient", FakeClient
-            ),
-        ):
-            with self.assertRaisesRegex(
-                _StopAtFirstPoll, "ordering assertion"
-            ):
-                await modelscope_impl.generate_modelscope_provider_image(
-                    "prompt",
-                    "1024x1024",
-                    "fake-model",
-                    [],
-                    {"id": "modelscope", "protocol": "modelscope"},
-                    on_remote=checkpoint,
-                )
-
-        self.assertEqual(
-            ["submit-response", "checkpoint", "first-poll"], events
-        )
-        self.assertEqual("ms-task-1", checkpoints[0].remote_ref)
 
     async def test_jimeng_generation_forms_submit_then_query_without_resubmit(self):
         references = {
@@ -509,7 +443,7 @@ class ProviderRemoteCheckpointTransportTests(
         self.assertEqual("pending", result["status"])
         self.assertTrue(result["remote_history_missing"])
 
-    async def test_modelscope_image_run_restarts_through_recovery_registry(self):
+    async def test_http_image_run_restarts_through_recovery_registry(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Path(directory) / "runs.json"
 
@@ -520,10 +454,10 @@ class ProviderRemoteCheckpointTransportTests(
                 async def execute(self, _request, checkpoint=None):
                     self.submits += 1
                     checkpoint(
-                        Pending("modelscope-image-1", status="pending")
+                        Pending("http-image-1", status="pending")
                     )
                     return Pending(
-                        "modelscope-image-1", status="pending"
+                        "http-image-1", status="pending"
                     )
 
             initial = Initial()
@@ -535,7 +469,7 @@ class ProviderRemoteCheckpointTransportTests(
             pending = await first.start(
                 ImageRun(
                     prompt="draw",
-                    settings={"provider_id": "modelscope"},
+                    settings={"provider_id": "apimart"},
                 ),
                 owner="designer-1",
             )
@@ -553,14 +487,12 @@ class ProviderRemoteCheckpointTransportTests(
             runtime = ProviderRuntime(
                 provider_lookup=lambda provider_id: {
                     "id": provider_id,
-                    "protocol": "modelscope",
+                    "protocol": "apimart",
                 },
                 image_registry=SimpleNamespace(),
                 recovery_registry=build_recovery_registry(
                     RecoveryExecutors(
                         http=recover,
-                        runninghub=recover,
-                        modelscope=recover,
                     )
                 ),
             )
@@ -575,227 +507,12 @@ class ProviderRemoteCheckpointTransportTests(
             )
 
         self.assertEqual("succeeded", completed.status)
-        self.assertEqual(["modelscope-image-1"], recovery_calls)
+        self.assertEqual(["http-image-1"], recovery_calls)
         self.assertEqual(1, initial.submits)
         self.assertEqual(
             ["https://example.test/result.png"],
             completed.result["images"],
         )
-
-    async def test_comfy_recovery_includes_inline_text_audio_and_files(self):
-        history = {
-            "prompt-1": {
-                "outputs": {
-                    "7": {
-                        "text": ["hello from recovery"],
-                        "audio": [
-                            {
-                                "filename": "sound.wav",
-                                "subfolder": "",
-                                "type": "output",
-                            }
-                        ],
-                        "files": [
-                            {
-                                "filename": "bundle.zip",
-                                "subfolder": "",
-                                "type": "output",
-                            }
-                        ],
-                    }
-                }
-            }
-        }
-        ports = replace(
-            main._PROVIDER_PORTS.comfyui_impl,
-            COMFYUI_HISTORY_TIMEOUT=1,
-        )
-        with (
-            comfyui_impl.bind_ports(ports),
-            mock.patch.object(
-                comfyui_impl,
-                "get_comfy_history",
-                return_value=history,
-            ),
-        ):
-            result = await comfyui_impl.execute_comfyui_recovery(
-                {
-                    "prompt_id": "prompt-1",
-                    "backend": "127.0.0.1:8188",
-                }
-            )
-
-        kinds = [item["kind"] for item in result["items"]]
-        self.assertIn("text", kinds)
-        self.assertIn("audio", kinds)
-        self.assertIn("file", kinds)
-        text_item = next(
-            item for item in result["items"] if item["kind"] == "text"
-        )
-        self.assertEqual("hello from recovery", text_item["text"])
-        self.assertEqual("", text_item["url"])
-
-    async def test_comfy_checkpoints_prompt_id_before_history_poll(self):
-        events = []
-        checkpoints = []
-
-        class SubmitResponse:
-            def read(self):
-                events.append("submit-response")
-                return json.dumps(
-                    {"prompt_id": "comfy-prompt-1"}
-                ).encode()
-
-        def checkpoint(result):
-            checkpoints.append(result)
-            events.append("checkpoint")
-
-        def first_poll(*_args, **_kwargs):
-            events.append("first-poll")
-            if events[:2] != ["submit-response", "checkpoint"]:
-                raise AssertionError(
-                    "ComfyUI polled before checkpointing prompt_id"
-                )
-            raise _StopAtFirstPoll("stop after ordering assertion")
-
-        with tempfile.TemporaryDirectory() as directory:
-            workflow = Path(directory) / "fake.json"
-            workflow.write_text("{}", encoding="utf-8")
-            payload = main.GenerateRequest(
-                prompt="prompt",
-                workflow_json="fake.json",
-            )
-            ports = replace(
-                main._PROVIDER_PORTS.comfyui_impl,
-                COMFYUI_HISTORY_TIMEOUT=1,
-            )
-            with (
-                comfyui_impl.bind_ports(ports),
-                mock.patch.object(
-                    comfyui_impl,
-                    "NEXT_TASK_ID",
-                    1,
-                    create=True,
-                ),
-                mock.patch.object(
-                    comfyui_impl,
-                    "BACKEND_LOCAL_LOAD",
-                    {"127.0.0.1:8188": 0},
-                    create=True,
-                ),
-                mock.patch.object(
-                    comfyui_impl,
-                    "workflow_path_from_name",
-                    return_value=str(workflow),
-                ),
-                mock.patch.object(
-                    comfyui_impl,
-                    "reserve_best_backend",
-                    return_value="127.0.0.1:8188",
-                ),
-                mock.patch.object(
-                    comfyui_impl.urllib.request,
-                    "urlopen",
-                    return_value=SubmitResponse(),
-                ),
-                mock.patch.object(
-                    comfyui_impl,
-                    "get_comfy_history",
-                    side_effect=first_poll,
-                ),
-            ):
-                result = comfyui_impl.generate(
-                    payload,
-                    publish=False,
-                    on_remote=checkpoint,
-                )
-
-        self.assertIn("stop after ordering assertion", result["error"])
-        self.assertEqual(
-            ["submit-response", "checkpoint", "first-poll"], events
-        )
-        self.assertEqual("comfy-prompt-1", checkpoints[0].remote_ref)
-        self.assertEqual(
-            "127.0.0.1:8188", checkpoints[0].raw["backend"]
-        )
-
-    async def test_runninghub_checkpoints_task_id_before_first_poll(self):
-        events = []
-        checkpoints = []
-
-        class FakeClient:
-            def __init__(self, *_args, **_kwargs):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *_args):
-                return False
-
-            async def post(self, *_args, **_kwargs):
-                events.append("submit-response")
-                return _JsonResponse(
-                    {"code": 0, "data": {"taskId": "rh-task-1"}}
-                )
-
-        def checkpoint(result):
-            checkpoints.append(result)
-            events.append("checkpoint")
-
-        async def first_poll(*_args, **_kwargs):
-            events.append("first-poll")
-            if events[:2] != ["submit-response", "checkpoint"]:
-                raise AssertionError(
-                    "RunningHub polled before checkpointing taskId"
-                )
-            raise _StopAtFirstPoll("stop after ordering assertion")
-
-        provider = {
-            "id": "runninghub",
-            "protocol": "runninghub",
-            "api_key": "fake-key",
-            "wallet_api_key": "fake-wallet-key",
-            "base_url": "https://runninghub.example",
-        }
-        with (
-            mock.patch.object(
-                runninghub_impl.httpx, "AsyncClient", FakeClient
-            ),
-            mock.patch.object(
-                runninghub_impl,
-                "runninghub_model_definition",
-                new=mock.AsyncMock(
-                    return_value={"endpoint": "fake-model", "params": []}
-                ),
-            ),
-            mock.patch.object(
-                runninghub_impl,
-                "runninghub_task_endpoint",
-                return_value="https://runninghub.example/generate",
-            ),
-            mock.patch.object(
-                runninghub_impl,
-                "wait_for_runninghub_image_task",
-                side_effect=first_poll,
-            ),
-        ):
-            with self.assertRaisesRegex(
-                _StopAtFirstPoll, "ordering assertion"
-            ):
-                await runninghub_impl.generate_runninghub_provider_image(
-                    "prompt",
-                    "1024x1024",
-                    "fake-model",
-                    [],
-                    provider,
-                    on_remote=checkpoint,
-                )
-
-        self.assertEqual(
-            ["submit-response", "checkpoint", "first-poll"], events
-        )
-        self.assertEqual("rh-task-1", checkpoints[0].remote_ref)
 
     async def test_http_checkpoints_task_id_before_first_poll(self):
         events = []
@@ -874,25 +591,13 @@ class GenerationRecoveryHttpContractTests(unittest.TestCase):
         class FailedRecovery:
             async def execute(self, request, checkpoint=None):
                 del checkpoint
-                if isinstance(request, RecoveryRun):
-                    legacy = {
-                        "status": "failed",
-                        "task_id": request.remote_ref,
-                        "error": "image failed",
-                    }
-                else:
-                    legacy = {
-                        "success": True,
-                        "data": {
-                            "status": "FAILED",
-                            "failReason": "runninghub failed",
-                        },
-                    }
+                legacy = {
+                    "status": "failed",
+                    "task_id": request.remote_ref,
+                    "error": "image failed",
+                }
                 return Failed(
-                    error=(
-                        legacy.get("error")
-                        or legacy.get("data", {}).get("failReason")
-                    ),
+                    error=legacy["error"],
                     raw=ProviderOutput(legacy=legacy),
                 )
 
@@ -929,10 +634,6 @@ class GenerationRecoveryHttpContractTests(unittest.TestCase):
                             "task_id": "image-task-1",
                         },
                     )
-                    runninghub = client.get(
-                        "/api/runninghub/query",
-                        params={"taskId": "rh-task-1"},
-                    )
                 finally:
                     client.close()
 
@@ -945,17 +646,6 @@ class GenerationRecoveryHttpContractTests(unittest.TestCase):
             },
             image.json(),
         )
-        self.assertEqual(200, runninghub.status_code)
-        self.assertEqual(
-            {
-                "success": True,
-                "data": {
-                    "status": "FAILED",
-                    "failReason": "runninghub failed",
-                },
-            },
-            runninghub.json(),
-        )
 
 
 class CanvasGenerationRecoveryGetTests(unittest.IsolatedAsyncioTestCase):
@@ -963,17 +653,9 @@ class CanvasGenerationRecoveryGetTests(unittest.IsolatedAsyncioTestCase):
         class InitialPending:
             async def execute(self, request, checkpoint=None):
                 del checkpoint
-                if isinstance(request, ImageRun):
-                    return Pending(
-                        "image-remote-1",
-                        raw={"task_id": "image-remote-1"},
-                    )
                 return Pending(
-                    "comfy-prompt-1",
-                    raw={
-                        "prompt_id": "comfy-prompt-1",
-                        "backend": "127.0.0.1:8188",
-                    },
+                    "image-remote-1",
+                    raw={"task_id": "image-remote-1"},
                 )
 
         class BlockingRecovery:
@@ -1011,18 +693,6 @@ class CanvasGenerationRecoveryGetTests(unittest.IsolatedAsyncioTestCase):
                     "model": "fake-model",
                 },
             )
-            comfy = await first.start(
-                WorkflowRun(
-                    "comfyui",
-                    {"workflow_json": "fake.json"},
-                    provider_id="comfyui",
-                ),
-                owner="designer-1",
-                public_metadata={
-                    "type": "comfy",
-                    "workflow_json": "fake.json",
-                },
-            )
 
             recovery = BlockingRecovery()
             restarted = GenerationRuns(
@@ -1043,15 +713,9 @@ class CanvasGenerationRecoveryGetTests(unittest.IsolatedAsyncioTestCase):
                     image_repeat = await main.get_canvas_image_task(
                         image.id
                     )
-                    comfy_first = await main.get_canvas_comfy_task(
-                        comfy.id
-                    )
-                    comfy_repeat = await main.get_canvas_comfy_task(
-                        comfy.id
-                    )
 
                 await asyncio.sleep(0.01)
-                self.assertEqual(2, len(recovery.calls))
+                self.assertEqual(1, len(recovery.calls))
                 self.assertEqual(
                     1,
                     sum(
@@ -1059,20 +723,9 @@ class CanvasGenerationRecoveryGetTests(unittest.IsolatedAsyncioTestCase):
                         for item in recovery.calls
                     ),
                 )
-                self.assertEqual(
-                    1,
-                    sum(
-                        isinstance(item, WorkflowRun)
-                        and item.operation == "comfyui-recovery"
-                        for item in recovery.calls
-                    ),
-                )
                 self.assertEqual("running", image_first["status"])
                 self.assertEqual("running", image_repeat["status"])
-                self.assertEqual("running", comfy_first["status"])
-                self.assertEqual("running", comfy_repeat["status"])
                 self.assertEqual("online-image", image_first["type"])
-                self.assertEqual("comfy", comfy_first["type"])
             finally:
                 recovery.release.set()
                 for _ in range(50):

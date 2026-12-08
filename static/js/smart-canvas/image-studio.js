@@ -808,7 +808,6 @@ function isLikelyPanoramaImage(node, image, naturalW=0, naturalH=0){
         node?.runModelPrompt,
         node?.promptDraftText,
         node?.runSettings?.ratio,
-        node?.runSettings?.msRatio,
         node?.runSettings?.size,
         node?.runSettings?.customSize
     ].filter(Boolean).join(' ');

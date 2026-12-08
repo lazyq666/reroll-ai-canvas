@@ -15,7 +15,7 @@ def product_pages():
 class DesignTokensUiRegressionTests(unittest.TestCase):
     def test_every_html_entry_loads_tokens_before_page_styles(self):
         pages = product_pages()
-        self.assertEqual(17, len(pages))
+        self.assertEqual(16, len(pages))
         self.assertIn(STATIC / "lab.html", pages)
         self.assertIn(STATIC / "music-create-prototype.html", pages)
         self.assertIn(STATIC / "workspace-handoff.html", pages)
@@ -255,7 +255,7 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
         )
         self.assertIn("box-shadow:var(--ui-shadow-modal)", smart_canvas)
         self.assertFalse((STATIC / "css/canvas.css").exists())
-        self.assertIn("filter:var(--ui-shadow-none)", api_settings)
+        self.assertIn("box-shadow:var(--ui-shadow-none)", api_settings)
         self.assertNotIn("text-shadow:", canvas_share)
 
     def test_layer_tokens_follow_the_documented_semantic_order(self):
@@ -343,7 +343,6 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
             "api-settings.css",
             "api-settings-t18.css",
             "api-settings-t19.css",
-            "comfyui-settings.css",
         )
         legacy_typography_fragments = (
             "--ui-text-heading-s-font-size",

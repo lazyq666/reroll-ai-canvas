@@ -170,7 +170,7 @@
             const current = await initialize();
             if(!current?.enabled || !onLocalAccepted) return null;
             return {identity:{...current}, onLocalAccepted, accepted:new Set(), notified:false,
-                expected:settings.engine === 'modelscope' ? Math.max(1, Math.min(8, Math.trunc(Number(settings.count || 1)))) : 1};
+                expected:1};
         }
     });
 })();

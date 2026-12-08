@@ -19,7 +19,6 @@ const files = [
     'static/js/i18n/api-settings.js',
     'static/js/i18n/canvas.js',
     'static/js/i18n/smart-canvas.js',
-    'static/js/i18n/comfyui-settings.js',
     'static/js/i18n.js',
 ];
 
@@ -106,7 +105,6 @@ const unresolved = [...used]
 const CJK_RE = /[\u4e00-\u9fff]/;
 const HTML_UNBOUND_CJK_RATCHET = {
     'static/canvas-list.html': 13,
-    'static/comfyui-settings.html': 20,
     'static/login.html': 14,
     'static/share.html': 2,
     'static/smart-canvas.html': 4,
@@ -115,7 +113,6 @@ const JS_HARDCODED_CJK_RATCHET = {
     'static/js/api-settings.js': 4,
     'static/js/canvas-list.js': 84,
     'static/js/canvas-share.js': 15,
-    'static/js/comfyui-settings.js': 4,
     'static/js/infinite-canvas-ui/action-matrix.js': 2,
     'static/js/infinite-canvas-ui/ai-processor-dialog.js': 73,
     'static/js/infinite-canvas-ui/aspect-ratio-picker.js': 16,
@@ -137,7 +134,6 @@ const JS_HARDCODED_CJK_RATCHET = {
     'static/js/infinite-canvas-ui/file-media-input/media-player-controls.js': 5,
     'static/js/infinite-canvas-ui/file-media-input/reference-thumbnail.js': 1,
     'static/js/infinite-canvas-ui/foundation-matrix.js': 2,
-    'static/js/infinite-canvas-ui/generation-pending-halftone-prototype.js': 15,
     'static/js/infinite-canvas-ui/generation-pending-halftone-reference.js': 7,
     'static/js/infinite-canvas-ui/generation-pending-motion-reference.js': 6,
     'static/js/infinite-canvas-ui/generation-pending-performance-prototype.js': 16,

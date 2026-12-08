@@ -142,7 +142,6 @@ const sandbox = {
     composer:{classList:{contains:()=>true}}, activeComposerNode:()=>node,
     referenceGenerationKind:()=>node.referenceGenerationKind,
     smartNodeInFlight:()=>running, render(){},
-    comfyWorkflows:[{name:'H3.json',capability:{output_kind:'video'}}],
 };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync('static/js/smart-canvas/generation-settings.js','utf8'),sandbox);
@@ -151,8 +150,6 @@ sandbox.rememberRecentSmartSettings=()=>{};
 for(const [value, expected] of [
     [{engine:'api',apiKind:'video'}, 'video'],
     [{engine:'api',apiKind:'image'}, 'image'],
-    [{engine:'comfy',comfyMode:'custom',comfyWorkflow:'H3.json',apiKind:'image'}, 'video'],
-    [{engine:'comfy',comfyMode:'text',apiKind:'video'}, 'image'],
 ]) {
     vm.runInContext('settings='+JSON.stringify(value),sandbox);
     sandbox.persistActiveSmartSettings();

@@ -21,7 +21,6 @@ if(!generationRunContainerModule) throw new Error('Smart Container Module failed
 let runBtnCooldownToken = 0;
 let smartRunStateToken = 0;
 const smartNodeRunTokens = new Map();
-let smartRhRandomValues = {};
 const generationRunQueuedResumes = new Set();
 const GENERATION_RUN_QUEUE_STORAGE_PREFIX = 'infiniteCanvasGenerationQueue:v1:';
 function activeGenerationCascadeModule(){
@@ -840,12 +839,6 @@ function appendGenerationCascadeRefs(node, refs, ctx=null){
     return rememberRoundOutputs(ctx, node, additions);
 }
 function generationRunSupportedInputKinds(runPlan, runSettings={}, refs=[]){
-    const workflowCapability = runSettings.engine === 'comfy' && typeof smartComfyCapability === 'function'
-        ? smartComfyCapability(runSettings)
-        : null;
-    if(workflowCapability){
-        return new Set(['image','video','audio'].filter(kind => Number(workflowCapability[`max_${kind}s`]) > 0));
-    }
     const capability = runSettings.inputCapabilities || runSettings.input_capabilities || runSettings.capabilities?.inputs || {};
     const explicit = capability.media_types
         || capability.mediaTypes

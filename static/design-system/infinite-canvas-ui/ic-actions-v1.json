@@ -39,7 +39,7 @@
     "Icon-only actions require an accessible action name and use the project-owned Lucide semantic icon interface."
   ],
   "legacyCoverage": {
-    "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-d0d5118246ad",
+    "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-34ac7e8b77f8",
     "baselineRevision": "sha256:0dc5bd24c92e14ebaef22794cbe34dee41d03a7cf722d326fc1467a1e532965d",
     "sourceReviewStatus": "pending-human-confirmation",
     "instanceCount": 718,

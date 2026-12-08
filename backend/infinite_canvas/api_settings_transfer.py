@@ -57,9 +57,7 @@ class _ApiSettingsStorageAdapter:
     available_models: Callable[
         [List[Dict[str, Any]]], Dict[str, List[Dict[str, Any]]]
     ]
-    load_runninghub_workflows: Callable[[], Dict[str, Any]]
     provider_api_key: Callable[[str], str]
-    runninghub_wallet_key: Callable[[], str]
     volcengine_access_key: Callable[[], str]
     volcengine_secret_key: Callable[[], str]
     current_app_version: Callable[[], str]
@@ -75,9 +73,6 @@ class _ApiSettingsStorageAdapter:
     ] = None
     save_model_order: Optional[
         Callable[[Dict[str, List[str]]], Any]
-    ] = None
-    save_runninghub_workflows: Optional[
-        Callable[[Dict[str, Any]], None]
     ] = None
     update_env_values: Optional[Callable[[Dict[str, str]], None]] = None
     reload_env_globals: Optional[Callable[[], None]] = None
@@ -189,10 +184,6 @@ def _secrets_for_export(
         api_key = adapter.provider_api_key(provider_id)
         if api_key:
             item["api_key"] = api_key
-        if provider_id == "runninghub":
-            wallet_key = adapter.runninghub_wallet_key()
-            if wallet_key:
-                item["wallet_api_key"] = wallet_key
         if provider_id == "volcengine":
             access_key = adapter.volcengine_access_key()
             secret_key = adapter.volcengine_secret_key()
@@ -224,11 +215,6 @@ def _export_package(
             "exported_at": adapter.now_ms(),
             "providers": providers,
             "model_order": _model_order_for_export(adapter, providers),
-            "runninghub_workflows": (
-                adapter.load_runninghub_workflows()
-                if "runninghub" in provider_ids
-                else {}
-            ),
             "secrets": _secrets_for_export(adapter, _exportable_providers(providers)),
         }
         if complete:
@@ -370,8 +356,7 @@ def _normalize_imported_settings(
     providers = []
     seen = set()
     complete = payload.get("version") == 2
-    if complete and (not isinstance(payload.get("secrets"), dict)
-                     or not isinstance(payload.get("runninghub_workflows"), dict)):
+    if complete and not isinstance(payload.get("secrets"), dict):
         raise ApiSettingsTransferError("api.invalidBackup")
     for raw in raw_providers:
         if complete and not isinstance(raw, dict):
@@ -463,10 +448,6 @@ def _without_local_cli_collisions(
 def _provider_key_env(provider_id: str) -> str:
     if provider_id == "comfly":
         return "COMFLY_API_KEY"
-    if provider_id == "modelscope":
-        return "MODELSCOPE_API_KEY"
-    if provider_id == "runninghub":
-        return "RUNNINGHUB_API_KEY"
     if provider_id == "volcengine":
         return "ARK_API_KEY"
     normalized = re.sub(r"[^A-Za-z0-9]", "_", provider_id).upper()
@@ -497,13 +478,6 @@ def _imported_env_updates(
         )
         if api_key:
             updates[_provider_key_env(provider_id)] = api_key
-        if provider_id == "runninghub":
-            wallet = imported_secret(
-                raw.get("wallet_api_key"),
-                "RunningHub 钱包 API Key",
-            )
-            if wallet:
-                updates["RUNNINGHUB_WALLET_API_KEY"] = wallet
         if provider_id == "volcengine":
             access_key = imported_secret(
                 raw.get("access_key_id"),
@@ -674,10 +648,6 @@ def _import_api_settings_payload(
         adapter.reload_env_globals,
         "reload_env_globals",
     )
-    save_workflows = _required_adapter_dependency(
-        adapter.save_runninghub_workflows,
-        "save_runninghub_workflows",
-    )
     save_model_order = _required_adapter_dependency(
         adapter.save_model_order,
         "save_model_order",
@@ -691,12 +661,6 @@ def _import_api_settings_payload(
         if env_updates:
             update_env_values(env_updates)
             reload_env_globals()
-        workflow_store = payload.get("runninghub_workflows")
-        if (
-            any(item["id"] == "runninghub" for item in imported)
-            and isinstance(workflow_store, dict)
-        ):
-            save_workflows(workflow_store)
         if complete:
             _restore_complete_order(adapter, payload, imported, merged)
         else:

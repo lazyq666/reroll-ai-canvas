@@ -32,8 +32,7 @@
       "confirmed_at": "2026-08-15",
       "implementation_files": [
         "backend/infinite_canvas/providers/http_impl.py",
-        "backend/infinite_canvas/providers/cli_impl.py",
-        "backend/infinite_canvas/providers/runninghub_impl.py"
+        "backend/infinite_canvas/providers/cli_impl.py"
       ]
     }
   },
@@ -230,32 +229,12 @@
         "camera_fixed": "unsupported",
         "watermark": "unsupported"
       }
-    },
-    "runninghub_schema": {
-      "label": "RunningHub",
-      "path": "model endpoint",
-      "composer_options": {
-        "enhance_prompt": "unsupported",
-        "enable_upsample": "unsupported",
-        "generate_audio": "schema",
-        "camera_fixed": "unsupported",
-        "watermark": "schema"
-      },
-      "schema_fields": {
-        "generate_audio": ["generateAudio"],
-        "watermark": ["watermark"]
-      }
     }
   },
   "backend_path_routing": [
     {
       "contract_id": "dreamina_cli",
       "provider_ids": ["jimeng"]
-    },
-    {
-      "contract_id": "runninghub_schema",
-      "provider_ids": ["runninghub"],
-      "protocols": ["runninghub"]
     },
     {
       "contract_id": "agnes_openai_video",

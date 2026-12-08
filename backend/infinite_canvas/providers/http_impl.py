@@ -71,7 +71,6 @@ from .implementation import (
     codex_decode_output,
     codex_model_for_exec,
     codex_timeout,
-    comfy_output_extension,
     gemini_cli_display_name,
     gemini_cli_executable,
     gemini_cli_model,
@@ -85,29 +84,7 @@ from .implementation import (
     jimeng_command,
     jimeng_decode_cli_output,
     jimeng_extract_json,
-    normalize_seed_uint32,
     parse_upstream_models,
-    rh_is_seed_like_name,
-    runninghub_api_headers,
-    runninghub_api_key,
-    runninghub_app_headers,
-    runninghub_aspect_from_size,
-    runninghub_collect_workflow_fields,
-    runninghub_endpoint_url,
-    runninghub_entry_id,
-    runninghub_is_saved_link_field,
-    runninghub_model_id,
-    runninghub_normalize_field,
-    runninghub_openapi_url,
-    runninghub_provider,
-    runninghub_provider_workflow_config,
-    runninghub_registry_fallback,
-    runninghub_registry_items_from_raw,
-    runninghub_registry_model_from_id,
-    runninghub_saved_hidden_workflow_ids,
-    runninghub_select_workflow_config,
-    runninghub_workflow_store_key,
-    runninghub_workflow_store_path,
 )
 
 _ports = DynamicPorts("http")
@@ -123,6 +100,16 @@ def parse_size_pair(size):
     if not match:
         return 0, 0
     return int(match.group(1)), int(match.group(2))
+
+def aspect_ratio_from_size(size, fallback="1:1"):
+    width, height = parse_size_pair(size)
+    if width and height:
+        divisor = math.gcd(width, height) or 1
+        return f"{width // divisor}:{height // divisor}"
+    raw = str(size or "").strip().lower()
+    if re.fullmatch(r"(auto|\d+\s*:\s*\d+)", raw):
+        return raw.replace(" ", "")
+    return fallback
 
 def detect_image_request_mode(base_url="", models=None):
     base = str(base_url or "").strip().lower()
@@ -702,18 +689,7 @@ def invalid_video_image_preview(value: str) -> str:
         return text.split(";base64,", 1)[0] + ";base64,..."
     return text[:120]
 
-def is_runninghub_provider(provider):
-    return provider_protocol(provider) == "runninghub" or str((provider or {}).get("id") or "").strip().lower() == "runninghub"
-
 def resolve_chat_provider(provider: str, model: str, ms_model: str):
-    if provider == "modelscope":
-        clean_token = _ports.modelscope_api_key()
-        if not clean_token:
-            raise HTTPException(status_code=400, detail="未配置 ModelScope API Key，请在 API 设置中填写。")
-        base = _ports.modelscope_api_root()
-        hdrs = {"Authorization": _ports.bearer_auth_value(clean_token), "Content-Type": "application/json"}
-        mdl = selected_model(ms_model or model, _ports.MODELSCOPE_CHAT_MODELS[0] if _ports.MODELSCOPE_CHAT_MODELS else "MiniMax/MiniMax-M2.7")
-        return base, hdrs, mdl
     api_provider = _ports.get_api_provider(provider or "")
     if is_codex_provider(api_provider):
         raise HTTPException(status_code=400, detail="OpenAI CLI 使用本机 codex 登录态，不需要 API Key。请使用画布/聊天里的 OpenAI CLI 专用通道。")
@@ -732,8 +708,6 @@ def resolve_chat_provider(provider: str, model: str, ms_model: str):
         base = gemini_openai_chat_base_url(base_root)
     elif protocol == "volcengine":
         base = base_root if base_root.endswith("/api/v3") else base_root + "/api/v3"
-    elif protocol == "runninghub":
-        base = _ports.RUNNINGHUB_LLM_BASE_URL
     else:
         base = base_root if base_root.endswith("/v1") else base_root + "/v1"
     if protocol == "gemini":
@@ -1188,7 +1162,6 @@ async def save_ai_image_to_output(
         if expected_format:
             raise ValueError("image_download_failed")
         return value
-    value = rewrite_runninghub_file_url(value)
     try:
         timeout = httpx.Timeout(connect=20.0, read=300.0, write=60.0, pool=20.0)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
@@ -1235,7 +1208,7 @@ async def save_remote_video_to_output(
     try:
         timeout = httpx.Timeout(connect=20.0, read=_ports.VIDEO_POLL_TIMEOUT, write=60.0, pool=20.0)
         headers = {
-            "User-Agent": "ComfyUI-API-Modelscope/1.0",
+            "User-Agent": "Reroll-Canvas/1.0",
             "Accept": "video/*,application/octet-stream,*/*;q=0.8",
         }
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=headers) as client:
@@ -2606,7 +2579,7 @@ async def generate_http_provider_image(
             body = {
                 "model": model,
                 "prompt": prompt,
-                "aspect_ratio": runninghub_aspect_from_size(size, "1:1"),
+                "aspect_ratio": aspect_ratio_from_size(size, "1:1"),
             }
             video_url = f"{base_url}/videos" if base_url.endswith("/v1") else f"{base_url}/v1/videos"
             refs_for_proxy = image_refs
@@ -3914,560 +3887,6 @@ async def run_codex_cli(prompt, model="", image_paths=None, timeout=None, output
         raise HTTPException(status_code=502, detail=f"OpenAI Codex CLI 调用失败：{message[:1200]}")
     return {"text": last_text or out_text, "_stdout": out_text, "_stderr": err_text}
 
-def sync_runninghub_workflow_to_provider(cfg):
-    if not isinstance(cfg, dict):
-        return
-    key = runninghub_workflow_store_key(cfg.get("workflowId"))
-    if not key:
-        return
-    providers = _ports.load_api_providers()
-    provider = next((item for item in providers if item.get("id") == "runninghub"), None)
-    if not provider:
-        provider = {
-            "id": "runninghub",
-            "name": "RunningHub",
-            "base_url": _ports.RUNNINGHUB_DEFAULT_BASE_URL,
-            "protocol": "runninghub",
-            "image_generation_endpoint": "",
-            "image_edit_endpoint": "",
-            "enabled": True,
-            "primary": False,
-            "image_models": [],
-            "chat_models": [],
-            "video_models": [],
-            "ms_loras": [],
-            "ms_defaults_version": 0,
-            "rh_apps": _ports.RUNNINGHUB_DEFAULT_APPS,
-            "rh_workflows": [],
-        }
-        providers.append(provider)
-    workflows = provider.setdefault("rh_workflows", [])
-    entry = None
-    for item in workflows:
-        item_key = runninghub_workflow_store_key(item.get("workflowId") or item.get("id"))
-        if item_key == key:
-            entry = item
-            break
-    if entry is None:
-        entry = {
-            "id": key,
-            "workflowId": key,
-            "title": cfg.get("title") or f"工作流 {key[-6:]}",
-            "note": cfg.get("description") or "",
-            "thumbnail": "",
-            "enabled": True,
-        }
-        workflows.append(entry)
-    entry.update({
-        "id": key,
-        "workflowId": key,
-        "title": cfg.get("title") or entry.get("title") or f"工作流 {key[-6:]}",
-        "note": cfg.get("description") or "",
-        "fields": [
-            field for field in (runninghub_normalize_field(item) for item in (cfg.get("fields") or []))
-            if not runninghub_is_saved_link_field(field)
-        ],
-        "workflowJson": cfg.get("workflowJson") if isinstance(cfg.get("workflowJson"), dict) else {},
-        "optionalImageMode": cfg.get("optionalImageMode") or "prune-workflow",
-        "raw": cfg.get("raw") if isinstance(cfg.get("raw"), dict) else {},
-        "updatedAt": cfg.get("updatedAt") or _ports.now_ms(),
-    })
-    if "enabled" not in entry:
-        entry["enabled"] = True
-    if "thumbnail" not in entry:
-        entry["thumbnail"] = ""
-    _ports.save_api_providers([_ports.normalize_provider(item) for item in providers])
-
-def merge_runninghub_provider_with_static(provider):
-    static_provider = load_static_runninghub_provider()
-    if not static_provider:
-        return provider
-    if not isinstance(provider, dict):
-        return static_provider
-    merged = {**static_provider, **provider}
-    merged["protocol"] = "runninghub"
-    merged["image_models"] = _ports.model_list_from_values(provider.get("image_models") or [])
-    merged["chat_models"] = _ports.model_list_from_values(provider.get("chat_models") or [])
-    merged["video_models"] = _ports.model_list_from_values(provider.get("video_models") or [])
-    merged["rh_apps"] = merge_runninghub_system_entries(static_provider.get("rh_apps") or [], provider.get("rh_apps") or [], "app")
-    merged["rh_workflows"] = merge_runninghub_system_entries(static_provider.get("rh_workflows") or [], provider.get("rh_workflows") or [], "workflow")
-    return _ports.normalize_provider(merged)
-
-def load_static_runninghub_provider():
-    if not os.path.exists(_ports.STATIC_RUNNINGHUB_API_PROVIDERS_FILE):
-        return None
-    try:
-        with open(_ports.STATIC_RUNNINGHUB_API_PROVIDERS_FILE, "r", encoding="utf-8") as f:
-            raw = json.load(f)
-        candidates = raw if isinstance(raw, list) else raw.get("providers") if isinstance(raw, dict) else []
-        if isinstance(raw, dict) and raw.get("id") == "runninghub":
-            candidates = [raw]
-        for item in candidates or []:
-            if isinstance(item, dict) and str(item.get("id") or "").strip().lower() == "runninghub":
-                provider = _ports.normalize_provider(item)
-                provider["rh_apps"] = apply_runninghub_system_thumbnails(provider.get("rh_apps") or [], "app")
-                provider["rh_workflows"] = apply_runninghub_system_thumbnails(provider.get("rh_workflows") or [], "workflow")
-                return provider
-    except Exception as e:
-        print(f"加载 static RunningHub 配置失败: {e}")
-    return None
-
-def static_runninghub_thumbnail_url(entry_id, kind):
-    entry_id = re.sub(r"[^0-9A-Za-z_-]", "", str(entry_id or "").strip())
-    kind_prefix = "workflow" if kind == "workflow" else "app"
-    if not entry_id:
-        return ""
-    candidates = []
-    for name in (f"{kind_prefix}-{entry_id}", entry_id):
-        for ext in _ports.RUNNINGHUB_THUMBNAIL_EXTS:
-            candidates.append((_ports.STATIC_RUNNINGHUB_THUMBNAIL_DIR, f"{name}{ext}"))
-            candidates.append((_ports.STATIC_RUNNINGHUB_DIR, f"{name}{ext}"))
-    for root, filename in candidates:
-        path = os.path.abspath(os.path.join(root, filename))
-        if not path.startswith(os.path.abspath(_ports.STATIC_RUNNINGHUB_DIR) + os.sep):
-            continue
-        if os.path.exists(path) and os.path.isfile(path):
-            rel = os.path.relpath(path, _ports.STATIC_DIR).replace(os.sep, "/")
-            return f"/static/{urllib.parse.quote(rel, safe='/._-')}?v={int(os.path.getmtime(path))}"
-    return ""
-
-def normalize_runninghub_entries(values, kind):
-    normalized = []
-    seen = set()
-    for raw in values or []:
-        entry = normalize_runninghub_entry(raw, kind)
-        if not entry or entry["id"] in seen:
-            continue
-        seen.add(entry["id"])
-        normalized.append(entry)
-    return normalized
-
-def rewrite_runninghub_file_url(url):
-    text = str(url or "")
-    if not text:
-        return text
-    try:
-        parsed = urllib.parse.urlsplit(text)
-    except Exception:
-        return text
-    target = _ports.RUNNINGHUB_FILE_HOST_REWRITES.get((parsed.netloc or "").lower())
-    return parsed._replace(netloc=target).geturl() if target else text
-
-def normalize_runninghub_entry(raw, kind):
-    if not isinstance(raw, dict):
-        return None
-    raw_id = raw.get("appId") if kind == "app" else raw.get("workflowId")
-    entry_id = str(raw_id or raw.get("id") or "").strip()
-    match = re.search(r"/run/(ai-app|workflow)/([0-9A-Za-z_-]+)", entry_id)
-    if match:
-        entry_id = match.group(2)
-    if not entry_id:
-        return None
-    title = re.sub(r"\s+", " ", str(raw.get("title") or raw.get("name") or "").strip())[:80]
-    note = str(raw.get("note") or raw.get("description") or "").strip()[:500]
-    thumb = str(raw.get("thumbnail") or "").strip()
-    if len(thumb) > 1500000:
-        thumb = ""
-    entry = {
-        "id": entry_id[:80],
-        "title": title or (f"AI 应用 {entry_id[-6:]}" if kind == "app" else f"工作流 {entry_id[-6:]}"),
-        "note": note,
-        "thumbnail": thumb,
-        "enabled": bool(raw.get("enabled", True)),
-    }
-    if raw.get("thumbnailRemoved") is True:
-        entry["thumbnailRemoved"] = True
-    if raw.get("hidden") is True:
-        entry["hidden"] = True
-    fields = raw.get("fields")
-    if isinstance(fields, list):
-        entry["fields"] = [runninghub_normalize_field(field) for field in fields if isinstance(field, dict)]
-    if kind == "workflow":
-        mode = str(raw.get("optionalImageMode") or raw.get("optional_image_mode") or "prune-workflow").strip()
-        entry["optionalImageMode"] = mode or "prune-workflow"
-        workflow_json = raw.get("workflowJson") or raw.get("workflow_json")
-        if isinstance(workflow_json, dict):
-            entry["workflowJson"] = workflow_json
-    raw_payload = raw.get("raw")
-    if isinstance(raw_payload, dict):
-        entry["raw"] = raw_payload
-    try:
-        updated_at = int(raw.get("updatedAt") or raw.get("updated_at") or 0)
-        if updated_at > 0:
-            entry["updatedAt"] = updated_at
-    except Exception:
-        pass
-    if kind == "app":
-        entry["appId"] = entry["id"]
-    else:
-        entry["workflowId"] = entry["id"]
-    return entry
-
-async def fetch_runninghub_llm_models(provider=None):
-    headers = runninghub_api_headers(provider)
-    errors = []
-    async with httpx.AsyncClient(timeout=20, follow_redirects=True) as client:
-        for url in _ports.RUNNINGHUB_LLM_MODELS_URLS:
-            try:
-                resp = await client.get(url, headers=headers)
-                if resp.status_code >= 400 or looks_like_html_response(resp.text):
-                    errors.append(f"{url}: HTTP {resp.status_code} {resp.text[:180]}")
-                    continue
-                raw = resp.json() if resp.text else {}
-                grouped, ids = parse_upstream_models(raw, "openai")
-                if ids:
-                    return [runninghub_registry_model_from_id(mid, "chat") for mid in ids], {"source": url, "count": len(ids)}
-                errors.append(f"{url}: empty")
-            except Exception as exc:
-                errors.append(f"{url}: {str(exc)[:180]}")
-    return [], {"source": "", "count": 0, "errors": errors[-3:]}
-
-async def fetch_runninghub_model_registry(provider=None, include_fallback=True, include_meta=False):
-    urls = [
-        ("openapi", runninghub_openapi_url(provider, "models")),
-        ("github", _ports.RUNNINGHUB_MODEL_REGISTRY_URL),
-    ]
-    if os.path.exists(_ports.STATIC_RUNNINGHUB_MODEL_REGISTRY_FILE):
-        urls.append(("local", _ports.STATIC_RUNNINGHUB_MODEL_REGISTRY_FILE))
-    headers = runninghub_api_headers(provider)
-    errors = []
-    source = ""
-    items = []
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        for source_name, url in urls:
-            try:
-                if source_name == "local":
-                    with open(url, "r", encoding="utf-8") as f:
-                        raw = json.load(f)
-                else:
-                    req_headers = headers if source_name == "openapi" else {"Accept": "application/json"}
-                    resp = await client.get(url, headers=req_headers)
-                    if resp.status_code >= 400 or looks_like_html_response(resp.text):
-                        errors.append(f"{source_name}: HTTP {resp.status_code} {resp.text[:180]}")
-                        continue
-                    raw = resp.json() if resp.text else []
-                parsed = runninghub_registry_items_from_raw(raw)
-                if parsed:
-                    items = parsed
-                    source = source_name
-                    break
-                errors.append(f"{source_name}: empty")
-            except Exception as exc:
-                errors.append(f"{source_name}: {str(exc)[:180]}")
-                continue
-    llm_items, llm_meta = await fetch_runninghub_llm_models(provider)
-    combined = [*items]
-    seen = {runninghub_model_id(item) for item in combined if runninghub_model_id(item)}
-    for item in llm_items:
-        mid = runninghub_model_id(item)
-        if mid and mid not in seen:
-            combined.append(item)
-            seen.add(mid)
-    if combined:
-        meta = {
-            "source": source or "llm",
-            "openapi_count": len(items),
-            "llm_count": len(llm_items),
-            "llm_source": llm_meta.get("source") or "",
-            "errors": [*errors[-3:], *((llm_meta.get("errors") or [])[-3:])],
-        }
-        return (combined, meta) if include_meta else combined
-    if include_fallback:
-        fallback = runninghub_registry_fallback()
-        meta = {
-            "source": "fallback",
-            "openapi_count": 0,
-            "llm_count": 0,
-            "llm_source": "",
-            "errors": [*errors[-3:], *((llm_meta.get("errors") or [])[-3:])],
-        }
-        return (fallback, meta) if include_meta else fallback
-    raise HTTPException(status_code=502, detail=f"拉取 RunningHub 模型注册表失败：{'; '.join(errors[-4:]) or 'unknown error'}")
-
-def prune_runninghub_workflow_store_for_provider(provider):
-    if not isinstance(provider, dict) or provider.get("id") != "runninghub":
-        return
-    store = load_runninghub_workflow_store()
-    if not store:
-        return
-    keep_ids = {
-        runninghub_workflow_store_key(entry.get("workflowId") or entry.get("id"))
-        for entry in provider.get("rh_workflows") or []
-        if isinstance(entry, dict) and entry.get("hidden") is not True
-    }
-    keep_ids.discard("")
-    removed = False
-    for workflow_id in list(store.keys()):
-        if runninghub_workflow_store_key(workflow_id) not in keep_ids:
-            store.pop(workflow_id, None)
-            removed = True
-    if removed:
-        save_runninghub_workflow_store(store)
-
-def save_runninghub_workflow(workflow_id: str, payload: RunningHubWorkflowConfig):
-    key = runninghub_workflow_store_key(workflow_id)
-    if not key:
-        raise HTTPException(status_code=400, detail="workflowId 必填")
-    fields = [
-        field for field in (runninghub_normalize_field(item) for item in (payload.fields or []))
-        if not runninghub_is_saved_link_field(field)
-    ]
-    cfg = {
-        "workflowId": key,
-        "title": (payload.title or key).strip() or key,
-        "description": payload.description or "",
-        "fields": fields,
-        "workflowJson": payload.workflowJson or {},
-        "optionalImageMode": payload.optionalImageMode or "prune-workflow",
-        "raw": payload.raw or {},
-        "updatedAt": _ports.now_ms(),
-    }
-    with _ports.RUNNINGHUB_WORKFLOW_LOCK:
-        store = load_runninghub_workflow_store()
-        store[key] = cfg
-        save_runninghub_workflow_store(store)
-    sync_runninghub_workflow_to_provider(cfg)
-    return {"success": True, "workflow": cfg}
-
-def delete_runninghub_workflow(workflow_id: str):
-    key = runninghub_workflow_store_key(workflow_id)
-    if not key:
-        raise HTTPException(status_code=400, detail="workflowId 必填")
-    with _ports.RUNNINGHUB_WORKFLOW_LOCK:
-        store = load_runninghub_workflow_store()
-        provider_cfg = runninghub_provider_workflow_config(key)
-        if key not in store and not provider_cfg:
-            raise HTTPException(status_code=404, detail="RunningHub 工作流未找到")
-        store.pop(key, None)
-        save_runninghub_workflow_store(store)
-    remove_runninghub_workflow_from_provider(key)
-    return {"success": True}
-
-def list_runninghub_workflows():
-    providers = _ports.load_api_providers()
-    hidden_ids = runninghub_saved_hidden_workflow_ids()
-    for provider in providers:
-        if provider.get("id") != "runninghub":
-            continue
-        for entry in provider.get("rh_workflows") or []:
-            workflow_id = runninghub_workflow_store_key(entry.get("workflowId") or entry.get("id"))
-            if workflow_id and entry.get("hidden") is True:
-                hidden_ids.add(workflow_id)
-    with _ports.RUNNINGHUB_WORKFLOW_LOCK:
-        store = load_runninghub_workflow_store()
-    merged = {workflow_id: cfg for workflow_id, cfg in store.items() if isinstance(cfg, dict) and workflow_id not in hidden_ids}
-    for provider in providers:
-        if provider.get("id") != "runninghub":
-            continue
-        for entry in provider.get("rh_workflows") or []:
-            workflow_id = runninghub_workflow_store_key(entry.get("workflowId") or entry.get("id"))
-            if not workflow_id:
-                continue
-            if entry.get("hidden") is True:
-                merged.pop(workflow_id, None)
-                continue
-            provider_cfg = runninghub_provider_workflow_config(workflow_id)
-            if provider_cfg:
-                merged[workflow_id] = runninghub_select_workflow_config(merged.get(workflow_id), provider_cfg, workflow_id)
-    items = []
-    for workflow_id, cfg in merged.items():
-        if not isinstance(cfg, dict):
-            continue
-        items.append({
-            "workflowId": workflow_id,
-            "title": cfg.get("title") or workflow_id,
-            "fieldCount": len(cfg.get("fields") or []),
-            "updatedAt": cfg.get("updatedAt"),
-            "description": cfg.get("description") or "",
-        })
-    items.sort(key=lambda item: item["title"])
-    return {"workflows": items}
-
-def apply_runninghub_system_thumbnails(entries, kind):
-    result = []
-    for entry in normalize_runninghub_entries(entries or [], kind):
-        if not entry.get("thumbnail") and entry.get("thumbnailRemoved") is not True:
-            thumb = static_runninghub_thumbnail_url(runninghub_entry_id(entry, kind), kind)
-            if thumb:
-                entry["thumbnail"] = thumb
-        result.append(entry)
-    return result
-
-def remove_runninghub_workflow_from_provider(workflow_id: str):
-    key = runninghub_workflow_store_key(workflow_id)
-    if not key:
-        return
-    providers = _ports.load_api_providers()
-    changed = False
-    for provider in providers:
-        if provider.get("id") != "runninghub":
-            continue
-        workflows = provider.get("rh_workflows") or []
-        removed = next((
-            item for item in workflows
-            if runninghub_workflow_store_key(item.get("workflowId") or item.get("id")) == key
-        ), None)
-        kept = [
-            item for item in workflows
-            if runninghub_workflow_store_key(item.get("workflowId") or item.get("id")) != key
-        ]
-        static_provider = load_static_runninghub_provider()
-        static_workflow = next((
-            item for item in (static_provider or {}).get("rh_workflows", [])
-            if runninghub_workflow_store_key(item.get("workflowId") or item.get("id")) == key
-        ), None)
-        if static_workflow:
-            tombstone = normalize_runninghub_entry({**static_workflow, **(removed or {}), "enabled": False, "hidden": True}, "workflow")
-            if tombstone:
-                kept.append(tombstone)
-        if static_workflow or len(kept) != len(workflows):
-            provider["rh_workflows"] = kept
-            changed = True
-    if changed:
-        _ports.save_api_providers([_ports.normalize_provider(item) for item in providers])
-
-def merge_runninghub_entry_overlay(system_entry, user_entry):
-    # 系统模板只提供默认值；同 ID 的用户配置优先，允许用户修改/隐藏内置模板。
-    if not isinstance(system_entry, dict):
-        return user_entry
-    if not isinstance(user_entry, dict):
-        return system_entry
-    merged = {**system_entry, **user_entry}
-    if merged.get("thumbnailRemoved") is not True and not merged.get("thumbnail") and system_entry.get("thumbnail"):
-        merged["thumbnail"] = system_entry.get("thumbnail")
-    return merged
-
-def save_runninghub_workflow_store(store):
-    with _ports.RUNNINGHUB_WORKFLOW_LOCK:
-        path = runninghub_workflow_store_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        temporary = f"{path}.settings-{uuid.uuid4().hex}.tmp"
-        try:
-            with open(temporary, "w", encoding="utf-8") as file:
-                json.dump(store, file, ensure_ascii=False, indent=2)
-            os.replace(temporary, path)
-        finally:
-            try:
-                os.unlink(temporary)
-            except FileNotFoundError:
-                pass
-
-def preserve_runninghub_hidden_overrides(provider):
-    if not isinstance(provider, dict) or provider.get("id") != "runninghub":
-        return provider
-    static_provider = load_static_runninghub_provider()
-    if not static_provider:
-        return provider
-    provider = dict(provider)
-    for list_key, kind in (("rh_apps", "app"), ("rh_workflows", "workflow")):
-        current = normalize_runninghub_entries(provider.get(list_key) or [], kind)
-        current_ids = {runninghub_entry_id(item, kind) for item in current}
-        for static_entry in static_provider.get(list_key) or []:
-            entry_id = runninghub_entry_id(static_entry, kind)
-            if entry_id and entry_id not in current_ids:
-                tombstone = normalize_runninghub_entry({**static_entry, "enabled": False, "hidden": True}, kind)
-                if tombstone:
-                    current.append(tombstone)
-        provider[list_key] = current
-    return provider
-
-def get_runninghub_workflow(workflow_id: str):
-    key = runninghub_workflow_store_key(workflow_id)
-    if not key:
-        raise HTTPException(status_code=400, detail="workflowId 必填")
-    with _ports.RUNNINGHUB_WORKFLOW_LOCK:
-        store = load_runninghub_workflow_store()
-    cfg = store.get(key)
-    provider_cfg = runninghub_provider_workflow_config(key)
-    cfg = runninghub_select_workflow_config(cfg, provider_cfg, key)
-    if not isinstance(cfg, dict):
-        raise HTTPException(status_code=404, detail="RunningHub 工作流未找到")
-    return {"workflow": cfg}
-
-def merge_runninghub_system_entries(system_entries, user_entries, kind):
-    merged = []
-    index = {}
-    hidden_ids = set()
-    for entry in apply_runninghub_system_thumbnails(system_entries or [], kind):
-        entry_id = runninghub_entry_id(entry, kind)
-        if not entry_id:
-            continue
-        index[entry_id] = len(merged)
-        merged.append(entry)
-    for entry in apply_runninghub_system_thumbnails(user_entries or [], kind):
-        entry_id = runninghub_entry_id(entry, kind)
-        if not entry_id:
-            continue
-        if entry.get("hidden") is True:
-            hidden_ids.add(entry_id)
-            if entry_id in index:
-                merged.pop(index[entry_id])
-                index = {runninghub_entry_id(item, kind): idx for idx, item in enumerate(merged)}
-            index[entry_id] = len(merged)
-            merged.append(entry)
-            continue
-        if entry_id in index:
-            merged[index[entry_id]] = merge_runninghub_entry_overlay(merged[index[entry_id]], entry)
-        else:
-            index[entry_id] = len(merged)
-            merged.append(entry)
-    return merged
-
-def sanitize_runninghub_node_info_list(items):
-    result = []
-    for item in items or []:
-        if not isinstance(item, dict):
-            continue
-        clean = dict(item)
-        if rh_is_seed_like_name(clean.get("fieldName"), clean.get("label"), clean.get("note")):
-            clean["fieldValue"] = normalize_seed_uint32(clean.get("fieldValue"))
-        result.append(clean)
-    return result
-
-async def fetch_runninghub_workflow(payload: RunningHubWorkflowConfig):
-    workflow_id = runninghub_workflow_store_key(payload.workflowId)
-    if not workflow_id:
-        raise HTTPException(status_code=400, detail="workflowId 必填")
-    provider = runninghub_provider()
-    api_key = runninghub_api_key(provider)
-    url = runninghub_endpoint_url(provider, "/api/openapi/getJsonApiFormat")
-    body = {"apiKey": api_key, "workflowId": workflow_id}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(connect=20.0, read=180.0, write=60.0, pool=20.0)) as client:
-        try:
-            response = await client.post(url, headers=runninghub_app_headers(True), json=body)
-            raw = response.json()
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Failed to fetch RunningHub workflow parameters: {exc}") from exc
-    if response.status_code >= 400:
-        raise HTTPException(status_code=response.status_code, detail=json.dumps(raw, ensure_ascii=False)[:800])
-    if not isinstance(raw, dict) or raw.get("code") not in (0, "0"):
-        raise HTTPException(status_code=400, detail=(raw.get("msg") if isinstance(raw, dict) else "") or f"RunningHub workflow fetch failed: {raw}")
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
-    prompt = data.get("prompt")
-    workflow_json = {}
-    if isinstance(prompt, str) and prompt.strip():
-        try:
-            workflow_json = json.loads(prompt)
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Failed to parse RunningHub workflow JSON: {exc}") from exc
-    elif isinstance(prompt, dict):
-        workflow_json = prompt
-    fields = runninghub_collect_workflow_fields(workflow_json)
-    return {"success": True, "data": {"workflowId": workflow_id, "title": payload.title or workflow_id, "description": payload.description or "", "fields": fields, "workflowJson": workflow_json, "raw": raw}}
-
-def load_runninghub_workflow_store():
-    with _ports.RUNNINGHUB_WORKFLOW_LOCK:
-        path = runninghub_workflow_store_path()
-        if not os.path.exists(path):
-            return {}
-        try:
-            with open(path, "r", encoding="utf-8") as file:
-                data = json.load(file)
-            return data if isinstance(data, dict) else {}
-        except Exception:
-            return {}
-
-
 def is_private_asset_url(value: str) -> bool:
     return isinstance(value, str) and value.strip().startswith("asset://")
 
@@ -5215,12 +4634,6 @@ async def generate_http_provider_video(
     except httpx.HTTPError as exc:
         log_net_error(f"视频 网络/TLS错误 provider={provider.get('id')} model={payload.model}", exc)
         raise HTTPException(status_code=502, detail=f"请求上游视频接口失败：{exc}") from exc
-
-def is_video_output_item(item):
-    ext = comfy_output_extension(item)
-    fmt = str((item or {}).get("format") or "").lower()
-    return ext in {".mp4", ".webm", ".mov", ".m4v", ".avi", ".mkv"} or "video" in fmt
-
 
 async def execute_http_text(provider, payload, messages):
     """Execute one non-streaming HTTP text request behind the provider seam."""

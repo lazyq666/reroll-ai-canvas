@@ -23,7 +23,8 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('static/js/smart-canvas/reference-instances.js', 'utf8'), ctx);
-for (const name of ['smartContainerIsGroup', 'smartContainerIsFrame', 'smartContainerMediaId',
+vm.runInContext('let smartContainerReadBatchDepth = 0; let smartContainerIndexCache = null;', ctx);
+for (const name of ['smartContainerFindNode', 'smartContainerIsGroup', 'smartContainerIsFrame', 'smartContainerMediaId',
     'smartContainerOrderedEntries', 'smartContainerMemberHasDisplayMedia',
     'smartContainerPresentationItems', 'smartContainerImageRefs']) {
     vm.runInContext(declaration(containers, name), ctx);

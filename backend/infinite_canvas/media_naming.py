@@ -50,9 +50,6 @@ def generation_prefix(node: dict, kind: str = 'image') -> str:
             return 'cutout'
         if node.get('lightingPrompt') and (node.get('metadata') or {}).get('lightingIntent'):
             return 'lighting'
-    if ((settings.get('engine') == 'comfy' and settings.get('comfyMode') == 'custom')
-            or (settings.get('engine') == 'runninghub' and not str(settings.get('rhConfigKey') or '').startswith('model:'))):
-        return f'workflow-{kind}'
     if kind == 'video' and (snapshot or settings):
         refs = [*refs, *[item for item in settings.get('videoTempShLinks', []) if item.get('manual') and item.get('url')]]
         if not refs:
@@ -63,10 +60,6 @@ def generation_prefix(node: dict, kind: str = 'image') -> str:
             return 'img2video'
         return 'multi2video'
     if kind == 'image' and (snapshot or settings):
-        if settings.get('engine') == 'comfy' and settings.get('comfyMode', 'text') == 'text':
-            return 't2i'
-        if settings.get('engine') == 'modelscope' and settings.get('msgenModel', 'zimage') == 'zimage':
-            return 't2i'
         return 'i2i' if any(ref.get('kind', 'image') == 'image' for ref in refs if isinstance(ref, dict)) else 't2i'
     return kind if kind in PREFIXES else 'image'
 

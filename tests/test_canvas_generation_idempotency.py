@@ -98,15 +98,7 @@ class CanvasGenerationIdempotencyTests(unittest.TestCase):
                             "/api/canvas-image-tasks",
                             json=payload,
                         )
-                        comfy = client.post(
-                            "/api/canvas-comfy-tasks",
-                            json={
-                                "prompt": "Portrait",
-                                "workflow_json": "Z-Image.json",
-                            },
-                        )
 
-                    self.assertEqual(comfy.status_code, 200)
                     self.assertEqual(first.status_code, 200)
                     self.assertEqual(duplicate.status_code, 200)
                     actor_id = client.get("/api/auth/me").json()["user"]["id"]
@@ -118,7 +110,7 @@ class CanvasGenerationIdempotencyTests(unittest.TestCase):
                     )
                     self.assertFalse(first.json()["deduplicated"])
                     self.assertTrue(duplicate.json()["deduplicated"])
-                    self.assertEqual(len(scheduled), 2)
+                    self.assertEqual(len(scheduled), 1)
 
                     changed_payload = {**payload, "prompt": "Changed input"}
                     conflict = client.post(
@@ -178,10 +170,6 @@ class CanvasGenerationIdempotencyTests(unittest.TestCase):
                         "/api/canvas-image-tasks/"
                         f"{first.json()['task_id']}"
                     ).json()
-                    persisted_comfy = client.get(
-                        "/api/canvas-comfy-tasks/"
-                        f"{comfy.json()['task_id']}"
-                    ).json()
                     self.assertEqual(
                         {
                             "type": "online-image",
@@ -195,16 +183,6 @@ class CanvasGenerationIdempotencyTests(unittest.TestCase):
                                 "provider_id",
                                 "model",
                             )
-                        },
-                    )
-                    self.assertEqual(
-                        {
-                            "type": "comfy",
-                            "workflow_json": "Z-Image.json",
-                        },
-                        {
-                            key: persisted_comfy[key]
-                            for key in ("type", "workflow_json")
                         },
                     )
             finally:

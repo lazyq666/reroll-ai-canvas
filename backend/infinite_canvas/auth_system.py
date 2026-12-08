@@ -82,11 +82,7 @@ PUBLIC_PREFIXES = (
 ADMIN_ONLY_PREFIXES = (
     "/api/admin/",
     "/api/providers",
-    "/api/config/token",
-    "/api/comfyui/instances",
     "/api/workspace-storage-settings",
-    "/api/runninghub/workflows",
-    "/api/runninghub/app-info",
     "/api/jimeng/login",
     "/api/jimeng/logout",
     "/api/jimeng/help",
@@ -103,7 +99,6 @@ ADMIN_ONLY_HTML = {
     "/static/account-management.html",
     "/static/api-settings.html",
     "/static/available-model-management.html",
-    "/static/comfyui-settings.html",
     "/static/prompt-optimization-settings.html",
     "/static/ui-component-library.html",
 }
@@ -2232,8 +2227,6 @@ def _is_admin_only(path: str, method: str) -> bool:
         return True
     if any(path.startswith(prefix) for prefix in ADMIN_ONLY_PREFIXES):
         return True
-    if path.startswith("/api/workflows") and method not in {"GET", "HEAD"}:
-        return not path.rstrip("/").endswith("/run")
     return False
 
 

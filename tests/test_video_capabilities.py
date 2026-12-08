@@ -188,13 +188,6 @@ class VideoCapabilityTests(unittest.IsolatedAsyncioTestCase):
             ),
             (
                 self.registry.public(
-                    "runninghub", "rh-video", protocol="runninghub"
-                ),
-                "runninghub_schema",
-                {"generate_audio": "schema", "watermark": "schema"},
-            ),
-            (
-                self.registry.public(
                     "agnes", "agnes-video-v2.0", base_url="https://apihub.agnes-ai.com"
                 ),
                 "agnes_openai_video",
@@ -209,7 +202,7 @@ class VideoCapabilityTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(mode, capability["composer_options"][option])
         veo_options = cases[6][0]["composer_options"]
         self.assertTrue(all(mode == "unsupported" for mode in veo_options.values()))
-        agnes_options = cases[8][0]["composer_options"]
+        agnes_options = cases[7][0]["composer_options"]
         self.assertTrue(all(mode == "unsupported" for mode in agnes_options.values()))
 
     def test_volcengine_proxy_path_falls_back_to_generic_json_contract(self):

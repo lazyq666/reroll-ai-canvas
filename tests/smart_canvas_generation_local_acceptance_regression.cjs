@@ -46,9 +46,9 @@ vm.createContext(sandbox);
 const settingsSource = fs.readFileSync('static/js/smart-canvas/generation-settings.js', 'utf8');
 vm.runInContext(settingsSource.slice(
     settingsSource.indexOf('function isApiLikeEngine('),
-    settingsSource.indexOf('function smartComfyCapability(')), sandbox);
+    settingsSource.indexOf('function smartLoopRoundSettings(')), sandbox);
 vm.runInContext(fs.readFileSync('static/js/smart-canvas/local-generation-submissions.js','utf8'),sandbox);
-vm.runInContext(functionSource(providerSource,'async function generationProviderPostTask(', '\nasync function generationProviderCreateComfyTask('), sandbox);
+vm.runInContext(functionSource(providerSource,'async function generationProviderPostTask(', '\nasync function generationProviderPrepareApiImage('), sandbox);
 vm.runInContext(functionSource(runSource,'function generationSubmissionAcceptance(', '\nasync function submitAndSettleGenerationProvider('), sandbox);
 vm.runInContext(functionSource(runSource,'async function submitAndSettleGenerationProvider(', '\nasync function submitAndSettleGenerationProviderBatch('), sandbox);
 vm.runInContext('let composerSubmission=null;\n'+functionSource(hostSource,'async function submitComposerGeneration(', '\nfunction syncRunButtonState('),sandbox);

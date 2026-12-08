@@ -64,10 +64,6 @@ TERMINAL_STATUSES = frozenset(
 )
 RECOVERY_WORKFLOW_OPERATIONS = frozenset(
     {
-        "modelscope-angle-recovery",
-        "modelscope-recovery",
-        "runninghub-query",
-        "comfyui-recovery",
         "suno-query",
     }
 )
@@ -764,13 +760,7 @@ def _request_remote_refs(request: RunRequest) -> tuple[str, ...]:
         and request.operation in RECOVERY_WORKFLOW_OPERATIONS
     ):
         return ()
-    names = {
-        "modelscope-angle-recovery": ("task_id", "taskId"),
-        "modelscope-recovery": ("task_id", "taskId"),
-        "runninghub-query": ("taskId", "task_id"),
-        "comfyui-recovery": ("prompt_id", "promptId"),
-    }[request.operation]
-    value = str(_payload_field(request.payload, *names) or "").strip()
+    value = str(_payload_field(request.payload, "task_id", "taskId") or "").strip()
     return (value,) if value else ()
 
 
@@ -841,82 +831,6 @@ def _recovery_request_from_run(run: "_Run") -> RunRequest:
                 operation="suno-query",
                 payload={**dict(payload_data), "task_id": remote_ref},
                 provider_id=run.provider_id,
-                publication=publication,
-                effect_context=context,
-            )
-        if operation in {
-            "modelscope-angle",
-            "modelscope-angle-recovery",
-        }:
-            return WorkflowRun(
-                operation="modelscope-angle-recovery",
-                payload=SimpleNamespace(
-                    task_id=remote_ref,
-                    api_key=_stored_credential(
-                        payload_data.get("api_key")
-                    ),
-                    client_id=payload_data.get("client_id"),
-                ),
-                provider_id=run.provider_id,
-                publication=publication,
-                effect_context=context,
-            )
-        if operation in {
-            "modelscope",
-            "modelscope-cloud",
-            "modelscope-recovery",
-        }:
-            return WorkflowRun(
-                operation="modelscope-recovery",
-                payload=SimpleNamespace(
-                    task_id=remote_ref,
-                    api_key=_stored_credential(
-                        payload_data.get("api_key")
-                    ),
-                    client_id=payload_data.get("client_id"),
-                ),
-                provider_id=run.provider_id or "modelscope",
-                publication=publication,
-                effect_context=context,
-            )
-        if operation in {
-            "comfyui",
-            "comfyui-saved",
-            "comfyui-recovery",
-        }:
-            checkpoint = (
-                run.result if isinstance(run.result, Mapping) else {}
-            )
-            return WorkflowRun(
-                operation="comfyui-recovery",
-                payload={
-                    **copy.deepcopy(dict(checkpoint)),
-                    "prompt_id": remote_ref,
-                    "backend": str(
-                        checkpoint.get("backend")
-                        or payload_data.get("backend")
-                        or ""
-                    ),
-                },
-                provider_id=run.provider_id,
-                publication=publication,
-                effect_context=context,
-            )
-        if operation in {
-            "runninghub-submit",
-            "runninghub-app-submit",
-            "runninghub-query",
-        }:
-            return WorkflowRun(
-                operation="runninghub-query",
-                payload={
-                    "taskId": remote_ref,
-                    "useWallet": bool(
-                        payload_data.get("useWallet")
-                        or payload_data.get("use_wallet")
-                    ),
-                },
-                provider_id=run.provider_id or "runninghub",
                 publication=publication,
                 effect_context=context,
             )
@@ -2047,14 +1961,6 @@ class GenerationRuns:
             if not active:
                 return None
             self._checkpoint_remote(run_id, result, child_index=child_index)
-            if (
-                self._lifecycle_store is not None
-                and isinstance(request, WorkflowRun)
-                and request.operation in {"comfyui", "comfyui-saved", "comfyui-recovery"}
-            ):
-                return asyncio.create_task(
-                    self.wait_for_lifecycle_projection(through_current=True)
-                )
             return None
 
         def progress(value: Mapping[str, Any]) -> None:
@@ -2155,8 +2061,6 @@ class GenerationRuns:
                 # A sampling percentage is local to one stage, never the Run.
                 projection = {**dict.fromkeys(progress_keys), **projection}
             next_status = run.status
-            if run.kind == "workflow" and stage.startswith("comfy-"):
-                next_status = "queued" if stage == "comfy-queued" else "running"
             if next_status == run.status and all(
                 key in run.public_metadata and run.public_metadata[key] == item
                 for key, item in projection.items()

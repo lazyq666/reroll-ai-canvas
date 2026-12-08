@@ -135,16 +135,12 @@ function generationRecoveryRestoreActiveRuns(runs=[]){
             const acceptedTask = currentTasks.find(task =>
                 String(task.taskId) === String(run.id)
             );
-            const comfy = run.type === 'comfy' || run.provider_id === 'comfyui';
             const task = {
                 ...acceptedTask,
                 ...generationRecoveryWorkflowProgress(run),
                 taskId:String(run.id),
                 actorId:String(run.actor_id || ''),
-                kind:comfy
-                    ? String(run.output_kind || acceptedTask?.kind || node.outputKind || node.generationInputSnapshot?.settings?.apiKind || 'image')
-                    : String(run.kind || 'image'),
-                ...(comfy ? {transport:'comfy',type:'comfy'} : {}),
+                kind:String(run.kind || 'image'),
                 providerId:String(run.provider_id || ''),
                 nodeId,
                 generationRequestIndex:Number(run.generation_request_index || 0)
@@ -490,20 +486,7 @@ function generationRecoveryFinalizeImageProcessor(node, task, error=null){
     node.title = tr('smart.depthMap');
     return true;
 }
-function generationRecoveryProjectWorkflow(nodeId, taskId, task){
-    const node = nodes.find(item => item.id === nodeId);
-    if(!node || !generationRecoveryTasks(node).some(item => item.taskId === taskId)) return false;
-    const progress = generationRecoveryWorkflowProgress(task);
-    if(!Object.keys(progress).length) return false;
-    const before = JSON.stringify(generationRecoveryTasks(node));
-    generationRecoveryApply(node, {type:'task-progress',taskId,progress});
-    if(before !== JSON.stringify(generationRecoveryTasks(node))){
-        render();
-        generationRecoveryPersistenceModule.schedule();
-    }
-    return true;
-}
-async function generationRecoveryPollTask(taskId, nodeId='', kind='image', transport=''){
+async function generationRecoveryPollTask(taskId, nodeId='', kind='image'){
 
     if(!taskId) throw new Error(tr('smart.errRunFailed'));
     if(generationRecoveryActiveTaskPolls.has(taskId)){
@@ -511,7 +494,7 @@ async function generationRecoveryPollTask(taskId, nodeId='', kind='image', trans
     }
     const promise = (async () => {
         let transientFailures = 0;
-        for(let index = 0; index < (transport === 'comfy' ? 43200 : 900); index++){
+        for(let index = 0; index < 900; index++){
             await new Promise(resolve => setTimeout(resolve, 2000));
             if(!generationRecoveryTaskStillPending(nodeId, taskId)){
                 const error = new Error(tr('smart.runReplaced'));
@@ -520,9 +503,7 @@ async function generationRecoveryPollTask(taskId, nodeId='', kind='image', trans
             }
             let task;
             try {
-                const taskPath = transport === 'comfy'
-                    ? '/api/canvas-comfy-tasks/'
-                    : kind === 'text'
+                const taskPath = kind === 'text'
                     ? '/api/canvas-llm-tasks/'
                     : kind === 'video'
                         ? '/api/canvas-video-tasks/'
@@ -547,7 +528,6 @@ async function generationRecoveryPollTask(taskId, nodeId='', kind='image', trans
             }
             transientFailures = 0;
             generationRecoveryProjectImageProcessor(nodeId, task);
-            if(transport === 'comfy') generationRecoveryProjectWorkflow(nodeId, taskId, task);
             if(task.status === 'succeeded') return {payload:task.result || {}, task};
             if(task.status === 'discarded'){
                 const error = new Error(
@@ -567,7 +547,7 @@ async function generationRecoveryPollTask(taskId, nodeId='', kind='image', trans
             }
             if(task.status === 'failed' || task.status === 'cancelled'){
                 const aspectMismatch = task.error === 'repair_aspect_mismatch';
-                const recoverTaskId = aspectMismatch || transport === 'comfy' ? '' : (task.upstream_task_id
+                const recoverTaskId = aspectMismatch ? '' : (task.upstream_task_id
                     || generationRecoveryUpstreamTaskId(task.error || ''));
                 if(recoverTaskId){
                     const signal = new GenerationRecoveryTaskSignal({
@@ -581,9 +561,7 @@ async function generationRecoveryPollTask(taskId, nodeId='', kind='image', trans
                     throw signal;
                 }
                 const fallback = task.error || tr('smart.errRunFailed');
-                const message = transport === 'comfy'
-                    ? window.SmartCanvasModules?.generationProvider?.workflowErrorMessage?.(task.error,fallback) || fallback
-                    : window.SmartCanvasModules?.modelCapabilities?.errorMessage?.({code:task.error},fallback) || fallback;
+                const message = window.SmartCanvasModules?.modelCapabilities?.errorMessage?.({code:task.error},fallback) || fallback;
                 const failure = new Error(message);
                 if(aspectMismatch)failure.code = 'repair_aspect_mismatch';
                 failure.generationTask = task;
@@ -650,8 +628,7 @@ async function generationRecoveryResumeNodeOnce(
             const polled = await generationRecoveryPollTask(
                 task.taskId,
                 node.id,
-                task.kind || 'image',
-                task.transport || (task.type === 'comfy' ? 'comfy' : '')
+                task.kind || 'image'
             );
             const result = polled?.payload || {};
             const currentNode = nodes.find(item => item.id === node.id);

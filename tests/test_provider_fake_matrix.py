@@ -15,31 +15,26 @@ from infinite_canvas.providers.runtime import (
     ImageExecutors,
     ProviderRuntime,
     RecoveryExecutors,
-    WorkflowExecutors,
     build_image_registry,
     build_recovery_registry,
-    build_workflow_registry,
 )
 
 
 PROVIDERS = {
-    "comfyui": {"id": "comfyui", "protocol": "comfyui"},
     "cli": {"id": "cli", "protocol": "codex"},
-    "modelscope": {"id": "modelscope", "protocol": "modelscope"},
     "async-http": {"id": "async-http", "protocol": "openai"},
-    "runninghub": {"id": "runninghub", "protocol": "runninghub"},
 }
 
 
 class ProviderFakeContractMatrixTests(unittest.TestCase):
     def test_non_quality_routes_accept_legacy_values_but_reject_extended_values(self):
-        for protocol in ("codex", "gemini-cli", "jimeng", "modelscope", "runninghub", "gemini", "volcengine"):
+        for protocol in ("codex", "gemini-cli", "jimeng", "gemini", "volcengine"):
             for quality in ("auto", "low", "medium", "high", "xhigh", "max"):
                 with self.subTest(protocol=protocol, quality=quality):
                     executor = AsyncMock(return_value="/assets/generated.png")
                     registry = build_image_registry(ImageExecutors(
-                        http=executor, modelscope=executor, codex=executor,
-                        gemini_cli=executor, jimeng=executor, runninghub=executor,
+                        http=executor, codex=executor,
+                        gemini_cli=executor, jimeng=executor,
                         gemini_native=executor, volcengine=executor,
                     ))
                     provider = {"id": protocol, "protocol": protocol}
@@ -62,23 +57,6 @@ class ProviderFakeContractMatrixTests(unittest.TestCase):
 
     def test_provider_contract_matrix(self):
         cases = [
-            ("comfyui", "success", "workflow", "comfyui", Completed),
-            ("comfyui", "failure", "workflow", "comfyui", Failed),
-            ("comfyui", "timeout", "workflow", "comfyui", Pending),
-            (
-                "comfyui",
-                "recovery",
-                "unsupported-recovery",
-                "",
-                ProviderCapabilityError,
-            ),
-            (
-                "comfyui",
-                "unsupported",
-                "unsupported-capability",
-                "",
-                ProviderCapabilityError,
-            ),
             ("cli", "success", "image", "codex", Completed),
             ("cli", "failure", "image", "codex", RuntimeError),
             ("cli", "timeout", "image", "codex", asyncio.TimeoutError),
@@ -91,48 +69,6 @@ class ProviderFakeContractMatrixTests(unittest.TestCase):
             ),
             (
                 "cli",
-                "unsupported",
-                "unsupported-capability",
-                "",
-                ProviderCapabilityError,
-            ),
-            (
-                "modelscope",
-                "success",
-                "workflow",
-                "modelscope",
-                Completed,
-            ),
-            (
-                "modelscope",
-                "failure",
-                "workflow",
-                "modelscope",
-                Failed,
-            ),
-            (
-                "modelscope",
-                "timeout",
-                "workflow",
-                "modelscope",
-                Pending,
-            ),
-            (
-                "modelscope",
-                "recovery",
-                "workflow",
-                "modelscope-angle-recovery",
-                Completed,
-            ),
-            (
-                "modelscope",
-                "unsupported-recovery",
-                "unsupported-recovery",
-                "",
-                ProviderCapabilityError,
-            ),
-            (
-                "modelscope",
                 "unsupported",
                 "unsupported-capability",
                 "",
@@ -156,41 +92,6 @@ class ProviderFakeContractMatrixTests(unittest.TestCase):
             ),
             (
                 "async-http",
-                "unsupported",
-                "unsupported-capability",
-                "",
-                ProviderCapabilityError,
-            ),
-            (
-                "runninghub",
-                "success",
-                "workflow",
-                "runninghub-query",
-                Completed,
-            ),
-            (
-                "runninghub",
-                "failure",
-                "workflow",
-                "runninghub-query",
-                Failed,
-            ),
-            (
-                "runninghub",
-                "timeout",
-                "workflow",
-                "runninghub-query",
-                Pending,
-            ),
-            (
-                "runninghub",
-                "recovery",
-                "recovery",
-                "runninghub",
-                Completed,
-            ),
-            (
-                "runninghub",
                 "unsupported",
                 "unsupported-capability",
                 "",
@@ -224,54 +125,11 @@ class ProviderFakeContractMatrixTests(unittest.TestCase):
                 image_registry = build_image_registry(
                     ImageExecutors(
                         http=image("http"),
-                        modelscope=image("modelscope"),
                         codex=image("codex"),
                         gemini_cli=image("gemini-cli"),
                         jimeng=image("jimeng"),
-                        runninghub=image("runninghub"),
                         gemini_native=image("gemini-native"),
                         volcengine=image("volcengine"),
-                    )
-                )
-
-                def workflow(name):
-                    async def execute(_payload):
-                        calls.append(name)
-                        if scenario == "failure":
-                            return {
-                                "status": "failed",
-                                "task_id": f"{name}-task",
-                                "error": f"{name} failed",
-                            }
-                        if scenario == "timeout":
-                            return {
-                                "status": "timeout",
-                                "task_id": f"{name}-task",
-                            }
-                        return {
-                            "status": "succeeded",
-                            "task_id": f"{name}-task",
-                        }
-
-                    return execute
-
-                workflow_registry = build_workflow_registry(
-                    WorkflowExecutors(
-                        comfyui=workflow("comfyui"),
-                        modelscope=workflow("modelscope"),
-                        modelscope_cloud=workflow("modelscope-cloud"),
-                        modelscope_angle=workflow("modelscope-angle"),
-                        modelscope_angle_recovery=workflow(
-                            "modelscope-angle-recovery"
-                        ),
-                        runninghub_submit=workflow("runninghub-submit"),
-                        runninghub_query=workflow("runninghub-query"),
-                        runninghub_app_submit=workflow(
-                            "runninghub-app-submit"
-                        ),
-                        runninghub_upload_asset=workflow(
-                            "runninghub-upload-asset"
-                        ),
                     )
                 )
 
@@ -288,14 +146,12 @@ class ProviderFakeContractMatrixTests(unittest.TestCase):
                 recovery_registry = build_recovery_registry(
                     RecoveryExecutors(
                         http=recovery("http"),
-                        runninghub=recovery("runninghub"),
                     )
                 )
                 runtime = ProviderRuntime(
                     provider_lookup=lambda _provider_id: provider,
                     image_registry=image_registry,
                     recovery_registry=recovery_registry,
-                    workflow_registry=workflow_registry,
                 )
 
                 async def execute_case():
@@ -306,10 +162,6 @@ class ProviderFakeContractMatrixTests(unittest.TestCase):
                             "",
                             "fake-model",
                             provider_id=category,
-                        )
-                    if path == "workflow":
-                        return await runtime.execute_workflow(
-                            operation, {}, category
                         )
                     if path == "recovery":
                         return await runtime.execute_recovery(

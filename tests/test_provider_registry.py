@@ -22,12 +22,10 @@ from infinite_canvas.providers.runtime import (
     TextExecutors,
     TextStreamEventKind,
     VideoExecutors,
-    WorkflowExecutors,
     build_image_registry,
     build_recovery_registry,
     build_text_registry,
     build_video_registry,
-    build_workflow_registry,
 )
 
 
@@ -150,17 +148,15 @@ class ProviderRegistryTests(unittest.TestCase):
 
         executors = ImageExecutors(
             http=fake_http,
-            modelscope=fake("modelscope"),
             codex=fake("codex"),
             gemini_cli=fake("gemini-cli"),
             jimeng=fake("jimeng"),
-            runninghub=fake("runninghub"),
             gemini_native=fake("gemini"),
             volcengine=fake("volcengine"),
         )
         providers = {
             "cli": {"id": "cli", "protocol": "codex"},
-            "runninghub": {"id": "runninghub", "protocol": "runninghub"},
+            "volcengine": {"id": "volcengine", "protocol": "volcengine"},
             "gemini-model": {
                 "id": "mixed",
                 "protocol": "openai",
@@ -178,7 +174,7 @@ class ProviderRegistryTests(unittest.TestCase):
         )
         asyncio.run(
             runtime.generate_image(
-                "p", "1x1", "", "rh-model", provider_id="runninghub"
+                "p", "1x1", "", "seedream-model", provider_id="volcengine"
             )
         )
         asyncio.run(
@@ -191,7 +187,7 @@ class ProviderRegistryTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            ["codex", "runninghub", "gemini", "http"],
+            ["codex", "volcengine", "gemini", "http"],
             [item[0] for item in calls],
         )
 
@@ -207,11 +203,9 @@ class ProviderRegistryTests(unittest.TestCase):
 
         executors = ImageExecutors(
             http=complete,
-            modelscope=complete,
             codex=complete,
             gemini_cli=complete,
             jimeng=pending,
-            runninghub=complete,
             gemini_native=complete,
             volcengine=complete,
         )
@@ -239,7 +233,7 @@ class ProviderRegistryTests(unittest.TestCase):
                 )
             )
 
-    def test_video_registry_selects_runninghub_without_route_branching(self):
+    def test_video_registry_selects_jimeng_without_route_branching(self):
         calls = []
 
         async def fake_http(_payload, _provider):
@@ -250,33 +244,28 @@ class ProviderRegistryTests(unittest.TestCase):
             calls.append("jimeng")
             return {"videos": ["https://fake/jimeng.mp4"]}
 
-        async def fake_runninghub(_payload, _provider):
-            calls.append("runninghub")
-            return {"videos": ["https://fake/runninghub.mp4"]}
-
         class Payload:
-            provider_id = "rh"
+            provider_id = "jimeng"
 
         runtime = ProviderRuntime(
             provider_lookup=lambda _provider_id: {
-                "id": "runninghub",
-                "protocol": "runninghub",
+                "id": "jimeng",
+                "protocol": "jimeng",
             },
             image_registry=ProviderRegistry(),
             video_registry=build_video_registry(
                 VideoExecutors(
                     http=fake_http,
                     jimeng=fake_jimeng,
-                    runninghub=fake_runninghub,
                 )
             ),
         )
 
         result = asyncio.run(runtime.generate_video(Payload()))
 
-        self.assertEqual(["runninghub"], calls)
+        self.assertEqual(["jimeng"], calls)
         self.assertEqual(
-            {"videos": ["https://fake/runninghub.mp4"]}, result
+            {"videos": ["https://fake/jimeng.mp4"]}, result
         )
 
     def test_execute_methods_return_normalized_execution_results(self):
@@ -291,11 +280,9 @@ class ProviderRegistryTests(unittest.TestCase):
 
         image_executors = ImageExecutors(
             http=fake_image,
-            modelscope=fake_image,
             codex=fake_image,
             gemini_cli=fake_image,
             jimeng=fake_image,
-            runninghub=fake_image,
             gemini_native=fake_image,
             volcengine=fake_image,
         )
@@ -309,7 +296,6 @@ class ProviderRegistryTests(unittest.TestCase):
                 VideoExecutors(
                     http=fake_video,
                     jimeng=fake_video,
-                    runninghub=fake_video,
                 )
             ),
         )
@@ -447,11 +433,9 @@ class ProviderRegistryTests(unittest.TestCase):
 
         image_executors = ImageExecutors(
             http=submit,
-            modelscope=submit,
             codex=submit,
             gemini_cli=submit,
             jimeng=submit,
-            runninghub=submit,
             gemini_native=submit,
             volcengine=submit,
         )
@@ -462,7 +446,7 @@ class ProviderRegistryTests(unittest.TestCase):
             },
             image_registry=build_image_registry(image_executors),
             recovery_registry=build_recovery_registry(
-                RecoveryExecutors(http=recover, runninghub=recover)
+                RecoveryExecutors(http=recover)
             ),
         )
 
@@ -498,7 +482,6 @@ class ProviderRegistryTests(unittest.TestCase):
             recovery_registry=build_recovery_registry(
                 RecoveryExecutors(
                     http=generic_recover,
-                    runninghub=generic_recover,
                     jimeng=jimeng_recover,
                 )
             ),
@@ -517,42 +500,6 @@ class ProviderRegistryTests(unittest.TestCase):
         self.assertEqual(legacy, result.output.legacy)
         self.assertEqual("video", result.output.metadata["media_kind"])
 
-    def test_workflow_pending_result_preserves_remote_reference(self):
-        async def complete(_payload):
-            return {"ok": True}
-
-        async def pending(_payload):
-            return {"status": "pending", "task_id": "workflow-task-1"}
-
-        runtime = ProviderRuntime(
-            provider_lookup=lambda _provider_id: {
-                "id": "fake",
-                "protocol": "local",
-            },
-            image_registry=ProviderRegistry(),
-            workflow_registry=build_workflow_registry(
-                WorkflowExecutors(
-                    comfyui=complete,
-                    modelscope=pending,
-                    modelscope_cloud=complete,
-                    modelscope_angle=complete,
-                    modelscope_angle_recovery=complete,
-                    runninghub_submit=complete,
-                    runninghub_query=complete,
-                    runninghub_app_submit=complete,
-                    runninghub_upload_asset=complete,
-                )
-            ),
-        )
-
-        result = asyncio.run(
-            runtime.execute_workflow("modelscope", object())
-        )
-
-        self.assertIsInstance(result, Pending)
-        self.assertEqual("workflow-task-1", result.remote_ref)
-        self.assertIsInstance(result.raw, ProviderOutput)
-
     def test_failed_recovery_is_typed_and_legacy_facade_returns_mapping(self):
         failure = {
             "status": "failed",
@@ -570,7 +517,7 @@ class ProviderRegistryTests(unittest.TestCase):
             },
             image_registry=ProviderRegistry(),
             recovery_registry=build_recovery_registry(
-                RecoveryExecutors(http=recover, runninghub=recover)
+                RecoveryExecutors(http=recover)
             ),
         )
 
@@ -588,47 +535,6 @@ class ProviderRegistryTests(unittest.TestCase):
                 runtime.recover_image_task("fake", "task-failed")
             ),
         )
-
-    def test_cancelled_workflow_is_typed_failed_result(self):
-        async def complete(_payload):
-            return {"ok": True}
-
-        async def cancelled(_payload):
-            return {
-                "data": {
-                    "status": "cancelled",
-                    "message": "cancelled by user",
-                }
-            }
-
-        runtime = ProviderRuntime(
-            provider_lookup=lambda _provider_id: {
-                "id": "fake",
-                "protocol": "local",
-            },
-            image_registry=ProviderRegistry(),
-            workflow_registry=build_workflow_registry(
-                WorkflowExecutors(
-                    comfyui=cancelled,
-                    modelscope=complete,
-                    modelscope_cloud=complete,
-                    modelscope_angle=complete,
-                    modelscope_angle_recovery=complete,
-                    runninghub_submit=complete,
-                    runninghub_query=complete,
-                    runninghub_app_submit=complete,
-                    runninghub_upload_asset=complete,
-                )
-            ),
-        )
-
-        result = asyncio.run(
-            runtime.execute_workflow("comfyui", object())
-        )
-
-        self.assertIsInstance(result, Failed)
-        self.assertEqual("cancelled", result.status)
-        self.assertEqual("cancelled by user", result.error)
 
     def test_failed_and_cancelled_video_results_never_become_completed(self):
         async def failed(_payload, _provider, on_remote=None):
@@ -660,7 +566,6 @@ class ProviderRegistryTests(unittest.TestCase):
                         VideoExecutors(
                             http=executor,
                             jimeng=executor,
-                            runninghub=executor,
                         )
                     ),
                 )
@@ -702,11 +607,9 @@ class ProviderRegistryTests(unittest.TestCase):
         }
         executors = ImageExecutors(
             http=executor,
-            modelscope=executor,
             codex=executor,
             gemini_cli=executor,
             jimeng=executor,
-            runninghub=executor,
             gemini_native=executor,
             volcengine=executor,
         )
@@ -741,118 +644,19 @@ class ProviderRegistryTests(unittest.TestCase):
             )
         )
 
-    def test_runninghub_app_and_upload_use_workflow_registry(self):
-        calls = []
-
-        async def complete(_payload):
-            return {"ok": True}
-
-        async def app_submit(payload):
-            calls.append(("app", payload))
-            return {"success": True, "data": {"taskId": "app-task-1"}}
-
-        async def upload_asset(payload):
-            calls.append(("upload", payload))
-            return {
-                "success": True,
-                "data": {"fileName": "asset.png", "fileType": "image/png"},
-            }
-
-        runtime = ProviderRuntime(
-            provider_lookup=lambda _provider_id: {
-                "id": "runninghub",
-                "protocol": "runninghub",
-            },
-            image_registry=ProviderRegistry(),
-            workflow_registry=build_workflow_registry(
-                WorkflowExecutors(
-                    comfyui=complete,
-                    modelscope=complete,
-                    modelscope_cloud=complete,
-                    modelscope_angle=complete,
-                    modelscope_angle_recovery=complete,
-                    runninghub_submit=complete,
-                    runninghub_query=complete,
-                    runninghub_app_submit=app_submit,
-                    runninghub_upload_asset=upload_asset,
-                )
-            ),
-        )
-
-        app_payload = object()
-        upload_payload = object()
-        app_result = asyncio.run(
-            runtime.execute_workflow(
-                "runninghub-app-submit", app_payload, "runninghub"
-            )
-        )
-        upload_result = asyncio.run(
-            runtime.execute_workflow(
-                "runninghub-upload-asset", upload_payload, "runninghub"
-            )
-        )
-
-        self.assertIsInstance(app_result, Queued)
-        self.assertEqual("app-task-1", app_result.queue_ref)
-        self.assertIsInstance(upload_result, Completed)
-        self.assertEqual(
-            "asset.png",
-            upload_result.output.legacy["data"]["fileName"],
-        )
-        self.assertEqual(
-            [("app", app_payload), ("upload", upload_payload)],
-            calls,
-        )
-
-    def test_unknown_workflow_operation_is_unsupported(self):
-        async def complete(_payload):
-            return {"ok": True}
-
-        runtime = ProviderRuntime(
-            provider_lookup=lambda _provider_id: {
-                "id": "fake",
-                "protocol": "local",
-            },
-            image_registry=ProviderRegistry(),
-            workflow_registry=build_workflow_registry(
-                WorkflowExecutors(
-                    comfyui=complete,
-                    modelscope=complete,
-                    modelscope_cloud=complete,
-                    modelscope_angle=complete,
-                    modelscope_angle_recovery=complete,
-                    runninghub_submit=complete,
-                    runninghub_query=complete,
-                    runninghub_app_submit=complete,
-                    runninghub_upload_asset=complete,
-                )
-            ),
-        )
-
-        with self.assertRaisesRegex(
-            ProviderCapabilityError,
-            "does not support workflow",
-        ):
-            asyncio.run(
-                runtime.execute_workflow("unknown-operation", object())
-            )
-
     def test_image_engine_comes_from_adapter_metadata(self):
         async def fake(*_args):
             return ({}, {})
 
         executors = ImageExecutors(
             http=fake,
-            modelscope=fake,
             codex=fake,
             gemini_cli=fake,
             jimeng=fake,
-            runninghub=fake,
             gemini_native=fake,
             volcengine=fake,
         )
         providers = {
-            "rh": {"id": "runninghub", "protocol": "runninghub"},
             "volc": {"id": "volc", "protocol": "volcengine"},
             "http": {"id": "http", "protocol": "openai"},
         }
@@ -861,7 +665,6 @@ class ProviderRegistryTests(unittest.TestCase):
             image_registry=build_image_registry(executors),
         )
 
-        self.assertEqual("runninghub", runtime.image_engine("rh"))
         self.assertEqual("volcengine", runtime.image_engine("volc"))
         self.assertEqual("api", runtime.image_engine("http"))
 

@@ -389,15 +389,6 @@ class ApplicationRuntime:
         async with self._restart_begin_lock:
             return await self._begin_restart_once()
 
-    async def request_maintenance_restart(
-        self,
-        preparer: Callable[[], object],
-    ) -> RuntimeStatus:
-        """Freeze traffic, drain writes, run one maintenance action, then restart."""
-
-        async with self._restart_begin_lock:
-            return await self._begin_restart_once(preparer=preparer)
-
     async def request_handoff(self, controller):
         if self._stop_started or (self._handoff_cleanup_task and not self._handoff_cleanup_task.done()):
             from .workspace_handoff import HandoffError

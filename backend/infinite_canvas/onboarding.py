@@ -17,8 +17,6 @@ from .auth_system import AuthSystem, _local_client, require_current_user
 
 SERVICES = {
     "apimart": ("APIMart", "https://api.apimart.ai/v1", "apimart"),
-    "modelscope": ("ModelScope", "https://api-inference.modelscope.cn/v1", "openai"),
-    "runninghub": ("RunningHub", "https://www.runninghub.cn", "runninghub"),
     "volcengine": ("Volcengine", "https://ark.cn-beijing.volces.com/api/v3", "volcengine"),
     "jimeng": ("Dreamina CLI", "", "jimeng"),
     "codex": ("GPT CLI", "", "codex"),
@@ -161,7 +159,7 @@ def install_onboarding_routes(app: FastAPI, auth: AuthSystem, ports: OnboardingP
                     if not test or not test.get("ok"):
                         yield event("error", code="auto_failed" if payload.service == "other" and not payload.protocol else "connection_failed")
                         return
-                    if test.get("protocol") in {"openai", "gemini", "apimart", "volcengine", "runninghub", *CLI}:
+                    if test.get("protocol") in {"openai", "gemini", "apimart", "volcengine", *CLI}:
                         config["protocol"] = test["protocol"]
                     if test.get("image_request_mode"):
                         config["image_request_mode"] = test["image_request_mode"]

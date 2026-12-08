@@ -230,7 +230,7 @@
     "interaction": ["keyboard", "focus-visible", "escape", "backdrop", "focus-return", "aria", "contrast"]
   },
   "legacyCoverage": {
-    "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-d0d5118246ad",
+    "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-34ac7e8b77f8",
     "baselineRevision": "sha256:1f0a5588a0a90e7f6ab77cda9eeab14509570c2b53904176247fced1a415b507",
     "sourceReviewStatus": "pending-human-confirmation",
     "instanceCount": 32,

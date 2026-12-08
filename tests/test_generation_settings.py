@@ -24,19 +24,6 @@ class GenerationSettingsServiceTests(unittest.TestCase):
                 "chat_models": ["chat-v3"],
                 "video_models": [],
                 "model_names": {"image-v2": "Team Image"},
-                "ms_loras": [
-                    {
-                        "id": "team-style",
-                        "target_model": "image-v2",
-                        "strength": 0.7,
-                    }
-                ],
-                "rh_workflows": [
-                    {
-                        "id": "workflow-1",
-                        "workflowJson": {"1": {"class_type": "SaveImage"}},
-                    }
-                ],
                 "base_url": "http://127.0.0.1:8188",
                 "image_request_mode": "openai",
                 "image_generation_endpoint": "/v1/images",
@@ -51,16 +38,6 @@ class GenerationSettingsServiceTests(unittest.TestCase):
             self.assertEqual(
                 "Team Image",
                 shared_payload[0]["model_names"]["image-v2"],
-            )
-            self.assertEqual(
-                0.7,
-                shared_payload[0]["ms_loras"][0]["strength"],
-            )
-            self.assertEqual(
-                "SaveImage",
-                shared_payload[0]["rh_workflows"][0][
-                    "workflowJson"
-                ]["1"]["class_type"],
             )
             self.assertNotIn("base_url", shared_payload[0])
             self.assertNotIn("image_generation_endpoint", shared_payload[0])

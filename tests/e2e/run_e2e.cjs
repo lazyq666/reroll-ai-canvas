@@ -17,6 +17,9 @@ const FLOWS = [
   require('./flows/05_realtime_collaboration.cjs'),
   require('./flows/06_share_readonly_revoke.cjs'),
   require('./flows/07_libraries_and_batch.cjs'),
+  require('./flows/08_canvas_tools_annotations.cjs'),
+  require('./flows/09_canvas_workflows_connections.cjs'),
+  require('./flows/10_image_studio_and_utilities.cjs'),
 ];
 
 function parseArgs(argv) {

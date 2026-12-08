@@ -11,11 +11,10 @@ from .workspace import Workspace
 
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_-]+$")
-_WORKFLOW_NAME = re.compile(r"^[A-Za-z0-9_一-龥.\-]+\.json$")
 
 
 class WorkspaceContent:
-    """One entrypoint for canvases, collaboration, history, and workflows."""
+    """One entrypoint for canvases, collaboration, and history."""
 
     def __init__(self, workspace: Workspace) -> None:
         self._workspace = workspace
@@ -63,20 +62,6 @@ class WorkspaceContent:
         return self._workspace.generation_effects
 
     @property
-    def user_workflows(self) -> Path:
-        return self._workspace.user_workflows
-
-    def user_workflow(self, name: object) -> Path:
-        filename = str(name or "").strip()
-        if not _WORKFLOW_NAME.fullmatch(filename):
-            raise WorkspaceStorageError("无效的用户工作流名称")
-        return self.user_workflows / filename
-
-    @property
-    def runninghub_workflows(self) -> Path:
-        return self._workspace.runninghub_workflows
-
-    @property
     def prompt_libraries(self) -> Path:
         return self._workspace.prompt_libraries
 
@@ -99,7 +84,6 @@ class WorkspaceContent:
     def ensure_directories(self) -> None:
         for directory in (
             self.smart_canvases,
-            self.user_workflows,
         ):
             directory.mkdir(parents=True, exist_ok=True)
 

@@ -30,7 +30,7 @@ class ProjectLayoutTests(unittest.TestCase):
     def test_workflows_separate_resources_from_workspace_data(self):
         self.assertFalse((ROOT / "workflows").exists())
         self.assertTrue(
-            (ROOT / "resources" / "workflows" / "Z-Image.json").is_file()
+            (ROOT / "resources" / "video-model-capabilities.json").is_file()
         )
 
     def test_assets_and_output_have_no_legacy_mapping_api(self):

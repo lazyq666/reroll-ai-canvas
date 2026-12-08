@@ -229,7 +229,6 @@ html.studio-theme-dark body .glass-btn,
 html.studio-theme-dark body .btn-action-dark,
 html.studio-theme-dark body .send-btn,
 html.studio-theme-dark body .gen-btn,
-html.studio-theme-dark body .comfy-run,
 html.studio-theme-dark body .llm-run,
 html.studio-theme-dark body .primary-btn,
 html.studio-theme-dark body .bg-black,
@@ -237,7 +236,6 @@ body.studio-theme-dark .glass-btn,
 body.studio-theme-dark .btn-action-dark,
 body.studio-theme-dark .send-btn,
 body.studio-theme-dark .gen-btn,
-body.studio-theme-dark .comfy-run,
 body.studio-theme-dark .llm-run,
 body.studio-theme-dark .primary-btn,
 body.studio-theme-dark .bg-black {
@@ -551,10 +549,8 @@ body.studio-theme-dark .shell .mode-tabs {
 
 html.studio-theme-dark body .shell .gen-settings,
 html.studio-theme-dark body .shell .setting-row,
-html.studio-theme-dark body .shell .comfy-settings,
 body.studio-theme-dark .shell .gen-settings,
-body.studio-theme-dark .shell .setting-row,
-body.studio-theme-dark .shell .comfy-settings {
+body.studio-theme-dark .shell .setting-row {
     background: var(--ui-color-surface-canvas) !important;
     border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary) !important;
     box-shadow: var(--ui-shadow-none);
@@ -1361,14 +1357,6 @@ body.studio-theme-dark ::placeholder {
     color: var(--ui-color-text-placeholder) !important;
 }
 
-/* Z-image console polish: keep the prompt field open and make ModelScope readable. */
-html.studio-theme-dark body #prompt,
-body.studio-theme-dark #prompt {
-    background: transparent !important;
-    border-color: transparent !important;
-    color: var(--ui-color-text-primary) !important;
-}
-
 html.studio-theme-dark body .console-card > .bg-gray-50\/50,
 body.studio-theme-dark .console-card > .bg-gray-50\/50 {
     background: transparent !important;
@@ -1547,16 +1535,3 @@ body.studio-theme-dark .ios-switch input:checked + .ios-slider:before {
     box-shadow: 0 2px 7px rgba(16,20,29,.22) !important;
 }
 
-html.studio-theme-dark body .shell .comfy-random-btn.active,
-body.studio-theme-dark .shell .comfy-random-btn.active {
-    background: var(--ui-color-action-secondary-selected) !important;
-    background-color: var(--ui-color-action-secondary-selected) !important;
-    color: var(--ui-color-text-primary) !important;
-    border-color: var(--ui-color-border-primary) !important;
-}
-
-html.studio-theme-dark body .shell .comfy-random-btn.active svg,
-body.studio-theme-dark .shell .comfy-random-btn.active svg {
-    fill: none !important;
-    stroke: var(--ui-color-text-primary) !important;
-}

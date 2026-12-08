@@ -20,7 +20,7 @@ class TransactionalHarness:
     def __init__(self, root: str):
         self.root = Path(root)
         self.lock = threading.RLock()
-        self.environment = {"RUNNINGHUB_API_KEY": "before-secret"}
+        self.environment = {"API_PROVIDER_APIMART_KEY": "before-secret"}
         self.fail_at = ""
         self.failed_once = False
         self.pause_after_provider_write = None
@@ -29,7 +29,6 @@ class TransactionalHarness:
             "providers": self.root / "api-providers.json",
             "connections": self.root / "provider-connections.json",
             "models": self.root / "available-models.json",
-            "workflows": self.root / "runninghub-workflows.json",
             "env": self.root / "api.env",
         }
         self._write_json(
@@ -55,12 +54,8 @@ class TransactionalHarness:
                 "text": [],
             },
         )
-        self._write_json(
-            "workflows",
-            {"old": {"workflowId": "old"}},
-        )
         self.paths["env"].write_bytes(
-            b"RUNNINGHUB_API_KEY=before-secret\n"
+            b"API_PROVIDER_APIMART_KEY=before-secret\n"
         )
         self.paths["env"].chmod(0o600)
 
@@ -139,10 +134,6 @@ class TransactionalHarness:
         self._write_json("models", order)
         self._fail("models")
 
-    def save_workflows(self, workflows):
-        self._write_json("workflows", workflows)
-        self._fail("workflows")
-
     def update_env_values(self, updates):
         self.environment.update(updates)
         lines = [
@@ -163,15 +154,12 @@ class TransactionalHarness:
             raise InjectedWriteFailure("reload")
 
     def provider_api_key(self, provider_id):
-        if provider_id == "runninghub":
-            key = "RUNNINGHUB_API_KEY"
-        else:
-            normalized = re.sub(
-                r"[^A-Za-z0-9]",
-                "_",
-                provider_id,
-            ).upper()
-            key = f"API_PROVIDER_{normalized}_KEY"
+        normalized = re.sub(
+            r"[^A-Za-z0-9]",
+            "_",
+            provider_id,
+        ).upper()
+        key = f"API_PROVIDER_{normalized}_KEY"
         return self.environment.get(key, "")
 
     def public_providers(self):
@@ -183,11 +171,7 @@ class TransactionalHarness:
             mutation_lock=self.lock,
             load_providers=self.load_providers,
             available_models=self.available_models,
-            load_runninghub_workflows=lambda: self._read_json(
-                "workflows"
-            ),
             provider_api_key=self.provider_api_key,
-            runninghub_wallet_key=lambda: "",
             volcengine_access_key=lambda: "",
             volcengine_secret_key=lambda: "",
             current_app_version=lambda: "test",
@@ -196,7 +180,6 @@ class TransactionalHarness:
             save_providers=self.save_providers,
             load_model_order=lambda: self._read_json("models"),
             save_model_order=self.save_model_order,
-            save_runninghub_workflows=self.save_workflows,
             update_env_values=self.update_env_values,
             reload_env_globals=self.reload_env_globals,
             public_providers=self.public_providers,
@@ -247,10 +230,10 @@ class TransactionalHarness:
 def import_package_bytes():
     providers = [
         {
-            "id": "runninghub",
-            "name": "RunningHub",
-            "protocol": "runninghub",
-            "image_models": ["rh-image"],
+            "id": "apimart",
+            "name": "APIMart",
+            "protocol": "apimart",
+            "image_models": ["gpt-image-2"],
         }
     ]
     adapter = _ApiSettingsStorageAdapter(
@@ -259,21 +242,17 @@ def import_package_bytes():
         available_models=lambda selected: {
             "image": [
                 {
-                    "id": "runninghub:rh-image",
-                    "provider_id": "runninghub",
-                    "model": "rh-image",
+                    "id": "apimart:gpt-image-2",
+                    "provider_id": "apimart",
+                    "model": "gpt-image-2",
                 }
             ],
             "video": [],
             "text": [],
         },
-        load_runninghub_workflows=lambda: {
-            "new": {"workflowId": "new"}
-        },
         provider_api_key=lambda provider_id: (
-            "after-secret" if provider_id == "runninghub" else ""
+            "after-secret" if provider_id == "apimart" else ""
         ),
-        runninghub_wallet_key=lambda: "",
         volcengine_access_key=lambda: "",
         volcengine_secret_key=lambda: "",
         current_app_version=lambda: "test",
@@ -291,7 +270,6 @@ class ApiSettingsTransactionTests(unittest.TestCase):
             "providers",
             "env",
             "reload",
-            "workflows",
             "models",
             "public",
         ):

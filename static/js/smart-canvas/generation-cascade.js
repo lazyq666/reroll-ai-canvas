@@ -504,8 +504,7 @@ function requestSmartCascadeStop(loopId=''){
     render();
 }
 function smartCascadeParallelLimit(chain=[]){
-    const hasComfy = (chain || []).some(node => cascadeSettingsModule.forNode(node?.id || '')?.engine === 'comfy');
-    return hasComfy ? Math.max(1, Math.min(6, Number(comfyInstanceCount) || 1)) : 6;
+    return 6;
 }
 async function runSmartCascadeRoundsWithLimit(roundIndexes, limit, runner, runState=null){
     let next = 0;
