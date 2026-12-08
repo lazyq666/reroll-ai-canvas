@@ -1575,8 +1575,11 @@ async def generate_jimeng_provider_image(
             ]
             if model_version:
                 args.append(f"--model_version={model_version}")
-        selected_ratio = aspect_ratio if aspect_ratio != "" else jimeng_ratio_from_size(size)
-        selected_tier = resolution_tier if resolution_tier != "" else jimeng_image_resolution(model, size, "image2image" if refs else "text2image")
+        selected_ratio = str(aspect_ratio or "").strip() or jimeng_ratio_from_size(size)
+        selected_tier = (
+            str(resolution_tier or "").strip()
+            or jimeng_image_resolution(model, size, "image2image" if refs else "text2image")
+        )
         if selected_ratio:
             args.append(f"--ratio={selected_ratio}")
         if selected_tier:

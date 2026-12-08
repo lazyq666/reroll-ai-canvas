@@ -53,6 +53,35 @@ class JimengCliErrorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("--images=/tmp/reference.png", args)
         self.assertFalse(any(argument.startswith("--quality") for argument in args))
 
+    async def test_omitted_resolution_tier_falls_back_for_jimeng_cli(self):
+        provider = {"id": "jimeng", "protocol": "jimeng", "image_models": ["3.0"]}
+        runtime = replace(main._PROVIDER_RUNTIME, provider_lookup=lambda _: provider)
+        registry = catalog()
+        run_cli = mock.AsyncMock(return_value={"data": {"status": "success"}})
+        with (
+            mock.patch.object(main, "MODEL_CAPABILITY_CATALOG", registry),
+            mock.patch.object(main, "load_api_providers", return_value=[provider]),
+            mock.patch.object(cli_impl, "run_jimeng_cli", run_cli),
+            mock.patch.object(cli_impl, "jimeng_store_outputs", mock.AsyncMock(return_value=["/assets/generated.png"])),
+        ):
+            request = main._compile_flat_image_run(
+                main.OnlineImageRequest(
+                    prompt="Draw a studio apple",
+                    size="1024x1024",
+                    provider_id="jimeng",
+                    model="3.0",
+                    catalog_revision=registry.revision,
+                ),
+                provider=provider,
+            )
+            await ProviderGenerationExecutor(runtime).execute(request)
+        run_cli.assert_awaited_once()
+        args = run_cli.call_args.args[0]
+        self.assertEqual("text2image", args[0])
+        self.assertIn("--model_version=3.0", args)
+        self.assertIn("--ratio=1:1", args)
+        self.assertIn("--resolution_type=2k", args)
+
     async def test_two_reference_generation_preserves_permission_denial_without_polling(self):
         proc = SimpleNamespace(
             returncode=1,
