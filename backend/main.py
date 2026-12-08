@@ -46,6 +46,7 @@ from infinite_canvas.frontend_assets import FrontendStaticFiles, frontend_revisi
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from infinite_canvas.auth_system import (
     SESSION_COOKIE,
     auth_from_environment,
@@ -347,6 +348,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=5)
 
 manager = ConnectionManager()
 PRESENCE_MANAGER = RealtimePresenceManager(manager)
@@ -9831,14 +9833,27 @@ class CanvasPresenceSummaryRequest(BaseModel):
 async def canvas_presence_summary(payload: CanvasPresenceSummaryRequest):
     actor = require_current_user("admin", "designer")
     requested = set(payload.canvas_ids)
+    if not requested:
+        return JSONResponse(
+            {"canvases": {}},
+            headers={"Cache-Control": "no-store"},
+        )
     # Use current authorized list projections, not full canvas documents or
     # client-supplied project/visibility claims. This never opens editing sockets.
-    page = await asyncio.to_thread(list_canvas_page)
-    visible_ids = [
-        record["id"] for record in page.records
-        if record.get("id") in requested
-        and record.get("kind") == "smart"
-    ]
+    fast_ids = await asyncio.to_thread(
+        CANVAS_SYNC.filter_authorized_smart_canvas_ids,
+        actor,
+        requested,
+    )
+    if fast_ids is not None:
+        visible_ids = fast_ids
+    else:
+        page = await asyncio.to_thread(list_canvas_page)
+        visible_ids = [
+            record["id"] for record in page.records
+            if record.get("id") in requested
+            and record.get("kind") == "smart"
+        ]
     return JSONResponse(
         {"canvases": PRESENCE_MANAGER.member_summaries(
             visible_ids, viewer_id=str(actor["id"])

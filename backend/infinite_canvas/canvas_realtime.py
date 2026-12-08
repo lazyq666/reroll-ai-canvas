@@ -256,10 +256,14 @@ def realtime_enabled(canvas: Dict[str, Any]) -> bool:
     return bool(canvas.get(REALTIME_META_KEY, {}).get("enabled"))
 
 
-def public_snapshot(canvas: Dict[str, Any]) -> Dict[str, Any]:
+def public_snapshot(
+    canvas: Dict[str, Any],
+    *,
+    copy_document: bool = True,
+) -> Dict[str, Any]:
     """Return the shared document only; client-local view state is omitted."""
 
-    snapshot = _clone(canvas)
+    snapshot = _clone(canvas) if copy_document else dict(canvas)
     snapshot.pop(REALTIME_META_KEY, None)
     snapshot.pop("_generation_runs", None)
     snapshot.pop("viewport", None)

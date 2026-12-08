@@ -373,7 +373,19 @@
 
     function deepFreeze(value) {
         if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
-        Object.values(value).forEach(deepFreeze);
+        if (Array.isArray(value)) {
+            for (let i = 0; i < value.length; i += 1) {
+                const child = value[i];
+                if (child && typeof child === 'object') deepFreeze(child);
+            }
+        } else {
+            for (const key in value) {
+                if (Object.prototype.hasOwnProperty.call(value, key)) {
+                    const child = value[key];
+                    if (child && typeof child === 'object') deepFreeze(child);
+                }
+            }
+        }
         return Object.freeze(value);
     }
 
@@ -558,11 +570,18 @@
 
     function createSession(snapshot = {}, previewOverlay = null) {
         const nodes = Array.isArray(snapshot?.nodes) ? snapshot.nodes : [];
-        const nodesById = new Map(
-            nodes
-                .filter(node => node && node.id !== undefined && node.id !== null)
-                .map(node => [String(node.id), node])
-        );
+        let nodesById;
+        if (snapshot?.nodesById instanceof Map) {
+            nodesById = snapshot.nodesById;
+        } else {
+            nodesById = new Map();
+            for (let i = 0; i < nodes.length; i += 1) {
+                const node = nodes[i];
+                if (node && node.id !== undefined && node.id !== null) {
+                    nodesById.set(String(node.id), node);
+                }
+            }
+        }
         const previewNodesById = overlayNodesById(previewOverlay);
         const memo = new Map();
         return Object.freeze({

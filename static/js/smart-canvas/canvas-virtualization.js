@@ -48,6 +48,15 @@
         });
     }
 
+    function plainRect(rect = {}) {
+        return {
+            x: finite(rect.x),
+            y: finite(rect.y),
+            width: Math.max(1, finite(rect.width, 1)),
+            height: Math.max(1, finite(rect.height, 1)),
+        };
+    }
+
     function intersects(left, right) {
         return left.x < right.x + right.width
             && left.x + left.width > right.x
@@ -89,22 +98,19 @@
 
     function geometrySignature(node = {}) {
         const images = Array.isArray(node.images) ? node.images : [];
-        return JSON.stringify([
-            finite(node.x), finite(node.y), finite(node.w), finite(node.h),
-            finite(node.scale, 1), String(node.type || 'smart-image'),
-            Boolean(node.pending), Boolean(node.queued), Boolean(node.generationOutputNode),
-            finite(node.generationMediaW), finite(node.generationMediaH),
-            String(node.activeOutputId || ''), Boolean(node.llmEnabled),
-            Boolean(node.llmSystemEnabled), Boolean(node.promptSplitEnabled),
-            finite(node.llmInstructionHeight), finite(node.promptSplitPreviewHeight),
-            Array.isArray(node.items) ? node.items : [],
-            images.map(image => [
-                String(image?.kind || ''), String(image?.url || ''),
-                finite(image?.natural_w || image?.width || image?.w || image?.layout_w || image?.preview_w),
-                finite(image?.natural_h || image?.height || image?.h || image?.layout_h || image?.preview_h),
-                String(image?.outputId || ''),
-            ]),
-        ]);
+        const items = Array.isArray(node.items) ? node.items : null;
+        let signature = `${finite(node.x)}|${finite(node.y)}|${finite(node.w)}|${finite(node.h)}|${finite(node.scale, 1)}|${String(node.type || 'smart-image')}|${node.pending ? 1 : 0}|${node.queued ? 1 : 0}|${node.generationOutputNode ? 1 : 0}|${finite(node.generationMediaW)}|${finite(node.generationMediaH)}|${String(node.activeOutputId || '')}|${node.llmEnabled ? 1 : 0}|${node.llmSystemEnabled ? 1 : 0}|${node.promptSplitEnabled ? 1 : 0}|${finite(node.llmInstructionHeight)}|${finite(node.promptSplitPreviewHeight)}|`;
+        if (items && items.length) {
+            for (let i = 0; i < items.length; i += 1) {
+                signature += `${String(items[i] ?? '')},`;
+            }
+        }
+        signature += '|';
+        for (let i = 0; i < images.length; i += 1) {
+            const image = images[i];
+            signature += `${String(image?.kind || '')},${String(image?.url || '')},${finite(image?.natural_w || image?.width || image?.w || image?.layout_w || image?.preview_w)},${finite(image?.natural_h || image?.height || image?.h || image?.layout_h || image?.preview_h)},${String(image?.outputId || '')};`;
+        }
+        return signature;
     }
 
     function now() {
@@ -121,7 +127,17 @@
         const signature = geometrySignature(node);
         const previous = entries.get(nodeId);
         if (!forceMeasure && previous?.signature === signature) return false;
-        const rect = normalizedRect(measureNode(node));
+        const rect = plainRect(measureNode(node));
+        if (
+            previous
+            && previous.rect.x === rect.x
+            && previous.rect.y === rect.y
+            && previous.rect.width === rect.width
+            && previous.rect.height === rect.height
+        ) {
+            previous.signature = signature;
+            return false;
+        }
         const keys = cellKeys(rect);
         removeEntry(nodeId);
         entries.set(nodeId, { nodeId, rect, signature, cells: keys });
@@ -147,14 +163,18 @@
             liveIds.add(nodeId);
             upsert(node, configuration?.measureNode, { forceMeasure });
         });
-        [...entries.keys()].forEach(nodeId => {
+        for (const nodeId of entries.keys()) {
             if (!liveIds.has(nodeId)) removeEntry(nodeId);
-        });
+        }
     }
 
     function syncIds(nodeIds = []) {
         const nodes = configuration?.getNodes?.() || [];
-        const byId = new Map(nodes.map(node => [String(node?.id || ''), node]));
+        const byId = new Map();
+        for (let i = 0; i < nodes.length; i += 1) {
+            const node = nodes[i];
+            byId.set(String(node?.id || ''), node);
+        }
         [...new Set(nodeIds || [])].forEach(value => {
             const nodeId = String(value || '');
             const node = byId.get(nodeId);
@@ -193,13 +213,19 @@
 
     function query(rect) {
         const ids = new Set();
-        cellKeys(rect).forEach(cellKey => {
-            cells.get(cellKey)?.forEach(nodeId => ids.add(nodeId));
-        });
-        return [...ids].filter(nodeId => {
-            const entry = entries.get(nodeId);
-            return Boolean(entry && intersects(entry.rect, rect));
-        });
+        const range = cellRange(rect);
+        for (let y = range.minY; y <= range.maxY; y += 1) {
+            for (let x = range.minX; x <= range.maxX; x += 1) {
+                const bucket = cells.get(`${x}:${y}`);
+                if (!bucket) continue;
+                for (const nodeId of bucket) {
+                    if (ids.has(nodeId)) continue;
+                    const entry = entries.get(nodeId);
+                    if (entry && intersects(entry.rect, rect)) ids.add(nodeId);
+                }
+            }
+        }
+        return ids;
     }
 
     function pinnedIds() {
@@ -215,19 +241,24 @@
     }
 
     function setEquals(left, right) {
-        return left.size === right.size && [...left].every(value => right.has(value));
+        if (left.size !== right.size) return false;
+        for (const value of left) {
+            if (!right.has(value)) return false;
+        }
+        return true;
     }
 
     function reconcile({ fullSync = false, nodeIds = [] } = {}) {
         const started = now();
+        const runReconcile = () => {
         if (fullSync || entries.size === 0) {
             syncAll(undefined, { forceMeasure:Boolean(fullSync) });
         }
         else if (nodeIds?.length) syncIds(nodeIds);
         const nextExpandedViewport = expandedRect();
-        const candidates = query(nextExpandedViewport);
+        const nextRenderSet = query(nextExpandedViewport);
+        const candidateCount = nextRenderSet.size;
         const pins = pinnedIds();
-        const nextRenderSet = new Set(candidates);
         pins.forEach(nodeId => {
             if (entries.has(nodeId)) nextRenderSet.add(nodeId);
         });
@@ -242,7 +273,7 @@
         renderSet = nextRenderSet;
         expandedViewport = nextExpandedViewport;
         lastViewportSignature = viewportSignature;
-        lastCandidateCount = candidates.length;
+        lastCandidateCount = candidateCount;
         lastSpatialIndexDurationMs = now() - started;
         lastDurationMs = lastSpatialIndexDurationMs;
         return Object.freeze({
@@ -251,6 +282,10 @@
             viewportChanged,
             expandedViewport,
         });
+        };
+        return typeof configuration?.withSyncBatch === 'function'
+            ? configuration.withSyncBatch(runReconcile)
+            : runReconcile();
     }
 
     function request({ fullSync = false, nodeIds = [] } = {}) {
@@ -299,27 +334,48 @@
 
     function connectionVisible({ fromRect, toRect, kind = 'flow', pinned = false } = {}) {
         if (pinned || !expandedViewport) return true;
-        const from = normalizedRect(fromRect);
-        const to = normalizedRect(toRect);
+        const fromX = finite(fromRect?.x);
+        const fromY = finite(fromRect?.y);
+        const fromW = Math.max(1, finite(fromRect?.width, 1));
+        const fromH = Math.max(1, finite(fromRect?.height, 1));
+        const toX = finite(toRect?.x);
+        const toY = finite(toRect?.y);
+        const toW = Math.max(1, finite(toRect?.width, 1));
+        const toH = Math.max(1, finite(toRect?.height, 1));
         const history = kind === 'history';
-        const fx = history ? from.x + from.width / 2 : from.x + from.width;
-        const fy = history ? from.y + from.height : from.y + from.height / 2;
-        const tx = history ? to.x + to.width / 2 : to.x;
-        const ty = history ? to.y : to.y + to.height / 2;
+        const fx = history ? fromX + fromW / 2 : fromX + fromW;
+        const fy = history ? fromY + fromH : fromY + fromH / 2;
+        const tx = history ? toX + toW / 2 : toX;
+        const ty = history ? toY : toY + toH / 2;
         const dx = Math.max(50, Math.abs(tx - fx) * 0.45);
         const dy = Math.max(36, Math.abs(ty - fy) * 0.45);
-        const points = history
-            ? [[fx, fy], [fx, fy + dy], [tx, ty - dy], [tx, ty]]
-            : [[fx, fy], [fx + dx, fy], [tx - dx, ty], [tx, ty]];
-        const xs = points.map(point => point[0]);
-        const ys = points.map(point => point[1]);
-        const bounds = normalizedRect({
-            x: Math.min(...xs) - 12,
-            y: Math.min(...ys) - 12,
-            width: Math.max(...xs) - Math.min(...xs) + 24,
-            height: Math.max(...ys) - Math.min(...ys) + 24,
-        });
-        return intersects(bounds, expandedViewport);
+        let minX;
+        let maxX;
+        let minY;
+        let maxY;
+        if (history) {
+            minX = fx < tx ? fx : tx;
+            maxX = fx > tx ? fx : tx;
+            const c1y = fy + dy;
+            const c2y = ty - dy;
+            minY = Math.min(fy, c1y, c2y, ty);
+            maxY = Math.max(fy, c1y, c2y, ty);
+        } else {
+            const c1x = fx + dx;
+            const c2x = tx - dx;
+            minX = Math.min(fx, c1x, c2x, tx);
+            maxX = Math.max(fx, c1x, c2x, tx);
+            minY = fy < ty ? fy : ty;
+            maxY = fy > ty ? fy : ty;
+        }
+        const bx = minX - 12;
+        const by = minY - 12;
+        const bw = Math.max(1, maxX - minX + 24);
+        const bh = Math.max(1, maxY - minY + 24);
+        return bx < expandedViewport.x + expandedViewport.width
+            && bx + bw > expandedViewport.x
+            && by < expandedViewport.y + expandedViewport.height
+            && by + bh > expandedViewport.y;
     }
 
     function noteConnections(count) {

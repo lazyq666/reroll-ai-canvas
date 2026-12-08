@@ -363,7 +363,7 @@ class CanvasSync:
             raise CanvasSyncError(status, exc.message) from exc
         if not isinstance(result.canvas, dict):
             raise CanvasSyncError(500, "CanvasStore 未返回 Canvas 快照")
-        return copy.deepcopy(result.canvas)
+        return result.canvas
 
     def _access_epoch(self, canvas_id: str) -> int:
         return int(self._access_epochs.get(canvas_id, 0))
@@ -581,7 +581,7 @@ class CanvasSync:
                 canvas_id, actor, metadata_only=metadata_only, generation_node_id=generation_node_id,
             )
             return (
-                public_snapshot(canvas)
+                public_snapshot(canvas, copy_document=False)
                 if smart_snapshot
                 and not metadata_only
                 and not generation_node_id
@@ -855,7 +855,25 @@ class CanvasSync:
             items = self._canvas_store().list_items(actor)
         except CanvasStoreError as exc:
             raise CanvasSyncError(500, exc.message) from exc
-        return [copy.deepcopy(item) for item in items]
+        return [dict(item) for item in items]
+
+    def filter_authorized_smart_canvas_ids(
+        self,
+        actor: Dict[str, Any] | None,
+        canvas_ids: list[str] | set[str] | tuple[str, ...],
+    ) -> list[str] | None:
+        """Return authorized non-deleted Smart Canvas IDs without reading nodes."""
+
+        if self._canvas_store is None:
+            return None
+        store = self._canvas_store()
+        fast_filter = getattr(store, "list_authorized_smart_ids", None)
+        if callable(fast_filter):
+            try:
+                return list(fast_filter(actor, canvas_ids))
+            except CanvasStoreError as exc:
+                raise CanvasSyncError(500, exc.message) from exc
+        return None
 
     def list_index_records(
         self,

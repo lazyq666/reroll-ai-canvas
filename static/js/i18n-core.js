@@ -2,9 +2,13 @@
     const KEY = 'studio_lang';
     const DEFAULT_LANG = 'zh';
     const dict = { zh: {}, en: {} };
+    let cachedLang = null;
 
     function lang(){
-        return localStorage.getItem(KEY) || DEFAULT_LANG;
+        if(cachedLang === null){
+            cachedLang = localStorage.getItem(KEY) || DEFAULT_LANG;
+        }
+        return cachedLang;
     }
 
     function normalizeEntry(key, entry){
@@ -91,7 +95,9 @@
     }
 
     function set(next){
-        localStorage.setItem(KEY, next === 'en' ? 'en' : 'zh');
+        const normalized = next === 'en' ? 'en' : 'zh';
+        cachedLang = normalized;
+        localStorage.setItem(KEY, normalized);
         apply();
     }
 
@@ -104,6 +110,11 @@
     }
 
     window.StudioI18n = { t, format, apply, set, toggle, lang, register, entries };
+    window.addEventListener?.('storage', event => {
+        if(event.key === KEY || event.key === null){
+            cachedLang = localStorage.getItem(KEY) || DEFAULT_LANG;
+        }
+    });
     window.addEventListener?.('message', event => {
         if(event.origin && event.origin !== window.location?.origin) return;
         if(event.data?.type === 'studio-lang' && event.data.lang) set(event.data.lang);
