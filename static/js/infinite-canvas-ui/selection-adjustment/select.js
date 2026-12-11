@@ -1,7 +1,7 @@
-import '../icon.js?v=asset-0aa5429198c3';
+import '../icon.js?v=asset-269acfa1492d';
 import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-4f35a3ff7069';
 ensureSelectionAdjustmentStyles();
-import { define, engineStyles } from '../registration.js?v=asset-eada5a68f303';
+import { define, engineStyles } from '../registration.js?v=asset-682b51a34dce';
 import WaSelect from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/select/select.js';
 import '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/option/option.js';
 import {

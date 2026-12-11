@@ -1,4 +1,4 @@
-import { define } from './registration.js?v=asset-eada5a68f303';
+import { define } from './registration.js?v=asset-682b51a34dce';
 const LUCIDE_VERSION = '1.16.0';
 const LUCIDE_SCRIPT_URL = new URL('../../vendor/js/lucide.js', import.meta.url);
 

@@ -1,4 +1,4 @@
-import { define } from './registration.js?v=asset-eada5a68f303';
+import { define } from './registration.js?v=asset-682b51a34dce';
 const HEADING_LEVELS = new Set(['1', '2', '3']);
 
 const styles = `

@@ -113,7 +113,7 @@ class ComponentEntryInventory:
             defined.update(self.definitions.get(name, set()))
             used.update(self.uses.get(name, set()))
             pending.extend(self.executable_edges.get(name, ()))
-        return {"tags": sorted(used & self.known), "definitions": sorted(defined), "missing": sorted((used & self.known) - defined), "scripts": sorted(seen)}
+        return {"tags": sorted(used), "unknown": sorted(used - self.known), "definitions": sorted(defined), "missing": sorted(used - defined), "scripts": sorted(seen)}
 
     def entries(self):
         for page in sorted(set(self.root.glob("static/*.html")) | set(self.root.glob("static/design-system/**/*.html"))):
@@ -148,6 +148,8 @@ class ComponentRegistrationTests(unittest.TestCase):
         inventory = ComponentEntryInventory(ROOT)
         results = {name: inventory.inspect(name, html) for name, html in inventory.entries()}
         self.assertGreater(len(results), 50)
+        unknown = {name: row["unknown"] for name, row in results.items() if row["unknown"]}
+        self.assertEqual({}, unknown, json.dumps(unknown, indent=2))
         missing = {name: row["missing"] for name, row in results.items() if row["missing"]}
         self.assertEqual({}, missing, json.dumps(missing, indent=2))
 
@@ -156,6 +158,15 @@ class ComponentRegistrationTests(unittest.TestCase):
         html = "<!-- <ic-pagination> --> <pre>&lt;ic-list&gt;</pre><script>/* document.createElement('ic-breadcrumb') */</script>"
         self.assertEqual([], inventory.inspect("static/test.html", html)["tags"])
         self.assertEqual(["ic-card"], inventory.inspect("static/test.html", "<ic-card>Actual DOM</ic-card>")["missing"])
+
+    def test_unknown_ic_tags_fail_even_when_no_owner_has_ever_defined_them(self):
+        inventory = ComponentEntryInventory(ROOT)
+        html = '<ic-unknown-fixture></ic-unknown-fixture><script>document.body.innerHTML = `<ic-unknown-runtime></ic-unknown-runtime>`;</script>'
+        result = inventory.inspect("static/test.html", html)
+        self.assertEqual(["ic-unknown-fixture", "ic-unknown-runtime"], result["unknown"])
+        self.assertEqual(result["unknown"], result["missing"])
+        examples = '<!-- <ic-unknown-comment> --><pre>&lt;ic-unknown-example&gt;</pre><script>output.textContent = `<ic-unknown-doc></ic-unknown-doc>`;</script>'
+        self.assertEqual([], inventory.inspect("static/test.html", examples)["unknown"])
 
     def test_entry_cannot_borrow_an_owner_from_a_comment_or_another_page(self):
         inventory = ComponentEntryInventory(ROOT)

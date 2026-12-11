@@ -1,7 +1,7 @@
 import { ensureBlockStyles } from './styles.js?v=asset-f0ef5972c298';
 ensureBlockStyles();
-import { define } from '../registration.js?v=asset-eada5a68f303';
-import { IcMenu } from '../menu-popover.js?v=asset-473a7fe65aa5';
+import { define } from '../registration.js?v=asset-682b51a34dce';
+import { IcMenu } from '../menu-popover.js?v=asset-fe167a410292';
 
 function normalizedSections(sections) {
   if (!Array.isArray(sections)) return [];

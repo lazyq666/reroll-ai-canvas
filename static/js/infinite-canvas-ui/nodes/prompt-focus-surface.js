@@ -1,4 +1,4 @@
-import { define } from '../registration.js?v=asset-eada5a68f303';
+import { define } from '../registration.js?v=asset-682b51a34dce';
 export class IcPromptNodeFocusSurface extends HTMLElement {
   static get observedAttributes() {
     return ['label', 'open'];

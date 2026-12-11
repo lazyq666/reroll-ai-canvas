@@ -1,8 +1,8 @@
-import './actions/button.js?v=asset-9ed74f5ee794';
-import './selection-adjustment/slider.js?v=asset-ac917bac366b';
-import './selection-adjustment/switch.js?v=asset-aeff9d7f8273';
-import './selection-adjustment/color-field.js?v=asset-e1d63523a643';
-import { define } from './registration.js?v=asset-eada5a68f303';
+import './actions/button.js?v=asset-3650dd91ca71';
+import './selection-adjustment/slider.js?v=asset-92c2c7ad8cc8';
+import './selection-adjustment/switch.js?v=asset-7fa3517fcce4';
+import './selection-adjustment/color-field.js?v=asset-0429a8575b61';
+import { define } from './registration.js?v=asset-682b51a34dce';
 
 const DEFAULTS = Object.freeze({
   count: 8,

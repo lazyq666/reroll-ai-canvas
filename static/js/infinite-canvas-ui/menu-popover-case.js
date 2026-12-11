@@ -1,10 +1,10 @@
-import './selection-adjustment/select.js?v=asset-57ac86df204d';
-import './mention-picker.js?v=asset-200536746039';
-import './file-media-input/thumb-hovercard.js?v=asset-161274625095';
-import './confirm-popover.js?v=asset-dbc2e4bcfe70';
+import './selection-adjustment/select.js?v=asset-6953bf64a7ed';
+import './mention-picker.js?v=asset-d379d3fefd41';
+import './file-media-input/thumb-hovercard.js?v=asset-95ee88717866';
+import './confirm-popover.js?v=asset-9b3d5d0b31b4';
 const params=new URLSearchParams(location.search); const locale=params.get('locale')||'zh-CN'; const long=params.get('content')==='long'; document.documentElement.lang=locale; document.documentElement.dataset.uiTheme=params.get('theme')||'light'; document.documentElement.dataset.uiDensity=params.get('density')||'medium'; document.documentElement.dataset.uiMotion=params.get('motion')||'standard'; document.body.style.maxWidth=params.get('viewport')==='narrow'?'360px':'none';
 document.documentElement.style.setProperty('--ui-library-matrix-cell-min-width','320px'); document.documentElement.style.setProperty('--ui-library-matrix-cell-min-height','120px');
-await import('/static/js/infinite-canvas-ui/core.js?v=asset-571323c8de54'); await Promise.all(['ic-menu','ic-menu-item','ic-popover','ic-confirm-popover','ic-tooltip','ic-mention-picker','ic-thumb-hovercard'].map(tag=>customElements.whenDefined(tag)));
+await import('/static/js/infinite-canvas-ui/core.js?v=asset-f8dc5c42a2fc'); await Promise.all(['ic-menu','ic-menu-item','ic-popover','ic-confirm-popover','ic-tooltip','ic-mention-picker','ic-thumb-hovercard'].map(tag=>customElements.whenDefined(tag)));
 window.StudioI18n.set(locale.startsWith('zh') ? 'zh' : 'en'); const tr=key=>window.StudioI18n.t(key);
 const zh=locale.startsWith('zh'); const label=(a,b)=>zh?a:b; const suffix=long?label('——这是一段用于验证窄容器和中文长文本换行的完整说明',' — a deliberately long label used to verify wrapping in constrained professional-tool surfaces'):'';
 document.querySelector('[data-live-root]').innerHTML=`<section class="thumb-hovercard-case" data-thumb-hovercard-kind="image" data-copy-value="ic-thumb-hovercard" data-copy-kind="组件名"><h2>${label('图片预览','Image preview')}</h2><button class="thumb-hovercard-trigger"><ic-icon name="image" aria-hidden="true"></ic-icon>${label('悬停预览图片','Hover to preview image')}</button></section>

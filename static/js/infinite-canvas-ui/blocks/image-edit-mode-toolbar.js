@@ -1,10 +1,10 @@
-import '../navigation-command/tabs.js?v=asset-5c80da8ca8e4';
-import '../icon.js?v=asset-0aa5429198c3';
-import '../actions/button.js?v=asset-9ed74f5ee794';
+import '../navigation-command/tabs.js?v=asset-3eda897c22ee';
+import '../icon.js?v=asset-269acfa1492d';
+import '../actions/button.js?v=asset-3650dd91ca71';
 import { ensureBlockStyles } from './styles.js?v=asset-f0ef5972c298';
 ensureBlockStyles();
-import { define } from '../registration.js?v=asset-eada5a68f303';
-import { IcFloatingToolbar } from '../navigation-command/floating-toolbar.js?v=asset-122172d9560a';
+import { define } from '../registration.js?v=asset-682b51a34dce';
+import { IcFloatingToolbar } from '../navigation-command/floating-toolbar.js?v=asset-b9ccae901dc2';
 
 const MODES = Object.freeze([
   ['preview', 'preview', 'smart.modePreview', '预览'],

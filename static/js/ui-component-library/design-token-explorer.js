@@ -1,5 +1,5 @@
 (() => {
-  const SOURCE_URL = '/static/css/design-tokens.css?v=asset-b0dbe6cca52c';
+  const SOURCE_URL = '/static/css/design-tokens.css?v=asset-fdcf6de93783';
   const WORKBENCH_URL = '/api/admin/design-tokens';
   const tokenNameCollator = new Intl.Collator('en', {
     numeric: true,

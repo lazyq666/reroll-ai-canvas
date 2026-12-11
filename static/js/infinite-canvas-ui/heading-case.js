@@ -1,4 +1,4 @@
-import './heading.js?v=asset-bd5c0f3e8319';
+import './heading.js?v=asset-845ff2e63456';
 
 const params = new URLSearchParams(window.location.search);
 const allowed = {
@@ -20,11 +20,11 @@ document.body.dataset.content = context.content;
 document.body.dataset.locale = context.locale;
 
 const [contract] = await Promise.all([
-  fetch('/static/design-system/infinite-canvas-ui/ic-heading-v1.json?v=asset-8e70528f8ad8').then(response => {
+  fetch('/static/design-system/infinite-canvas-ui/ic-heading-v1.json?v=asset-6b94d9d42502').then(response => {
     if (!response.ok) throw new Error(`Heading contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-571323c8de54'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-f8dc5c42a2fc'),
 ]);
 await customElements.whenDefined('ic-heading');
 

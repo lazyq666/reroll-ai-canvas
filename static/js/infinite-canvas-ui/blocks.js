@@ -1,1 +1,1 @@
-export { IcImageEditModeToolbar, IcSmartCanvasDock, IcSmartNodeContextMenu, IcSmartNodeToolbar } from './blocks/index.js?v=asset-e4a4b9bee8ba';
+export { IcImageEditModeToolbar, IcSmartCanvasDock, IcSmartNodeContextMenu, IcSmartNodeToolbar } from './blocks/index.js?v=asset-20675bf5d62c';

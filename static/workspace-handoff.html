@@ -6,13 +6,13 @@
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
   <title data-i18n="handoff.title">设备交接</title>
     <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
-<link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-b0dbe6cca52c">
+<link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-fdcf6de93783">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-7c480f5c53c1">
   <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
 </head>
 <body class="runtime-page">
   <main class="runtime-shell">
-    <div class="runtime-brand"><strong style="margin-inline-end:auto">Reroll</strong>
+    <div class="runtime-brand"><strong class="ui-push-end">Reroll</strong>
       <ic-button id="handoff-language" hierarchy="secondary" data-i18n="handoff.language">English</ic-button>
       <ic-button id="handoff-theme" hierarchy="secondary" data-i18n="handoff.theme">切换主题</ic-button>
     </div>
@@ -22,10 +22,10 @@
         <p id="handoff-preparation" class="runtime-detail" data-i18n="handoff.intro">先保存并关闭所有画布，等待生成任务结束。</p>
         <p class="runtime-detail" data-i18n="handoff.boundary">换设备前，仍需等待两端 OneDrive 同步完成。</p>
         <p id="handoff-message" role="status" aria-live="polite" tabindex="-1"></p>
-        <p id="handoff-cleanup-saved" role="status" style="overflow-wrap:anywhere" hidden></p>
+        <p id="handoff-cleanup-saved" role="status" class="ui-wrap" hidden></p>
         <section id="handoff-result" hidden>
           <p data-i18n="handoff.codeLabel">交接编号</p>
-          <p><code id="handoff-code" style="overflow-wrap:anywhere"></code></p>
+          <p><code id="handoff-code" class="ui-wrap"></code></p>
           <p data-i18n="handoff.done">可以关闭 Reroll。请保存此编号；下次打开工作区时需要输入。</p>
           <ic-button id="handoff-copy" hierarchy="secondary" data-i18n="handoff.copy">复制编号</ic-button>
         </section>
@@ -43,7 +43,7 @@
             <p id="handoff-conflicts-error" role="status"></p>
             <h3 id="handoff-current-heading" data-i18n="handoff.currentRecord">保留的交接记录</h3>
             <div id="handoff-current-file"></div>
-            <ul id="handoff-conflict-files" style="padding-inline-start:20px;overflow-wrap:anywhere"></ul>
+            <ul id="handoff-conflict-files" class="ui-list ui-wrap"></ul>
             <section id="handoff-cleanup" hidden>
               <p id="handoff-cleanup-selection" role="status"></p>
               <p data-i18n="handoff.cleanupBackupNote">先备份当前数据库和所选副本，再删除；完成后自动重试交接。</p>
@@ -51,7 +51,7 @@
                 <li data-i18n="handoff.cleanupNoMerge">副本独有的内容不会合入当前画布。</li>
                 <li data-i18n="handoff.cleanupSyncNote">恢复 OneDrive 后，删除会同步到其他设备。</li>
               </ul>
-              <label style="display:flex;gap:10px;align-items:flex-start;margin-block:16px">
+              <label class="ui-confirm">
                 <input id="handoff-cleanup-confirm" type="checkbox">
                 <span data-i18n="handoff.cleanupConfirm">我已暂停两端 OneDrive，确认保留当前文件。</span>
               </label>
@@ -59,10 +59,10 @@
             </section>
             <details>
               <summary data-i18n="handoff.backupLocation">查看备份</summary>
-              <p id="handoff-backup-path" style="overflow-wrap:anywhere"></p>
+              <p id="handoff-backup-path" class="ui-wrap"></p>
             </details>
             <p id="handoff-conflicts-manual" data-i18n="handoff.conflictsManual">这里仅能处理已完成交接的记录副本。其他文件请回原设备核对。</p>
-            <label id="handoff-confirm-conflicts-label" style="display:flex;gap:10px;align-items:flex-start;margin-block:16px">
+            <label id="handoff-confirm-conflicts-label" class="ui-confirm">
               <input id="handoff-confirm-conflicts" type="checkbox">
               <span data-i18n="handoff.conflictsConfirm">保留主记录，备份并移出冲突副本。恢复同步后，其他设备也会移除这些副本。</span>
             </label>
@@ -78,8 +78,8 @@
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-571323c8de54"></script>
-  <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-ea78e2fc01cb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-f8dc5c42a2fc"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-0dcfae6e689b"></script>
   <script src="/static/js/workspace-handoff.js?v=asset-acfea2d2a944" defer></script>
 </body>
 </html>

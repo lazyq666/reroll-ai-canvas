@@ -8,7 +8,7 @@
  */
 
 @layer vendor, tokens, base, utilities, components, pages;
-@import url('/static/css/foundation.css?v=asset-7f09806cf02f');
+@import url('/static/css/foundation.css?v=asset-8e5d9f59862f');
 
 @layer tokens {
 :root {

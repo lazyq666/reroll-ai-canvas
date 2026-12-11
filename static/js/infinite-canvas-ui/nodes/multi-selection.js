@@ -1,5 +1,5 @@
-import '../actions/icon-button.js?v=asset-cb4760caf966';
-import { define } from '../registration.js?v=asset-eada5a68f303';
+import '../actions/icon-button.js?v=asset-31945e8c054a';
+import { define } from '../registration.js?v=asset-682b51a34dce';
 export class IcCanvasMultiSelection extends HTMLElement {
   static get observedAttributes() {
     return ['label', 'quick-add-label', 'quick-add-reason', 'quick-add-visible'];

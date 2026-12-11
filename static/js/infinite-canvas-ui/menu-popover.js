@@ -1,5 +1,5 @@
-import './icon.js?v=asset-0aa5429198c3';
-import { define } from './registration.js?v=asset-eada5a68f303';
+import './icon.js?v=asset-269acfa1492d';
+import { define } from './registration.js?v=asset-682b51a34dce';
 import { closeTopLayer, openTopLayer } from './overlay-layer.js?v=asset-5c6dc85ecbcd';
 import {
   ANCHORED_OVERLAY_MOTION_STYLES,

@@ -132,7 +132,7 @@ class AvailableModelManagementPageContractTests(unittest.TestCase):
         self.assertIn('"/static/available-model-management.html"', self.auth)
 
     def test_page_styles_keep_layout_without_legacy_component_chrome(self):
-        self.assertIn('html[data-ui-theme="light"] body { background: var(--ui-color-surface); }', self.style)
+        self.assertIn('html[data-ui-theme="light"] body:has(> .model-page) { background: var(--ui-color-surface); }', self.style)
         self.assertIn(".model-page {", self.style)
         self.assertIn(".model-row {", self.style)
         self.assertIn("color: var(--ui-color-text-primary)", self.style)

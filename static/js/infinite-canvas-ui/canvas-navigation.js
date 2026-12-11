@@ -1,1 +1,1 @@
-export { IcSmartMinimap, projectSmartMinimapScene } from './canvas-navigation/index.js?v=asset-154239fb0cf6';
+export { IcSmartMinimap, projectSmartMinimapScene } from './canvas-navigation/index.js?v=asset-6e828cbb5a1d';

@@ -39,7 +39,7 @@
       "fixture": {
         "adapter": "primary-button",
         "stylesheets": [
-          "/static/css/design-tokens.css?v=asset-b0dbe6cca52c",
+          "/static/css/design-tokens.css?v=asset-fdcf6de93783",
           "/static/css/smart-canvas.css?v=asset-b14ac257e7d5"
         ],
         "markup": "<div class=\"shell\"><div id=\"composer\" class=\"composer open\"><div class=\"composer-card\"><div class=\"composer-actions\"><button id=\"runBtn\" class=\"run-btn\" type=\"button\"><i data-lucide=\"sparkles\"></i><span>运行</span></button></div></div></div></div>",

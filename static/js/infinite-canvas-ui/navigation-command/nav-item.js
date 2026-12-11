@@ -1,5 +1,5 @@
-import '../icon.js?v=asset-0aa5429198c3';
-import { define } from '../registration.js?v=asset-eada5a68f303';
+import '../icon.js?v=asset-269acfa1492d';
+import { define } from '../registration.js?v=asset-682b51a34dce';
 import { contractState } from './shared.js?v=asset-5d91c8f5b450';
 
 

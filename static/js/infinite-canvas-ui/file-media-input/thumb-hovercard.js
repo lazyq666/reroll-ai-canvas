@@ -1,4 +1,4 @@
-import { define } from '../registration.js?v=asset-eada5a68f303';
+import { define } from '../registration.js?v=asset-682b51a34dce';
 import { activeOverlayScope, openTopLayer, closeTopLayer } from '/static/js/infinite-canvas-ui/overlay-layer.js?v=asset-5c6dc85ecbcd';
 
 const VALID_KINDS = new Set(['image', 'video', 'audio', 'text']);

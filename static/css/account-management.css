@@ -1,9 +1,8 @@
 @import url('/static/vendor/css/fonts.css?v=asset-41041ff51b56');
 
 :root { font: var(--ui-text-body); }
-* { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: var(--ui-space-0); min-height: 100vh; color: var(--ui-color-text-primary); background: var(--ui-color-surface-canvas); }
+body {  min-height: 100vh;   }
 html[data-ui-theme="light"] body { background: var(--ui-color-surface); }
 .account-page { width: min(82rem, calc(100% - 3rem)); margin: var(--ui-space-0) auto; padding: var(--ui-space-10) var(--ui-space-0); }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--ui-space-6); margin-bottom: var(--ui-space-8); padding-inline: var(--ui-space-2); }

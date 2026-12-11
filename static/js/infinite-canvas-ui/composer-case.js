@@ -1,7 +1,7 @@
-import './selection-adjustment/switch.js?v=asset-aeff9d7f8273';
-import './selection-adjustment/select.js?v=asset-57ac86df204d';
-import './generation-settings-picker.js?v=asset-f30d6f0e10d2';
-import './file-media-input/reference-thumbnail.js?v=asset-9500853888d2';
+import './selection-adjustment/switch.js?v=asset-7fa3517fcce4';
+import './selection-adjustment/select.js?v=asset-6953bf64a7ed';
+import './generation-settings-picker.js?v=asset-6b05d9448d5b';
+import './file-media-input/reference-thumbnail.js?v=asset-3476dc90a043';
 const root = document.documentElement;
 const composer = document.getElementById('composer');
 const backdrop = document.getElementById('composerFocusBackdrop');

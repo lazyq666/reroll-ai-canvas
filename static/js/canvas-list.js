@@ -781,7 +781,7 @@ function buildCard(c){
                     <span>${L('暂无画布图片','No canvas image')}</span>
                 </div>
                 <div class="ws-card-top">
-                    <ic-icon-button class="ws-card-menu" type="button" size="s" hierarchy="secondary" icon="more" label="${L('更多','More')}"></ic-icon-button>
+                    <ic-icon-button class="ws-card-menu" type="button" size="x-small" hierarchy="secondary" icon="more" label="${L('更多','More')}"></ic-icon-button>
                 </div>
             </ic-media-container>
             <div class="ws-card-content">
@@ -1449,12 +1449,14 @@ async function refreshTrashCount(){
 }
 async function openTrashView(){
     trashEntryBtn.classList.add('active');
+    trashEntryBtn.pressed = true;
     trashPanel.classList.add('active');
     closeCardMenu(); closeCreateCard();
     await loadTrash();
 }
 function closeTrashView(){
     trashEntryBtn.classList.remove('active');
+    trashEntryBtn.pressed = false;
     trashPanel.classList.remove('active');
 }
 async function loadTrash(){

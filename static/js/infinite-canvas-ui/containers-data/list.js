@@ -1,5 +1,5 @@
-import { define } from '../registration.js?v=asset-eada5a68f303';
-import { IcContainerElement, sharedStyles } from '../containers-data.js?v=asset-ea78e2fc01cb';
+import { define } from '../registration.js?v=asset-682b51a34dce';
+import { IcContainerElement, sharedStyles } from '../containers-data.js?v=asset-0dcfae6e689b';
 const LIST_KINDS = new Set(['unordered', 'ordered', 'description']);
 
 export class IcList extends IcContainerElement {

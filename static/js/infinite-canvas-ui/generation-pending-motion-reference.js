@@ -1,9 +1,9 @@
-import './selection-adjustment/switch.js?v=asset-aeff9d7f8273';
-import './selection-adjustment/select.js?v=asset-57ac86df204d';
-import './selection-adjustment/slider.js?v=asset-ac917bac366b';
-import './selection-adjustment/color-field.js?v=asset-e1d63523a643';
-import './generation-pending.js?v=asset-99b525260eba';
-import './core.js?v=asset-571323c8de54';
+import './selection-adjustment/switch.js?v=asset-7fa3517fcce4';
+import './selection-adjustment/select.js?v=asset-6953bf64a7ed';
+import './selection-adjustment/slider.js?v=asset-92c2c7ad8cc8';
+import './selection-adjustment/color-field.js?v=asset-0429a8575b61';
+import './generation-pending.js?v=asset-5f724e4fb429';
+import './core.js?v=asset-f8dc5c42a2fc';
 
 const defaults = Object.freeze({
   playing: true,

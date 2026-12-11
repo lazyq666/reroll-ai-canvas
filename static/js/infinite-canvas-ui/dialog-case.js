@@ -1,5 +1,5 @@
-import './ai-processor-dialog.js?v=asset-6ae350717bce';
-import './core.js?v=asset-571323c8de54';
+import './ai-processor-dialog.js?v=asset-0f32c9094c37';
+import './core.js?v=asset-f8dc5c42a2fc';
 await Promise.all([
   import('../smart-canvas/generation-failure-feedback.js?v=asset-8226f395cbe3'),
   import('../smart-canvas/generation-log-modal.js?v=asset-ad3879b87435'),
