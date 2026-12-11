@@ -14,24 +14,15 @@ LINE_ANCHOR_PLACEHOLDER = re.compile(
 
 class PublicSourceHygieneTests(unittest.TestCase):
     def test_runtime_code_has_no_historical_task_number_identity(self):
-        excluded_files = {
-            ROOT / "static/css/api-settings-t18.css",
-            ROOT / "static/css/api-settings-t19.css",
-        }
         excluded_directories = {
             ROOT / "static/design-system",
             ROOT / "static/prototypes",
-        }
-        allowed_api_stylesheets = {
-            "/static/css/api-settings-t18.css",
-            "/static/css/api-settings-t19.css",
         }
         violations = []
         for base in (ROOT / "static", ROOT / "scripts"):
             for path in base.rglob("*"):
                 if (
                     not path.is_file()
-                    or path in excluded_files
                     or "vendor" in path.parts
                     or any(parent in path.parents for parent in excluded_directories)
                 ):
@@ -43,10 +34,6 @@ class PublicSourceHygieneTests(unittest.TestCase):
                 ):
                     matches = TASK_ID.findall(line)
                     if not matches:
-                        continue
-                    if path in {ROOT / "static/api-settings.html", ROOT / "static/frontend-assets.json"} and any(
-                        stylesheet.lstrip("/") in line for stylesheet in allowed_api_stylesheets
-                    ):
                         continue
                     violations.append(
                         f"{path.relative_to(ROOT)}:{line_number}: {', '.join(matches)}"

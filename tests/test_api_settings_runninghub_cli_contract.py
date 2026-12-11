@@ -6,8 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "static" / "api-settings.html"
-STYLE = ROOT / "static" / "css" / "api-settings-t19.css"
-LEGACY_STYLE = ROOT / "static" / "css" / "api-settings.css"
+STYLE = ROOT / "static" / "css" / "api-settings.css"
 SCRIPT = ROOT / "static" / "js" / "api-settings.js"
 ICONS = ROOT / "static" / "js" / "infinite-canvas-ui" / "icon.js"
 I18N = ROOT / "static" / "js" / "i18n" / "api-settings.js"
@@ -20,7 +19,6 @@ class ApiSettingsRunningHubCliContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.page = PAGE.read_text(encoding="utf-8")
         cls.style = STYLE.read_text(encoding="utf-8")
-        cls.legacy_style = LEGACY_STYLE.read_text(encoding="utf-8")
         cls.script = SCRIPT.read_text(encoding="utf-8")
         cls.icons = ICONS.read_text(encoding="utf-8")
         cls.i18n = I18N.read_text(encoding="utf-8")
@@ -36,15 +34,18 @@ class ApiSettingsRunningHubCliContractTests(unittest.TestCase):
         self.assertIsNotNone(match, f'missing style rule: {selector}')
         return match.group(1)
 
-    def test_runninghub_cli_layout_layer_is_loaded(self):
-        self.assertRegex(self.page, r'/static/css/api-settings-t19\.css\?v=[^"\']+')
+    def test_cli_layout_is_in_the_single_api_entry(self):
+        self.assertRegex(self.page, r'/static/css/api-settings\.css\?v=[^"\']+')
         self.assertIn('.jimeng-cli-panel {', self.style)
+        for retired in ('api-settings-t18.css', 'api-settings-t19.css'):
+            self.assertNotIn(retired, self.page)
+            self.assertFalse((ROOT / 'static/css' / retired).exists())
         self.assertNotIn('.jimeng-help-dialog::part(dialog)', self.style)
         self.assertNotRegex(self.style, r'#[0-9a-fA-F]{3,8}\b')
         self.assertNotIn('--wa-', self.style)
         self.assertNotRegex(self.style, r'box-shadow:(?!\s*none\b)\s*[^;]+;')
-        self.assertNotRegex(self.legacy_style, r"#[0-9a-fA-F]{3,8}\b|(?:rgb|rgba|hsl|hsla)\(")
-        self.assertNotRegex(self.legacy_style, r"var\(\s*--ui-palette-")
+        self.assertNotRegex(self.style, r"#[0-9a-fA-F]{3,8}\b|(?:rgb|rgba|hsl|hsla)\(")
+        self.assertNotRegex(self.style, r"var\(\s*--ui-palette-")
 
     def test_cli_status_actions_and_help_dialogs_keep_existing_behavior(self):
         for panel_id, status_id in (
@@ -89,7 +90,7 @@ class ApiSettingsRunningHubCliContractTests(unittest.TestCase):
             '.rh-preview-run {',
             '.rh-preview-status {',
         ):
-            self.assertNotIn(selector, self.legacy_style)
+            self.assertNotIn(selector, self.style)
 
     def test_semantic_icons_and_i18n_cover_the_workflow_editor(self):
         for icon in ('app', 'audio', 'fit', 'image', 'lock', 'play', 'random', 'video', 'workflow', 'zoom-in', 'zoom-out'):

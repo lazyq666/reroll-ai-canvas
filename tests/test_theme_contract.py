@@ -64,5 +64,5 @@ class ThemeContractTests(unittest.TestCase):
         self.assertNotIn(':root[data-ui-scope="api-settings"]', source)
         foundation = (ROOT / 'static/css/foundation.css').read_text()
         self.assertIn('clip-path: inset(50%);', foundation)
-        for name in ('studio-shell', 'ui-component-library', 'design-token-explorer', 'account-management', 'available-model-management', 'api-settings-t18'):
+        for name in ('studio-shell', 'ui-component-library', 'design-token-explorer', 'account-management', 'available-model-management', 'api-settings'):
             self.assertNotIn('.visually-hidden {', (ROOT / f'static/css/{name}.css').read_text())

@@ -47,7 +47,6 @@ main.api-settings-page, section.provider-editor {
 #connectionSummary { margin-left: var(--ui-space-3); color: var(--ui-color-text-detail); font: var(--ui-text-body-compact); }
 .provider-editor #providerSettingsCard { margin: var(--ui-space-4) 0 0; }
 #addedModelPanel { min-width: 0; }
-.provider-editor #modelsCard { display: block !important; }
 .provider-editor.api-settings-page .layout .models-card-header { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--ui-space-2); }
 .provider-editor.api-settings-page .layout .models-actions-toolbar { width: auto; max-width: 100%; flex-wrap: wrap; }
 .provider-editor .model-list { display: block; padding: 0; min-height: 5rem; }

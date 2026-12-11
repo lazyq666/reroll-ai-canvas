@@ -17,16 +17,14 @@
     <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-fdcf6de93783">
     <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-1a6965d50112"></script>
-    <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-92ab609c36ba">
-    <link rel="stylesheet" href="/static/css/api-settings-t18.css?v=asset-8591e40d6a7a">
-    <link rel="stylesheet" href="/static/css/api-settings-t19.css?v=asset-f754e3525a5a">
+    <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-8e604a43cc15">
     <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-3ba4cc278f6d">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-30f8f3bfaf27">
     <link rel="stylesheet" href="/static/css/available-model-management.css?v=asset-bbbd306eaca0">
-    <link rel="stylesheet" href="/static/css/model-providers.css?v=asset-663eed368045">
+    <link rel="stylesheet" href="/static/css/model-providers.css?v=asset-a78ce9327857">
     <script src="/static/js/available-model-management-state.js?v=asset-b3f96dc1ade0"></script>
 </head>
-<body class="provider-settings">
+<body class="provider-settings ui-page">
     <main id="providerOverview" class="page api-settings-page">
         <header class="providers-header">
             <h1 data-i18n="providers.title">模型供应商</h1>
@@ -62,7 +60,7 @@
                     <div id="providerOnboardingHost" hidden></div>
                     <ic-card tone="bare" id="providerSettingsCard" class="provider-settings-card" label="平台设置" data-i18n-label="api.providerSettings">
                     <ic-alert id="connectionVerificationResult" dismissible hidden></ic-alert>
-                        <div class="form">
+                        <div class="form ui-stack">
                             <div class="field full">
                                 <ic-form-field id="nameFormField" label="供应商名称" data-i18n-label="providers.name">
                                     <ic-input id="nameInput" slot="control" name="provider_name" type="text" placeholder="Comfly" data-auto-save="setting"></ic-input>
@@ -78,7 +76,7 @@
                                 <div class="api-standard-key-row">
                                     <ic-form-field id="keyFormField" label="API 密钥" data-i18n-label="providers.apiKey" hint="">
                                         <ic-input id="keyInput" slot="control" name="api_key" type="password" data-auto-save="connection" end-action>
-                                            <ic-icon-button id="clearSavedKeyBtn" slot="end" type="button" hierarchy="quiet" tone="danger" icon="delete" label="清除已保存 Key" data-i18n-label="api.clearKeyTitle" onclick="clearKeyOnly()" hidden></ic-icon-button>
+                                            <ic-icon-button id="clearSavedKeyBtn" slot="end" size="small" type="button" hierarchy="quiet" tone="danger" icon="delete" label="清除已保存 Key" data-i18n-label="api.clearKeyTitle" onclick="clearKeyOnly()" hidden></ic-icon-button>
                                             <ic-button id="testUrlBtn" slot="end" size="medium" type="button" hierarchy="quiet" onclick="testConnection()"><span data-i18n="api.testUrl">检查连接</span></ic-button>
                                         </ic-input>
                                     </ic-form-field>
@@ -132,7 +130,7 @@
                                 </div>
                             </div>
                             <ic-card id="jimengCliPanel" class="jimeng-cli-panel jimeng-cli-card" tone="plain" label="即梦 CLI 账户" data-i18n-label="api.jimengAccount" hidden>
-                                <div class="jimeng-cli-content">
+                                <div class="jimeng-cli-content ui-stack">
                                 <div class="jimeng-cli-head">
                                     <div>
                                         <ic-heading class="card-heading" level="3" subtitle="使用本机 dreamina 登录态，无需 API Key。" data-i18n="api.jimengAccount" data-i18n-subtitle="api.jimengAccountDesc" data-legal-combination="h3-with-subtitle">即梦 CLI 账户</ic-heading>
@@ -150,7 +148,7 @@
                                 </div>
                             </ic-card>
                             <ic-card id="codexCliPanel" class="jimeng-cli-panel jimeng-cli-card" tone="plain" label="OpenAI CLI 账户" data-i18n-label="api.codexAccount" hidden>
-                                <div class="jimeng-cli-content">
+                                <div class="jimeng-cli-content ui-stack">
                                 <div class="jimeng-cli-head">
                                     <div>
                                         <ic-heading class="card-heading" level="3" subtitle="使用本机 codex 登录态，无需在本项目保存 API Key。" data-i18n="api.codexAccount" data-i18n-subtitle="api.codexAccountDesc" data-legal-combination="h3-with-subtitle">OpenAI CLI 账户</ic-heading>
@@ -165,7 +163,7 @@
                                 </div>
                             </ic-card>
                             <ic-card id="geminiCliPanel" class="jimeng-cli-panel jimeng-cli-card" tone="plain" label="Antigravity CLI 账户" data-i18n-label="api.antigravityAccount" hidden>
-                                <div class="jimeng-cli-content">
+                                <div class="jimeng-cli-content ui-stack">
                                 <div class="jimeng-cli-head">
                                     <div>
                                         <ic-heading class="card-heading" level="3" subtitle="使用本机 agy 登录态，无需在本项目保存 API Key。" data-i18n="api.antigravityAccount" data-i18n-subtitle="api.antigravityAccountDesc" data-legal-combination="h3-with-subtitle">Antigravity CLI 账户</ic-heading>

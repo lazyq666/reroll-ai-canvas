@@ -19,10 +19,8 @@
       ]
     },
     "static/api-settings.html": {
-      "version": "asset-a6dc108a0631",
+      "version": "asset-a05d44fc74b4",
       "dependencies": [
-        "static/css/api-settings-t18.css",
-        "static/css/api-settings-t19.css",
         "static/css/api-settings.css",
         "static/css/available-model-management.css",
         "static/css/cli-updates.css",
@@ -117,16 +115,8 @@
       "version": "asset-98668ad2db14",
       "dependencies": []
     },
-    "static/css/api-settings-t18.css": {
-      "version": "asset-8591e40d6a7a",
-      "dependencies": []
-    },
-    "static/css/api-settings-t19.css": {
-      "version": "asset-f754e3525a5a",
-      "dependencies": []
-    },
     "static/css/api-settings.css": {
-      "version": "asset-92ab609c36ba",
+      "version": "asset-8e604a43cc15",
       "dependencies": []
     },
     "static/css/available-model-management.css": {
@@ -136,7 +126,7 @@
       ]
     },
     "static/css/batch-generation.css": {
-      "version": "asset-7ff475a481df",
+      "version": "asset-17c63387e9f8",
       "dependencies": []
     },
     "static/css/canvas-list.css": {
@@ -188,7 +178,7 @@
       "dependencies": []
     },
     "static/css/model-providers.css": {
-      "version": "asset-663eed368045",
+      "version": "asset-a78ce9327857",
       "dependencies": []
     },
     "static/css/model-vendor-icons.css": {
@@ -750,7 +740,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/surface-manifest.json": {
-      "version": "asset-2a2f46cd025f",
+      "version": "asset-6d5449bbb152",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-actions-v1.json",
         "static/design-system/infinite-canvas-ui/ic-containers-data-v1.json",
@@ -815,7 +805,7 @@
       ]
     },
     "static/design-system/live-catalog/manifest.json": {
-      "version": "asset-d163fdec21af",
+      "version": "asset-764a13308543",
       "dependencies": [
         "static/css/batch-generation.css",
         "static/css/design-tokens.css",
@@ -2684,7 +2674,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/catalog-app.js": {
-      "version": "asset-7599ae84f10b",
+      "version": "asset-d02fab345a96",
       "dependencies": [
         "static/design-system/live-catalog/manifest.json"
       ]
@@ -2716,7 +2706,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/surface-app.js": {
-      "version": "asset-88f838db129b",
+      "version": "asset-b31a1c25eae0",
       "dependencies": [
         "static/css/ui-component-library-preview.css",
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
@@ -2792,7 +2782,7 @@
       ]
     },
     "static/online.html": {
-      "version": "asset-6f9af17abad7",
+      "version": "asset-5427ceb6c76e",
       "dependencies": [
         "static/css/batch-generation.css",
         "static/css/design-tokens.css",
@@ -2978,7 +2968,7 @@
       ]
     },
     "static/ui-component-library.html": {
-      "version": "asset-714c9abeb616",
+      "version": "asset-39b158950822",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/ui-component-library.css",

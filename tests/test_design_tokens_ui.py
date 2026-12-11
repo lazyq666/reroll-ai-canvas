@@ -252,7 +252,9 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
         )
         self.assertIn("box-shadow:var(--ui-shadow-modal)", smart_canvas)
         self.assertFalse((STATIC / "css/canvas.css").exists())
-        self.assertIn("box-shadow:var(--ui-shadow-none)", api_settings)
+        # Controls own their shadows; any remaining page shadow must use a semantic token.
+        for shadow in re.findall(r"(?<![\w-])box-shadow:\s*([^;{}]+)", api_settings):
+            self.assertRegex(shadow.strip(), r"^(?:none|var\(--ui-shadow-[^)]+\))$")
         self.assertNotIn("text-shadow:", canvas_share)
 
     def test_layer_tokens_follow_the_documented_semantic_order(self):
@@ -338,8 +340,6 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
             "account-management.css",
             "available-model-management.css",
             "api-settings.css",
-            "api-settings-t18.css",
-            "api-settings-t19.css",
         )
         legacy_typography_fragments = (
             "--ui-text-heading-s-font-size",
