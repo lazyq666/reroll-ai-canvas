@@ -249,7 +249,7 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
         self.assertIn("smartPointerTool?.addEventListener('click'", self.smart_script)
         self.assertIn('id="smartAnnotationCursor"', self.smart_page)
         self.assertIn('class="smart-annotation-brush-cursor-icon"', self.smart_page)
-        self.assertIn(".smart-annotation-brush-cursor-shape { fill:#fff; stroke:#111827", self.smart_style)
+        self.assertIn(".smart-annotation-brush-cursor-shape { fill:var(--ui-color-text-white); stroke:var(--ui-color-mask-opaque)", self.smart_style)
         self.assertIn("smartAnnotationCursorSymbol.textContent = textActive ? '+'", self.smart_script)
         self.assertIn("smartAnnotationCursorLabel.textContent = textActive ? tr('smart.annotationAdd')", self.smart_script)
         self.assertIn("shell.addEventListener('mousemove', updateSmartAnnotationCursor, true)", self.smart_script)
@@ -266,8 +266,8 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
 
     def test_annotation_nodes_are_backgroundless_and_borderless(self):
         self.assertIn(".image-node.smart-annotation-node", self.smart_style)
-        self.assertIn("border:var(--ui-border-width-none) !important", self.smart_style)
-        self.assertIn("background:transparent !important", self.smart_style)
+        self.assertIn("border:var(--ui-border-width-none)", self.smart_style)
+        self.assertIn("background:transparent", self.smart_style)
         annotation_start = self.smart_style.index(".image-node.smart-annotation-node,")
         annotation_rule = self.smart_style[
             annotation_start : self.smart_style.index("}", annotation_start) + 1
@@ -361,7 +361,7 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
             self.smart_style,
         )
         self.assertIn(
-            "pointer-events:none !important",
+            "pointer-events:none",
             self.smart_style[
                 self.smart_style.index(
                     "body.smart-annotation-brush .smart-brush-mark path"
@@ -403,7 +403,7 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
             self.smart_style,
         )
         self.assertNotIn("[data-ui-theme=\"dark\"] .smart-annotation-selection", self.smart_style)
-        self.assertIn(".image-node.smart-annotation-node.selected { z-index:22;", self.smart_style)
+        self.assertIn(".image-node.smart-annotation-node.selected { z-index:calc(var(--ui-z-sticky) + 2);", self.smart_style)
 
     def test_new_text_annotations_show_a_collapsed_blinking_caret(self):
         edit_start = self.smart_script.index("function beginSmartTextAnnotationEdit")

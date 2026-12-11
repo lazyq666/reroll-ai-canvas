@@ -4,7 +4,7 @@
 .studio-entry-motion {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  z-index:calc(var(--ui-z-tooltip) + 1);
   overflow: hidden;
   visibility: visible;
   pointer-events: none;
@@ -26,7 +26,7 @@ html[data-account-session="error"] .studio-entry-motion { display: none; }
   opacity: 0;
   background-image: radial-gradient(color-mix(in srgb, var(--ui-color-text-primary) 18%, transparent) .8px, transparent .8px);
   background-size: 22px 22px;
-  mask-image: radial-gradient(circle at 50% 50%, black 0, rgb(0 0 0 / 70%) 22%, transparent 62%);
+  mask-image: radial-gradient(circle at 50% 50%, var(--ui-color-mask-opaque) 0, color-mix(in srgb,var(--ui-color-mask-opaque) 70%,transparent) 22%, transparent 62%);
 }
 
 .studio-entry-lockup {
@@ -74,7 +74,7 @@ img.studio-entry-word {
 
 .studio-entry-status {
   position: absolute;
-  margin: 0;
+  margin:0;
   color: var(--ui-color-text-tertiary);
   letter-spacing: .08em;
   white-space: nowrap;

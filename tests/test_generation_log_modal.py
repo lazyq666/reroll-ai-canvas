@@ -33,6 +33,8 @@ class GenerationLogModalTests(unittest.TestCase):
         cls.dialog_case_js = DIALOG_CASE_JS.read_text(encoding="utf-8")
         cls.ui_library = UI_LIBRARY.read_text(encoding="utf-8")
         cls.ui_library_surface = UI_LIBRARY_SURFACE.read_text(encoding="utf-8")
+        cls.dialog_style = (ROOT / 'static/js/infinite-canvas-ui/dialog/styles.js').read_text(encoding='utf-8')
+        cls.dialog_opening = re.search(r'<ic-dialog\b[^>]*\bid="smartLogModal"[^>]*>', cls.page)[0]
 
     def test_page_uses_independent_master_detail_modal(self):
         self.assertIn("/static/css/generation-log-modal.css", self.page)
@@ -40,20 +42,18 @@ class GenerationLogModalTests(unittest.TestCase):
         self.assertIn('class="generation-log-master-detail"', self.page)
         self.assertIn("data-generation-log-index", self.page)
         self.assertIn("data-generation-log-detail", self.page)
-        modal = self.page.split('<ic-dialog id="smartLogModal"', 1)[1].split(
+        modal = self.page.split(self.dialog_opening, 1)[1].split(
             '</ic-dialog>', 1
         )[0]
-        self.assertIn(
-            '</div>\n    <ic-dialog id="smartLogModal"',
-            self.page,
-        )
+        self.assertRegex(self.page, r'</div>\s*<ic-dialog\b[^>]*\bid="smartLogModal"')
+        self.assertIn('content="panel"', self.dialog_opening)
         self.assertNotIn('class="log-panel"', modal)
         self.assertNotIn('class="log-head"', modal)
         self.assertNotIn("data-theme", modal)
         self.assertNotIn("sun-moon", modal)
 
     def test_modal_header_has_only_title_and_close_action(self):
-        opening = self.page.split('<ic-dialog id="smartLogModal"', 1)[1].split(">", 1)[0]
+        opening = self.dialog_opening
         self.assertIn('label="生成日志"', opening)
         self.assertIn('size="large"', opening)
         self.assertIn('dismiss-policy="light"', opening)
@@ -179,7 +179,8 @@ process.stdout.write(report);
             ".generation-log-modal::part(header) { padding:var(--ui-space-4); }",
             self.style,
         )
-        self.assertIn(".generation-log-modal::part(body)", self.style)
+        self.assertIn('content="panel"', self.dialog_opening)
+        self.assertIn(':host([content="panel"]) [part~="body"] { min-height:0; padding:0; overflow:hidden; }', self.dialog_style)
         self.assertIn("var(--ui-color-surface)", self.style)
         self.assertIn("var(--ui-color-text-danger)", self.style)
         self.assertNotIn(".log-panel", self.style)

@@ -2517,7 +2517,9 @@ function refreshSmartAnnotationToolbar(){
     if((pointerActive || handActive || temporaryPan || frameActive) && smartAnnotationCursor) smartAnnotationCursor.hidden = true;
     document.querySelectorAll('[data-smart-brush-size]').forEach(button => button.classList.toggle('active', Number(button.dataset.smartBrushSize) === smartBrushSize));
     document.querySelectorAll('[data-smart-brush-color]').forEach(button => button.classList.toggle('active', String(button.dataset.smartBrushColor || '').toLowerCase() === smartBrushColor.toLowerCase()));
-    document.querySelectorAll('[data-smart-text-size]').forEach(button => button.classList.toggle('active', button.dataset.smartTextSize === smartTextSize));
+    document.querySelectorAll('[data-smart-text-size]').forEach(button => {
+        button.pressed = button.dataset.smartTextSize === smartTextSize;
+    });
 }
 function smartEffectiveTool(){
     return smartSpacePan || smartMiddlePan ? 'hand' : smartBaseTool;
@@ -6884,7 +6886,7 @@ function openSmartLogLightbox(url, kind='image'){
         box = document.createElement('div');
         box.id = 'smartLogLightbox';
         box.className = 'smart-log-lightbox';
-        box.innerHTML = `<img alt="preview" draggable="false"><button class="smart-log-lightbox-close" type="button" aria-label="${escapeAttr(tr('common.close'))}"><i data-lucide="x"></i></button>`;
+        box.innerHTML = `<img alt="preview" draggable="false"><ic-icon-button class="smart-log-lightbox-close" type="button" size="small" hierarchy="quiet" icon="close" label="${escapeAttr(tr('common.close'))}"></ic-icon-button>`;
         document.body.appendChild(box);
         box.addEventListener('click', e => {
             if(e.target === box || e.target.closest('.smart-log-lightbox-close')) closeSmartLogLightbox();
@@ -8401,10 +8403,7 @@ function syncSmartTextOptions(){
     smartTextOptions.classList.toggle('open', open);
     smartTextOptions.setAttribute('aria-hidden', open ? 'false' : 'true');
     smartTextOptions.querySelectorAll('[data-smart-text-size]').forEach(button => {
-        button.classList.toggle(
-            'active',
-            button.dataset.smartTextSize === activeSize
-        );
+        button.pressed = button.dataset.smartTextSize === activeSize;
     });
     if(floating){
         positionSmartTextOptionsForNode(selectedText);
@@ -16860,7 +16859,7 @@ engineSelect.onchange = () => {
 };
 function syncApiKindToggleVisibility(){
     if(!apiKindToggle) return;
-    apiKindToggle.style.display = isApiLikeEngine(settings.engine) ? 'inline-block' : 'none';
+    apiKindToggle.hidden = !isApiLikeEngine(settings.engine);
     const kind = settings.apiKind === 'video' ? 'video' : 'image';
     const forcedKind = smartNodeGenerationEligibility(activeComposerNode()).forcedApiKind;
     const labelKey = kind === 'video' ? 'smart.kindVideoGeneration' : 'smart.kindImageGeneration';

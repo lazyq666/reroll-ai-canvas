@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -35,7 +36,9 @@ class SmartCanvasPromptTemplatePanelTests(unittest.TestCase):
         start = self.page.index('id="promptTemplateDialog"')
         end = self.page.index('</ic-dialog>', start)
         panel = self.page[start:end]
-        self.assertIn('<ic-dialog id="promptTemplateDialog" class="prompt-template-dialog"', self.page)
+        opening = re.search(r'<ic-dialog\b[^>]*\bid="promptTemplateDialog"[^>]*>', self.page)[0]
+        self.assertIn('class="prompt-template-dialog"', opening)
+        self.assertIn('content="panel"', opening)
         self.assertIn('<ic-prompt-template-library id="promptTemplatePanel"', self.page)
         self.assertIn('can-manage></ic-prompt-template-library>', panel)
         for old_internal_id in (
@@ -144,7 +147,9 @@ class SmartCanvasPromptTemplatePanelTests(unittest.TestCase):
         self.assertNotIn(".prompt-template-group-manager", self.style)
 
     def test_template_library_uses_shared_large_modal_semantics(self):
-        self.assertIn('<ic-dialog id="promptTemplateDialog" class="prompt-template-dialog"', self.page)
+        opening = re.search(r'<ic-dialog\b[^>]*\bid="promptTemplateDialog"[^>]*>', self.page)[0]
+        self.assertIn('class="prompt-template-dialog"', opening)
+        self.assertIn('content="panel"', opening)
         self.assertIn('size="x-large" dismiss-policy="explicit"', self.page)
         self.assertIn('<section part="workspace"', self.component)
         self.assertNotIn('<dialog part="panel"', self.component)

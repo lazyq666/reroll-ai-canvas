@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -19,8 +20,8 @@ class Issue113PromptLibraryModalArchitectureTests(unittest.TestCase):
 
     def test_shared_dialog_is_the_only_modal_shell_and_lives_outside_canvas_shell(self):
         shell_start = self.page.index('<div id="shell"')
-        shell_end = self.page.index('<ic-dialog id="smartLogModal"', shell_start)
-        dialog_start = self.page.index('<ic-dialog id="promptTemplateDialog"')
+        shell_end = re.search(r'<ic-dialog\b[^>]*\bid="smartLogModal"', self.page).start()
+        dialog_start = re.search(r'<ic-dialog\b[^>]*\bid="promptTemplateDialog"', self.page).start()
         self.assertGreater(dialog_start, shell_end)
         self.assertIn(
             '<ic-prompt-template-library id="promptTemplatePanel"',
@@ -37,7 +38,12 @@ class Issue113PromptLibraryModalArchitectureTests(unittest.TestCase):
             self.host,
         )
         self.assertNotIn('shell.appendChild(promptTemplatePanel)', self.host)
-        self.assertIn('.prompt-template-dialog::part(body)', self.style)
+        opening = re.search(r'<ic-dialog\b[^>]*\bid="promptTemplateDialog"[^>]*>', self.page)[0]
+        self.assertIn('content="panel"', opening)
+        owner = (ROOT / 'static/js/infinite-canvas-ui/dialog/styles.js').read_text()
+        self.assertIn(':host([content="panel"]) [part~="body"] { min-height:0; padding:0; overflow:hidden; }', owner)
+        dialog = (ROOT / 'static/js/infinite-canvas-ui/dialog/dialog.js').read_text()
+        self.assertIn('DIALOG_STYLES', dialog)
 
     def test_common_categories_are_a_vertical_sidebar_using_the_public_tabs_contract(self):
         self.assertIn('part="library-layout"', self.library)

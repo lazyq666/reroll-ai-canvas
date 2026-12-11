@@ -154,6 +154,46 @@ test('Image group selection, deletion and split', async t => {
             const rect=nodeRect(node);return {width:rect.width,height:rect.height};
         })), result.expected);
     });
+    await t.test('Image dimensions stay inside the node padding at every zoom', async () => {
+        await install(1);
+        for(const scale of [0.65,1,1.5]){
+            await page.evaluate(scale => { viewport.scale=scale; window.SmartCanvasModules.viewportSelection.viewport.apply(); render(); },scale);
+            const bounds = await page.locator('[data-id="image-group"] .image-wrap').evaluate(wrap => {
+                const image=wrap.querySelector('img'), a=wrap.getBoundingClientRect(), b=image.getBoundingClientRect();
+                return {inner:[a.width,a.height],image:[b.width,b.height]};
+            });
+            assert.ok(bounds.image.every((size,index)=>Math.abs(size-bounds.inner[index])<0.1), JSON.stringify(bounds));
+        }
+    });
+    await t.test('Annotation selection stays borderless and text size responds to keyboard activation', async () => {
+        for(const theme of ['light','dark']) for(const width of [1600,390]){
+            await page.setViewportSize({width,height:1100});
+            await page.evaluate(theme => {
+                window.StudioTheme.set(theme);
+                nodes=[{id:'text',type:'smart-text',text:'Fixture',textSize:'small',x:200,y:200,w:220,h:80}];
+                canvas.nodes=nodes; selectedId='text';selectedIds=[];selectedImage={nodeId:'',index:-1};
+                viewport={x:0,y:0,scale:1};window.SmartCanvasModules.viewportSelection.viewport.apply();render();
+            },theme);
+            const styles = await page.locator('[data-id="text"]').evaluate(host => {
+                const s=getComputedStyle(host);return {border:s.borderWidth,background:s.backgroundColor,shadow:s.boxShadow,
+                    handles:host.querySelectorAll('.smart-annotation-selection [data-corner]').length};
+            });
+            assert.deepEqual(styles,{border:'0px',background:'rgba(0, 0, 0, 0)',shadow:'none',handles:4});
+            await page.locator('#smartTextOptions').evaluate(host=>host.removeAttribute('data-node-review-hidden'));
+            const large=page.locator('[data-smart-text-size="large"]');
+            await large.focus();await page.keyboard.press('Enter');
+            await page.waitForFunction(()=>nodes[0].textSize==='large');
+            assert.equal(await large.evaluate(button=>button.pressed),true);
+            assert.equal(await page.locator('[data-smart-text-size="small"]').evaluate(button=>button.pressed),false);
+            const bounds=await page.locator('#smartTextOptions').evaluate(host=>{
+                const content=host.shadowRoot.querySelector('.content'),r=host.getBoundingClientRect();
+                return {scroll:content.scrollWidth,inner:content.clientWidth,left:r.left,right:r.right,viewport:innerWidth};
+            });
+            assert.equal(bounds.scroll,bounds.inner,'Every size option must be fully visible');
+            assert.ok(bounds.left>=0 && bounds.right<=bounds.viewport,JSON.stringify(bounds));
+            await page.keyboard.press('Escape');
+        }
+    });
     await t.test('A standalone image still deletes as one node', async () => {
         await install(1);
         await page.locator('[data-id="image-group"] .image-wrap').click();

@@ -29,7 +29,7 @@
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
     <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-1a6965d50112"></script>
-    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-b14ac257e7d5">
+    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-c4c08e0f4f82">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-7ce1a37af323">
     <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-ae3fb5aee4f1">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-30f8f3bfaf27">
@@ -49,7 +49,7 @@
     <script type="module" src="/static/js/infinite-canvas-ui/prompt-composer.js?v=asset-74d58517e9f5"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/prompt-template-library.js?v=asset-da92ecfb8f47"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/workspace-asset-library.js?v=asset-b84ea1bf90a5"></script>
-    <script type="module" src="/static/js/smart-canvas/image-edit-dock.js?v=asset-afbb9e0f48ca"></script>
+    <script type="module" src="/static/js/smart-canvas/image-edit-dock.js?v=asset-bdfac76ecb6a"></script>
     <link rel="stylesheet" href="/static/css/frontend-update.css?v=asset-a3ea0bb161ca">
 </head>
 <body>
@@ -77,9 +77,9 @@
         <div id="presenceMembers" class="presence-members" aria-label="在线成员" data-i18n-aria-label="smart.presenceMembers" hidden></div>
         <div id="smartNodeFloatingPortal" class="smart-node-floating-portal" aria-hidden="true"></div>
         <ic-floating-toolbar id="smartTextOptions" class="smart-annotation-options smart-text-options" label="字号" data-i18n-label="smart.textSize" overflow="clip">
-            <button type="button" data-smart-text-size="small">Small</button>
-            <button type="button" data-smart-text-size="medium" class="active">Medium</button>
-            <button type="button" data-smart-text-size="large">Large</button>
+            <ic-button size="small" hierarchy="quiet" shape="pill" toggle type="button" data-smart-text-size="small">Small</ic-button>
+            <ic-button size="small" hierarchy="quiet" shape="pill" toggle type="button" data-smart-text-size="medium" pressed>Medium</ic-button>
+            <ic-button size="small" hierarchy="quiet" shape="pill" toggle type="button" data-smart-text-size="large">Large</ic-button>
         </ic-floating-toolbar>
         <ic-canvas-multi-selection id="smartMultiSelectionBox" class="smart-multi-selection-box" label="整体缩放" data-i18n-label="smart.scaleSelection" aria-hidden="true"></ic-canvas-multi-selection>
         <ic-smart-node-context-menu id="smartNodeContextMenu" label="节点操作" data-i18n-label="smart.nodeActions" data-legal-combination="context-command-iconless"></ic-smart-node-context-menu>
@@ -94,7 +94,7 @@
                         <span id="promptCharacterCount" class="prompt-character-count" data-prompt-character-count>0</span>
                     </div>
                     <div class="param-row">
-                        <ic-button id="apiKindToggle" type="button" value="image" aria-label="切换为视频生成" data-i18n-aria-label="smart.switchToVideoGeneration" hierarchy="quiet" size="small" data-component-variant="generation-kind" data-legal-combination="quiet-action" style="display:none">
+                        <ic-button id="apiKindToggle" type="button" value="image" aria-label="切换为视频生成" data-i18n-aria-label="smart.switchToVideoGeneration" hierarchy="quiet" size="small" data-component-variant="generation-kind" data-legal-combination="quiet-action" hidden>
                             <ic-icon id="apiKindIcon" name="image-generate" size="small" slot="start" aria-hidden="true"></ic-icon>
                             <span id="apiKindLabel" data-i18n="smart.kindImageGeneration">图片生成</span>
                             <ic-icon name="switch-horizontal" size="small" slot="end" aria-hidden="true"></ic-icon>
@@ -254,12 +254,12 @@
                     </section>
                 </div>
                 <footer class="smart-canvas-settings-footer">
-                    <button id="smartShortcutSettingsAction" class="smart-canvas-settings-link" type="button" aria-controls="smartShortcutDialog" aria-expanded="false" onclick="openSmartCanvasShortcuts()">
-                        <ic-icon name="keyboard" size="small" aria-hidden="true"></ic-icon>
+                    <ic-button hierarchy="quiet" id="smartShortcutSettingsAction" class="smart-canvas-settings-link" type="button" aria-controls="smartShortcutDialog" aria-expanded="false" onclick="openSmartCanvasShortcuts()">
+                        <ic-icon name="keyboard" size="small" slot="start" aria-hidden="true"></ic-icon>
                         <span data-i18n="smart.shortcuts">快捷键</span>
-                        <kbd id="smartShortcutSettingsShortcut">⌘ /</kbd>
-                        <ic-icon name="forward" size="small" aria-hidden="true"></ic-icon>
-                    </button>
+                        <kbd slot="end" id="smartShortcutSettingsShortcut">⌘ /</kbd>
+                        <ic-icon name="forward" size="small" slot="end" aria-hidden="true"></ic-icon>
+                    </ic-button>
                 </footer>
             </div>
         </ic-smart-canvas-dock>
@@ -286,8 +286,8 @@
                     <ic-toolbar id="imagePreviewTools" class="image-edit-tools image-preview-tools" label="图片预览控制" data-i18n-label="smart.imagePreviewControls" appearance="plain" orientation="horizontal" hidden>
                         <div id="imagePreviewActions" class="image-preview-actions image-preview-command-section" hidden>
                             <ic-button id="previewDownloadBtn" type="button" size="small" hierarchy="quiet" onclick="downloadPreviewImage()"><ic-icon name="download" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="canvas.download">下载</span></ic-button>
-                            <ic-button id="previewDownloadAllBtn" type="button" size="small" hierarchy="quiet" onclick="downloadPreviewGroup()" style="display:none"><ic-icon name="zip" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.downloadAll">下载全部</span></ic-button>
-                            <ic-button id="compareToggleBtn" type="button" size="small" hierarchy="quiet" toggle onclick="togglePreviewCompare()" style="display:none"><ic-icon name="layout-horizontal" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.compareSource">对比原图</span></ic-button>
+                            <ic-button id="previewDownloadAllBtn" type="button" size="small" hierarchy="quiet" onclick="downloadPreviewGroup()" hidden><ic-icon name="zip" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.downloadAll">下载全部</span></ic-button>
+                            <ic-button id="compareToggleBtn" type="button" size="small" hierarchy="quiet" toggle onclick="togglePreviewCompare()" hidden><ic-icon name="layout-horizontal" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.compareSource">对比原图</span></ic-button>
                             <ic-tabs id="compareThumbs" class="compare-thumbs" label="父图对比来源" data-i18n-label="smart.compareSource" value="none" orientation="horizontal" activation="manual" style="display:none">
                                 <template id="compareThumbTemplate"><button type="button" class="compare-thumb"></button></template>
                             </ic-tabs>
@@ -380,7 +380,7 @@
                         <div class="image-edit-option-input">
                             <ic-slider label-hidden id="paintBrushSize" name="paint-brush-size" label="粗细" data-i18n-label="smart.thickness" min="2" max="80" step="1" value="14" value-text="14"></ic-slider>
                             <span id="paintBrushSizeValue" class="brush-size-value" aria-hidden="true">14</span>
-                            <ic-color-field id="paintBrushColor" name="paint-brush-color" label="画笔颜色" data-i18n-label="smart.brushColor" value="#ff2d55" size="small"></ic-color-field>
+                            <ic-color-field label-hidden id="paintBrushColor" name="paint-brush-color" label="画笔颜色" data-i18n-label="smart.brushColor" value="#ff2d55" size="small"></ic-color-field>
                         </div>
                     </ic-image-edit-slider>
                     <ic-image-edit-selector class="image-edit-option-row" label="历史操作" data-i18n-label="smart.editHistory">
@@ -396,7 +396,7 @@
                         <span class="image-edit-option-name" data-i18n="canvas.scale">缩放倍数</span>
                         <div class="image-edit-option-input image-resize-option-input">
                             <ic-slider label-hidden id="imageResizeScaleRange" name="image-resize-scale" label="缩放倍数" data-i18n-label="canvas.scale" min="0.05" max="1" step="0.05" value="0.5" value-text="0.5×"></ic-slider>
-                            <span class="image-resize-number"><ic-number-input density="compact" id="imageResizeScaleInput" name="image-resize-scale-number" label="缩放倍数" data-i18n-label="smart.scaleFactor" min="0.05" max="1" step="0.05" value="0.5" size="small"></ic-number-input><span>×</span></span>
+                            <span class="image-resize-number"><ic-number-input label-hidden density="compact" id="imageResizeScaleInput" name="image-resize-scale-number" label="缩放倍数" data-i18n-label="smart.scaleFactor" min="0.05" max="1" step="0.05" value="0.5" size="small"></ic-number-input><span>×</span></span>
                         </div>
                     </ic-image-edit-slider>
                     <ic-image-edit-value class="image-edit-option-row" label="输出尺寸" data-i18n-label="smart.outputSize">
@@ -606,7 +606,7 @@
                         <strong id="smartContextResultTitle" data-i18n="smart.contextReversePrompt">图片反推提示词</strong>
                         <span id="smartContextResultStatus"></span>
                     </div>
-                    <button id="smartContextResultClose" type="button" title="关闭" aria-label="关闭" data-i18n-title="common.close" data-i18n-aria-label="common.close"><i data-lucide="x"></i></button>
+                    <ic-icon-button id="smartContextResultClose" type="button" size="small" hierarchy="quiet" icon="close" label="关闭" data-i18n-label="common.close"></ic-icon-button>
                 </header>
                 <section id="smartContextResultInputs" class="smart-context-result-inputs" aria-labelledby="smartContextResultInputsLabel" hidden>
                     <strong id="smartContextResultInputsLabel" data-i18n="smart.runInputImages">输入图片</strong>
@@ -614,16 +614,16 @@
                 </section>
                 <textarea id="smartContextResultText" aria-label="结果文本" data-i18n-aria-label="smart.resultText"></textarea>
                 <footer>
-                    <button id="smartContextResultCopy" class="secondary" type="button"><i data-lucide="copy"></i><span data-i18n="canvas.copy">复制</span></button>
+                    <ic-button id="smartContextResultCopy" type="button" size="small" hierarchy="secondary"><ic-icon name="copy" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="canvas.copy">复制</span></ic-button>
                     <span></span>
-                    <button id="smartContextResultCreate" class="secondary" type="button"><i data-lucide="square-plus"></i><span data-i18n="smart.createPromptNode">创建提示词节点</span></button>
-                    <button id="smartContextResultApply" class="primary" type="button"><i data-lucide="corner-down-left"></i><span data-i18n="smart.fillPromptInput">填入提示词输入框</span></button>
+                    <ic-button id="smartContextResultCreate" type="button" size="small" hierarchy="secondary"><i data-lucide="square-plus" slot="start" aria-hidden="true"></i><span data-i18n="smart.createPromptNode">创建提示词节点</span></ic-button>
+                    <ic-button id="smartContextResultApply" type="button" size="small" hierarchy="primary"><i data-lucide="corner-down-left" slot="start" aria-hidden="true"></i><span data-i18n="smart.fillPromptInput">填入提示词输入框</span></ic-button>
                 </footer>
             </section>
         </div>
         <div id="referenceViewerBackdrop" class="reference-viewer-backdrop" hidden>
             <section class="reference-viewer" role="dialog" aria-modal="true" aria-labelledby="referenceViewerTitle">
-                <header><strong id="referenceViewerTitle" tabindex="-1" data-i18n="smart.referencePreview">引用预览</strong><button id="referenceViewerClose" type="button" title="关闭" aria-label="关闭" data-i18n-title="common.close" data-i18n-aria-label="common.close"><i data-lucide="x"></i></button></header>
+                <header><strong id="referenceViewerTitle" tabindex="-1" data-i18n="smart.referencePreview">引用预览</strong><ic-icon-button id="referenceViewerClose" type="button" size="small" hierarchy="quiet" icon="close" label="关闭" data-i18n-label="common.close"></ic-icon-button></header>
                 <div id="referenceViewerContent" class="reference-viewer-content"></div>
             </section>
         </div>
@@ -753,7 +753,7 @@
     <script src="/static/js/smart-canvas/smart-container.js?v=asset-5877cb2e6d5f"></script>
     <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-fcdd30412d5e"></script>
     <script src="/static/js/smart-canvas/layered-psd.js?v=asset-a58dda539415"></script>
-    <script src="/static/js/smart-canvas/image-studio.js?v=asset-8fc4a3269eca"></script>
+    <script src="/static/js/smart-canvas/image-studio.js?v=asset-a6eb06c91785"></script>
     <script src="/static/js/smart-canvas/image-repair-presets.js?v=asset-1ce4c133ec11"></script>
 <script src="/static/js/smart-canvas/image-repair-geometry.js?v=asset-35a0780a846a"></script>
     <script src="/static/js/smart-canvas/model-capabilities.js?v=asset-354b04cd9d64"></script>
@@ -785,7 +785,7 @@
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-fbd842c6888b" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-5a4e6ac75a58" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>

@@ -36,9 +36,11 @@ class StudioShellUiRegressionTests(unittest.TestCase):
         self.assertIn("--ic-nav-item-selected-background: var(--ui-color-action-secondary-selected)", self.styles)
         self.assertIn("--ic-nav-item-selected-color: var(--ui-color-text-primary)", self.styles)
         self.assertIn("--ic-nav-item-selected-shadow: var(--ui-shadow-none)", self.styles)
-        self.assertIn(".sidebar ic-nav-item[current]::part(base)", self.styles)
-        self.assertIn("background: var(--ui-color-action-secondary-selected);", self.styles)
-        self.assertIn("box-shadow: var(--ui-shadow-none);", self.styles)
+        owner = (ROOT / "static/js/infinite-canvas-ui/navigation-command/nav-item.js").read_text(encoding="utf-8")
+        self.assertIn('a[aria-current]{background:var(--ic-nav-item-selected-background,', owner)
+        self.assertIn('color:var(--ic-nav-item-selected-color,', owner)
+        self.assertIn('box-shadow:var(--ic-nav-item-selected-shadow,', owner)
+        self.assertNotIn(".sidebar ic-nav-item[current]::part(base)", self.styles)
 
 
     def test_settings_uses_the_same_icon_button_treatment_as_language(self):

@@ -694,7 +694,7 @@ function setImageEditMode(mode, userTouched=false){
     editPanelEl?.classList.toggle('image-panorama-mode', isPreview && panoramaState.enabled);
     editPanelEl?.classList.toggle('video-preview-mode', isVideoPreview);
     if(previewDownloadBtn) previewDownloadBtn.style.display = isPreview ? 'inline-flex' : 'none';
-    if(previewDownloadAllBtn) previewDownloadAllBtn.style.display = isPreview && !isVideoPreview && previewDownloadGroupItems().length > 1 ? 'inline-flex' : 'none';
+    if(previewDownloadAllBtn) previewDownloadAllBtn.hidden = !(isPreview && !isVideoPreview && previewDownloadGroupItems().length > 1);
     if(modeBar) modeBar.style.display = isVideoPreview ? 'none' : '';
     if(videoFrameTools) videoFrameTools.style.display = isVideoPreview && isPreview ? 'flex' : 'none';
     if(zoomLabel) zoomLabel.style.display = isVideoPreview ? 'none' : '';
@@ -719,7 +719,7 @@ function setImageEditMode(mode, userTouched=false){
     syncGridGapValue();
     syncImageResizeControls();
     const applyBtn = document.getElementById('imageEditApplyBtn');
-    document.getElementById('compareToggleBtn').style.display = isPreview && !isVideoPreview && previewCompareSources().length ? 'inline-flex' : 'none';
+    document.getElementById('compareToggleBtn').hidden = !(isPreview && !isVideoPreview && previewCompareSources().length);
     document.getElementById('panoramaToggleBtn').style.display = !isVideoPreview ? 'inline-flex' : 'none';
     document.getElementById('panoramaExportBtn').style.display = isPreview && !isVideoPreview && panoramaState.enabled ? 'inline-flex' : 'none';
     document.getElementById('panoramaResetBtn').style.display = isPreview && !isVideoPreview && panoramaState.enabled ? 'inline-flex' : 'none';

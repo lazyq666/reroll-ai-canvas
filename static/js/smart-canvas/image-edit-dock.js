@@ -26,7 +26,7 @@ const IMAGE_EDIT_DOCK_STYLE = `
     min-width:0;
     align-items:center;
     gap:var(--ui-space-1);
-    padding:6px;
+    padding:calc(var(--ui-space-3) / 2);
     border:var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
     border-radius:13px;
     background:color-mix(in srgb,var(--ui-color-surface-floating) 94%,transparent);
@@ -52,7 +52,7 @@ const IMAGE_EDIT_DOCK_STYLE = `
   .divider {
     flex:0 0 var(--ui-border-width-thin);
     align-self:stretch;
-    margin:0 2px;
+    margin:0 calc(var(--ui-space-1) / 2);
     background:var(--ui-color-border-canvas-grid);
   }
   .actions { display:flex; flex:0 0 auto; height:100%; align-items:center; }

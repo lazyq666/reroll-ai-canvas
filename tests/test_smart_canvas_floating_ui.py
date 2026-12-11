@@ -207,7 +207,7 @@ class SmartCanvasFloatingUiTests(unittest.TestCase):
             self.style,
         )
         self.assertIn(
-            ".composer.focused .prompt-row { min-height:0; height:100%; align-self:stretch;",
+            ".composer.focused .prompt-row { height:100% !important; max-height:none; min-height:0;",
             self.style,
         )
         self.assertIn(
@@ -221,11 +221,11 @@ class SmartCanvasFloatingUiTests(unittest.TestCase):
         self.assertNotIn("background:", focused_footer)
         self.assertNotIn("--ui-color-surface-subtle", focused_footer)
         self.assertIn(
-            ".composer.focused .param-row { margin-left:-10px; border:var(--ui-border-width-none);",
+            ".composer.focused .param-row { margin-left:calc(-1 * calc(var(--ui-space-5) / 2)); border:var(--ui-border-width-none);",
             self.style,
         )
         self.assertIn(
-            ".composer.focused .composer-actions { margin-right:-10px; border:var(--ui-border-width-none);",
+            ".composer.focused .composer-actions { margin-right:calc(-1 * calc(var(--ui-space-5) / 2)); border:var(--ui-border-width-none);",
             self.style,
         )
 
@@ -264,7 +264,7 @@ class SmartCanvasFloatingUiTests(unittest.TestCase):
 
     def test_dark_image_studio_controls_use_dark_surfaces(self):
         self.assertIn(
-            ".image-edit-dialog { --ic-dialog-backdrop-color:var(--ui-color-backdrop);",
+            "--ic-dialog-backdrop-color:var(--ui-color-backdrop);",
             self.style,
         )
         self.assertNotIn("--ic-dialog-backdrop-color:color-mix", self.style)
