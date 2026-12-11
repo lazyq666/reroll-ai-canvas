@@ -1,3 +1,4 @@
+from tests.css_rule_test_support import css_declarations
 import json
 import subprocess
 import unittest
@@ -218,7 +219,7 @@ process.stdout.write(JSON.stringify({{
         self.assertIn("applyText:node.runPrompt || node.runModelPrompt || ''", self.script)
         self.assertIn("allowApply:true", self.script)
         self.assertIn("renderSmartContextResultInputs(options.inputImages)", self.script)
-        self.assertIn(".smart-context-result-panel footer button[hidden]", self.styles)
+        self.assertEqual(css_declarations(self.styles, ".smart-context-result-panel footer button[hidden]")["display"], "none")
 
 
 if __name__ == "__main__":

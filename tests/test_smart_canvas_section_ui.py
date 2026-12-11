@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 
 from tests.smart_canvas_test_support import read_smart_canvas_scripts
+from tests.css_rule_test_support import css_declarations, css_selector_names
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,12 +61,12 @@ class SmartCanvasFrameUiTests(unittest.TestCase):
 
     def test_frame_hover_highlight_is_scoped_to_the_title_area(self):
         self.assertNotIn(
-            ".image-node.smart-frame-node:hover {",
-            self.style,
+            ".image-node.smart-frame-node:hover",
+            css_selector_names(self.style),
         )
-        self.assertIn(
-            ".image-node.smart-frame-node.frame-title-hover {",
-            self.style,
+        self.assertEqual(
+            css_declarations(self.style, ".image-node.smart-frame-node.frame-title-hover")["border-color"],
+            "rgba(var(--frame-rgb),.72)",
         )
         self.assertIn(
             "frameHeader?.addEventListener('pointerenter'",

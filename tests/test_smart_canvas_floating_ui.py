@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from tests.smart_canvas_test_support import read_smart_canvas_scripts
+from tests.css_rule_test_support import css_selector_names
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +58,7 @@ class SmartCanvasFloatingUiTests(unittest.TestCase):
         )
         self.assertIn(
             "[data-ui-theme=\"dark\"] .image-node.prompt-smart-node.selected",
-            self.style,
+            css_selector_names(self.style),
         )
         self.assertNotIn(
             ".prompt-smart-node:not(.prompt-generation-smart-node).selected",

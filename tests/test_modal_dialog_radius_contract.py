@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from tests.test_component_registration import ComponentEntryInventory
+from tests.css_rule_test_support import css_declarations
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 class ModalDialogRadiusContractTests(unittest.TestCase):
     def assert_rule_uses_medium_radius(self, relative_path: str, selector: str):
         source = (ROOT / relative_path).read_text(encoding="utf-8")
+        if relative_path.endswith(".css"):
+            self.assertEqual(css_declarations(source, selector).get("border-radius"),
+                             "var(--ui-radius-m)", f"{relative_path}: {selector}")
+            return
         pattern = rf"{re.escape(selector)}\s*\{{[^}}]*border-radius:\s*var\(--ui-radius-m\)"
         self.assertRegex(source, pattern, f"{relative_path}: {selector}")
 

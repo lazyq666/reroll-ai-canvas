@@ -1,3 +1,4 @@
+from tests.css_rule_test_support import css_declarations
 import re
 import unittest
 from pathlib import Path
@@ -247,10 +248,10 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
             "box-shadow:0 0 0 1px var(--ui-color-border-selected), var(--ui-shadow-raised)",
             smart_canvas,
         )
-        self.assertIn(
-            "prompt-node-focus-dialog.image-node", smart_canvas
+        self.assertEqual(
+            css_declarations(smart_canvas, ".prompt-node-focus-dialog.image-node")["box-shadow"],
+            "var(--ui-shadow-modal)",
         )
-        self.assertIn("box-shadow:var(--ui-shadow-modal)", smart_canvas)
         self.assertFalse((STATIC / "css/canvas.css").exists())
         # Controls own their shadows; any remaining page shadow must use a semantic token.
         for shadow in re.findall(r"(?<![\w-])box-shadow:\s*([^;{}]+)", api_settings):

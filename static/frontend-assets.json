@@ -224,18 +224,18 @@
       ]
     },
     "static/css/smart-canvas-task-modals.css": {
-      "version": "asset-7ce1a37af323",
+      "version": "asset-6d956892f4a3",
       "dependencies": []
     },
     "static/css/smart-canvas.css": {
-      "version": "asset-c4c08e0f4f82",
+      "version": "asset-d524d37dab98",
       "dependencies": [
         "static/css/page-loading.css",
         "static/vendor/css/fonts.css"
       ]
     },
     "static/css/studio-entry-motion.css": {
-      "version": "asset-ba72328129c5",
+      "version": "asset-b944cfd323bc",
       "dependencies": []
     },
     "static/css/studio-shell.css": {
@@ -295,7 +295,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/composer.html": {
-      "version": "asset-a645a84b299a",
+      "version": "asset-5ab42c3256ce",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -370,7 +370,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/empty-states.html": {
-      "version": "asset-8a05488da0e8",
+      "version": "asset-5025fc4a846a",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -565,7 +565,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/image-edit-controls.html": {
-      "version": "asset-8924abcd2f3a",
+      "version": "asset-866a4e2da379",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -740,7 +740,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/surface-manifest.json": {
-      "version": "asset-f9e3f501cdda",
+      "version": "asset-b17517f2860f",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-actions-v1.json",
         "static/design-system/infinite-canvas-ui/ic-containers-data-v1.json",
@@ -798,14 +798,14 @@
       ]
     },
     "static/design-system/live-catalog/fixture-registry.json": {
-      "version": "asset-caa1572158dd",
+      "version": "asset-3aa874e0fd3c",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css"
       ]
     },
     "static/design-system/live-catalog/manifest.json": {
-      "version": "asset-1f5215b24701",
+      "version": "asset-41d1ffc0597b",
       "dependencies": [
         "static/css/batch-generation.css",
         "static/css/design-tokens.css",
@@ -1036,7 +1036,7 @@
       "dependencies": []
     },
     "static/index.html": {
-      "version": "asset-3a6e171a5a55",
+      "version": "asset-a2e125482986",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/cli-updates.css",
@@ -2674,7 +2674,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/catalog-app.js": {
-      "version": "asset-5cc06a775af1",
+      "version": "asset-17f27d9c3a1f",
       "dependencies": [
         "static/design-system/live-catalog/manifest.json"
       ]
@@ -2706,7 +2706,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/surface-app.js": {
-      "version": "asset-6682fa62511a",
+      "version": "asset-3a32eda0b4bf",
       "dependencies": [
         "static/css/ui-component-library-preview.css",
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
@@ -2843,7 +2843,7 @@
       ]
     },
     "static/share.html": {
-      "version": "asset-fe3736423fa3",
+      "version": "asset-0792c33eed53",
       "dependencies": [
         "static/css/canvas-share.css",
         "static/css/design-tokens.css",
@@ -2871,7 +2871,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-fa30726f9976",
+      "version": "asset-8876e520dcfb",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",
@@ -2968,7 +2968,7 @@
       ]
     },
     "static/ui-component-library.html": {
-      "version": "asset-0f89389212b4",
+      "version": "asset-1df1905f00a0",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/ui-component-library.css",

@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 from tests.smart_canvas_test_support import read_smart_canvas_scripts
+from tests.css_rule_test_support import css_declarations
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,12 +135,12 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
         self.assertIn("if(output) output.textContent = `${multiplier}×`", self.smart_script)
 
     def test_settings_menu_matches_dropdown_command_density_and_keeps_simplification_on(self):
-        panel_rule = self.smart_style.split(".smart-canvas-settings-panel { box-sizing", 1)[1].split("}", 1)[0]
-        self.assertIn("width:21.5rem", panel_rule)
-        self.assertIn("padding:var(--ui-space-0)", panel_rule)
-        self.assertIn("border-radius:var(--ui-radius-m)", panel_rule)
-        self.assertIn("background:var(--ui-color-surface)", panel_rule)
-        self.assertIn("box-shadow:var(--ui-shadow-overlay)", panel_rule)
+        panel_rule = css_declarations(self.smart_style, ".smart-canvas-settings-panel")
+        for prop, value in {"width": "21.5rem", "padding": "var(--ui-space-0)",
+                            "border-radius": "var(--ui-radius-m)",
+                            "background": "var(--ui-color-surface)",
+                            "box-shadow": "var(--ui-shadow-overlay)"}.items():
+            self.assertEqual(panel_rule.get(prop), value)
         for description in (
             "smart.dockPositionDesc",
             "smart.generationEngineDesc",
@@ -249,7 +250,9 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
         self.assertIn("smartPointerTool?.addEventListener('click'", self.smart_script)
         self.assertIn('id="smartAnnotationCursor"', self.smart_page)
         self.assertIn('class="smart-annotation-brush-cursor-icon"', self.smart_page)
-        self.assertIn(".smart-annotation-brush-cursor-shape { fill:var(--ui-color-text-white); stroke:var(--ui-color-mask-opaque)", self.smart_style)
+        cursor = css_declarations(self.smart_style, ".smart-annotation-brush-cursor-shape")
+        self.assertEqual(cursor.get("fill"), "var(--ui-color-text-white)")
+        self.assertEqual(cursor.get("stroke"), "var(--ui-color-mask-opaque)")
         self.assertIn("smartAnnotationCursorSymbol.textContent = textActive ? '+'", self.smart_script)
         self.assertIn("smartAnnotationCursorLabel.textContent = textActive ? tr('smart.annotationAdd')", self.smart_script)
         self.assertIn("shell.addEventListener('mousemove', updateSmartAnnotationCursor, true)", self.smart_script)
@@ -268,12 +271,11 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
         self.assertIn(".image-node.smart-annotation-node", self.smart_style)
         self.assertIn("border:var(--ui-border-width-none)", self.smart_style)
         self.assertIn("background:transparent", self.smart_style)
-        annotation_start = self.smart_style.index(".image-node.smart-annotation-node,")
-        annotation_rule = self.smart_style[
-            annotation_start : self.smart_style.index("}", annotation_start) + 1
-        ]
-        self.assertIn("box-shadow:var(--ui-shadow-none)", annotation_rule)
-        self.assertNotIn("box-shadow:var(--ui-shadow-raised)", annotation_rule)
+        for state in ("", ":hover", ".selected"):
+            annotation_rule = css_declarations(self.smart_style, ".image-node.smart-annotation-node" + state)
+            self.assertEqual(annotation_rule.get("border"), "var(--ui-border-width-none)")
+            self.assertEqual(annotation_rule.get("background"), "transparent")
+            self.assertEqual(annotation_rule.get("box-shadow"), "var(--ui-shadow-none)")
         self.assertIn(
             ".image-node:hover:not(.smart-group-node):not(.smart-frame-node):not(.smart-annotation-node)",
             self.smart_style,
@@ -389,10 +391,10 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
             ".smart-annotation-selection span { --smart-selection-handle-scale:var(--smart-selection-handle-inverse-scale, 1);",
             self.smart_style,
         )
-        self.assertIn(
-            "box-sizing:border-box; width:12px; height:12px;",
-            self.smart_style,
-        )
+        handle = css_declarations(self.smart_style, ".smart-annotation-selection span")
+        self.assertEqual(css_declarations(self.smart_style, "*").get("box-sizing"), "border-box")
+        self.assertEqual(handle.get("width"), "12px")
+        self.assertEqual(handle.get("height"), "12px")
         self.assertIn(
             "border:var(--ui-border-width-thin) solid var(--ui-color-border-focus);",
             self.smart_style,
@@ -415,27 +417,10 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
         self.assertIn("beginSmartTextAnnotationEdit(nodeId, {selectAll:false})", self.smart_script)
         self.assertIn("data-placeholder=\"${escapeAttr(tr('smart.annotationDefault'))}\"", self.smart_script)
         self.assertIn("caret-color:var(--ui-color-text-caret)", self.smart_style)
-        empty_rule_start = self.smart_style.index(
-            '.smart-canvas-text[contenteditable="true"]:empty {'
-        )
-        empty_rule_end = self.smart_style.index("}", empty_rule_start)
-        self.assertIn(
-            "caret-color:transparent",
-            self.smart_style[empty_rule_start:empty_rule_end],
-        )
-        self.assertIn('.smart-canvas-text[contenteditable="true"]:empty::before', self.smart_style)
-        self.assertIn("position:absolute", self.smart_style[
-            self.smart_style.index(
-                '.smart-canvas-text[contenteditable="true"]:empty::before'
-            ):
-            self.smart_style.index(
-                '.smart-canvas-text[contenteditable="true"]:empty::before'
-            ) + 260
-        ])
-        self.assertIn(
-            '.smart-canvas-text[contenteditable="true"]:empty::after',
-            self.smart_style,
-        )
+        empty = '.smart-canvas-text[contenteditable="true"]:empty'
+        self.assertEqual(css_declarations(self.smart_style, empty)["caret-color"], "transparent")
+        self.assertEqual(css_declarations(self.smart_style, empty + "::before")["position"], "absolute")
+        self.assertIn("smart-text-caret-blink", css_declarations(self.smart_style, empty + "::after")["animation"])
         self.assertIn("@keyframes smart-text-caret-blink", self.smart_style)
         self.assertIn("nodeEl?.classList.add('is-text-editing')", self.smart_script)
         self.assertIn(

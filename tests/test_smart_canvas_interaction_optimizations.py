@@ -2,6 +2,7 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
+from tests.css_rule_test_support import css_declarations
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,22 +144,19 @@ class SmartCanvasInteractionOptimizationTests(unittest.TestCase):
         self.assertIn("pointer-events:auto;", self.multi_selection)
 
     def test_prompt_and_audio_node_surfaces_share_the_surface_token(self):
-        self.assertIn(
-            "[data-ui-theme=\"dark\"] .image-node.prompt-smart-node { "
-            "background:var(--ui-color-surface);",
-            self.style,
-        )
-        self.assertIn(
-            ".media-audio-card { min-width:260px; min-height:0; "
-            "gap:var(--ui-space-2); padding:var(--ui-space-3); "
-            "background:var(--ui-color-surface); }",
-            self.style,
-        )
-        self.assertIn(
-            "[data-ui-theme=\"dark\"] .media-audio-card { "
-            "background:var(--ui-color-surface);",
-            self.style,
-        )
+        owner = (ROOT / "static/js/infinite-canvas-ui/nodes/node.js").read_text(encoding="utf-8")
+        owner_css = owner.split("<style>", 1)[1].split("</style>", 1)[0]
+        surface = "var(--ui-color-surface)"
+        self.assertEqual(css_declarations(owner_css, ":host").get("background"), surface)
+        self.assertEqual(css_declarations(self.style, ".image-node:not(ic-canvas-node)").get("background"), surface)
+        audio = css_declarations(self.style, ".media-audio-card")
+        for prop, value in {"min-width": "260px", "min-height": "0", "gap": "var(--ui-space-2)",
+                            "padding": "var(--ui-space-3)", "background": surface}.items():
+            self.assertEqual(audio.get(prop), value)
+        # Theme tokens supply both themes; an explicit state override must agree.
+        for selector in ('.image-node.prompt-smart-node', '[data-ui-theme="dark"] .image-node.prompt-smart-node',
+                         '[data-ui-theme="dark"] .media-audio-card'):
+            self.assertEqual(css_declarations(self.style, selector).get("background", surface), surface)
 
     def test_node_hover_uses_overlay_shadow_except_container_and_annotation_nodes(self):
         self.assertIn(
@@ -169,10 +167,8 @@ class SmartCanvasInteractionOptimizationTests(unittest.TestCase):
         )
         self.assertIn(".smart-group-node:hover", self.style)
         self.assertIn(".image-node.smart-frame-node {", self.style)
-        self.assertIn(
-            ".image-node.smart-annotation-node:hover,",
-            self.style,
-        )
+        self.assertEqual(css_declarations(self.style, ".image-node.smart-annotation-node:hover").get("box-shadow"),
+                         "var(--ui-shadow-none)")
 
     def test_selection_frames_reuse_the_component_focus_tokens(self):
         self.assertIn(
