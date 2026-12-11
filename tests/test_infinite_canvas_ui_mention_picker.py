@@ -47,7 +47,7 @@ class InfiniteCanvasUiMentionPickerTests(unittest.TestCase):
         )
 
     def test_component_is_registered_under_menu_popover_family(self):
-        self.assertIn("define('ic-mention-picker', IcMentionPicker)", self.core)
+        self.assertIn("define('ic-mention-picker', IcMentionPicker)", (ROOT / "static/js/infinite-canvas-ui/mention-picker.js").read_text(encoding="utf-8"))
         self.assertIn(
             "['ic-mention-picker', 'Mention Picker', 'menu-popover']",
             self.surface_app,

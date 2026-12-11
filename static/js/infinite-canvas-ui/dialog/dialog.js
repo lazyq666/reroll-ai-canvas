@@ -1,3 +1,6 @@
+import { DIALOG_STYLES, ensureDialogStyles } from './styles.js?v=asset-4b64e4531064';
+ensureDialogStyles();
+import { define, engineStyles } from '../registration.js?v=asset-eada5a68f303';
 import WaDialog from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/dialog/dialog.js';
 import { i as css } from '../../../vendor/webawesome/3.10.0/package/dist-cdn/chunks/chunk.TLFIX76K.js';
 import { activateOverlayScope } from '../overlay-layer.js?v=asset-5c6dc85ecbcd';
@@ -11,7 +14,7 @@ export class IcDialog extends withProjectEvents(WaDialog, {
   'wa-after-hide': 'ic-after-hide',
 }) {
   static get styles() {
-    return [...super.styles, css`
+    return [engineStyles(super.styles), DIALOG_STYLES, css`
       :host {
         --wa-color-overlay-modal: var(--ic-dialog-backdrop-color, var(--ui-color-backdrop));
         --backdrop-filter: var(--ic-dialog-backdrop-filter, blur(2px));
@@ -286,3 +289,5 @@ export class IcDialog extends withProjectEvents(WaDialog, {
     else this.dialog.removeAttribute('aria-label');
   }
 }
+
+define('ic-dialog', IcDialog);

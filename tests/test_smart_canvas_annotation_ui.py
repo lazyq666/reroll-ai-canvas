@@ -101,7 +101,7 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
         self.assertNotIn("localStorage.setItem('canvas_theme', theme)", self.smart_script)
         self.assertNotIn("function detachSmartCanvasThemeOwnedLabel()", self.smart_script)
         self.assertIn("if (this.hasAttribute('aria-labelledby'))", self.selection_component)
-        self.assertIn("ic-switch[aria-labelledby]::part(label) {", self.selection_styles)
+        self.assertIn(':host(ic-switch[aria-labelledby]) [part~="label"] {', self.selection_styles)
         self.assertIn("margin-inline-start: 0", self.selection_styles)
         self.assertNotIn(".smart-canvas-setting-switch > [data-ic-owned-label]", self.smart_style)
 

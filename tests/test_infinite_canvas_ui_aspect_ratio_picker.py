@@ -91,8 +91,8 @@ class InfiniteCanvasUiAspectRatioPickerTests(unittest.TestCase):
     def test_picker_is_registered_and_visible_in_component_library_matrix(self):
         core = CORE.read_text(encoding="utf-8")
         case = CASE.read_text(encoding="utf-8")
-        self.assertIn("define('ic-aspect-ratio-picker', IcAspectRatioPicker)", core)
-        self.assertIn("PROJECT_ASPECT_RATIO_PRESETS", core)
+        self.assertIn("define('ic-aspect-ratio-picker', IcAspectRatioPicker)", (ROOT / "static/js/infinite-canvas-ui/aspect-ratio-picker.js").read_text(encoding="utf-8"))
+        self.assertIn("PROJECT_ASPECT_RATIO_PRESETS", (ROOT / "static/js/infinite-canvas-ui/aspect-ratio-picker.js").read_text())
         self.assertIn("<ic-aspect-ratio-picker", case)
         self.assertIn("sizedName('ic-aspect-ratio-picker', size)", case)
         self.assertIn("data-aspect-ratio-value", case)

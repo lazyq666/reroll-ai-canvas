@@ -33,11 +33,11 @@ class InfiniteCanvasUiFamilyModulesTests(unittest.TestCase):
         styles = (UI_ROOT / "text-entry" / "styles.js").read_text(encoding="utf-8")
         prompt = (UI_ROOT / "prompt-composer.js").read_text(encoding="utf-8")
         for selector in (
-            "ic-input::part(base)",
-            "ic-textarea::part(base)",
-            'ic-input[appearance="subtle"]::part(base)',
+            ':host(ic-input) [part~="base"]',
+            ':host(ic-textarea) [part~="base"]',
+            ':host(ic-input[appearance="subtle"]) [part~="base"]',
             'ic-input[end-action] > ic-icon-button[slot="end"]::part(base)',
-            'ic-form-field[invalid] ic-input::part(base)',
+            ':host-context(ic-form-field[invalid]):host(ic-input) [part~="base"]',
         ):
             self.assertIn(selector, styles)
         self.assertIn("ic-prompt-composer:empty::before", prompt)
@@ -67,18 +67,18 @@ class InfiniteCanvasUiFamilyModulesTests(unittest.TestCase):
             implementation = (UI_ROOT / "selection-adjustment" / filename).read_text(encoding="utf-8")
             self.assertIn(f"export class {public_class}", implementation)
             self.assertIn(public_class, index)
-        self.assertIn(f"from './selection-adjustment.js?v={asset_version('static/js/infinite-canvas-ui/selection-adjustment.js')}'", self.core)
+        self.assertNotIn(f"from './selection-adjustment.js?v={asset_version('static/js/infinite-canvas-ui/selection-adjustment.js')}'", self.core)
 
     def test_selection_adjustment_styles_are_owned_locally(self):
         styles = (UI_ROOT / "selection-adjustment" / "styles.js").read_text(encoding="utf-8")
         for selector in (
-            "ic-checkbox::part(control)",
-            "ic-radio::part(control)",
-            "ic-switch::part(control)",
-            "ic-select::part(combobox)",
-            "ic-slider::part(slider)",
-            "ic-number-input::part(base)",
-            "ic-color-field::part(trigger)",
+            ':host(ic-checkbox) [part~="control"]',
+            ':host(ic-radio) [part~="control"]',
+            ':host(ic-switch) [part~="control"]',
+            ':host(ic-select) [part~="combobox"]',
+            ':host(ic-slider) [part~="slider"]',
+            ':host(ic-number-input) [part~="base"]',
+            ':host(ic-color-field) [part~="trigger"]',
         ):
             self.assertIn(selector, styles)
 
@@ -108,8 +108,8 @@ class InfiniteCanvasUiFamilyModulesTests(unittest.TestCase):
         dialog_styles = (UI_ROOT / "dialog" / "styles.js").read_text(encoding="utf-8")
         ai_styles = (UI_ROOT / "ai-processor-dialog" / "styles.js").read_text(encoding="utf-8")
         ai_module = (UI_ROOT / "ai-processor-dialog.js").read_text(encoding="utf-8")
-        self.assertIn("ic-dialog::part(dialog)", dialog_styles)
-        self.assertIn("ic-confirmation-dialog::part(dialog)", dialog_styles)
+        self.assertIn(':host(ic-dialog) [part~="dialog"]', dialog_styles)
+        self.assertIn(':host(ic-confirmation-dialog) [part~="dialog"]', dialog_styles)
         self.assertIn("--ui-dialog-size-medium", dialog_styles)
         self.assertIn("ic-ai-processor-dialog::part(dialog)", ai_styles)
         self.assertIn('[data-ai-processor-layout="outpaint"]', ai_styles)
@@ -120,7 +120,7 @@ class InfiniteCanvasUiFamilyModulesTests(unittest.TestCase):
         ai_styles = (UI_ROOT / "ai-processor-dialog" / "styles.js").read_text(encoding="utf-8")
         self.assertRegex(
             dialog_styles,
-            r"ic-dialog::part\(dialog\),\s*ic-confirmation-dialog::part\(dialog\)\s*\{[^}]*border-radius: var\(--ui-radius-m\)",
+            r':host\(ic-dialog\) \[part~="dialog"\],\s*:host\(ic-confirmation-dialog\) \[part~="dialog"\]\s*\{[^}]*border-radius: var\(--ui-radius-m\)' ,
         )
         self.assertRegex(
             ai_styles,
@@ -152,7 +152,7 @@ class InfiniteCanvasUiFamilyModulesTests(unittest.TestCase):
             implementation = (UI_ROOT / "navigation-command" / filename).read_text(encoding="utf-8")
             self.assertIn(f"export class {public_class}", implementation)
             self.assertIn(public_class, index)
-        self.assertIn(f"from './navigation-command.js?v={asset_version('static/js/infinite-canvas-ui/navigation-command.js')}'", self.core)
+        self.assertNotIn(f"from './navigation-command.js?v={asset_version('static/js/infinite-canvas-ui/navigation-command.js')}'", self.core)
 
     def test_blocks_have_one_public_entry_and_locally_owned_implementations(self):
         entry = (UI_ROOT / "blocks.js").read_text(encoding="utf-8")
@@ -175,8 +175,8 @@ class InfiniteCanvasUiFamilyModulesTests(unittest.TestCase):
         self.assertIn("ic-smart-canvas-dock", styles)
         self.assertIn("ic-smart-node-context-menu", styles)
         self.assertIn("ic-smart-node-toolbar", styles)
-        self.assertIn(f"from './blocks.js?v={asset_version('static/js/infinite-canvas-ui/blocks.js')}'", self.core)
-        self.assertIn("define('ic-smart-node-context-menu', IcSmartNodeContextMenu)", self.core)
+        self.assertNotIn(f"from './blocks.js?v={asset_version('static/js/infinite-canvas-ui/blocks.js')}'", self.core)
+        self.assertIn("define('ic-smart-node-context-menu', IcSmartNodeContextMenu)", (ROOT / "static/js/infinite-canvas-ui/blocks/smart-node-context-menu.js").read_text(encoding="utf-8"))
 
     def test_canvas_navigation_has_a_stable_entry_and_owned_minimap(self):
         entry = (UI_ROOT / "canvas-navigation.js").read_text(encoding="utf-8")
@@ -186,8 +186,8 @@ class InfiniteCanvasUiFamilyModulesTests(unittest.TestCase):
         self.assertIn(f"from './canvas-navigation/index.js?v={asset_version('static/js/infinite-canvas-ui/canvas-navigation/index.js')}'", entry)
         self.assertIn("IcSmartMinimap", index)
         self.assertIn("export class IcSmartMinimap", minimap)
-        self.assertIn(f"from './canvas-navigation.js?v={asset_version('static/js/infinite-canvas-ui/canvas-navigation.js')}'", self.core)
-        self.assertIn("define('ic-smart-minimap', IcSmartMinimap)", self.core)
+        self.assertNotIn(f"from './canvas-navigation.js?v={asset_version('static/js/infinite-canvas-ui/canvas-navigation.js')}'", self.core)
+        self.assertIn("define('ic-smart-minimap', IcSmartMinimap)", index)
         self.assertNotIn(".smart-minimap-content", smart_canvas)
         self.assertNotIn(".smart-minimap-viewport", smart_canvas)
 
@@ -228,8 +228,8 @@ class InfiniteCanvasUiFamilyModulesTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("IcReferenceThumbnail", file_media)
         self.assertIn("IcThumbHovercard", file_media)
-        self.assertIn("define('ic-thumb-hovercard', IcThumbHovercard)", self.core)
-        self.assertIn("define('ic-reference-thumbnail', IcReferenceThumbnail)", self.core)
+        self.assertIn("define('ic-thumb-hovercard', IcThumbHovercard)", (ROOT / "static/js/infinite-canvas-ui/file-media-input/thumb-hovercard.js").read_text(encoding="utf-8"))
+        self.assertIn("define('ic-reference-thumbnail', IcReferenceThumbnail)", (ROOT / "static/js/infinite-canvas-ui/file-media-input/reference-thumbnail.js").read_text(encoding="utf-8"))
         self.assertIn("export class IcReferenceThumbnail", thumbnail)
         self.assertIn("ic-reference-thumbnail:hover .input-thumb-remove", thumbnail)
         self.assertIn(

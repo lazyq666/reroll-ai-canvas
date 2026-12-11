@@ -27,9 +27,9 @@ class FileMediaPlayerControlsTests(unittest.TestCase):
     def test_shared_player_is_a_family_owned_public_module(self):
         self.assertIn("export class IcMediaPlayerControls", self.player)
         self.assertIn(f"./file-media-input/media-player-controls.js?v={asset_version('static/js/infinite-canvas-ui/file-media-input/media-player-controls.js')}", self.family)
-        self.assertIn(f"./file-media-input.js?v={asset_version('static/js/infinite-canvas-ui/file-media-input.js')}", self.core)
-        self.assertIn("define('ic-media-player-controls', IcMediaPlayerControls)", self.core)
-        self.assertIn("IcMediaPlayerControls", self.core)
+        self.assertNotIn(f"./file-media-input.js?v={asset_version('static/js/infinite-canvas-ui/file-media-input.js')}", self.core)
+        self.assertIn("define('ic-media-player-controls', IcMediaPlayerControls)", (ROOT / "static/js/infinite-canvas-ui/file-media-input/media-player-controls.js").read_text(encoding="utf-8"))
+        self.assertNotIn("IcMediaPlayerControls", self.core)
 
     def test_media_slots_compose_project_controls_over_native_engines(self):
         self.assertIn('<ic-media-player-controls kind="video"', self.family)

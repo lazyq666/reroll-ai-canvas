@@ -72,7 +72,7 @@ test('Image group selection, deletion and split', async t => {
         for(const theme of ['light','dark']) for(const language of ['zh','en']){
             await install();
             await page.evaluate(({theme,language}) => {
-                applyTheme(theme);
+                window.StudioTheme.set(theme);
                 window.StudioI18n.set(language);
             }, {theme,language});
             await clickImage();

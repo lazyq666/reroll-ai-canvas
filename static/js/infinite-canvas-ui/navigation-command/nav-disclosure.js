@@ -1,3 +1,5 @@
+import '../icon.js?v=asset-0aa5429198c3';
+import { define } from '../registration.js?v=asset-eada5a68f303';
 import { contractState } from './shared.js?v=asset-9224845d05d6';
 
 
@@ -66,3 +68,5 @@ export class IcNavDisclosure extends HTMLElement {
     this.shadowRoot.querySelector('.trigger')?.addEventListener('click', () => this.toggle());
   }
 }
+
+define('ic-nav-disclosure', IcNavDisclosure);

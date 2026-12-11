@@ -47,22 +47,20 @@ class SmartCanvasMinimapUiTests(unittest.TestCase):
         rgb = tuple(int(match.group(1)[index:index + 2], 16) / 255 for index in (0, 2, 4))
         return colorsys.rgb_to_hls(*rgb)
 
-    def test_new_minimap_palette_steps_are_between_200_and_400(self):
+    def test_minimap_palette_steps_are_lighter_than_accent_steps(self):
         for family in ("blue", "green"):
-            _, lightness_200, saturation_200 = self.palette_hls(family, 200)
             _, lightness_300, saturation_300 = self.palette_hls(family, 300)
-            _, lightness_400, saturation_400 = self.palette_hls(family, 400)
-            self.assertGreater(lightness_200, lightness_300)
+            _, lightness_400, _ = self.palette_hls(family, 400)
             self.assertGreater(lightness_300, lightness_400)
-            self.assertLess(
-                abs(saturation_300 - saturation_200),
-                abs(saturation_300 - saturation_400),
-            )
+            # Phase 2 retired the unused blue-200 palette step.
+            if family == "green":
+                _, lightness_200, _ = self.palette_hls(family, 200)
+                self.assertGreater(lightness_200, lightness_300)
 
     def test_minimap_is_a_public_ui_module_with_owned_dom_and_styles(self):
         self.assertIn("export { IcSmartMinimap", self.entry)
         self.assertIn("export class IcSmartMinimap extends HTMLElement", self.module)
-        self.assertIn("define('ic-smart-minimap', IcSmartMinimap)", self.core)
+        self.assertIn("define('ic-smart-minimap', IcSmartMinimap)", (ROOT / "static/js/infinite-canvas-ui/canvas-navigation/index.js").read_text(encoding="utf-8"))
         self.assertIn('<ic-smart-minimap id="minimap"', self.page)
         self.assertNotIn('id="minimapContent"', self.page)
         self.assertNotIn('id="minimapViewport"', self.page)

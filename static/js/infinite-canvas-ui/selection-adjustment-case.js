@@ -1,4 +1,14 @@
-import '/static/js/infinite-canvas-ui/core.js?v=asset-4b0746842b58';
+import './selection-adjustment/switch.js?v=asset-9ed0544017d9';
+import './selection-adjustment/slider.js?v=asset-ed8d96874373';
+import './selection-adjustment/select.js?v=asset-8e7d8b22fb8f';
+import './selection-adjustment/radio.js?v=asset-7c6c8ad80370';
+import './selection-adjustment/radio-group.js?v=asset-01e715d8acc3';
+import './selection-adjustment/number-input.js?v=asset-11786a108f2c';
+import './selection-adjustment/color-field.js?v=asset-ecbb952acee6';
+import './selection-adjustment/checkbox.js?v=asset-c1790945279c';
+import './generation-settings-picker.js?v=asset-58ab18d3656f';
+import './aspect-ratio-picker.js?v=asset-1e4478c153f6';
+import '/static/js/infinite-canvas-ui/core.js?v=asset-c4bd96c31dce';
 
 const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';

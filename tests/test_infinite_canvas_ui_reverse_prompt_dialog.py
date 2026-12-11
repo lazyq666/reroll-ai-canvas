@@ -27,7 +27,7 @@ class InfiniteCanvasUiAiProcessorDialogTests(unittest.TestCase):
         core = CORE.read_text(encoding="utf-8")
         self.assertFalse(OLD_MODULE.exists())
         self.assertIn("class IcAiProcessorDialog extends IcDialog", module)
-        self.assertIn("define('ic-ai-processor-dialog', IcAiProcessorDialog)", core)
+        self.assertIn("define('ic-ai-processor-dialog', IcAiProcessorDialog)", (ROOT / "static/js/infinite-canvas-ui/ai-processor-dialog.js").read_text(encoding="utf-8"))
         self.assertNotIn("ic-reverse-prompt-dialog", core + module)
 
     def test_interface_keeps_business_io_at_the_host_seam(self):
@@ -91,10 +91,10 @@ class InfiniteCanvasUiAiProcessorDialogTests(unittest.TestCase):
         self.assertIn('[data-custom-color-option][data-selected="true"] { box-shadow: inset 0 0 0', adapter)
         self.assertNotIn('[data-outpaint-color-options] ic-color-field { inline-size: 9rem; }', adapter)
         self.assertIn('ic-ai-processor-dialog[size="x-large"]::part(dialog) {\n      inline-size: var(--ui-dialog-size-x-large);\n      block-size:', adapter)
-        self.assertIn('--ui-dialog-size-large: 72rem', adapter)
-        self.assertIn('--ui-dialog-block-size-large: min(48rem, calc(100dvh - 6rem))', adapter)
-        self.assertIn('--ui-dialog-size-x-large: 90vw', adapter)
-        self.assertIn('--ui-dialog-block-size-x-large: 92vh', adapter)
+        self.assertIn('--ui-dialog-size-large: 72rem', (ROOT / 'static/css/design-tokens.css').read_text())
+        self.assertIn('--ui-dialog-block-size-large: min(48rem, calc(100dvh - 6rem))', (ROOT / 'static/css/design-tokens.css').read_text())
+        self.assertIn('--ui-dialog-size-x-large: 90vw', (ROOT / 'static/css/design-tokens.css').read_text())
+        self.assertIn('--ui-dialog-block-size-x-large: 92vh', (ROOT / 'static/css/design-tokens.css').read_text())
         self.assertNotIn('ic-ai-processor-dialog[size="x-large"]::part(dialog) { inline-size: calc(100dvw', adapter)
         self.assertIn('ic-ai-processor-dialog[size="large"]::part(dialog)', adapter)
 

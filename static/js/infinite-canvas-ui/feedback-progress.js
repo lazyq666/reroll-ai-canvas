@@ -1,3 +1,7 @@
+import './actions/icon-button.js?v=asset-3d9c849f2eb2';
+import './icon.js?v=asset-0aa5429198c3';
+import './actions/button.js?v=asset-e517e7531f03';
+import { define } from './registration.js?v=asset-eada5a68f303';
 import { activeOverlayScope, closeTopLayer, openTopLayer } from './overlay-layer.js?v=asset-5c6dc85ecbcd';
 import { createStackedFeedbackQueue } from './feedback-progress/stacked-feedback-queue.js?v=asset-b6a51c897f96';
 
@@ -367,6 +371,8 @@ export class IcLoading extends IcFeedbackElement {
       :host([loading-animation="brand"][presentation="region"]) { flex-direction:column; justify-content:center; gap:var(--ui-space-3); }
       :host([loading-animation="brand"][presentation="region"]) .brand { width:var(--ui-control-height-l); height:var(--ui-control-height-l); }
       .label { overflow-wrap:anywhere; }
+      :host([loading-animation="brand"][label-hidden]) .brand { width:var(--ui-control-height-l); height:var(--ui-control-height-l); }
+      :host([label-hidden]) .label { display:none; }
       @keyframes ic-spin { to { transform:rotate(360deg); } }
       @media (prefers-reduced-motion:reduce) { .spinner { animation:none; border-top-color:var(--ui-color-border-primary, var(--ui-color-text-tertiary)); } }
       :host-context([data-ui-motion="reduced"]) .spinner { animation:none; border-top-color:var(--ui-color-border-primary, var(--ui-color-text-tertiary)); }
@@ -454,3 +460,17 @@ export class IcEmptyState extends IcFeedbackElement {
     </style><div class="empty"><div class="illustration" aria-hidden="true"><slot name="illustration">◇</slot></div><h3>${title}</h3><div class="description"><slot></slot></div><div><slot name="action"></slot></div></div>`;
   }
 }
+
+define('ic-alert', IcAlert);
+
+define('ic-badge', IcBadge);
+
+define('ic-toast', IcToast);
+
+define('ic-loading', IcLoading);
+
+define('ic-progress', IcProgress);
+
+define('ic-skeleton', IcSkeleton);
+
+define('ic-empty-state', IcEmptyState);

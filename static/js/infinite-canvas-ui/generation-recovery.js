@@ -1,3 +1,7 @@
+import './feedback-progress.js?v=asset-2af132f1f7f2';
+import './icon.js?v=asset-0aa5429198c3';
+import './actions/button.js?v=asset-e517e7531f03';
+import { define } from './registration.js?v=asset-eada5a68f303';
 const RECOVERY_KINDS = new Set(['image', 'video', 'text']);
 const RECOVERY_STATES = new Set(['queued', 'recoverable', 'querying']);
 
@@ -100,3 +104,5 @@ export class IcGenerationRecovery extends HTMLElement {
     });
   }
 }
+
+define('ic-generation-recovery', IcGenerationRecovery);

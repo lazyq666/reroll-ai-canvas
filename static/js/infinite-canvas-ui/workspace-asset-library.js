@@ -1,3 +1,10 @@
+import './text-entry/input.js?v=asset-f09ddbc72103';
+import './actions/icon-button.js?v=asset-3d9c849f2eb2';
+import './icon.js?v=asset-0aa5429198c3';
+import './text-entry/form-field.js?v=asset-d5e632aa09f3';
+import './confirm-popover.js?v=asset-1a9302bc2d9f';
+import './actions/button.js?v=asset-e517e7531f03';
+import { define } from './registration.js?v=asset-eada5a68f303';
 const escapeText = value => String(value ?? '')
   .replaceAll('&', '&amp;')
   .replaceAll('<', '&lt;')
@@ -526,3 +533,5 @@ export class IcWorkspaceAssetLibrary extends HTMLElement {
     if (restoreSearchFocus) queueMicrotask(() => { const nextSearch = this.shadowRoot.querySelector('[data-search]'); nextSearch?.focus({ preventScroll:true }); nextSearch?.setSelectionRange?.(searchSelection, searchSelection); });
   }
 }
+
+define('ic-workspace-asset-library', IcWorkspaceAssetLibrary);

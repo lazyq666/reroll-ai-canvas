@@ -1,3 +1,5 @@
+import '../actions/icon-button.js?v=asset-3d9c849f2eb2';
+import { define } from '../registration.js?v=asset-eada5a68f303';
 export class IcCanvasMultiSelection extends HTMLElement {
   static get observedAttributes() {
     return ['label', 'quick-add-label', 'quick-add-reason', 'quick-add-visible'];
@@ -10,7 +12,7 @@ export class IcCanvasMultiSelection extends HTMLElement {
       <style>
         :host {
           position:absolute;
-          z-index:42;
+          z-index:calc(var(--ui-z-drag-preview) + 2);
           display:block;
           box-sizing:border-box;
           border:var(--ui-border-width-strong) solid var(--ui-color-border-focus);
@@ -93,3 +95,5 @@ export class IcCanvasMultiSelection extends HTMLElement {
     return Boolean(event?.composedPath?.().includes(this.quickAddTrigger));
   }
 }
+
+define('ic-canvas-multi-selection', IcCanvasMultiSelection);

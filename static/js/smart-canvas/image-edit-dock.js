@@ -1,4 +1,5 @@
-import './image-edit-controls.js?v=asset-32b29b3b7861';
+import { define } from '../infinite-canvas-ui/registration.js?v=asset-eada5a68f303';
+import './image-edit-controls.js?v=asset-5f0a64155878';
 
 const IMAGE_EDIT_DOCK_STYLE = `
   :host {
@@ -118,6 +119,4 @@ export class ImageEditDock extends HTMLElement {
   }
 }
 
-if (!customElements.get('ic-image-edit-dock')) {
-  customElements.define('ic-image-edit-dock', ImageEditDock);
-}
+define('ic-image-edit-dock', ImageEditDock);

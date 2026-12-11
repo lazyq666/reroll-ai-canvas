@@ -1,3 +1,6 @@
+import './navigation-command/segmented-control.js?v=asset-4d162181c396';
+import './icon.js?v=asset-0aa5429198c3';
+import { define } from './registration.js?v=asset-eada5a68f303';
 import { activeOverlayScope, closeTopLayer, openTopLayer } from './overlay-layer.js?v=asset-5c6dc85ecbcd';
 import {
   ANCHORED_OVERLAY_MOTION_STYLES,
@@ -973,3 +976,5 @@ export class IcMentionPicker extends HTMLElement {
     return false;
   }
 }
+
+define('ic-mention-picker', IcMentionPicker);

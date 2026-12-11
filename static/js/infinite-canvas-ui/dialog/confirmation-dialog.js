@@ -1,4 +1,8 @@
-import { IcDialog } from './dialog.js?v=asset-c6fee774aa2b';
+import '../actions/button.js?v=asset-e517e7531f03';
+import { ensureDialogStyles } from './styles.js?v=asset-4b64e4531064';
+ensureDialogStyles();
+import { define } from '../registration.js?v=asset-eada5a68f303';
+import { IcDialog } from './dialog.js?v=asset-1b66b8371280';
 import { CONSEQUENCES } from './shared.js?v=asset-47bcd0176fe3';
 
 
@@ -92,3 +96,5 @@ export class IcConfirmationDialog extends IcDialog {
   }
 }
 
+
+define('ic-confirmation-dialog', IcConfirmationDialog);

@@ -21,7 +21,7 @@ class Issue88PromptNodeFullscreenTests(unittest.TestCase):
 
     def test_prompt_node_focus_surface_is_a_modal_peer_of_composer(self):
         self.assertIn('<ic-prompt-node-focus-surface id="promptNodeFocusSurface"', self.page)
-        self.assertIn("define('ic-prompt-node-focus-surface', IcPromptNodeFocusSurface)", self.core)
+        self.assertIn("define('ic-prompt-node-focus-surface', IcPromptNodeFocusSurface)", (ROOT / "static/js/infinite-canvas-ui/nodes/prompt-focus-surface.js").read_text(encoding="utf-8"))
         self.assertIn("function setPromptNodeFocused(nodeId, focused)", self.host)
         self.assertIn("setPromptAuthoringFocused(false)", self.host)
         self.assertIn('part="surface" role="dialog" aria-modal="true"', self.component)

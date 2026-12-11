@@ -364,7 +364,7 @@ class UiComponentLibraryPageTests(unittest.TestCase):
         self.assertIn("window.addEventListener('popstate'", self.surface_app)
         self.assertIn("const initialReview = targetReviewFromHash() || 'actions'", self.surface_app)
         self.assertIn("switchTargetReview(initialReview)", self.surface_app)
-        self.assertIn(f"./navigation-command.js?v={asset_version('static/js/infinite-canvas-ui/navigation-command.js')}", self.core)
+        self.assertNotIn(f"./navigation-command.js?v={asset_version('static/js/infinite-canvas-ui/navigation-command.js')}", self.core)
 
     def test_design_token_explorer_removes_redundant_supporting_copy(self):
         for redundant in (

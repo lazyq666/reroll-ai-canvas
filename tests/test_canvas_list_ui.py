@@ -229,7 +229,8 @@ class CanvasListUiRegressionTests(unittest.TestCase):
         self.assertIn("solid var(--ic-card-border-color)", component)
         self.assertIn("--ic-card-border-color:var(--ui-color-border-secondary);", styles)
         self.assertIn('<div class="frame" part="frame">', component)
-        self.assertIn(".ws-card-thumb::part(frame) { border-radius:var(--ui-radius-none); }", styles)
+        self.assertIn('corners="square"', (ROOT / "static/js/canvas-list.js").read_text())
+        self.assertIn(':host([corners="square"]) .frame { border-radius:0; }', (ROOT / 'static/js/infinite-canvas-ui/containers-data.js').read_text())
 
     def test_canvas_list_paginates_on_demand_and_bounds_project_cache(self):
         page = (ROOT / "static/canvas-list.html").read_text(encoding="utf-8")

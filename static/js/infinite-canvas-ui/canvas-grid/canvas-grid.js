@@ -1,3 +1,4 @@
+import { define } from '../registration.js?v=asset-eada5a68f303';
 export class IcCanvasGrid extends HTMLElement {
   constructor() {
     super();
@@ -46,3 +47,5 @@ export class IcCanvasGrid extends HTMLElement {
     this.dataset.icContractStatus = 'ready';
   }
 }
+
+define('ic-canvas-grid', IcCanvasGrid);

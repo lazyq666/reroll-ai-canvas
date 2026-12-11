@@ -1,3 +1,7 @@
+import '../icon.js?v=asset-0aa5429198c3';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-c67916e94853';
+ensureSelectionAdjustmentStyles();
+import { define, engineStyles } from '../registration.js?v=asset-eada5a68f303';
 import WaCheckbox from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/checkbox/checkbox.js';
 import { applyContractState, CHECKBOX_APPEARANCES, withProjectEvents } from './shared.js?v=asset-15b3b74e35cb';
 
@@ -5,6 +9,8 @@ import { applyContractState, CHECKBOX_APPEARANCES, withProjectEvents } from './s
 export class IcCheckbox extends withProjectEvents(WaCheckbox, {
   'wa-invalid': 'ic-invalid',
 }) {
+  static get styles() { return [engineStyles(super.styles), SELECTION_STYLES]; }
+
   static formAssociated = true;
 
   static properties = {
@@ -95,3 +101,5 @@ export class IcCheckbox extends withProjectEvents(WaCheckbox, {
   }
 }
 
+
+define('ic-checkbox', IcCheckbox);

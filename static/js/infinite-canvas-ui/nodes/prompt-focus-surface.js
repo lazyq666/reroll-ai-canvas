@@ -1,3 +1,4 @@
+import { define } from '../registration.js?v=asset-eada5a68f303';
 export class IcPromptNodeFocusSurface extends HTMLElement {
   static get observedAttributes() {
     return ['label', 'open'];
@@ -87,3 +88,5 @@ export class IcPromptNodeFocusSurface extends HTMLElement {
     });
   }
 }
+
+define('ic-prompt-node-focus-surface', IcPromptNodeFocusSurface);

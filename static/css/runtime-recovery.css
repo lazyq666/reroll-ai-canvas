@@ -57,14 +57,9 @@ body.runtime-page {
   height: var(--ui-control-height-l);
 }
 
-.runtime-brand-loading::part(spinner),
 .runtime-brand-loading img {
   width: var(--ui-control-height-l);
   height: var(--ui-control-height-l);
-}
-
-.runtime-brand-loading::part(label) {
-  display: none;
 }
 
 .runtime-card {

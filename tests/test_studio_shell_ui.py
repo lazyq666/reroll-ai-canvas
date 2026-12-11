@@ -133,7 +133,8 @@ class StudioShellUiRegressionTests(unittest.TestCase):
             r"\.sidebar\s*\{[^}]*transition: none;",
         )
         self.assertIn(".sidebar-logo-image {", self.styles)
-        self.assertIn("--ui-density-inline-padding: var(--ui-space-0);", self.styles)
+        self.assertNotIn("--ui-density-inline-padding:", self.styles)
+        self.assertIn("padding: var(--ui-space-0);", self.styles.split(".sidebar-logo-toggle::part(base)", 1)[1].split("}", 1)[0])
         self.assertIn(".sidebar-logo-wordmark {", self.styles)
         self.assertIn(".sidebar-logo-mark {", self.styles)
         self.assertIn(".sidebar.is-pinned .sidebar-logo-wordmark {", self.styles)

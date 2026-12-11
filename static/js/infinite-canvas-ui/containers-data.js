@@ -1,6 +1,6 @@
-const CARD_TONES = new Set(['plain', 'subtle']);
+import { define } from './registration.js?v=asset-eada5a68f303';
+const CARD_TONES = new Set(['plain', 'subtle', 'bare']);
 const CARD_SIZES = new Set(['small', 'medium', 'large']);
-const LIST_KINDS = new Set(['unordered', 'ordered', 'description']);
 const TABLE_SELECTION = new Set(['none', 'single', 'multiple']);
 const TABLE_SIZES = new Set(['small', 'medium', 'large']);
 const MEDIA_KINDS = new Set(['image', 'video', 'audio', 'file']);
@@ -103,7 +103,7 @@ function ensureContainerDataStyles() {
 
 ensureContainerDataStyles();
 
-const sharedStyles = `
+export const sharedStyles = `
   :host { box-sizing:border-box; color:var(--ui-color-text-primary); font:inherit; }
   :host([hidden]) { display:none !important; }
   *, *::before, *::after { box-sizing:border-box; }
@@ -132,7 +132,7 @@ function contractState(host, reason, detail = {}) {
   return false;
 }
 
-class IcContainerElement extends HTMLElement {
+export class IcContainerElement extends HTMLElement {
   constructor() {
     super();
     this._lastContractError = '';
@@ -151,7 +151,7 @@ export class IcCard extends IcContainerElement {
   validateContract() {
     const tone = this.getAttribute('tone') || 'plain';
     const size = this.getAttribute('size') || 'medium';
-    if (!CARD_TONES.has(tone)) return 'tone must be plain or subtle';
+    if (!CARD_TONES.has(tone)) return 'tone must be plain, subtle, or bare';
     if (!CARD_SIZES.has(size)) return 'size must be small, medium, or large';
     if (this.hasAttribute('href') || this.hasAttribute('selected') || this.hasAttribute('pressed')) return 'ic-card is not an interactive choice';
     return '';
@@ -171,6 +171,9 @@ export class IcCard extends IcContainerElement {
       :host([size="large"]) { --ic-card-padding:var(--ui-space-6); --ic-card-content-gap:var(--ui-space-4); }
       .card { min-width:0; overflow:hidden; border:var(--ui-border-width-thin) solid var(--ic-card-border-color); border-radius:var(--ui-radius-m); background:var(--ui-color-surface); box-shadow:var(--ui-shadow-none); }
       :host([tone="subtle"]) .card { border:0; background:var(--ui-color-surface-subtle); box-shadow:none; }
+      :host([tone="bare"]) .card { background:transparent; border:0; border-radius:0; box-shadow:none; padding:0; }
+      :host([tone="bare"]) :is(.header,.body) { padding:0; }
+      :host([tone="bare"]) .body, :host([layout="single-column"]) .body { grid-template-columns:minmax(0,1fr); }
       .header[hidden],.footer[hidden] { display:none; }
       .header { padding:var(--ic-card-padding) var(--ic-card-padding) 0; font-weight:var(--ui-font-weight-bold); }
       .body { min-width:0; display:grid; gap:var(--ic-card-content-gap); padding:var(--ic-card-padding); overflow-wrap:anywhere; }
@@ -206,36 +209,6 @@ export class IcDivider extends IcContainerElement {
       :host([orientation="vertical"]) { display:inline-block; align-self:center; block-size:1.5em; min-height:1.5em; border-block-start-width:0; border-inline-start-width:var(--ui-border-width-thin); margin:0 var(--ui-space-1); }
     </style>`;
     this.validateAndExpose();
-  }
-}
-
-export class IcList extends IcContainerElement {
-  static observedAttributes = ['label', 'kind'];
-  validateContract() {
-    const label = this.getAttribute('label')?.trim();
-    const kind = this.getAttribute('kind') || 'unordered';
-    if (!label) return 'label is required for ic-list';
-    if (!LIST_KINDS.has(kind)) return 'kind must be unordered, ordered, or description';
-    const expected = { unordered: 'UL', ordered: 'OL', description: 'DL' }[kind];
-    const children = [...this.children].filter(item => item.tagName !== 'TEMPLATE');
-    if (children.length !== 1 || children[0].tagName !== expected) return `ic-list kind ${kind} requires exactly one native ${expected.toLowerCase()} child`;
-    return '';
-  }
-  validateAndExpose() {
-    const valid = super.validateAndExpose();
-    this.setAttribute('role', 'region');
-    this.setAttribute('aria-label', this.getAttribute('label')?.trim() || '');
-    return valid;
-  }
-  render() {
-    this.shadowRoot.innerHTML = `<style>${sharedStyles}
-      :host { display:block; min-width:0; }
-      .list { min-width:0; color:var(--ui-color-text-primary); }
-      ::slotted(ul),::slotted(ol),::slotted(dl) { margin:0; padding:0; }
-      ::slotted(ul),::slotted(ol) { padding-inline-start:1.35rem; }
-      :host-context([data-ui-density="small"]) .list { font-size:var(--ui-density-font-size); }
-    </style><div class="list"><slot></slot></div>`;
-    this.validateAndExpose(); this.bindSlotValidation();
   }
 }
 
@@ -298,6 +271,7 @@ export class IcMediaContainer extends IcContainerElement {
     this.shadowRoot.innerHTML = `<style>${sharedStyles}
       :host { display:grid; min-width:0; gap:var(--ui-space-2); }
       .frame { display:grid; place-items:center; min-width:0; overflow:hidden; border:var(--ui-border-width-thin) solid var(--ui-color-border-secondary); border-radius:var(--ui-radius-m); background:var(--ui-color-surface-subtle); }
+      :host([corners="square"]) .frame { border-radius:0; }
       :host([kind="audio"]) .frame { display:contents; border:0; border-radius:0; background:transparent; }
       :host([aspect="square"]) .frame { aspect-ratio:1; } :host([aspect="landscape"]) .frame { aspect-ratio:16/9; } :host([aspect="portrait"]) .frame { aspect-ratio:3/4; }
       ::slotted(img),::slotted(video) { display:block; width:100%; height:100%; max-width:100%; object-fit:var(--ic-media-fit, contain); }
@@ -310,3 +284,11 @@ export class IcMediaContainer extends IcContainerElement {
     this.validateAndExpose(); this.bindSlotValidation();
   }
 }
+
+define('ic-card', IcCard);
+
+define('ic-divider', IcDivider);
+
+define('ic-table', IcTable);
+
+define('ic-media-container', IcMediaContainer);

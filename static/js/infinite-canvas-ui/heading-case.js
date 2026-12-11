@@ -18,11 +18,11 @@ document.body.dataset.content = context.content;
 document.body.dataset.locale = context.locale;
 
 const [contract] = await Promise.all([
-  fetch('/static/design-system/infinite-canvas-ui/ic-heading-v1.json?v=asset-90ff80da829a').then(response => {
+  fetch('/static/design-system/infinite-canvas-ui/ic-heading-v1.json?v=asset-8e70528f8ad8').then(response => {
     if (!response.ok) throw new Error(`Heading contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-4b0746842b58'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-c4bd96c31dce'),
 ]);
 await customElements.whenDefined('ic-heading');
 

@@ -1,4 +1,4 @@
-import { INFINITE_CANVAS_UI_SCROLLBAR } from './core.js?v=asset-4b0746842b58';
+import { INFINITE_CANVAS_UI_SCROLLBAR } from './core.js?v=asset-c4bd96c31dce';
 
 const status = document.querySelector('[data-scrollbar-status]');
 const vertical = document.querySelector('[data-scrollbar-vertical]');

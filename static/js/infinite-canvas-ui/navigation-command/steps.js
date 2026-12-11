@@ -1,3 +1,4 @@
+import { define } from '../registration.js?v=asset-eada5a68f303';
 import { contractState } from './shared.js?v=asset-9224845d05d6';
 
 
@@ -102,3 +103,5 @@ export class IcSteps extends HTMLElement {
     this.syncCurrentPresentation();
   }
 }
+
+define('ic-steps', IcSteps);

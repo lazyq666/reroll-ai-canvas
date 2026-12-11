@@ -1,6 +1,7 @@
+import { define } from '../registration.js?v=asset-eada5a68f303';
 import WaButton from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/button/button.js';
 import { withProjectEvents } from './shared.js?v=asset-84acb0f53b28';
-import { BUTTON_STYLES } from './styles.js?v=asset-7c5f2bb1b2b6';
+import { BUTTON_STYLES } from './styles.js?v=asset-69f63dc92991';
 
 
 const BUTTON_HIERARCHIES = new Set(['primary', 'secondary', 'quiet']);
@@ -179,3 +180,5 @@ export class IcButton extends withProjectEvents(WaButton, {
     super.click();
   }
 }
+
+define('ic-button', IcButton);

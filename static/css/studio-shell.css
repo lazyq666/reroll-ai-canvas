@@ -89,7 +89,6 @@ body {
 }
 
 .sidebar-logo-toggle {
-  --ui-density-inline-padding: var(--ui-space-0);
   width: 100%;
   height: var(--sidebar-logo-size);
   align-self: center;

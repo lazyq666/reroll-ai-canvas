@@ -321,6 +321,8 @@ export const BUTTON_STYLES = css`
 
 
 export const ICON_BUTTON_STYLES = css`
+  :host([surface='media']) { --ic-media-button-foreground: var(--ui-color-text-white); }
+
   :host {
     inline-size: var(--ic-icon-button-control-size, var(--ui-density-control-height));
     block-size: var(--ic-icon-button-control-size, var(--ui-density-control-height));
@@ -396,14 +398,14 @@ export const ICON_BUTTON_STYLES = css`
     border-radius: var(--ui-radius-m) !important;
     corner-shape: squircle;
     background: var(--ui-color-action-tertiary) !important;
-    color: var(--ui-color-text-secondary) !important;
+    color: var(--ic-media-button-foreground, var(--ui-color-text-secondary)) !important;
     box-shadow: var(--ui-shadow-none);
   }
 
   :host([background='ghost'][hierarchy][tone]:hover) [part~='base'],
   :host([background='ghost'][hierarchy][tone][data-preview-state='hover']) [part~='base'] {
     background: var(--ui-color-action-tertiary) !important;
-    color: var(--ui-color-text-tertiary) !important;
+    color: var(--ic-media-button-foreground, var(--ui-color-text-tertiary)) !important;
   }
 
   :host([disabled][hierarchy][tone]) [part~='base'] {

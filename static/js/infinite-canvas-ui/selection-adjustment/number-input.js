@@ -1,3 +1,6 @@
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-c67916e94853';
+ensureSelectionAdjustmentStyles();
+import { define, engineStyles } from '../registration.js?v=asset-eada5a68f303';
 import WaInput from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/input/input.js';
 import { applyContractState, withProjectEvents } from './shared.js?v=asset-15b3b74e35cb';
 
@@ -6,6 +9,8 @@ export class IcNumberInput extends withProjectEvents(WaInput, {
   'wa-clear': 'ic-clear',
   'wa-invalid': 'ic-invalid',
 }) {
+  static get styles() { return [engineStyles(super.styles), SELECTION_STYLES]; }
+
   static formAssociated = true;
 
   constructor() {
@@ -62,3 +67,5 @@ export class IcNumberInput extends withProjectEvents(WaInput, {
 }
 
 
+
+define('ic-number-input', IcNumberInput);

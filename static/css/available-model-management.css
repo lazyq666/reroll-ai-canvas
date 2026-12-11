@@ -4,7 +4,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { min-height: 100vh; margin: var(--ui-space-0); color: var(--ui-color-text-primary); background: var(--ui-color-surface-canvas); }
-html[data-ui-theme="light"]:not([data-ui-scope="api-settings"]) body { background: var(--ui-color-surface); }
+html[data-ui-theme="light"] body:has(> .model-page) { background: var(--ui-color-surface); }
 .model-page { width: min(68rem, calc(100% - 3rem)); margin: var(--ui-space-0) auto; padding: var(--ui-space-10) var(--ui-space-0); }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--ui-space-6); margin-bottom: var(--ui-space-8); padding-inline: var(--ui-space-2); }
 .page-header > div:first-child { min-width: 0; }

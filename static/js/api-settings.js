@@ -512,7 +512,7 @@ function renderProviderList(event){
                     <span class="provider-summary-copy"><strong>${escapeHtml(item.name || item.id)}</strong><span>${escapeHtml(connection)} · ${escapeHtml(count === 1 ? tr('providers.oneModel') : trf('providers.modelCount', {count:count.toLocaleString(document.documentElement.lang || 'zh-CN')}))}</span></span>
                     <ic-icon name="forward" aria-hidden="true"></ic-icon>
                 </button>
-                <ic-switch class="provider-enabled" data-provider-id="${tabValue}" label="${escapeAttr(trf('providers.use', {name:item.name || item.id}))}" ${item.enabled !== false ? 'checked' : ''}></ic-switch>
+                <ic-switch label-hidden class="provider-enabled" data-provider-id="${tabValue}" label="${escapeAttr(trf('providers.use', {name:item.name || item.id}))}" ${item.enabled !== false ? 'checked' : ''}></ic-switch>
             </div>
         `;
     }).join('') || `<ic-empty-state title="${escapeAttr(tr('providers.noResults'))}" label="${escapeAttr(tr('providers.noResults'))}"></ic-empty-state>`;

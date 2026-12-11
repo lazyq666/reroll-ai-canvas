@@ -17,9 +17,9 @@ class InfiniteCanvasUiConfirmPopoverTests(unittest.TestCase):
         cls.manifest = json.loads((ROOT / "static/design-system/infinite-canvas-ui/surface-manifest.json").read_text(encoding="utf-8"))
 
     def test_component_is_registered_and_exported(self):
-        self.assertIn("import { IcConfirmPopover } from './confirm-popover.js", self.core)
-        self.assertIn("define('ic-confirm-popover', IcConfirmPopover)", self.core)
-        self.assertIn("IcConfirmPopover", self.core.split("export {", 1)[1])
+        self.assertNotIn("./confirm-popover.js", self.core)
+        self.assertIn("define('ic-confirm-popover', IcConfirmPopover)", (ROOT / "static/js/infinite-canvas-ui/confirm-popover.js").read_text(encoding="utf-8"))
+        self.assertIn("export class IcConfirmPopover", self.component)
 
     def test_component_owns_confirmation_contract_with_neutral_surface_tokens(self):
         for marker in (

@@ -1,4 +1,4 @@
-const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-navigation-command-v1.json?v=asset-f27f2f226efe';
+const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-navigation-command-v1.json?v=asset-3781f714cf22';
 const host = document.querySelector('[data-navigation-command-contract]');
 const status = document.querySelector('[data-navigation-command-review-status]');
 const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');

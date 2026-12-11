@@ -1,3 +1,6 @@
+import '../selection-adjustment/slider.js?v=asset-ed8d96874373';
+import '../actions/icon-button.js?v=asset-3d9c849f2eb2';
+import { define } from '../registration.js?v=asset-eada5a68f303';
 const PLAYER_KINDS = new Set(['video', 'audio']);
 const escapeHtml = value => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -222,16 +225,16 @@ export class IcMediaPlayerControls extends HTMLElement {
     this.setAttribute('role', 'group');
     this.setAttribute('aria-label', label);
     this.shadowRoot.innerHTML = `<style>
-      :host{display:block;width:100%;min-width:0;overflow:hidden;border-radius:inherit;color:var(--ui-color-text-white);font:inherit}:host([hidden]){display:none!important}*{box-sizing:border-box}.player{position:relative;display:grid;width:100%;height:100%;min-width:0;overflow:hidden;border-radius:inherit;background:var(--ui-color-surface)}.stage{position:relative;display:grid;min-width:0;min-height:0;place-items:center;overflow:hidden}.controls{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;column-gap:var(--ui-space-2);row-gap:var(--ui-space-0);min-width:0;padding:var(--ui-space-3) var(--ui-space-3) var(--ui-space-2);color:var(--ui-color-text-white);background:linear-gradient(180deg,transparent 0%,var(--ui-color-mask) 100%)}.time{color:var(--ui-color-text-white);font:var(--ui-text-title-3);font-variant-numeric:tabular-nums;white-space:nowrap}[data-mute]{grid-column:4}.seek{grid-column:1/-1;width:100%;min-width:0;--track-size:var(--ui-space-2);--thumb-width:var(--ui-space-4);--thumb-height:var(--ui-space-4)}ic-slider::part(label),ic-slider::part(hint){display:none}ic-slider::part(slider){display:flex;min-height:var(--ui-space-4);align-items:flex-end}ic-slider::part(track){width:100%;background:color-mix(in srgb,var(--ui-color-text-white) 35%,transparent)}ic-slider::part(indicator){background:var(--ui-color-text-white)}ic-slider::part(thumb){border-color:var(--ui-color-text-white);background:var(--ui-color-text-white);box-shadow:var(--ui-shadow-none)}ic-icon-button{--ui-color-text-secondary:var(--ui-color-text-white);--ui-color-text-tertiary:var(--ui-color-text-white)}ic-icon-button::part(base){border-color:transparent!important;color:var(--ui-color-text-white)!important;background:transparent!important;box-shadow:var(--ui-shadow-none)!important}ic-icon-button:hover::part(base){color:var(--ui-color-text-white)!important;background:color-mix(in srgb,var(--ui-color-text-white) 12%,transparent)!important}::slotted(video){display:block;width:100%;height:100%;object-fit:contain;background:var(--ui-color-surface)}::slotted(audio){display:none}:host([kind="video"]) .controls{position:absolute;inset:auto 0 0;z-index:1}:host([kind="audio"]) .stage{display:none}:host([disabled]){opacity:.55;pointer-events:none}:host([data-ic-contract-status="invalid"]){opacity:.55;pointer-events:none}@media(max-width:34rem){.controls{column-gap:var(--ui-space-1);row-gap:var(--ui-space-0);padding:var(--ui-space-2)}.time{font:var(--ui-text-label)}}
+      :host{display:block;width:100%;min-width:0;overflow:hidden;border-radius:inherit;color:var(--ui-color-text-white);font:inherit}:host([hidden]){display:none!important}*{box-sizing:border-box}.player{position:relative;display:grid;width:100%;height:100%;min-width:0;overflow:hidden;border-radius:inherit;background:var(--ui-color-surface)}.stage{position:relative;display:grid;min-width:0;min-height:0;place-items:center;overflow:hidden}.controls{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;column-gap:var(--ui-space-2);row-gap:var(--ui-space-0);min-width:0;padding:var(--ui-space-3) var(--ui-space-3) var(--ui-space-2);color:var(--ui-color-text-white);background:linear-gradient(180deg,transparent 0%,var(--ui-color-mask) 100%)}.time{color:var(--ui-color-text-white);font:var(--ui-text-title-3);font-variant-numeric:tabular-nums;white-space:nowrap}[data-mute]{grid-column:4}.seek{grid-column:1/-1;width:100%;min-width:0;--track-size:var(--ui-space-2);--thumb-width:var(--ui-space-4);--thumb-height:var(--ui-space-4)}ic-slider::part(label),ic-slider::part(hint){display:none}ic-slider::part(slider){display:flex;min-height:var(--ui-space-4);align-items:flex-end}ic-slider::part(track){width:100%;background:color-mix(in srgb,var(--ui-color-text-white) 35%,transparent)}ic-slider::part(indicator){background:var(--ui-color-text-white)}ic-slider::part(thumb){border-color:var(--ui-color-text-white);background:var(--ui-color-text-white);box-shadow:var(--ui-shadow-none)}::slotted(video){display:block;width:100%;height:100%;object-fit:contain;background:var(--ui-color-surface)}::slotted(audio){display:none}:host([kind="video"]) .controls{position:absolute;inset:auto 0 0;z-index:1}:host([kind="audio"]) .stage{display:none}:host([disabled]){opacity:.55;pointer-events:none}:host([data-ic-contract-status="invalid"]){opacity:.55;pointer-events:none}@media(max-width:34rem){.controls{column-gap:var(--ui-space-1);row-gap:var(--ui-space-0);padding:var(--ui-space-2)}.time{font:var(--ui-text-label)}}
       ic-slider::part(slider){min-height:var(--ui-space-2)}
-    </style><div class="player"><div class="stage"><slot name="media"></slot></div><div class="controls"><ic-icon-button data-play type="button" size="m" hierarchy="quiet" background="ghost" icon="play-filled" label="${escapeHtml(text.play)}" ${disabled ? 'disabled' : ''}></ic-icon-button><span class="time" data-time>0:00 / 0:00</span><ic-icon-button data-mute type="button" size="m" hierarchy="quiet" background="ghost" icon="volume" label="${escapeHtml(text.mute)}" ${disabled ? 'disabled' : ''}></ic-icon-button><ic-slider class="seek" data-seek size="xs" label="${escapeHtml(text.seek)}" min="0" max="1" step="0.01" value="0" disabled></ic-slider></div></div>`;
+    </style><div class="player"><div class="stage"><slot name="media"></slot></div><div class="controls"><ic-icon-button surface="media" data-play type="button" size="m" hierarchy="quiet" background="ghost" icon="play-filled" label="${escapeHtml(text.play)}" ${disabled ? 'disabled' : ''}></ic-icon-button><span class="time" data-time>0:00 / 0:00</span><ic-icon-button surface="media" data-mute type="button" size="m" hierarchy="quiet" background="ghost" icon="volume" label="${escapeHtml(text.mute)}" ${disabled ? 'disabled' : ''}></ic-icon-button><ic-slider appearance="seek" class="seek" data-seek size="xs" label="${escapeHtml(text.seek)}" min="0" max="1" step="0.01" value="0" disabled></ic-slider></div></div>`;
     this._bindControls();
   }
 
   _renderNode() {
     const text = this._text();
     const disabled = this.hasAttribute('disabled') ? 'disabled' : '';
-    const button = (action, icon, label) => `<ic-icon-button data-${action} ${action === 'loop' ? 'toggle' : ''} type="button" size="s" hierarchy="quiet" background="ghost" icon="${icon}" label="${escapeHtml(label)}" tooltip-disabled ${disabled}></ic-icon-button>`;
+    const button = (action, icon, label) => `<ic-icon-button surface="media" data-${action} ${action === 'loop' ? 'toggle' : ''} type="button" size="s" hierarchy="quiet" background="ghost" icon="${icon}" label="${escapeHtml(label)}" tooltip-disabled ${disabled}></ic-icon-button>`;
     this.setAttribute('role', 'group');
     this.setAttribute('aria-label', this.getAttribute('label') || '');
     this.shadowRoot.innerHTML = `<style>
@@ -240,30 +243,32 @@ export class IcMediaPlayerControls extends HTMLElement {
       .controls{position:relative;height:5.5rem;background:linear-gradient(180deg,transparent,var(--ui-color-mask));border-radius:inherit}
       .row{position:absolute;inset:auto var(--ui-space-3) 11px;display:flex;align-items:center;justify-content:space-between;gap:var(--ui-space-2)}
       .pill,.actions{display:flex;align-items:center;gap:var(--ui-space-1)}
-      .actions ic-icon-button{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;flex:none;border-radius:var(--ui-radius-pill);background:rgb(0 0 0 / 30%)}
-      .actions ic-icon-button:hover{background:rgb(0 0 0 / 50%)}
-      .actions [data-loop][pressed]{background:rgb(255 255 255 / 24%)}
+      .actions ic-icon-button{display:inline-flex;align-items:center;justify-content:center;width:2.25rem;height:2.25rem;flex:none;border-radius:var(--ui-radius-pill);background:color-mix(in srgb,var(--ui-color-overlay-ink) 30%,transparent)}
+      .actions ic-icon-button:hover{background:color-mix(in srgb,var(--ui-color-overlay-ink) 50%,transparent)}
+      .actions [data-loop][pressed]{background:color-mix(in srgb,var(--ui-color-text-white) 24%,transparent)}
       [data-loop][pressed]::after{content:"";position:absolute;bottom:3px;width:3px;height:3px;border-radius:50%;background:var(--ui-color-text-white)}
       [data-loop]{position:relative}
       [data-play]{display:inline-flex;align-items:center;justify-content:center;width:var(--ui-space-6);height:var(--ui-space-6);flex:none}
-      .pill{height:2.25rem;padding:0 var(--ui-space-4) 0 var(--ui-space-2);flex:none;border-radius:var(--ui-radius-pill);background:rgb(0 0 0 / 30%);pointer-events:auto}
+      .pill{height:2.25rem;padding:0 var(--ui-space-4) 0 var(--ui-space-2);flex:none;border-radius:var(--ui-radius-pill);background:color-mix(in srgb,var(--ui-color-overlay-ink) 30%,transparent);pointer-events:auto}
       .time{position:relative;flex:none;font:var(--ui-text-caption);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ui-color-text-white)}
       .time::before{content:attr(data-width-reserve);visibility:hidden}
       [data-time-value]{position:absolute;inset:0;text-align:right}
-      ic-icon-button{pointer-events:auto;color:var(--ui-color-text-white);--ui-color-text-secondary:var(--ui-color-text-white);--ui-color-text-tertiary:var(--ui-color-text-white)}
-      ic-icon-button::part(base){width:2.25rem;height:2.25rem;min-height:0;border:0;border-radius:var(--ui-radius-pill);background:rgb(0 0 0 / 30%)!important;color:var(--ui-color-text-white)!important;box-shadow:none}
-      [data-play]::part(base){width:var(--ui-space-5);height:var(--ui-space-6);background:transparent!important}
+      ic-icon-button{pointer-events:auto;color:var(--ui-color-text-white);}
+      ic-icon-button::part(base){width:2.25rem;height:2.25rem;min-height:0;border:0;border-radius:var(--ui-radius-pill);box-shadow:none}
+      [data-play]::part(base){width:var(--ui-space-5);height:var(--ui-space-6);}
       ic-icon-button::part(base):focus-visible{outline:var(--ui-focus-ring-width) solid var(--ui-color-text-white);outline-offset:var(--ui-focus-ring-offset)}
-      ic-icon-button:hover::part(base){background:rgb(0 0 0 / 50%)!important}
+
       .seek{position:absolute;inset:auto 0 0;width:100%;pointer-events:auto;--track-size:3px;--thumb-width:8px;--thumb-height:8px}
       ic-slider::part(label),ic-slider::part(hint){display:none}
       ic-slider::part(slider){display:flex;min-height:10px;align-items:flex-end}
-      ic-slider::part(track){width:100%;background:rgb(255 255 255 / 30%);border-radius:0}
+      ic-slider::part(track){width:100%;background:color-mix(in srgb,var(--ui-color-text-white) 30%,transparent);border-radius:0}
       ic-slider::part(indicator){background:var(--ui-color-text-white)}
       ic-slider::part(thumb){background:var(--ui-color-text-white);border-color:var(--ui-color-text-white);box-shadow:none;opacity:0}
       ic-slider:hover::part(thumb),ic-slider:focus-within::part(thumb){opacity:1}
       @container(max-width:240px){.row{inset-inline:var(--ui-space-1);gap:var(--ui-space-1)}.pill{padding:0 var(--ui-space-3) 0 var(--ui-space-1)}.time{font-size:10px}.actions{gap:2px}.actions ic-icon-button{width:1.75rem;height:1.75rem}ic-icon-button::part(base){width:1.75rem;height:1.75rem}}
-    </style><div class="controls"><div class="row"><div class="pill">${button('play','play-filled',text.play)}<span class="time" data-time data-width-reserve="8:88 / 8:88"><span data-time-value>0:00 / 0:00</span></span></div><div class="actions">${button('loop','loop',text.loopOn)}${button('mute','volume',text.mute)}${button('expand','focus-editor',text.expand)}</div></div><ic-slider class="seek" data-seek size="xs" label="${escapeHtml(text.seek)}" min="0" max="1" step="0.01" value="0" disabled></ic-slider></div>`;
+    </style><div class="controls"><div class="row"><div class="pill">${button('play','play-filled',text.play)}<span class="time" data-time data-width-reserve="8:88 / 8:88"><span data-time-value>0:00 / 0:00</span></span></div><div class="actions">${button('loop','loop',text.loopOn)}${button('mute','volume',text.mute)}${button('expand','focus-editor',text.expand)}</div></div><ic-slider appearance="seek" class="seek" data-seek size="xs" label="${escapeHtml(text.seek)}" min="0" max="1" step="0.01" value="0" disabled></ic-slider></div>`;
     this._bindControls();
   }
 }
+
+define('ic-media-player-controls', IcMediaPlayerControls);

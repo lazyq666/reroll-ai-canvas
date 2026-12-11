@@ -1,11 +1,10 @@
 .generation-log-modal {
-    --ui-dialog-size-large:min(980px, calc(100dvw - 52px));
-    --ui-dialog-block-size-large:min(760px, calc(100dvh - 82px));
+    --ic-dialog-inline-size:min(980px, calc(100dvw - 52px));
+    --ic-dialog-block-size:min(760px, calc(100dvh - 82px));
     --ic-dialog-backdrop-filter:blur(var(--ui-space-2));
 }
 .generation-log-modal::part(dialog) { min-block-size:min(590px, calc(100dvh - 82px)); }
 .generation-log-modal::part(header) { padding:var(--ui-space-4); }
-.generation-log-modal::part(body) { min-block-size:0; padding:0; overflow:hidden; }
 .generation-log-dialog {
     width:100%;
     height:100%;
@@ -183,7 +182,7 @@
 html[data-studio-scale="off"].studio-scale-managed .generation-log-dialog { zoom:1; }
 
 @media (max-width:760px) {
-    .generation-log-modal { --ui-dialog-block-size-large:calc(100dvh - (var(--ui-space-3) * 2)); }
+    .generation-log-modal { --ic-dialog-block-size:calc(100dvh - (var(--ui-space-3) * 2)); }
     .generation-log-modal::part(dialog) { min-block-size:0; }
     .generation-log-dialog { overflow:auto; }
     .generation-log-master-detail { grid-template-columns:1fr; overflow:visible; }

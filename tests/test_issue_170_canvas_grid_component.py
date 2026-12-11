@@ -27,9 +27,9 @@ class Issue170CanvasGridComponentTests(unittest.TestCase):
         self.assertIn("setViewport(", source)
         self.assertIn("pointer-events:none", source)
         self.assertIn("this.dataset.icContractStatus = 'ready'", source)
-        self.assertIn("import { IcCanvasGrid }", core)
-        self.assertIn("define('ic-canvas-grid', IcCanvasGrid)", core)
-        self.assertRegex(core, r"export \{[^}]*\bIcCanvasGrid\b")
+        self.assertNotIn("IcCanvasGrid", core)
+        self.assertIn("define('ic-canvas-grid', IcCanvasGrid)", (ROOT / "static/js/infinite-canvas-ui/canvas-grid/canvas-grid.js").read_text(encoding="utf-8"))
+        self.assertIn("export { IcCanvasGrid }", entry)
 
     def test_canvas_list_and_smart_canvas_consume_the_same_component(self):
         canvas_list_page = CANVAS_LIST_PAGE.read_text(encoding="utf-8")

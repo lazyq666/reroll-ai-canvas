@@ -10,4 +10,4 @@ export {
   IcToolbar,
   NAVIGATION_COMMAND_TAGS,
   navigationCommandContractState,
-} from './navigation-command/index.js?v=asset-580fd1c915a2';
+} from './navigation-command/index.js?v=asset-6937880ec236';

@@ -44,7 +44,7 @@ class ThemeContractTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_one_blocking_bootstrap_precedes_styles_on_all_migrated_entries(self):
-        for name in ('prompt-optimization-settings', 'canvas-list', 'online', 'lab', 'api-settings', 'index', 'smart-canvas'):
+        for name in ('prompt-optimization-settings', 'canvas-list', 'online', 'lab', 'api-settings', 'index', 'smart-canvas', 'setup', 'workspace-handoff'):
             with self.subTest(name=name):
                 source = (ROOT / f'static/{name}.html').read_text()
                 self.assertEqual(1, source.count('/static/js/theme.js'))

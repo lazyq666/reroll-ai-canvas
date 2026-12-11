@@ -1,6 +1,10 @@
-import { IcMediaPlayerControls } from './file-media-input/media-player-controls.js?v=asset-2bae55918f8f';
-import { IcReferenceThumbnail } from './file-media-input/reference-thumbnail.js?v=asset-afb30f3b81fe';
-import { IcThumbHovercard } from './file-media-input/thumb-hovercard.js?v=asset-e93dfaa7f283';
+import './feedback-progress.js?v=asset-2af132f1f7f2';
+import './icon.js?v=asset-0aa5429198c3';
+import './actions/button.js?v=asset-e517e7531f03';
+import { define } from './registration.js?v=asset-eada5a68f303';
+import { IcMediaPlayerControls } from './file-media-input/media-player-controls.js?v=asset-6a1340a87253';
+import { IcReferenceThumbnail } from './file-media-input/reference-thumbnail.js?v=asset-d3a3a36ec736';
+import { IcThumbHovercard } from './file-media-input/thumb-hovercard.js?v=asset-161274625095';
 
 const SURFACE_SHAPES=new Set(['node','compact']);
 const MEDIA_KINDS=new Set(['image','video','audio','file']);
@@ -72,3 +76,9 @@ export class IcImageFrame extends IcMediaSlot{
 }
 
 export { IcMediaPlayerControls, IcReferenceThumbnail, IcThumbHovercard };
+
+define('ic-file-input', IcFileInput);
+
+define('ic-upload-surface', IcUploadSurface);
+
+define('ic-image-frame', IcImageFrame);

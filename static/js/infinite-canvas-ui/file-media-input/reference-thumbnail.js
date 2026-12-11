@@ -1,3 +1,6 @@
+import './thumb-hovercard.js?v=asset-161274625095';
+import '../icon.js?v=asset-0aa5429198c3';
+import { define } from '../registration.js?v=asset-eada5a68f303';
 const STYLE_MARKER = 'ic-reference-thumbnail-v2';
 const KINDS = new Set(['image', 'video', 'audio', 'text']);
 
@@ -325,3 +328,5 @@ export class IcReferenceThumbnail extends HTMLElement {
     });
   }
 }
+
+define('ic-reference-thumbnail', IcReferenceThumbnail);

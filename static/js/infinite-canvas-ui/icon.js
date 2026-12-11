@@ -1,3 +1,4 @@
+import { define } from './registration.js?v=asset-eada5a68f303';
 const LUCIDE_VERSION = '1.16.0';
 const LUCIDE_SCRIPT_URL = new URL('../../vendor/js/lucide.js', import.meta.url);
 
@@ -306,3 +307,5 @@ export class IcIcon extends HTMLElement {
     this.dataset.iconStatus = 'ready';
   }
 }
+
+define('ic-icon', IcIcon);

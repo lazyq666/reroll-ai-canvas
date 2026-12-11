@@ -1,3 +1,7 @@
+import './selection-adjustment/switch.js?v=asset-9ed0544017d9';
+import './selection-adjustment/select.js?v=asset-8e7d8b22fb8f';
+import './generation-settings-picker.js?v=asset-58ab18d3656f';
+import './file-media-input/reference-thumbnail.js?v=asset-d3a3a36ec736';
 const root = document.documentElement;
 const composer = document.getElementById('composer');
 const backdrop = document.getElementById('composerFocusBackdrop');

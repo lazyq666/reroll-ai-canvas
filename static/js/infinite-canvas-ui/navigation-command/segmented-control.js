@@ -1,3 +1,4 @@
+import { define } from '../registration.js?v=asset-eada5a68f303';
 import { IcComposite } from './composite.js?v=asset-6c8360b1eab0';
 import { COMPONENT_SIZES, contractState, moveComposite, NAVIGATION_SIZE_STYLES } from './shared.js?v=asset-9224845d05d6';
 
@@ -118,3 +119,5 @@ export class IcSegmentedControl extends IcComposite {
   onClick(event) { this.activate(event.composedPath().find(node => node?.getAttribute?.('role') === 'radio')); }
   onKeydown(event) { const moved = moveComposite(this.items(), event.target.closest('[role="radio"]'), event, 'horizontal'); if (moved) this.activate(moved); }
 }
+
+define('ic-segmented-control', IcSegmentedControl);

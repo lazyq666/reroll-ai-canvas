@@ -88,7 +88,7 @@ export function animateGooeyMenu(host, phase) {
   svg.classList.add('gooey-silhouette');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('viewBox', `${-pad} ${-pad} ${box.width + pad*2} ${box.height + pad*2}`);
-  svg.style.cssText = `left:${-pad}px;top:${-pad}px;width:${box.width+pad*2}px;height:${box.height+pad*2}px;filter:drop-shadow(0 3px 6px rgb(0 0 0 / .13))`;
+  svg.style.cssText = `left:${-pad}px;top:${-pad}px;width:${box.width+pad*2}px;height:${box.height+pad*2}px;filter:drop-shadow(0 3px 6px color-mix(in srgb, var(--ui-color-overlay-ink) 13%, transparent))`;
   // All circles share one alpha union. Paint the border on that union, never on
   // the native buttons: their independent outlines would cut through the neck.
   svg.innerHTML = `<defs><filter id="${id}" x="-35%" y="-50%" width="170%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur"/><feColorMatrix in="blur" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 18 -7" result="goo"/><feComposite in="SourceGraphic" in2="goo" operator="atop" result="shape"/><feMorphology in="goo" operator="erode" radius="1" result="inside"/><feComposite in="goo" in2="inside" operator="out" result="edge"/><feFlood result="border"/><feComposite in="border" in2="edge" operator="in" result="outline"/><feMerge><feMergeNode in="shape"/><feMergeNode in="outline"/></feMerge></filter></defs><g filter="url(#${id})">${items.map(() => '<circle/>').join('')}<circle class="origin"/></g>`;

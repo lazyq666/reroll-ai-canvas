@@ -1,3 +1,5 @@
+import '../icon.js?v=asset-0aa5429198c3';
+import { define } from '../registration.js?v=asset-eada5a68f303';
 const VALID_SIZES = new Set(['s', 'm']);
 
 export class IcVideoPlayButton extends HTMLElement {
@@ -29,7 +31,7 @@ export class IcVideoPlayButton extends HTMLElement {
           overflow:visible;
           border:0;
           border-radius:var(--ui-radius-pill);
-          background:rgb(0 0 0 / 25%);
+          background:color-mix(in srgb, var(--ui-color-overlay-ink) 25%, transparent);
           color:var(--ui-color-text-white);
           backdrop-filter:blur(10px);
           -webkit-backdrop-filter:blur(10px);
@@ -39,7 +41,7 @@ export class IcVideoPlayButton extends HTMLElement {
           width:40%;
           height:40%;
           pointer-events:none;
-          --ui-icon-size:100%;
+
         }
         [part="base"]:focus-visible {
           outline:var(--ui-focus-ring);
@@ -88,3 +90,5 @@ export class IcVideoPlayButton extends HTMLElement {
     return !reason;
   }
 }
+
+define('ic-video-play-button', IcVideoPlayButton);

@@ -1,8 +1,13 @@
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-c67916e94853';
+ensureSelectionAdjustmentStyles();
+import { define, engineStyles } from '../registration.js?v=asset-eada5a68f303';
 import WaRadio from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/radio/radio.js';
 import { applyContractState } from './shared.js?v=asset-15b3b74e35cb';
 
 
 export class IcRadio extends WaRadio {
+  static get styles() { return [engineStyles(super.styles), SELECTION_STYLES]; }
+
   static properties = {
     label: { reflect: true },
   };
@@ -59,3 +64,5 @@ export class IcRadio extends WaRadio {
 }
 
 
+
+define('ic-radio', IcRadio);

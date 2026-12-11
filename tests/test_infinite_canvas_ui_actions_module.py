@@ -44,7 +44,7 @@ class InfiniteCanvasUiActionsModuleTests(unittest.TestCase):
         self.assertIn("const VALID_SIZES = new Set(['s', 'm']);", self.video_play_button)
         self.assertIn("this.setAttribute('size', 'm')", self.video_play_button)
         self.assertIn("--ic-video-play-button-size:4rem", self.video_play_button)
-        self.assertIn("define('ic-video-play-button', IcVideoPlayButton)", self.core)
+        self.assertIn("define('ic-video-play-button', IcVideoPlayButton)", (ROOT / "static/js/infinite-canvas-ui/actions/video-play-button.js").read_text(encoding="utf-8"))
 
     def test_actions_family_owns_the_video_play_button_contract(self):
         component = next(item for item in self.contract["components"] if item["tag"] == "ic-video-play-button")

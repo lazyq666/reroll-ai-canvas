@@ -1,3 +1,4 @@
+import { define } from '../registration.js?v=asset-eada5a68f303';
 import { IcComposite } from './composite.js?v=asset-6c8360b1eab0';
 import { COMPONENT_SIZES, contractState, moveComposite, NAVIGATION_SIZE_STYLES, ORIENTATIONS } from './shared.js?v=asset-9224845d05d6';
 
@@ -42,3 +43,5 @@ export class IcTabs extends IcComposite {
   onClick(event) { this.activate(this.eventTab(event)); }
   onKeydown(event) { const tab = this.eventTab(event); if (!tab) return; const moved = moveComposite(this.items(), tab, event, this.orientation); if (moved && (this.getAttribute('activation') || 'automatic') === 'automatic') this.activate(moved); if (['Enter', ' '].includes(event.key) && (this.getAttribute('activation') || 'automatic') === 'manual') { event.preventDefault(); this.activate(tab); } }
 }
+
+define('ic-tabs', IcTabs);

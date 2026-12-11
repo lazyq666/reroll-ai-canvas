@@ -189,6 +189,8 @@
         color-mix(in srgb, var(--ui-palette-gray-50) 45%, var(--ui-palette-transparent)),
         color-mix(in srgb, var(--ui-palette-gray-1000) 58%, var(--ui-palette-transparent))
     ); /* Dialog、Drawer 与 Lightbox 背后的页面级遮罩 */
+    --ui-color-overlay-ink: var(--ui-palette-gray-1100); /* invariant shadow pigment */
+    --ui-color-mask-opaque: var(--ui-palette-gray-1100); /* alpha-mask stencil */
     --ui-color-mask: color-mix(in srgb, var(--ui-palette-gray-1100) 60%, var(--ui-palette-transparent)); /* 局部内容上的遮罩基色 */
     --ui-color-minimap-group: light-dark(var(--ui-palette-gray-300), var(--ui-palette-gray-600));
     --ui-color-minimap-media: light-dark(var(--ui-palette-blue-300), var(--ui-palette-blue-700));
@@ -335,6 +337,7 @@
 
     /* 阴影：从静态表面到模态任务的四级高度层级 */
     --ui-shadow-none: none; /* 无阴影 */
+    --ui-shadow-node: 0 1px 2px 0 color-mix(in srgb, var(--ui-palette-gray-950) 8%, var(--ui-palette-transparent));
     --ui-shadow-raised: 0 1px 3px 0 color-mix(in srgb, var(--ui-palette-gray-1100) 5%, var(--ui-palette-transparent)); /* 轻微抬升 */
     --ui-shadow-overlay: 0 8px 10px -5px color-mix(in srgb, var(--ui-palette-gray-1100) 15%, var(--ui-palette-transparent)); /* 菜单、Popover 等浮层 */
     --ui-shadow-modal: 0 25px 50px -12px color-mix(in srgb, var(--ui-palette-gray-1100) 25%, var(--ui-palette-transparent)); /* 模态任务 */
@@ -355,6 +358,14 @@
     --ui-motion-iteration-count: infinite;
 
     /* 空间层级：普通 DOM 的语义回退顺序；标准浮层优先使用浏览器 Top Layer */
+
+      --ui-dialog-size-small: 28rem;
+      --ui-dialog-size-medium: 45rem;
+      --ui-dialog-size-large: 72rem;
+      --ui-dialog-block-size-large: min(48rem, calc(100dvh - 6rem));
+      --ui-dialog-size-x-large: 90vw;
+      --ui-dialog-block-size-x-large: 92vh;
+
     --ui-z-base: 0;
     --ui-z-raised: 10;
     --ui-z-sticky: 20;

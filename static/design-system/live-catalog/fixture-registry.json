@@ -39,8 +39,8 @@
       "fixture": {
         "adapter": "primary-button",
         "stylesheets": [
-          "/static/css/design-tokens.css?v=asset-e2c01aa3ef23",
-          "/static/css/smart-canvas.css?v=asset-1a33f252abc2"
+          "/static/css/design-tokens.css?v=asset-b0dbe6cca52c",
+          "/static/css/smart-canvas.css?v=asset-5564437e515c"
         ],
         "markup": "<div class=\"shell\"><div id=\"composer\" class=\"composer open\"><div class=\"composer-card\"><div class=\"composer-actions\"><button id=\"runBtn\" class=\"run-btn\" type=\"button\"><i data-lucide=\"sparkles\"></i><span>运行</span></button></div></div></div></div>",
         "rootSelector": "#runBtn",

@@ -1,3 +1,4 @@
+import { define } from './registration.js?v=asset-eada5a68f303';
 const HEADING_LEVELS = new Set(['1', '2', '3']);
 
 const styles = `
@@ -95,3 +96,5 @@ export class IcHeading extends HTMLElement {
 }
 
 export const IC_HEADING_LEVELS = Object.freeze(['1', '2', '3']);
+
+define('ic-heading', IcHeading);

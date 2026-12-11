@@ -543,7 +543,9 @@ async function openingState(page) {
     await generationPage.waitForFunction(() => document.documentElement.dataset.canvasOpeningPhase === 'ready');
     const generationHydrated = await openingState(generationPage);
     assert.deepEqual(Object.keys(generationOutline.outlineSizes), ['generation-stable-output']);
-    assert.equal(generationHydrated.realNodes, 3);
+    // The accepted document keeps the legacy gallery as one two-image group.
+    assert.equal(generationHydrated.realNodes, 2);
+    assert.equal(await generationPage.evaluate(() => nodes.find(node => node.id === 'generation-legacy-gallery')?.images.length), 2);
     assert.equal('generation-legacy-gallery' in generationOutline.outlineSizes, false);
     for (const nodeId of Object.keys(generationOutline.outlineSizes)) {
       for (const field of ['x', 'y', 'width', 'height']) {
@@ -559,7 +561,7 @@ async function openingState(page) {
     await fallbackPage.emulateMedia({ reducedMotion:'reduce' });
     let releaseCore;
     const coreGate = new Promise(resolve => { releaseCore = resolve; });
-    await fallbackPage.route('**/infinite-canvas-ui/core.js*', async route => {
+    await fallbackPage.route('**/infinite-canvas-ui/nodes/node.js*', async route => {
       await coreGate;
       await route.continue();
     });
@@ -663,7 +665,7 @@ async function openingState(page) {
     await forbiddenPage.close();
 
     const brokenModulePage = await browser.newPage();
-    await brokenModulePage.route('**/infinite-canvas-ui/core.js*', route => route.abort());
+    await brokenModulePage.route('**/infinite-canvas-ui/nodes/node.js*', route => route.abort());
     await brokenModulePage.goto(`${baseUrl}/static/smart-canvas.html?id=${canvasId}`);
     await brokenModulePage.waitForFunction(() => document.documentElement.dataset.canvasOpeningPhase === 'error');
     assert.equal((await openingState(brokenModulePage)).loadingVisible, false);

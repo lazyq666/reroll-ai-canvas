@@ -30,7 +30,7 @@
       "status": "implemented",
       "implementedOn": "2026-08-09",
       "evidence": [
-        "/static/js/infinite-canvas-ui/dialog.js?v=asset-fbbf25702385",
+        "/static/js/infinite-canvas-ui/dialog.js?v=asset-9aaafa693059",
         "/static/design-system/infinite-canvas-ui/dialog.html",
         "/tests/infinite_canvas_ui_dialog_browser_harness.html"
       ]
@@ -155,17 +155,11 @@
       "useWhen": ["The underlying flow must be temporarily unavailable.", "The content is one bounded task, form or focused inspection."],
       "prohibitedUses": ["confirmation-only decision", "tooltip", "popover", "menu", "navigation destination", "non-modal side panel", "nested dialog"],
       "requiredAttributes": ["label"],
-      "attributes": ["label", "open", "size", "variant", "dismiss-policy", "without-visible-header", "immersive"],
+      "attributes": ["label", "open", "size", "variant", "dismiss-policy", "without-visible-header", "immersive", "content", "close-button-hidden"],
       "methods": ["show", "hide", "focus"],
       "events": ["ic-show", "ic-after-show", "ic-hide", "ic-after-hide", "ic-contract-error"],
       "slots": ["label", "default", "description", "header-actions", "footer"],
-      "semanticDimensions": {
-        "size": ["small", "medium", "large", "x-large"],
-        "dismissPolicy": ["explicit", "light"],
-        "header": ["visible", "visually-hidden"],
-        "actions": ["none", "one-primary", "secondary-and-primary", "secondary-only"],
-        "presentation": ["standard", "compact", "immersive"]
-      },
+      "semanticDimensions": {"size": ["small", "medium", "large", "x-large"], "dismissPolicy": ["explicit", "light"], "header": ["visible", "visually-hidden"], "actions": ["none", "one-primary", "secondary-and-primary", "secondary-only"], "presentation": ["standard", "compact", "immersive"], "content": ["default", "panel"]},
       "legalCombinations": [
         {"id": "small-explicit-task", "size": "small", "dismissPolicy": "explicit", "actions": ["none", "one-primary", "secondary-and-primary", "secondary-only"]},
         {"id": "small-light-inspection", "size": "small", "dismissPolicy": "light", "actions": ["none", "secondary-only"]},
@@ -178,7 +172,8 @@
         {"id": "x-large-explicit-task", "size": "x-large", "dismissPolicy": "explicit", "actions": ["none", "one-primary", "secondary-and-primary", "secondary-only"]},
         {"id": "x-large-light-inspection", "size": "x-large", "dismissPolicy": "light", "actions": ["none", "secondary-only"]}
       ],
-      "invariants": ["At most one primary action.", "Header and footer remain visible while an overflowing body scrolls.", "without-visible-header preserves the accessible label.", "compact requires size=small and defaults to a 32rem preferred inline size.", "immersive requires size=x-large and dismiss-policy=explicit.", "Invalid combinations fail closed and emit ic-contract-error."]
+      "invariants": ["At most one primary action.", "Header and footer remain visible while an overflowing body scrolls.", "without-visible-header preserves the accessible label.", "compact requires size=small and defaults to a 32rem preferred inline size.", "immersive requires size=x-large and dismiss-policy=explicit.", "Invalid combinations fail closed and emit ic-contract-error."],
+      "styleOwnership": "content=panel delegates scrolling to a self-contained panel without body padding; close-button-hidden is for flows that provide their own explicit dismissal. Owned sizing hooks are --ic-dialog-inline-size and --ic-dialog-block-size."
     },
     {
       "tag": "ic-confirmation-dialog",

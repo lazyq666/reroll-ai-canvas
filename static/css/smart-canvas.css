@@ -1,4 +1,4 @@
-@import url('/static/css/page-loading.css?v=asset-48cf584c51c9');
+@import url('/static/css/page-loading.css?v=asset-944adeecc527');
 @import url('/static/vendor/css/fonts.css?v=asset-41041ff51b56');
 * { box-sizing:border-box; }
 body { margin:var(--ui-space-0); height:100vh; overflow:hidden; color:var(--ui-color-text-primary); font-family:var(--ui-font-sans); background:var(--ui-color-surface-canvas); }
@@ -28,7 +28,6 @@ button { border:var(--ui-border-width-none); cursor:pointer; }
 .shell input[type="file"][hidden] { display:none !important; }
 .shell { position:relative; width:100vw; height:100vh; overflow:hidden; background-color:var(--ui-color-surface-canvas); cursor:default; }
 .shell:focus { outline:var(--ui-border-width-none); }
-#smartFrameExportDialog::part(close-button) { display:none; }
 .smart-frame-export-content { display:grid; gap:var(--ui-space-4); }
 .smart-frame-export-field { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-3); }
 .smart-frame-export-hint { color:var(--ui-color-text-tertiary); font-size:var(--ui-font-size-2); margin:0; }
@@ -238,7 +237,7 @@ body.smart-node-drag .image-wrap:hover .image-metadata-badges { opacity:0 !impor
 .splitter-node-card { width:100%; height:100%; min-height:0; display:flex; flex-direction:column; gap:var(--ui-space-2); }
 .splitter-node-head { display:flex; align-items:center; gap:var(--ui-space-2); }
 .splitter-node-label { color:var(--ui-color-text-tertiary); font-size:var(--ui-font-size-1); font-weight:var(--ui-font-weight-bold); white-space:nowrap; }
-.splitter-node-separator { --ui-density-control-height:var(--ui-control-height-s); --ui-density-inline-padding:var(--ui-space-2); --ui-density-font-size:var(--ui-font-size-2); min-width:0; flex:1 1 auto; }
+.splitter-node-separator { min-width:0; flex:1 1 auto; }
 .splitter-node-separator::part(input) { text-align:center; font-weight:var(--ui-font-weight-bold); }
 .splitter-node-count { flex:0 0 auto; }
 .splitter-node-count::part(base) { white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -1427,9 +1426,7 @@ body.smart-frame-tool .shell, body.smart-frame-tool .world { cursor:crosshair; }
 .preview-icon-btn:hover { background:var(--ui-color-action-tertiary-hover); color:var(--ui-color-text-primary); }
 .image-edit-dialog { --ic-dialog-backdrop-color:var(--ui-color-backdrop); --ic-dialog-backdrop-filter:blur(4px); }
 .prompt-template-dialog { --ic-dialog-backdrop-filter:blur(2px); }
-.prompt-template-dialog::part(body) { min-height:0; padding:0; overflow:hidden; }
 .prompt-template-dialog ic-prompt-template-library { width:100%; height:100%; min-height:0; }
-.workspace-asset-dialog::part(body) { min-height:0; padding:0; overflow:hidden; }
 .workspace-asset-dialog ic-workspace-asset-library { width:100%; height:100%; min-height:0; }
 .image-edit-dialog::part(dialog) { color:var(--ui-color-text-primary); background:transparent; border:var(--ui-border-width-none); border-radius:var(--ui-radius-m); box-shadow:var(--ui-shadow-none); }
 .image-edit-dialog::part(header) { position:absolute; inset:var(--ui-space-4) var(--ui-space-4) auto auto; z-index:3; width:auto; margin:0; padding:0; border:0; background:transparent; box-shadow:none; backdrop-filter:none; pointer-events:none; }
@@ -1585,7 +1582,6 @@ body.smart-frame-tool .shell, body.smart-frame-tool .world { cursor:crosshair; }
 .smart-canvas-settings-speed-row .smart-canvas-settings-copy { flex:1 1 auto; }
 .smart-canvas-settings-slider-control { flex:0 0 auto; display:grid; grid-template-columns:8rem 2.5rem; align-items:center; gap:var(--ui-space-2); }
 .smart-canvas-settings-slider { width:8rem; flex:0 0 8rem; }
-.smart-canvas-settings-slider::part(label) { display:none; }
 .smart-canvas-settings-slider-control output { color:var(--ui-color-text-secondary); font:var(--ui-text-caption); text-align:right; font-variant-numeric:tabular-nums; }
 .smart-canvas-settings-footer { padding:var(--ui-space-2) var(--ui-space-3) var(--ui-space-3); border-top:var(--ui-border-width-thin) solid var(--ui-color-border-secondary); }
 .smart-canvas-settings-link { width:100%; min-height:var(--ui-control-height-m); display:flex; align-items:center; gap:var(--ui-space-3); padding:var(--ui-space-0) var(--ui-space-2); border:var(--ui-border-width-none); border-radius:var(--ui-radius-s); color:var(--ui-color-text-primary); background:transparent; font:inherit; text-align:left; transition:background var(--ui-motion-duration-fast) var(--ui-motion-ease-standard); }

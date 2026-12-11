@@ -83,7 +83,7 @@ class SmartCanvasInteractionOptimizationTests(unittest.TestCase):
 
     def test_multi_selection_has_one_overlay_toolbar_and_resize_gesture(self):
         self.assertIn('<ic-canvas-multi-selection id="smartMultiSelectionBox"', self.page)
-        self.assertIn("define('ic-canvas-multi-selection', IcCanvasMultiSelection)", self.core)
+        self.assertIn("define('ic-canvas-multi-selection', IcCanvasMultiSelection)", (ROOT / "static/js/infinite-canvas-ui/nodes/multi-selection.js").read_text(encoding="utf-8"))
         self.assertEqual(self.multi_selection.count('part="handle corner'), 4)
         self.assertIn(
             "border:var(--ui-border-width-strong) solid var(--ui-color-border-focus);",

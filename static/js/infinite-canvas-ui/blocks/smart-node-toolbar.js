@@ -1,4 +1,7 @@
-import { IcFloatingToolbar } from '../navigation-command/floating-toolbar.js?v=asset-d561c586ed34';
+import { ensureBlockStyles } from './styles.js?v=asset-d43fb31cc957';
+ensureBlockStyles();
+import { define } from '../registration.js?v=asset-eada5a68f303';
+import { IcFloatingToolbar } from '../navigation-command/floating-toolbar.js?v=asset-96c03b01fe0c';
 
 export class IcSmartNodeToolbar extends IcFloatingToolbar {
   connectedCallback() {
@@ -8,3 +11,5 @@ export class IcSmartNodeToolbar extends IcFloatingToolbar {
     super.connectedCallback();
   }
 }
+
+define('ic-smart-node-toolbar', IcSmartNodeToolbar);

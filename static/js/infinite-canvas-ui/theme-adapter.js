@@ -2,7 +2,7 @@ const ADAPTER_MARKER = 'ic-foundations-v1';
 
 
 export const INFINITE_CANVAS_UI_FOUNDATIONS = Object.freeze({
-  source: '/static/css/design-tokens.css?v=asset-e2c01aa3ef23',
+  source: '/static/css/design-tokens.css?v=asset-b0dbe6cca52c',
   themes: Object.freeze(['light', 'dark']),
   densities: Object.freeze(['medium', 'small', 'large']),
   motion: Object.freeze(['standard', 'reduced']),

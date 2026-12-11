@@ -773,8 +773,8 @@ function buildCard(c){
     const coverPreviewUrl = canvasListCoverPreviewUrl(coverUrl);
     const canvasLabel = c.title || L('未命名画布','Untitled canvas');
     card.innerHTML = `
-        <ic-card class="ws-card-surface" size="small" label="${escapeAttr(canvasLabel)}">
-            <ic-media-container class="ws-card-thumb ${coverUrl ? 'has-cover' : ''}" kind="image" fit="cover" aspect="landscape" state="ready" label="${escapeAttr(c.title || L('画布封面','Canvas cover'))}">
+        <ic-card class="ws-card-surface" layout="single-column" size="small" label="${escapeAttr(canvasLabel)}">
+            <ic-media-container class="ws-card-thumb ${coverUrl ? 'has-cover' : ''}" corners="square" kind="image" fit="cover" aspect="landscape" state="ready" label="${escapeAttr(c.title || L('画布封面','Canvas cover'))}">
                 ${coverUrl ? `<img class="ws-card-cover" src="${escapeAttr(coverPreviewUrl)}" data-original-src="${escapeAttr(coverUrl)}" alt="${escapeAttr(c.title || L('画布封面','Canvas cover'))}" loading="lazy" decoding="async">` : ''}
                 <div class="ws-card-thumb-placeholder" aria-hidden="true">
                     <span class="ws-card-thumb-icon"><ic-icon name="app" size="large" aria-hidden="true"></ic-icon></span>
