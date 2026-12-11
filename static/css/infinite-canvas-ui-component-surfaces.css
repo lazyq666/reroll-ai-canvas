@@ -292,6 +292,8 @@ button:focus-visible { outline: var(--ui-focus-ring); outline-offset: var(--ui-f
 .heading-token-row span { color: var(--ui-color-text-primary); font: var(--ui-text-label); }
 .heading-token-row small { grid-column: 1 / -1; color: var(--ui-color-text-tertiary); font: var(--ui-text-caption); }
 .heading-token-sample { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.heading-token-sample[data-heading-text-token="display"] { font: var(--ui-text-display); }
+.heading-token-sample[data-heading-text-token="eyebrow"] { font: var(--ui-text-eyebrow); }
 .heading-token-sample[data-heading-text-token="title-1"] { font: var(--ui-text-title-1); }
 .heading-token-sample[data-heading-text-token="title-2"] { font: var(--ui-text-title-2); }
 .heading-token-sample[data-heading-text-token="title-3"] { font: var(--ui-text-title-3); }

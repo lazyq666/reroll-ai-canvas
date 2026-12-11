@@ -11,8 +11,6 @@ const brushValue = document.getElementById('imageEditLibraryBrushValue');
 
 function setTheme(theme) {
   root.dataset.uiTheme = theme;
-  root.classList.toggle('theme-dark', theme === 'dark');
-  root.classList.toggle('studio-theme-dark', theme === 'dark');
   themeToggle.textContent = theme === 'dark' ? '切换浅色' : '切换深色';
   themeToggle.toggleAttribute('pressed', theme === 'dark');
 }

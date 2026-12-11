@@ -86,7 +86,7 @@ class CanvasListUiRegressionTests(unittest.TestCase):
         styles = (ROOT / "static/css/canvas-list.css").read_text(encoding="utf-8")
         navigation = (ROOT / "static/js/infinite-canvas-ui/navigation-command/tabs.js").read_text(encoding="utf-8")
 
-        self.assertNotIn(".theme-dark .ws-project-row.active", styles)
+        self.assertNotIn("[data-ui-theme=\"dark\"] .ws-project-row.active", styles)
         self.assertIn('--ic-tabs-selected-background:var(--ui-color-action-secondary-selected)', navigation)
         self.assertIn('--ic-tabs-selected-background:var(--ui-color-action-secondary-selected)', navigation)
         self.assertIn('::slotted([role="tab"][aria-selected="true"]){background:var(--ic-tabs-selected-background);', navigation)
@@ -174,7 +174,7 @@ class CanvasListUiRegressionTests(unittest.TestCase):
         self.assertIn(".ws-card-menu { --ic-icon-context-stroke-width:var(--ui-icon-stroke-width-m); }", styles)
         self.assertNotIn(".ws-card-kind", styles)
         self.assertIn(".ws-card-menu { margin-left:auto;", styles)
-        self.assertNotIn(".theme-dark .ws-card-kind", styles)
+        self.assertNotIn("[data-ui-theme=\"dark\"] .ws-card-kind", styles)
 
     def test_card_more_action_keeps_small_size_with_medium_stroke(self):
         script = (ROOT / "static/js/canvas-list.js").read_text(encoding="utf-8")

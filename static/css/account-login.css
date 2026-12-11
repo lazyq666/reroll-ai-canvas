@@ -30,9 +30,9 @@ body { margin: var(--ui-space-0); min-height: 100vh; color: var(--ui-color-text-
 .brand-lockup strong, .brand-lockup span { display: block; }
 .brand-lockup strong { font: var(--ui-text-body); font-weight: var(--ui-font-weight-bold); letter-spacing: var(--ui-letter-spacing-tight); }
 .brand-lockup span { color: var(--ui-color-text-tertiary); font: var(--ui-text-caption); font-weight: var(--ui-font-weight-bold); letter-spacing: var(--ui-letter-spacing-widest); }
-.eyebrow { margin: var(--ui-space-6) var(--ui-space-0) var(--ui-space-2); color: var(--ui-color-text-tertiary); font: var(--ui-text-caption); font-weight: var(--ui-font-weight-bold); letter-spacing: var(--ui-letter-spacing-widest); }
+.eyebrow { margin: var(--ui-space-6) var(--ui-space-0) var(--ui-space-2); }
 h1 { margin: var(--ui-space-0); font: var(--ui-text-title-1); letter-spacing: var(--ui-letter-spacing-tighter); }
-.subtitle { margin: var(--ui-space-2) var(--ui-space-0) var(--ui-space-6); color: var(--ui-color-text-tertiary); font: var(--ui-text-subtitle); }
+.subtitle { margin: var(--ui-space-2) var(--ui-space-0) var(--ui-space-6); }
 .auth-mode { width: 100%; margin-bottom: var(--ui-space-6); }
 .auth-mode-option { flex: 1; }
 .auth-form { display: grid; gap: var(--ui-space-3); }

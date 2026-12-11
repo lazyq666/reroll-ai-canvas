@@ -230,8 +230,7 @@ promptInput.addEventListener('input', syncPromptCharacterCount);
 themeToggle?.addEventListener('click', () => {
   const active = themeToggle.getAttribute('aria-pressed') !== 'true';
   themeToggle.setAttribute('aria-pressed', String(active));
-  root.classList.toggle('theme-dark', active);
-  document.body.classList.toggle('theme-dark', active);
+  root.dataset.uiTheme = active ? 'dark' : 'light';
   themeToggle.textContent = active ? '浅色主题' : '深色主题';
 });
 

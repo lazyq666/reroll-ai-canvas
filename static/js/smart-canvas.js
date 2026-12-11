@@ -799,8 +799,7 @@ function refreshSmartCanvasSettings(){
     smartSettingsPanel?.classList.toggle('open', smartSettingsOpen);
     smartSettingsToggle?.setAttribute('aria-expanded', smartSettingsOpen ? 'true' : 'false');
     if(smartCanvasThemeToggle){
-        const dark = document.documentElement.dataset.uiTheme === 'dark'
-            || document.documentElement.classList.contains('theme-dark');
+        const dark = document.documentElement.dataset.uiTheme === 'dark';
         const labelKey = dark ? 'smart.switchToLightTheme' : 'smart.switchToDarkTheme';
         smartCanvasThemeToggle.setAttribute('icon', dark ? 'light' : 'theme');
         smartCanvasThemeToggle.dataset.i18nLabel = labelKey;
@@ -1438,13 +1437,7 @@ function clearPromptInput(options={}){
         activeComposerSubject.promptDraftText = '';
     }
 }
-function applyTheme(theme){
-    const dark = theme === 'dark';
-    document.documentElement.dataset.uiTheme = dark ? 'dark' : 'light';
-    document.documentElement.classList.toggle('theme-dark', dark);
-    document.documentElement.classList.toggle('studio-theme-dark', dark);
-    document.body?.classList.toggle('theme-dark', dark);
-    document.body?.classList.toggle('studio-theme-dark', dark);
+function refreshThemeControls(){
     refreshSmartCanvasSettings();
 }
 function toast(text, options={}){
@@ -16953,18 +16946,9 @@ smartSettingsToggle?.addEventListener('click', event => {
 });
 smartCanvasThemeToggle?.addEventListener('click', event => {
     event.stopPropagation();
-    const dark = document.documentElement.dataset.uiTheme === 'dark'
-        || document.documentElement.classList.contains('theme-dark');
+    const dark = document.documentElement.dataset.uiTheme === 'dark';
     const theme = dark ? 'light' : 'dark';
-    if(window.StudioTheme?.set){
-        window.StudioTheme.set(theme);
-        return;
-    }
-    try {
-        localStorage.setItem('studio_theme', theme);
-        localStorage.setItem('canvas_theme', theme);
-    } catch(error) {}
-    applyTheme(theme);
+    window.StudioTheme.set(theme);
 });
 smartImagePerformanceToggle?.addEventListener('change', event => {
     event.stopPropagation();
@@ -17694,7 +17678,7 @@ window.addEventListener('resize', () => {
     positionCanvasFloatingOverlays();
     canvasVirtualization.request();
 });
-window.addEventListener('studio-theme-change', event => applyTheme(event.detail?.theme || 'light'));
+window.addEventListener('studio-theme-change', refreshThemeControls);
 try {
     const apiChannel = new BroadcastChannel('studio-api');
     apiChannel.onmessage = async event => {
@@ -17709,7 +17693,6 @@ window.addEventListener('focus', () => {
 });
 window.addEventListener('message', event => {
     if(event.origin && event.origin !== location.origin) return;
-    if(event.data?.type === 'studio-theme') applyTheme(event.data.theme || 'light');
     if(event.data?.type === 'providers-changed' || event.data?.type === 'models-changed') refreshSmartConfigFromSettings();
     if(event.data?.type === 'canvas_updated') canvasPersistence.receive({message:event.data});
     if(event.data?.type === 'studio-lang' && window.StudioI18n) {
@@ -17796,7 +17779,7 @@ function loadSmartCanvasNodeReview(){
     canvasPersistence.startTransientSession({document:canvas});
     settings = {...settings,...(canvas.settings || {})};
     configureSmartCanvasVirtualization();
-    applyTheme(window.StudioTheme?.get?.() || localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light');
+    refreshThemeControls();
     if(window.StudioI18n) window.StudioI18n.apply();
     render();
     window.SmartCanvasModules.viewportSelection.viewport.fitAll();
@@ -17848,7 +17831,7 @@ window.onload = async () => {
         return;
     }
     configureSmartCanvasVirtualization();
-    applyTheme(window.StudioTheme?.get?.() || localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light');
+    refreshThemeControls();
     loadPromptPresets();
     loadPromptTemplateGroups();
     loadPromptTemplateOverrides();

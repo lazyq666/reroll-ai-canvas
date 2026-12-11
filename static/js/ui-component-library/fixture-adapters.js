@@ -46,10 +46,6 @@
 
   function setTheme(host, theme) {
     const dark = theme === 'dark';
-    host.documentElement?.classList.toggle('theme-dark', dark);
-    host.documentElement?.classList.toggle('studio-theme-dark', dark);
-    host.body?.classList.toggle('theme-dark', dark);
-    host.body?.classList.toggle('studio-theme-dark', dark);
     host.documentElement?.setAttribute('data-ui-theme', dark ? 'dark' : 'light');
   }
 

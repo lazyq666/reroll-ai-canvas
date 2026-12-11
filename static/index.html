@@ -2,16 +2,11 @@
 <html lang="zh-CN" data-ui-scope="studio-shell" data-account-session="checking">
 <head>
   <meta charset="utf-8">
+    <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
   <script>
     (() => {
-      let theme = 'light';
-      try {
-        theme = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light';
-      } catch (_) {}
-      document.documentElement.classList.toggle('studio-theme-dark', theme === 'dark');
-      document.documentElement.classList.toggle('theme-dark', theme === 'dark');
       const navigation = performance.getEntriesByType?.('navigation')?.[0];
       const reloading = navigation?.type === 'reload' || performance.navigation?.type === 1;
       let entrySeen = false;
@@ -28,14 +23,13 @@
     })();
   </script>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
-  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
+  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-e2c01aa3ef23">
   <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
-  <link rel="stylesheet" href="/static/css/studio-shell.css?v=asset-44c59ef8913c">
-  <link rel="stylesheet" href="/static/css/studio-entry-motion.css?v=asset-1a1c83c38ef0">
+  <link rel="stylesheet" href="/static/css/studio-shell.css?v=asset-34c65af8e1a7">
+  <link rel="stylesheet" href="/static/css/studio-entry-motion.css?v=asset-45d4c98f63b6">
   <link rel="stylesheet" href="/static/css/preferences.css?v=asset-3114ba58003f">
   <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-3ba4cc278f6d">
   <title>Reroll</title>
-  <script src="/static/js/theme.js?v=asset-1ddf24aab306"></script>
     <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
     <link rel="stylesheet" href="/static/css/frontend-update.css?v=asset-a3ea0bb161ca">
   <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-48cf584c51c9">
@@ -144,9 +138,9 @@
     <ic-button id="cliUpdateCopyPrompt" slot="footer" type="button" hierarchy="primary" data-i18n="cliUpdates.copyPrompt" disabled>复制更新 Prompt</ic-button>
   </ic-dialog>
 
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-4b0746842b58"></script>
   <script type="module" src="/static/js/studio-entry-motion.js?v=asset-be9d77ac1c16"></script>
-  <script src="/static/js/studio-shell.js?v=asset-da80123cb377" defer></script>
+  <script src="/static/js/studio-shell.js?v=asset-bcc9c7095499" defer></script>
   <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>
   <script src="/static/js/agent-access.js?v=asset-fe4368d925f1" defer></script>
   <script src="/static/js/preferences.js?v=asset-0be3dde73154" defer></script>

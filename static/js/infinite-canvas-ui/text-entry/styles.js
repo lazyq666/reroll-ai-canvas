@@ -7,13 +7,16 @@ export function ensureTextEntryStyles() {
   const stylesheet = document.createElement('style');
   stylesheet.dataset.icTextEntry = STYLE_MARKER;
   stylesheet.textContent = `
+    ic-input, ic-textarea {
+      --wa-form-control-placeholder-color: var(--ic-input-placeholder-color, var(--ui-color-text-placeholder));
+    }
     ic-input::part(base),
     ic-textarea::part(base) {
       box-sizing: border-box;
       inline-size: 100%;
       color: var(--ui-color-text-primary);
       background: var(--ui-color-surface);
-      border-color: var(--ui-color-border-primary);
+      border-color: var(--ic-input-border-color, var(--ui-color-border-primary));
       border-radius: var(--ui-radius-s);
       transition:
         border-color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard),

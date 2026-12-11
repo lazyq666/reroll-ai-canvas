@@ -144,7 +144,7 @@ class SmartCanvasInteractionOptimizationTests(unittest.TestCase):
 
     def test_prompt_and_audio_node_surfaces_share_the_surface_token(self):
         self.assertIn(
-            ".theme-dark .image-node.prompt-smart-node { "
+            "[data-ui-theme=\"dark\"] .image-node.prompt-smart-node { "
             "background:var(--ui-color-surface);",
             self.style,
         )
@@ -155,7 +155,7 @@ class SmartCanvasInteractionOptimizationTests(unittest.TestCase):
             self.style,
         )
         self.assertIn(
-            ".theme-dark .media-audio-card { "
+            "[data-ui-theme=\"dark\"] .media-audio-card { "
             "background:var(--ui-color-surface);",
             self.style,
         )
@@ -192,7 +192,7 @@ class SmartCanvasInteractionOptimizationTests(unittest.TestCase):
             self.style,
         )
         self.assertNotIn(
-            ".theme-dark .selection-box { background:var(--ui-color-surface); }",
+            "[data-ui-theme=\"dark\"] .selection-box { background:var(--ui-color-surface); }",
             self.style,
         )
         self.assertNotIn(".smart-multi-selection-corner", self.style)

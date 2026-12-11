@@ -52,9 +52,9 @@ class StudioShellUiRegressionTests(unittest.TestCase):
         smart_script = (ROOT / "static/js/smart-canvas.js").read_text(encoding="utf-8")
 
         self.assertIn("token-review-theme", script)
-        self.assertIn("document.documentElement.dataset.uiTheme = next", script)
-        self.assertIn("const next = REVIEW_THEME ||", script)
-        self.assertIn("window.StudioTheme?.get?.()", smart_script)
+        self.assertIn("root.dataset.uiTheme = next", script)
+        self.assertIn("const next = reviewTheme ||", script)
+        self.assertIn("window.StudioTheme.set(theme)", smart_script)
 
     def test_theme_script_contains_no_application_ui_scaling_runtime(self):
         script = (ROOT / "static/js/theme.js").read_text(encoding="utf-8")

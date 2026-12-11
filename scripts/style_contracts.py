@@ -165,13 +165,72 @@ def js_parts(text, delimiter=','):
     yield start, text[start:]
 
 
-def cssom_writes(code, literals):
-    # Search executable JS only; quoted examples and regular expressions cannot
-    # masquerade as setters. Each literal arm of a conditional is checked.
+def js_expression(text):
+    """Read an assignment RHS, including legal continuation across newlines.
+
+    Comments have already been masked by js_literals. Newlines terminate only
+    at depth zero when neither side can continue the expression. In particular
+    `999\nfoo()` is two statements; calls/indexes/operators can legally continue.
+    """
+    depth, quote, i = 0, None, 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == '\\':
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            if not depth:
+                return text[:i]
+            depth -= 1
+        elif not depth:
+            if ch in ';,':
+                return text[:i]
+            if ch == '\n':
+                left, right = text[:i].rstrip(), text[i + 1:].lstrip()
+                if (left and right and left[-1] not in '=+-*/%&|^!~?:,.<>('
+                        and right[0] not in '([.+-*/%&|^?:,<>'
+                        and not re.match(r'(?:in|instanceof)\b', right)):
+                    return text[:i]
+        i += 1
+    return text
+
+
+def executable_js(code, literals):
     executable = list(code)
     for offset, value in literals:
         executable[offset:offset + len(value)] = blank(code[offset:offset + len(value)])
-    executable = ''.join(executable)
+    return ''.join(executable)
+
+
+STYLE_ASSIGNMENT = re.compile(r'\.style\.([a-zA-Z][\w]*)\s*(?:\+=|=(?!=))\s*')
+STYLE_PROPERTY = re.compile(r'\.style\.setProperty\s*\(\s*')
+STYLE_OBJECT = re.compile(r'\bObject\s*\.\s*assign\s*\(\s*[^,;]+?\.style\s*,\s*\{')
+
+
+def cssom_write_count(source, suffix):
+    """Count executable write sites (Object.assign is one operation)."""
+    if suffix == '.html':
+        return sum(cssom_write_count(m[1], '.js') for m in
+                   re.finditer(r'<script\b[^>]*>(.*?)</script\s*>', source, re.S | re.I))
+    if suffix not in {'.js', '.mjs', '.cjs'}:
+        return 0
+    code, literals = js_literals(source)
+    executable = executable_js(code, literals)
+    return sum(len(list(pattern.finditer(executable)))
+               for pattern in (STYLE_ASSIGNMENT, STYLE_PROPERTY, STYLE_OBJECT))
+
+
+def cssom_writes(code, literals):
+    # Search executable JS only; quoted examples and regular expressions cannot
+    # masquerade as setters. Each literal arm of a conditional is checked.
+    executable = executable_js(code, literals)
     writes, definitions = [], set()
 
     def record(start, expression, prop):
@@ -184,12 +243,12 @@ def cssom_writes(code, literals):
         for pos, value in values:
             writes.append((pos, prop, value, 'CSSOM'))
 
-    for match in re.finditer(r'\.style\.([a-zA-Z][\w]*)\s*=\s*(?!=)', executable):
+    for match in STYLE_ASSIGNMENT.finditer(executable):
         if match[1] == 'cssText':
             continue
-        expression = next(js_parts(code[match.end():], ';'))[1]
+        expression = js_expression(code[match.end():])
         record(match.end(), expression, match[1])
-    for match in re.finditer(r'\.style\.setProperty\(\s*', executable):
+    for match in STYLE_PROPERTY.finditer(executable):
         arguments = list(js_parts(code[match.end():]))
         if len(arguments) < 2:
             continue
@@ -200,7 +259,7 @@ def cssom_writes(code, literals):
             if len(arguments) > 2 and arguments[2][1].strip().strip('"\'') == 'important':
                 pos, name, value, context = writes[-1]
                 writes[-1] = (pos, name, value + ' !important', context)
-    for match in re.finditer(r'\bObject\.assign\([^,;]+\.style\s*,\s*\{', executable):
+    for match in STYLE_OBJECT.finditer(executable):
         for start, entry in js_parts(code[match.end():]):
             pair = re.match(r'''\s*['"]?([\w-]+)['"]?\s*:\s*''', entry)
             if pair:
@@ -274,11 +333,13 @@ def extract(source, suffix):
         regions.extend(embedded)
         if embedded:
             continue
-        assignment = re.search(r'([\w$.]+)\s*=\s*$', prefix)
+        assignment = re.search(r'([\w$.]+)\s*(?:\+=|=)\s*$', prefix)
         target = assignment[1] if assignment else ''
-        if target and re.search(r'(?:css|style)', target, re.I) and PROPERTY.match(value.lstrip()):
-            regions.append((start, value, True, target))
+        if target.endswith('.cssText') or re.search(r'''\.setAttribute\(\s*["']style["']\s*,\s*$''', prefix):
+            regions.append((start, value, True, target or 'setAttribute(style)'))
             continue
+        # A selector such as ic-input::part(base) starts with a property-like
+        # colon. Explicit stylesheet sinks must win over that inline heuristic.
         stylesheet = bool(
             re.search(r'\bcss\s*$', prefix)
             or re.search(r'\.(?:insertRule|replaceSync|replace)\(\s*$', prefix)
@@ -288,8 +349,8 @@ def extract(source, suffix):
         if stylesheet:
             regions.append((start, value, False, 'stylesheet'))
             continue
-        if target.endswith('.cssText') or re.search(r'''\.setAttribute\(\s*["']style["']\s*,\s*$''', prefix):
-            regions.append((start, value, True, target or 'setAttribute(style)'))
+        if target and re.search(r'(?:css|style)', target, re.I) and PROPERTY.match(value.lstrip()):
+            regions.append((start, value, True, target))
             continue
     return sorted(set(regions)), writes, names
 
@@ -474,6 +535,12 @@ def check(root, rules=None):
             hint = ' Use --ui-z-* tokens from static/css/design-tokens.css.' if item['rule'] == 'raw-z-index' else ''
             failures.append(f"{item['file']}:{item['line']}:{item['column']}: {item['rule']}: "
                             f"{item['selector']} {{ {item['property']}: {item['value']} }} ({item['detail']}).{hint}")
+    for identity, count in sorted(remaining.items()):
+        if count > 0 and (rules is None or identity[4] in rules):
+            name, selector, prop, value, rule, detail = identity
+            failures.append(f"{BASELINE}: excess-allowance: {count} unused occurrence(s): "
+                            f"{name}: {rule}: {selector} {{ {prop}: {value} }} ({detail}). "
+                            "Prune this identity/count; retired debt cannot be banked.")
     return failures
 
 
@@ -498,7 +565,7 @@ def metrics(root):
             source = '\n'.join(candidate.get('fixture', {}).get('markup', '')
                                for candidate in json.loads(source).get('candidates', []))
         inline['attributes'] += len(re.findall(r'''\bstyle\s*=\s*["']''', source))
-        inline['cssom_writes'] += len(re.findall(r'\.style\.(?:[\w]+\s*=|setProperty\s*\()', source))
+        inline['cssom_writes'] += cssom_write_count(source, Path(name).suffix)
         native += len(re.findall(r'<button\b', source, re.I))
         for _, text, is_inline, _ in regions[name]:
             if not is_inline:
@@ -507,9 +574,15 @@ def metrics(root):
                     part += len(re.findall(r'::part\(', selector))
                     classes.update(re.findall(r'(?<![\w-])\.([a-zA-Z_][\w-]*)', selector))
     groups = Counter(item['rule'] for item in findings)
-    by_scope = {scope: dict(Counter(f['rule'] for f in findings if f['file'].startswith(prefix)))
-                for scope, prefix in [('css', 'static/css/'), ('ic', 'static/js/infinite-canvas-ui/'),
-                                      ('catalog_snapshot', CATALOG_FILE), ('tests', 'tests/'), ('scripts', 'scripts/')]}
+    def scope(name):
+        for label, prefix in [('css', 'static/css/'), ('ic', 'static/js/infinite-canvas-ui/'),
+                              ('catalog_snapshot', CATALOG_FILE), ('tests', 'tests/'),
+                              ('scripts', 'scripts/'), ('other_static', 'static/'), ('backend', 'backend/')]:
+            if name.startswith(prefix):
+                return label
+        raise ValueError(f"Unbucketed style source: {name}")
+    by_scope = {label: dict(Counter(f['rule'] for f in findings if scope(f['file']) == label))
+                for label in ('css', 'ic', 'catalog_snapshot', 'tests', 'scripts', 'other_static', 'backend')}
     literal_z = Counter()
     for name, items in records.items():
         for _, prop, value, _ in items:

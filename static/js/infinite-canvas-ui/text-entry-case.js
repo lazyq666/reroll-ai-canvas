@@ -1,11 +1,10 @@
-import '/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48';
+import '/static/js/infinite-canvas-ui/core.js?v=asset-4b0746842b58';
 
 const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
 document.documentElement.dataset.uiTheme = theme;
 document.documentElement.dataset.uiDensity = params.get('density') || 'medium';
 document.documentElement.dataset.uiMotion = params.get('motion') || 'standard';
-document.documentElement.classList.toggle('theme-dark', theme === 'dark');
 document.documentElement.lang = params.get('locale') || 'zh-CN';
 const zh = document.documentElement.lang === 'zh-CN';
 const long = params.get('content') === 'long';

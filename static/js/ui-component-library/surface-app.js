@@ -3,8 +3,8 @@
     window.history.scrollRestoration = 'manual';
   }
 
-  const SURFACE_MANIFEST_URL = '/static/design-system/infinite-canvas-ui/surface-manifest.json?v=asset-278b4ccea8fa';
-  const LEGACY_MANIFEST_URL = '/static/design-system/live-catalog/manifest.json?v=asset-11dd3a4f26de';
+  const SURFACE_MANIFEST_URL = '/static/design-system/infinite-canvas-ui/surface-manifest.json?v=asset-af4cf906d86c';
+  const LEGACY_MANIFEST_URL = '/static/design-system/live-catalog/manifest.json?v=asset-c7ea77bc11cb';
   const SEMANTIC_BASELINE_URL = '/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-34ac7e8b77f8';
   const model = window.InfiniteCanvasUiSurfaceModel;
   const tabs = [...document.querySelectorAll('[data-surface-tab]')];
@@ -371,7 +371,6 @@
   function syncTargetThemeControl() {
     const dark = targetTheme === 'dark';
     document.documentElement.dataset.uiTheme = targetTheme;
-    document.documentElement.classList.toggle('theme-dark', dark);
     targetThemeToggle?.setAttribute('aria-pressed', dark ? 'true' : 'false');
     targetThemeToggle?.setAttribute('aria-label', dark ? '切换明亮' : '切换深色');
     if (targetThemeIcon) targetThemeIcon.textContent = dark ? '☀' : '☾';
@@ -383,7 +382,6 @@
     const root = previewDocument.documentElement;
     root.dataset.uiTheme = targetTheme;
     root.dataset.uiLibraryLayout = 'compact';
-    root.classList.toggle('theme-dark', targetTheme === 'dark');
     if (!previewDocument.querySelector('link[data-ui-library-preview-style]')) {
       const stylesheet = previewDocument.createElement('link');
       stylesheet.rel = 'stylesheet';

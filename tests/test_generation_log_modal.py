@@ -183,7 +183,7 @@ process.stdout.write(report);
         self.assertIn("var(--ui-color-surface)", self.style)
         self.assertIn("var(--ui-color-text-danger)", self.style)
         self.assertNotIn(".log-panel", self.style)
-        self.assertNotIn(".theme-dark", self.style)
+        self.assertNotIn("[data-ui-theme=\"dark\"]", self.style)
         self.assertIn("padding:var(--ui-space-3)", self.style)
         self.assertIn("gap:var(--ui-space-3)", self.style)
         self.assertIn("font-weight:var(--ui-font-weight-regular)", self.style)

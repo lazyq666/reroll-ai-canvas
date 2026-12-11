@@ -13,7 +13,6 @@ const caseId = params.get('case') || 'heading-case';
 
 document.documentElement.lang = context.locale;
 document.documentElement.dataset.uiTheme = context.theme;
-document.documentElement.classList.toggle('theme-dark', context.theme === 'dark');
 document.body.dataset.viewport = context.viewport;
 document.body.dataset.content = context.content;
 document.body.dataset.locale = context.locale;
@@ -23,7 +22,7 @@ const [contract] = await Promise.all([
     if (!response.ok) throw new Error(`Heading contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-4b0746842b58'),
 ]);
 await customElements.whenDefined('ic-heading');
 

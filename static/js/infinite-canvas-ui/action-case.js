@@ -17,17 +17,16 @@ document.documentElement.lang = context.locale;
 document.documentElement.dataset.uiTheme = context.theme;
 document.documentElement.dataset.uiDensity = context.density;
 document.documentElement.dataset.uiMotion = context.motion;
-document.documentElement.classList.toggle('theme-dark', context.theme === 'dark');
 document.body.dataset.viewport = context.viewport;
 document.body.dataset.content = context.content;
 document.body.dataset.locale = context.locale;
 
 const [contract] = await Promise.all([
-  fetch('/static/design-system/infinite-canvas-ui/ic-actions-v1.json?v=asset-008c777487ec').then(response => {
+  fetch('/static/design-system/infinite-canvas-ui/ic-actions-v1.json?v=asset-3ef4c25202aa').then(response => {
     if (!response.ok) throw new Error(`Actions contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-4b0746842b58'),
 ]);
 await Promise.all([
   customElements.whenDefined('ic-button'),

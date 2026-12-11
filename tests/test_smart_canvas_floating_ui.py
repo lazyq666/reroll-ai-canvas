@@ -56,7 +56,7 @@ class SmartCanvasFloatingUiTests(unittest.TestCase):
             self.style,
         )
         self.assertIn(
-            ".theme-dark .image-node.prompt-smart-node.selected",
+            "[data-ui-theme=\"dark\"] .image-node.prompt-smart-node.selected",
             self.style,
         )
         self.assertNotIn(
@@ -277,8 +277,8 @@ class SmartCanvasFloatingUiTests(unittest.TestCase):
             self.page,
         )
         self.assertIn('<ic-button id="compareToggleBtn"', self.page)
-        self.assertNotIn(".theme-dark .compare-toggle", self.style)
-        self.assertNotIn(".theme-dark .preview-nav-btn", self.style)
+        self.assertNotIn("[data-ui-theme=\"dark\"] .compare-toggle", self.style)
+        self.assertNotIn("[data-ui-theme=\"dark\"] .preview-nav-btn", self.style)
         self.assertIn(
             ".composer-template-btn::part(base) { "
             "color:var(--ui-color-text-primary);",
@@ -420,7 +420,7 @@ class SmartCanvasFloatingUiTests(unittest.TestCase):
         self.assertIn("smartModelVendorOptionAttributes(entry.model, entry.provider_id, entry.provider_name)", self.script)
         self.assertIn("smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)", self.script)
         self.assertIn(".dynamic-params .model-vendor-icon { width:18px;", self.style)
-        self.assertIn(".theme-dark .dynamic-params .model-vendor-icon img[data-monochrome=\"true\"]", self.style)
+        self.assertIn("[data-ui-theme=\"dark\"] .dynamic-params .model-vendor-icon img[data-monochrome=\"true\"]", self.style)
 
     def test_generation_settings_picker_replaces_legacy_hover_popover(self):
         self.assertIn("<ic-generation-settings-picker", self.script)

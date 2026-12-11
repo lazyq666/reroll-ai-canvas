@@ -4,6 +4,7 @@ import { i as css } from '../../../vendor/webawesome/3.10.0/package/dist-cdn/chu
 export const BUTTON_STYLES = css`
   :host {
     --wa-form-control-border-radius: var(--ui-radius-m);
+    --wa-color-neutral-on-quiet: var(--ic-button-quiet-text-color, var(--ui-color-text-tertiary));
     --ic-button-secondary-border-color: var(--ui-color-border-secondary);
     --ic-action-press-scale: .94;
   }
@@ -208,8 +209,6 @@ export const BUTTON_STYLES = css`
     background-color: var(--ui-color-action-tertiary-hover);
   }
 
-  :host-context(html.theme-dark),
-  :host-context(html.studio-theme-dark),
   :host-context(html[data-ui-theme='dark']) {
     --ic-button-secondary-border-color: var(--ui-color-border-tertiary);
   }

@@ -905,9 +905,9 @@ class UiComponentLibraryPageTests(unittest.TestCase):
         }
 
         self.assertEqual(defined_tokens, previewed_tokens)
-        self.assertEqual(9, len(previewed_tokens))
+        self.assertEqual(11, len(previewed_tokens))
         self.assertEqual(
-            9,
+            len(defined_tokens),
             self.heading_page.count("data-heading-token-metrics"),
         )
         for token in previewed_tokens:

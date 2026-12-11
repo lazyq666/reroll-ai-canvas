@@ -99,7 +99,7 @@ class StudioBrandEntryMotionTests(unittest.TestCase):
     def test_mark_and_word_follow_the_theme_color(self):
         self.assertIn('fill="currentColor"', self.page)
         self.assertIn("fill.setAttribute('fill', 'currentColor')", self.script)
-        self.assertIn("html.studio-theme-dark img.studio-entry-word", self.style)
+        self.assertIn("html[data-ui-theme=\"dark\"] img.studio-entry-word", self.style)
 
     def test_first_entry_is_persisted_locally_and_reduced_motion_is_static(self):
         self.assertIn("const STORAGE_KEY = 'studio_brand_entry_seen'", self.script)

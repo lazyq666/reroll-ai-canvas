@@ -105,13 +105,11 @@ img.studio-entry-word {
   opacity: 0;
 }
 
-html.studio-theme-dark .studio-entry-reduced-lockup,
-html.theme-dark .studio-entry-reduced-lockup {
+html[data-ui-theme="dark"] .studio-entry-reduced-lockup{
   filter: invert(1);
 }
 
-html.studio-theme-dark img.studio-entry-word,
-html.theme-dark img.studio-entry-word {
+html[data-ui-theme="dark"] img.studio-entry-word{
   filter: invert(1);
   mix-blend-mode: screen;
 }

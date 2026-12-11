@@ -97,8 +97,8 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
         self.assertIn("smartCanvasThemeToggle?.addEventListener('click'", self.smart_script)
         self.assertIn("window.StudioTheme.set(theme)", self.smart_script)
         self.assertIn("smartCanvasThemeToggle.setAttribute('icon', dark ? 'light' : 'theme')", self.smart_script)
-        self.assertIn("localStorage.setItem('studio_theme', theme)", self.smart_script)
-        self.assertIn("localStorage.setItem('canvas_theme', theme)", self.smart_script)
+        self.assertNotIn("localStorage.setItem('studio_theme', theme)", self.smart_script)
+        self.assertNotIn("localStorage.setItem('canvas_theme', theme)", self.smart_script)
         self.assertNotIn("function detachSmartCanvasThemeOwnedLabel()", self.smart_script)
         self.assertIn("if (this.hasAttribute('aria-labelledby'))", self.selection_component)
         self.assertIn("ic-switch[aria-labelledby]::part(label) {", self.selection_styles)
@@ -402,7 +402,7 @@ class SmartCanvasAnnotationUiTests(unittest.TestCase):
             "scale(var(--smart-selection-handle-scale))",
             self.smart_style,
         )
-        self.assertNotIn(".theme-dark .smart-annotation-selection", self.smart_style)
+        self.assertNotIn("[data-ui-theme=\"dark\"] .smart-annotation-selection", self.smart_style)
         self.assertIn(".image-node.smart-annotation-node.selected { z-index:22;", self.smart_style)
 
     def test_new_text_annotations_show_a_collapsed_blinking_caret(self):

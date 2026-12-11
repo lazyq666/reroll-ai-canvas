@@ -111,14 +111,11 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
             "--ui-color-border-nodes: light-dark(var(--ui-palette-gray-300), var(--ui-palette-gray-700));",
             tokens,
         )
-        self.assertIn("html.theme-dark", tokens)
         self.assertIn('html[data-ui-theme="dark"]', tokens)
         self.assertNotIn('html[data-ui-scope="canvas"] {', tokens)
         self.assertNotIn('html[data-ui-scope="settings"] {', tokens)
-        scope = tokens.split(':root[data-ui-scope="api-settings"] {', 1)[1].split('}', 1)[0]
-        self.assertNotRegex(scope, r"--ui-palette-[\w-]+\s*:")
+        self.assertNotIn(':root[data-ui-scope="api-settings"]', tokens)
         self.assertNotIn("--ui-palette-warm-gray-", tokens)
-        self.assertNotRegex(scope, r"#[0-9a-fA-F]{3,8}\b")
         self.assertRegex(
             tokens,
             r"--ui-text-title-3:\s*var\(--ui-font-weight-medium\)",
@@ -135,7 +132,7 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
             tokens,
         )
         self.assertRegex(
-            tokens,
+            (STATIC / "css/foundation.css").read_text(encoding="utf-8"),
             r":where\(input, textarea\)::placeholder\s*\{[^}]*"
             r"color:\s*var\(--ui-color-text-placeholder\);[^}]*opacity:\s*1;",
         )
@@ -156,12 +153,12 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
                 if (
                     "::placeholder" in selector
                     and "color:" in body
-                    and "var(--ui-color-text-placeholder)" not in body
+                    and not re.search(r"var\(--ui-color-text-placeholder(?:-strong)?\)", body)
                 ):
                     violations.append(str(path.relative_to(ROOT)))
                 if (
                     re.search(r"content:\s*attr\(data-placeholder\)", body)
-                    and "var(--ui-color-text-placeholder)" not in body
+                    and not re.search(r"var\(--ui-color-text-placeholder(?:-strong)?\)", body)
                 ):
                     violations.append(str(path.relative_to(ROOT)))
 
@@ -183,9 +180,9 @@ class DesignTokensUiRegressionTests(unittest.TestCase):
         tokens = (STATIC / "css/design-tokens.css").read_text(encoding="utf-8")
         expected = (
             "--ui-shadow-none: none;",
-            "--ui-shadow-raised: 0 1px 3px 0 rgba(0, 0, 0, 0.05);",
-            "--ui-shadow-overlay: 0 8px 10px -5px rgba(0, 0, 0, 0.15);",
-            "--ui-shadow-modal: 0 25px 50px -12px rgba(0, 0, 0, 0.25);",
+            "--ui-shadow-raised: 0 1px 3px 0 color-mix(in srgb, var(--ui-palette-gray-1100) 5%, var(--ui-palette-transparent));",
+            "--ui-shadow-overlay: 0 8px 10px -5px color-mix(in srgb, var(--ui-palette-gray-1100) 15%, var(--ui-palette-transparent));",
+            "--ui-shadow-modal: 0 25px 50px -12px color-mix(in srgb, var(--ui-palette-gray-1100) 25%, var(--ui-palette-transparent));",
         )
 
         positions = []

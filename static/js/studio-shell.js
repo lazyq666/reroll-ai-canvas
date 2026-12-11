@@ -228,8 +228,6 @@
     const current = window.StudioTheme?.get?.() || 'light';
     const next = current === 'dark' ? 'light' : 'dark';
     window.StudioTheme?.set?.(next);
-    document.querySelectorAll('.stage iframe').forEach(syncThemeToFrame);
-    updateThemeControl(next);
   }
 
   function updateLanguageControl() {

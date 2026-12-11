@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
     <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
-  <script src="/static/js/theme.js?v=asset-1ddf24aab306"></script>
+  <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <title data-i18n="auth.accountsPageTitle">账号管理 · Reroll</title>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
-  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
+  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-e2c01aa3ef23">
   <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
-  <link rel="stylesheet" href="/static/css/account-management.css?v=asset-0bb8fae691cf">
+  <link rel="stylesheet" href="/static/css/account-management.css?v=asset-1d827de09653">
 </head>
 <body>
   <main class="account-page">
     <header class="page-header">
       <div>
         <h1 data-i18n="auth.accountManagement">账号管理</h1>
-        <p class="subtitle" data-i18n="auth.accountManagementSubtitle">审核新账号、设置项目权限、重置密码或移除账号。</p>
+        <p class="subtitle ui-subtitle" data-i18n="auth.accountManagementSubtitle">审核新账号、设置项目权限、重置密码或移除账号。</p>
       </div>
       <div class="capacity" aria-label="账号上限" data-i18n-aria-label="auth.accountCapacity" aria-live="polite">
         <strong id="capacity-value">—</strong>
@@ -62,7 +62,7 @@
 
   <ic-dialog id="temporary-password-dialog" label="临时密码已生成" data-i18n-label="auth.temporaryPasswordGenerated" size="small" dismiss-policy="explicit">
     <div class="dialog-content">
-      <p class="eyebrow" data-i18n="auth.passwordResetEyebrow">密码重置</p>
+      <p class="eyebrow ui-eyebrow" data-i18n="auth.passwordResetEyebrow">密码重置</p>
       <h2 data-i18n="auth.temporaryPasswordGenerated">临时密码已生成</h2>
       <p class="dialog-copy"><span data-i18n="auth.copyPasswordHint">请立即复制并发送给</span> <strong id="password-account" data-i18n="auth.thisAccount">该账号</strong><span data-i18n="auth.passwordOneTime">。关闭后将无法再次查看。</span></p>
       <div class="password-row">
@@ -88,7 +88,7 @@
     <p id="account-confirmation-copy" data-i18n="auth.confirmAccountActionDescription">确认执行此账号操作。</p>
   </ic-confirmation-dialog>
 
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-4b0746842b58"></script>
   <script src="/static/js/account-avatar.js?v=asset-e24180e8c9db" defer></script>
   <script src="/static/js/account-management.js?v=asset-b159d7f0b114" defer></script>
 </body>

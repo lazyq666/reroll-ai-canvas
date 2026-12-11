@@ -77,7 +77,7 @@ class CanvasListBrowseNavigationContractTests(unittest.TestCase):
             ".ws-board-empty-text",
             ".ws-board-empty-sub",
             ".ws-project-row.active { background:",
-            ".theme-dark .ws-project-row.active",
+            "[data-ui-theme=\"dark\"] .ws-project-row.active",
             ".ws-load-more-btn:hover",
             ".ws-icon-btn:hover",
             ".ws-card-kind.classic { background:",

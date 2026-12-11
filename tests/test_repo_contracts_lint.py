@@ -149,7 +149,8 @@ class StyleRatchetTests(unittest.TestCase):
             with self.subTest(name=name, source=source):
                 (self.root / "static/css/old.css").unlink(missing_ok=True)
                 self.write(name, source)
-                self.assertEqual(1, len(self.errors()))
+                self.assertEqual(2, len(self.errors()))
+                self.assertTrue(any('excess-allowance' in error for error in self.errors()))
                 (self.root / name).unlink()
 
     def test_duplicate_stock_is_counted_and_line_motion_is_allowed(self):
@@ -160,6 +161,100 @@ class StyleRatchetTests(unittest.TestCase):
         self.assertEqual([], self.errors())
         self.write("static/css/old.css", rule + "\n" + rule)
         self.assertEqual(1, len(self.errors()))
+
+    def test_stale_identity_must_be_pruned_even_without_new_debt(self):
+        self.write("static/css/old.css", ".old { color: red; }")
+        self.save_stock()
+        (self.root / "static/css/old.css").unlink()
+        self.assertEqual(1, len(self.errors()))
+        self.assertIn("excess-allowance: 1", self.errors()[0])
+        self.save_stock()
+        self.assertEqual([], self.errors())
+
+    def test_stale_multiplicity_cannot_be_banked(self):
+        self.write("static/css/old.css", ".old { color: red; } .old { color: red; }")
+        self.save_stock()
+        self.write("static/css/old.css", ".old { color: red; }")
+        self.assertEqual(1, len(self.errors()))
+        self.assertIn("excess-allowance: 1", self.errors()[0])
+        self.save_stock()
+        self.assertEqual([], self.errors())
+
+    def test_cssom_append_and_asi_boundaries(self):
+        self.write("static/js/new.js", "el.style.cssText += 'color: red'\nel.style.zIndex = 999\nfoo()")
+        findings = self.style.inventory(self.root)[3]
+        self.assertEqual([('hardcoded-color', 'red'), ('raw-z-index', '999')],
+                         [(f['rule'], f['value']) for f in findings])
+        self.assertEqual(2, self.style.metrics(self.root)['inline_style']['cssom_writes'])
+
+    def test_cssom_multiline_expressions_and_ignored_examples(self):
+        source = """
+// el.style.cssText += 'color: red'; el.style.zIndex = 999
+const example = "el.style.zIndex = 999";
+el.style.color = ready
+    ? 'red'
+    : 'currentColor'
+foo()
+el.style.width = measure(
+    node,
+    options
+) + 'px'
+foo()
+el.style.zIndex = base
+    + offset
+foo()
+Object . assign (
+    el.style,
+    { color: 'blue', zIndex: 20 }
+)
+el.style.setProperty (
+    'color',
+    'green'
+)
+"""
+        self.write("static/js/new.js", source)
+        findings = self.style.inventory(self.root)[3]
+        self.assertEqual(4, len(findings), findings)
+        self.assertEqual(['red', 'green', 'blue', '20'], [f['value'] for f in findings])
+        records = self.style.inventory(self.root)[2]['static/js/new.js']
+        self.assertIn('base\n    + offset', [value for _, prop, value, _ in records if prop == 'z-index'])
+        self.assertEqual(5, self.style.metrics(self.root)['inline_style']['cssom_writes'])
+
+    def test_metrics_scope_buckets_partition_all_findings(self):
+        for name, source in {
+            'static/css/new.css': '.x { color:red; }',
+            'static/js/infinite-canvas-ui/new.js': "const css = `.x { color:red; }`;",
+            'static/page.html': '<style>.x { color:red; }</style>',
+            'static/js/page.js': "Object.assign(el.style, { color:'red' });",
+            'tests/example.html': '<style>.x { color:red; }</style>',
+            'scripts/example.cjs': "el.style.zIndex = 999\nfoo()",
+            'backend/example.py': 'page = "<style>.x { color:red; }</style>"',
+        }.items():
+            self.write(name, source)
+        metrics = self.style.metrics(self.root)
+        from collections import Counter
+        total = Counter()
+        for bucket in metrics['by_scope'].values():
+            total.update(bucket)
+        self.assertEqual(metrics['findings'], dict(total))
+        self.assertEqual({'hardcoded-color': 2}, metrics['by_scope']['other_static'])
+        self.assertEqual(1, metrics['inline_style']['cssom_writes'])
+
+    def test_metrics_count_pseudo_selector_stylesheets_not_css_text(self):
+        self.write('static/js/infinite-canvas-ui/input.js', '''
+const stylesheet = document.createElement('style');
+stylesheet.textContent = `
+ic-input::part(base) {
+    color: currentColor;
+}
+`;
+el.style.cssText += 'content: "{literal}"; color: red;';
+''')
+        metrics = self.style.metrics(self.root)
+        self.assertEqual(3, metrics['ic_css_lines'])
+        self.assertEqual(1, metrics['part_selectors'])
+        self.assertEqual(1, metrics['inline_style']['cssom_writes'])
+        self.assertEqual({'hardcoded-color': 1}, metrics['findings'])
 
     def test_comments_selectors_strings_and_nonspacing_lengths_are_not_violations(self):
         self.write("static/js/infinite-canvas-ui/new.js", '''

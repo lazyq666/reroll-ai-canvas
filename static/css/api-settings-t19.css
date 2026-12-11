@@ -33,7 +33,7 @@
 .jimeng-qr-media { width: min(var(--api-t19-qr-size), 100%); }
 .jimeng-qr-img { width: 100%; height: 100%; border: var(--ui-border-width-none); border-radius: var(--ui-radius-none); background: transparent; }
 .jimeng-help-dialog::part(body) { display: grid; gap: var(--ui-space-4); min-height: 0; }
-.jimeng-help-description { margin: var(--ui-space-0); color: var(--ui-color-text-tertiary); }
+.jimeng-help-description { margin: var(--ui-space-0); color: var(--ui-color-text-description); }
 .jimeng-help-toolbar {
   display: flex;
   align-items: end;

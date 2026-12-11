@@ -1,4 +1,4 @@
-import '/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48';
+import '/static/js/infinite-canvas-ui/core.js?v=asset-4b0746842b58';
 
 const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
@@ -7,7 +7,6 @@ const locale = params.get('locale') === 'en' ? 'en' : 'zh-CN';
 document.documentElement.dataset.uiTheme = theme;
 document.documentElement.dataset.uiDensity = params.get('density') || 'medium';
 document.documentElement.dataset.uiMotion = params.get('motion') || 'standard';
-document.documentElement.classList.toggle('theme-dark', theme === 'dark');
 document.documentElement.lang = locale;
 document.body.dataset.viewport = viewport;
 

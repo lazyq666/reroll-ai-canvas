@@ -1,8 +1,8 @@
 import { IC_ICON_NAMES } from '../icon.js?v=asset-a93f2c945139';
 import { activeOverlayScope } from '../overlay-layer.js?v=asset-5c6dc85ecbcd';
-import { IcButton } from './button.js?v=asset-711a6d1a7341';
+import { IcButton } from './button.js?v=asset-31d5dd0f2a8f';
 import { syncMetalEffect, disconnectMetalEffect } from './metal-effect.js?v=asset-d3a68767de2c';
-import { ICON_BUTTON_STYLES } from './styles.js?v=asset-a0803f2fcb59';
+import { ICON_BUTTON_STYLES } from './styles.js?v=asset-7c5f2bb1b2b6';
 
 
 const ICON_BUTTON_BACKGROUNDS = new Set(['auto', 'ghost']);

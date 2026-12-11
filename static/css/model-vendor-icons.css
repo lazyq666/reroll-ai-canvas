@@ -16,10 +16,7 @@
 .model-vendor-icon svg { width: 12px; height: 12px; display: block; }
 .model-vendor-icon--outline .model-vendor-icon__outline-art { width: 16px; height: 16px; overflow: visible; color: var(--ui-color-text-primary); }
 .model-vendor-icon--outline.model-vendor-icon--brand-mark .model-vendor-icon__outline-art { width: 18px; height: 16px; }
-html.theme-dark .model-vendor-icon img[data-monochrome="true"],
-html.studio-theme-dark .model-vendor-icon img[data-monochrome="true"],
-body.theme-dark .model-vendor-icon img[data-monochrome="true"],
-body.studio-theme-dark .model-vendor-icon img[data-monochrome="true"],
-html[data-ui-theme="dark"] .model-vendor-icon img[data-monochrome="true"] { filter: invert(1); }
+html[data-ui-theme="dark"] .model-vendor-icon img[data-monochrome="true"],
+html[data-ui-theme="dark"] body .model-vendor-icon img[data-monochrome="true"]{ filter: invert(1); }
 .model-display-with-icon { display: inline-flex; min-width: 0; align-items: center; gap: var(--ui-space-2); }
 .model-display-with-icon > :last-child { min-width: 0; }

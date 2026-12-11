@@ -14,7 +14,7 @@ main.api-settings-page, section.provider-editor {
 .provider-detail-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; margin-bottom: var(--ui-space-5); }
 .provider-detail-head h1 { margin: 0; flex: 1; min-width: 10rem; font: var(--ui-text-title-1); overflow-wrap: anywhere; }
 .provider-detail-head > ic-button { grid-column: 1 / -1; justify-self: start; margin-left: calc(-1 * var(--ui-space-3)); }
-#providerSaveStatus { color: var(--ui-color-text-secondary); font: var(--ui-text-body-compact); }
+#providerSaveStatus { color: var(--ui-color-text-detail); font: var(--ui-text-body-compact); }
 .provider-detail-actions { display: flex; justify-content: flex-end; margin-top: var(--ui-space-5); }
 #providerSearch { display: block; margin-bottom: var(--ui-space-4); }
 .providers-list { display: grid; }
@@ -37,7 +37,7 @@ main.api-settings-page, section.provider-editor {
 .provider-open > img { width: 24px; height: 24px; object-fit: contain; }
 .provider-summary-copy { display: grid; gap: var(--ui-space-1); flex: 1; min-width: 0; }
 .provider-summary-copy strong { font: var(--ui-text-body); font-weight: var(--ui-font-weight-medium); overflow-wrap: anywhere; }
-.provider-summary-copy > span { color: var(--ui-color-text-secondary); font: var(--ui-text-body-compact); }
+.provider-summary-copy > span { color: var(--ui-color-text-detail); font: var(--ui-text-body-compact); }
 .provider-enabled { flex: none; margin-right: var(--ui-space-2); }
 .provider-enabled::part(label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .provider-editor.api-settings-page .layout { display: block; width: 100%; }
@@ -45,7 +45,7 @@ main.api-settings-page, section.provider-editor {
 .provider-editor.api-settings-page .layout .form { grid-template-columns: 1fr; }
 .connection-details { border-bottom: 1px solid var(--ui-color-border-secondary); padding-bottom: var(--ui-space-4); }
 .connection-details > summary { cursor: pointer; padding: var(--ui-space-2) 0; font: var(--ui-text-body); font-weight: var(--ui-font-weight-medium); }
-#connectionSummary { margin-left: var(--ui-space-3); color: var(--ui-color-text-secondary); font: var(--ui-text-body-compact); }
+#connectionSummary { margin-left: var(--ui-space-3); color: var(--ui-color-text-detail); font: var(--ui-text-body-compact); }
 .provider-editor #providerSettingsCard { margin: var(--ui-space-4) 0 0; }
 .provider-editor #providerSettingsCard::part(base), .provider-editor #modelsCard::part(base) { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
 .provider-editor #providerSettingsCard::part(body), .provider-editor #modelsCard::part(body), .provider-editor #modelsCard::part(header) { padding: 0; }
@@ -59,13 +59,13 @@ main.api-settings-page, section.provider-editor {
 .provider-editor .model-name-label { min-width: 0; max-width: 100%; }
 .provider-editor .order-actions { display: flex; justify-content: flex-end; }
 .provider-editor .move-up, .provider-editor .move-down { transform: none; }
-.provider-editor .model-id-subline { display: block; color: var(--ui-color-text-secondary); font: var(--ui-text-body-compact); overflow-wrap: anywhere; }
+.provider-editor .model-id-subline { display: block; color: var(--ui-color-text-detail); font: var(--ui-text-body-compact); overflow-wrap: anywhere; }
 .provider-editor .model-identity { min-width: 0; }
 .provider-editor .type-tabs { margin: var(--ui-space-4) 0 var(--ui-space-2); }
-.provider-key-help { margin: var(--ui-space-2) 0 0; color: var(--ui-color-text-secondary); font: var(--ui-text-body-compact); }
+.provider-key-help { margin: var(--ui-space-2) 0 0; color: var(--ui-color-text-detail); font: var(--ui-text-body-compact); }
 .provider-key-help a { color: var(--ui-color-text-primary); text-underline-offset: 3px; }
 .provider-presets { display: grid; gap: var(--ui-space-5); margin-top: var(--ui-space-5); }
-.provider-presets h3 { margin: 0 0 var(--ui-space-2); font: var(--ui-text-label); color: var(--ui-color-text-secondary); }
+.provider-presets h3 { margin: 0 0 var(--ui-space-2); font: var(--ui-text-label); color: var(--ui-color-text-detail); }
 .provider-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ui-space-2); }
 .manual-model-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-4); min-width: 0; }
 .manual-model-fields > * { min-width: 0; max-width: 100%; }
@@ -73,11 +73,11 @@ main.api-settings-page, section.provider-editor {
 .model-picker-panel, #modelDiscoveryResults, .model-selection-filters { display: grid; gap: var(--ui-space-4); min-width: 0; }
 .model-inline-actions, .model-selection-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ui-space-2); }
 .model-inline-actions { justify-content: flex-end; margin-top: var(--ui-space-4); }
-#pickerCount { margin-right: auto; color: var(--ui-color-text-secondary); font: var(--ui-text-body-compact); }
+#pickerCount { margin-right: auto; color: var(--ui-color-text-detail); font: var(--ui-text-body-compact); }
 .model-choice-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ui-space-2); min-width: 0; }
 .model-choice-list ic-checkbox { max-width: 100%; }
 #pickerShowMore { justify-self: start; }
-#modelRouting { margin-top: var(--ui-space-4); color: var(--ui-color-text-secondary); font: var(--ui-text-body-compact); }
+#modelRouting { margin-top: var(--ui-space-4); color: var(--ui-color-text-detail); font: var(--ui-text-body-compact); }
 #modelRouting summary { cursor: pointer; }
 .model-protocol-row { display: grid; grid-template-columns: minmax(0, 1fr) 10rem; align-items: center; gap: var(--ui-space-3); margin-top: var(--ui-space-3); }
 .model-protocol-row > span { overflow-wrap: anywhere; }
@@ -91,4 +91,14 @@ main.api-settings-page, section.provider-editor {
   #providerSaveStatus { grid-column: 1 / 3; }
   #connectionSummary { display: block; margin: var(--ui-space-1) 0 0 var(--ui-space-4); }
   .model-protocol-row { grid-template-columns: 1fr; }
+}
+
+/* Keep settings legible through the shared controls' optional semantic hooks.
+ * The common focus/disabled/invalid states still own their own treatments. */
+.api-settings-page,
+:root[data-ui-scope="api-settings"] ic-dialog {
+  --ic-tabs-color: var(--ui-color-text-description);
+  --ic-button-quiet-text-color: var(--ui-color-text-description);
+  --ic-input-placeholder-color: var(--ui-color-text-placeholder-strong);
+  --ic-input-border-color: var(--ui-color-border-control);
 }

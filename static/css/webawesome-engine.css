@@ -4,6 +4,6 @@
  * native.css: that optional stylesheet restyles every page-level button,
  * input, and select, including light-DOM controls slotted into ic-* elements.
  */
-@import url('../vendor/webawesome/3.10.0/package/dist-cdn/styles/layers.css');
-@import url('../vendor/webawesome/3.10.0/package/dist-cdn/styles/utilities.css');
-@import url('../vendor/webawesome/3.10.0/package/dist-cdn/styles/themes/default.css');
+@import url('../vendor/webawesome/3.10.0/package/dist-cdn/styles/layers.css') layer(vendor);
+@import url('../vendor/webawesome/3.10.0/package/dist-cdn/styles/utilities.css') layer(vendor);
+@import url('../vendor/webawesome/3.10.0/package/dist-cdn/styles/themes/default.css') layer(vendor);

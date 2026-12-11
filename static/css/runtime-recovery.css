@@ -84,7 +84,7 @@ body.runtime-page {
 
 .runtime-card h1 {
   margin: var(--ui-space-0);
-  font: var(--ui-font-weight-bold) var(--ui-font-size-7)/var(--ui-line-height-tight) var(--ui-font-display);
+  font: var(--ui-text-display);
   letter-spacing: var(--ui-letter-spacing-tighter);
 }
 

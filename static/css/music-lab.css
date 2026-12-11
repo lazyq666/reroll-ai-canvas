@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--ui-color-surface-subtle); color: var(--ui-color-text-primary); font: var(--ui-text-body); font-size: 13px; }
+body { margin: 0; background: var(--ui-color-surface-canvas); color: var(--ui-color-text-primary); font: var(--ui-text-body); font-size: 13px; }
 .lab-page { margin: 0; }
 #labLanding { padding: 30px 36px; }
 .lab-heading { margin: 10px 0 32px; }

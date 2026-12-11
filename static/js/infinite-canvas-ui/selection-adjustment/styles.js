@@ -747,7 +747,7 @@ export function ensureSelectionAdjustmentStyles() {
       color: var(--ui-color-text-secondary);
     }
 
-    :is(.theme-dark, .studio-theme-dark, [data-ui-theme="dark"])
+    [data-ui-theme="dark"]
       ic-select[data-component-variant="model-picker"]
       [data-ic-select-option-start-icon]
       img[data-monochrome="true"] {

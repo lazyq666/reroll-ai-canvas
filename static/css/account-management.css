@@ -7,10 +7,10 @@ body { margin: var(--ui-space-0); min-height: 100vh; color: var(--ui-color-text-
 html[data-ui-theme="light"] body { background: var(--ui-color-surface); }
 .account-page { width: min(82rem, calc(100% - 3rem)); margin: var(--ui-space-0) auto; padding: var(--ui-space-10) var(--ui-space-0); }
 .page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--ui-space-6); margin-bottom: var(--ui-space-8); padding-inline: var(--ui-space-2); }
-.eyebrow { margin: var(--ui-space-0) var(--ui-space-0) var(--ui-space-2); color: var(--ui-color-text-tertiary); font: var(--ui-text-caption); font-weight: var(--ui-font-weight-bold); letter-spacing: var(--ui-letter-spacing-widest); }
+.eyebrow { margin: var(--ui-space-0) var(--ui-space-0) var(--ui-space-2); }
 h1, h2, p { margin-top: var(--ui-space-0); }
 h1 { margin-bottom: var(--ui-space-2); font: var(--ui-text-title-1); letter-spacing: var(--ui-letter-spacing-tighter); }
-.subtitle, .section-heading p, .dialog-copy { margin-bottom: var(--ui-space-0); color: var(--ui-color-text-tertiary); font: var(--ui-text-subtitle); }
+.section-heading p, .dialog-copy { margin-bottom: var(--ui-space-0); color: var(--ui-color-text-tertiary); font: var(--ui-text-subtitle); }
 .capacity { min-width: 7rem; padding-bottom: var(--ui-space-1); text-align: right; }
 .capacity strong { display: block; font: var(--ui-text-title-2); }
 .capacity span { color: var(--ui-color-text-tertiary); font: var(--ui-text-caption); font-weight: var(--ui-font-weight-bold); }
@@ -49,7 +49,6 @@ tbody tr:not(:last-child) { border-bottom: var(--ui-border-width-thin) solid var
 .dialog-content h2 { margin-bottom: var(--ui-space-2); font: var(--ui-text-title-1); }
 .password-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--ui-space-2); margin-top: var(--ui-space-4); }
 #temporary-password { font: var(--ui-text-code); }
-.visually-hidden { position: absolute; width: 1px; height: 1px; padding: var(--ui-space-0); margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: var(--ui-border-width-none); }
 
 @media (max-width: 45rem) {
   .account-page { width: min(100% - 1.5rem, 82rem); padding-top: var(--ui-space-6); }
@@ -71,3 +70,5 @@ tbody tr:not(:last-child) { border-bottom: var(--ui-border-width-thin) solid var
   .password-row { grid-template-columns: 1fr; }
   .password-row > ic-button { width: 100%; }
 }
+
+.subtitle { margin-bottom: var(--ui-space-0); }

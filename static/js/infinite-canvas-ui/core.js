@@ -1,14 +1,14 @@
-import { IcButton, IcButtonGroup, IcIconButton, IcVideoPlayButton } from './actions.js?v=asset-ebf9737d8fbb';
+import { IcButton, IcButtonGroup, IcIconButton, IcVideoPlayButton } from './actions.js?v=asset-460b005a5c0b';
 import { IcConfirmationDialog, IcDialog } from './dialog.js?v=asset-fbbf25702385';
 import { IcAiProcessorDialog } from './ai-processor-dialog.js?v=asset-a15933f932d6';
 import { IcIcon, loadLucide } from './icon.js?v=asset-a93f2c945139';
-import { IcCheckbox, IcColorField, IcNumberInput, IcRadio, IcRadioGroup, IcSelect, IcSlider, IcSwitch } from './selection-adjustment.js?v=asset-a030888b0622';
-import { IcFormField, IcInput, IcTextarea } from './text-entry.js?v=asset-8a53e7a329ce';
+import { IcCheckbox, IcColorField, IcNumberInput, IcRadio, IcRadioGroup, IcSelect, IcSlider, IcSwitch } from './selection-adjustment.js?v=asset-00c84ab3775b';
+import { IcFormField, IcInput, IcTextarea } from './text-entry.js?v=asset-48b05cf8c230';
 import { IcAlert, IcBadge, IcEmptyState, IcLoading, IcProgress, IcSkeleton, IcToast } from './feedback-progress.js?v=asset-7b5aba623193';
 import { IcMenu, IcMenuItem, IcPopover, IcTooltip } from './menu-popover.js?v=asset-292cea0cc771';
 import { IcConfirmPopover } from './confirm-popover.js?v=asset-758a1ac3057e';
 import { IcMentionPicker } from './mention-picker.js?v=asset-71059bff1a1a';
-import { IcBreadcrumb, IcFloatingToolbar, IcNavDisclosure, IcNavItem, IcPagination, IcSegmentedControl, IcSteps, IcTabs, IcToolbar } from './navigation-command.js?v=asset-cf0a79da5ca8';
+import { IcBreadcrumb, IcFloatingToolbar, IcNavDisclosure, IcNavItem, IcPagination, IcSegmentedControl, IcSteps, IcTabs, IcToolbar } from './navigation-command.js?v=asset-9da99a64fcfb';
 import { IcCard, IcDivider, IcList, IcMediaContainer, IcTable } from './containers-data.js?v=asset-37c3b467193e';
 import { IcCanvasGrid } from './canvas-grid.js?v=asset-214754b08807';
 import { IcSmartMinimap } from './canvas-navigation.js?v=asset-0f87762dde67';
@@ -23,7 +23,7 @@ import { IcPromptTemplateLibrary } from './prompt-template-library.js?v=asset-24
 import { IcImageEditModeToolbar, IcSmartCanvasDock, IcSmartNodeContextMenu, IcSmartNodeToolbar } from './blocks.js?v=asset-3a575c12f773';
 import { CANVAS_NODE_KINDS, IcCanvasMultiSelection, IcCanvasNode, IcPromptNodeFocusSurface, renderCanvasNodeMarkup, renderReadOnlyPromptNodeBodyMarkup } from './nodes.js?v=asset-c1ca4e53dad9';
 import { IcWorkspaceAssetLibrary } from './workspace-asset-library.js?v=asset-edc45d5648b1';
-import { ensureThemeAdapterStyles } from './theme-adapter.js?v=asset-2133cafbf454';
+import { ensureThemeAdapterStyles } from './theme-adapter.js?v=asset-b943d8bbbb7b';
 import { ensureScrollbarStyles, INFINITE_CANVAS_UI_SCROLLBAR, refreshScrollbarStyles } from './scrollbar.js?v=asset-8d85878aaeb6';
 import { installFocusPolicy } from './focus-policy.js?v=asset-383b6358e45a';
 import { installOverlayScopePolicy } from './overlay-layer.js?v=asset-5c6dc85ecbcd';
@@ -47,7 +47,7 @@ function ensureEngineStyles() {
 
   const stylesheet = document.createElement('link');
   stylesheet.rel = 'stylesheet';
-  stylesheet.href = new URL('../../css/webawesome-engine.css?v=asset-19b440cccf6a', import.meta.url).href;
+  stylesheet.href = new URL('../../css/webawesome-engine.css?v=asset-8408fd7a756a', import.meta.url).href;
   stylesheet.dataset.icUiEngine = marker;
   document.head.append(stylesheet);
 }

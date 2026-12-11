@@ -1,5 +1,5 @@
 export { NAVIGATION_COMMAND_TAGS, contractState as navigationCommandContractState } from './shared.js?v=asset-9224845d05d6';
-export { IcTabs } from './tabs.js?v=asset-9eafe6b44810';
+export { IcTabs } from './tabs.js?v=asset-177552a3b00d';
 export { IcSegmentedControl } from './segmented-control.js?v=asset-3a977cc8b808';
 export { IcToolbar } from './toolbar.js?v=asset-94d0d12a5407';
 export { IcFloatingToolbar } from './floating-toolbar.js?v=asset-d561c586ed34';
