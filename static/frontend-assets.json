@@ -19,7 +19,7 @@
       ]
     },
     "static/api-settings.html": {
-      "version": "asset-a05d44fc74b4",
+      "version": "asset-bb2d4fb76525",
       "dependencies": [
         "static/css/api-settings.css",
         "static/css/available-model-management.css",
@@ -178,7 +178,7 @@
       "dependencies": []
     },
     "static/css/model-providers.css": {
-      "version": "asset-a78ce9327857",
+      "version": "asset-2f3b0b0ac415",
       "dependencies": []
     },
     "static/css/model-vendor-icons.css": {
