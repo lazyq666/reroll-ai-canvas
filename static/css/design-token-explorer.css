@@ -30,7 +30,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: var(-
 .token-filters { position: sticky; top: calc(var(--ui-space-3) + var(--ui-control-height-m) + var(--ui-space-5)); width: 10rem; display: grid; align-self: start; gap: var(--ui-space-1); }
 .token-filter-group { min-width: 0; }
 .token-filter-category { position: relative; min-width: 0; }
-.token-filter-category ic-nav-item { --ic-nav-item-color: var(--ui-color-text-secondary); --ic-nav-item-padding-inline-end: var(--ui-space-12); }
+.token-filter-category ic-nav-item { --ic-nav-item-color: var(--ui-color-text-secondary); --ic-nav-item-padding-inline-end: calc(var(--ui-space-6) * 2); }
 .token-filter-category ic-nav-item::part(base) { font-weight: var(--ui-font-weight-medium); }
 .token-filter-count { position: absolute; inset-block-start: 50%; inset-inline-end: var(--ui-space-3); min-width: 2ch; color: var(--ui-color-text-tertiary); font: var(--ui-text-caption); text-align: end; transform: translateY(-50%); pointer-events: none; }
 .token-filter-group.is-active .token-filter-count { color: var(--ui-color-text-primary); }

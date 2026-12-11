@@ -13,13 +13,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-RAW_Z_INDEX_BASELINE: dict[str, int] = {
-    "static/css/canvas-list.css": 1,
-    "static/css/smart-canvas.css": 25,
-    "static/css/studio-entry-motion.css": 1,
-    "static/css/ui-component-library.css": 4,
-}
-
 FORBIDDEN_LEGACY_DOC_SURFACES = (
     "docs/map",
     "docs/handoffs",
@@ -50,7 +43,6 @@ MARKDOWN_LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
 VERSION_RE = re.compile(r"^(\d{4})\.(\d{2})\.(\d{2})\.([1-9]\d*)$")
 ADR_FILENAME_RE = re.compile(r"^(\d{4})-[a-z0-9-]+\.md$")
 ADR_STATUS_RE = re.compile(r"(?im)^-\s*(?:status|状态)\s*[:：]\s*\S+")
-RAW_Z_INDEX_RE = re.compile(r"z-index\s*:\s*(-?\d+)")
 
 
 def _load_script_module(name: str, path: Path):
@@ -123,23 +115,15 @@ def check_layout_constants_sync(root: Path = ROOT) -> list[str]:
 
 
 def check_raw_z_index_ratchet(root: Path = ROOT) -> list[str]:
-    failures: list[str] = []
-    css_root = root / "static/css"
-    if not css_root.is_dir():
-        return failures
-    for path in sorted(css_root.rglob("*.css")):
-        if path.name in {"design-tokens.css", "webawesome-engine.css"}:
-            continue
-        rel = path.relative_to(root).as_posix()
-        text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8", errors="replace"), flags=re.S)
-        raw_values = [int(value) for value in RAW_Z_INDEX_RE.findall(text) if int(value) > 10]
-        limit = RAW_Z_INDEX_BASELINE.get(rel, 0)
-        if len(raw_values) > limit:
-            failures.append(
-                f"raw z-index > 10 ratchet exceeded in {rel}: found {len(raw_values)} (max {limit}); "
-                "use --ui-layer-* tokens from static/css/design-tokens.css"
-            )
-    return failures
+    return _style_contracts().check(root, rules={"raw-z-index"})
+
+
+def _style_contracts():
+    return _load_script_module("style_contracts", ROOT / "scripts/style_contracts.py")
+
+
+def check_style_ratchet(root: Path = ROOT) -> list[str]:
+    return _style_contracts().check(root)
 
 
 def check_architecture_boundaries(root: Path = ROOT) -> list[str]:
@@ -261,7 +245,7 @@ def run_all_checks(root: Path = ROOT) -> list[str]:
         check_release_version,
         check_ui_adapter_boundary,
         check_layout_constants_sync,
-        check_raw_z_index_ratchet,
+        check_style_ratchet,
         check_architecture_boundaries,
         check_smart_canvas_terminology,
         check_adr_integrity,

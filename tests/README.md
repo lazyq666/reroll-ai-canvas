@@ -6,6 +6,25 @@ The default deterministic suite is Python `unittest`:
 .venv/bin/python -m unittest discover -s tests
 ```
 
+The style ratchet runs as part of `python3 scripts/lint_repo_contracts.py`.
+Its lexical scope, spacing grid and optional-property rules are documented in
+`scripts/style_contracts.py`; focused regression cases live in
+`tests/test_repo_contracts_lint.py`. `scripts/style-contracts-baseline.json`
+records existing declarations by file, selector, property, value and occurrence
+count, with the initial commit recorded separately. Remove retired entries when
+fixing stock. Do not raise counts or replace entries to admit new violations.
+Palette definitions in `design-tokens.css` and pinned vendor code have separate
+owners; component defaults, runtime definitions and optional fallbacks are
+recognized without excluding entire application files. Legacy catalog runtime
+style fields are checked too, while source-evidence quotations are not.
+
+For reproducible measurements, run `python3 scripts/style_contracts.py --metrics`
+or pass `--root /path/to/snapshot`. CSS bytes/lines cover direct `static/css/*.css`
+files; IC stylesheet lines count occupied physical lines of extracted CSS in
+`static/js/infinite-canvas-ui/**/*.js`, excluding JS and inline attributes.
+Repeated selector-class occurrences, `::part()` selectors, native button tags
+and inline writes are inventory counters, not automatic removal targets.
+
 JavaScript state and contract tests use the pinned Node.js development
 dependencies:
 

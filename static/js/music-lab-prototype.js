@@ -1,7 +1,7 @@
 // Selected prototype B: focused creation and a separate library, with all settings exposed.
 // All mutations are in memory; only existing music history and audio use GET requests.
 export async function mountMusicPrototype() {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/static/css/music-lab-prototype.css?v=asset-2ee846ffd12a'; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/static/css/music-lab-prototype.css?v=asset-afb6a7bee673'; document.head.append(css);
   await Promise.all(['ic-button','ic-icon-button','ic-input','ic-textarea','ic-select','ic-radio-group','ic-slider','ic-dialog','ic-checkbox','ic-number-input'].map(x=>customElements.whenDefined(x)));
   const tr = key => window.StudioI18n.t(key.startsWith('musicDemo.') ? key : 'musicDemo.' + key);
   const trf = (key, values) => window.StudioI18n.format(key.startsWith('musicDemo.') ? key : 'musicDemo.' + key, values);

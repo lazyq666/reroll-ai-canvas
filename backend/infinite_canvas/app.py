@@ -250,7 +250,7 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
 </head>
 <body class="runtime-page">
   {page_content}
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48"></script>
   <script>
     const runtimeDetailKey = {detail_key!r};
     const runtimeDetailFallback = document.getElementById('runtime-detail')?.textContent || '';
@@ -362,7 +362,7 @@ def _recovery_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48"></script>
   <script>
     const tr = key => window.StudioI18n?.t?.(key) || key;
     const input = document.getElementById('workspace-directory');
@@ -529,7 +529,7 @@ def _workspace_move_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6f2098e07f48"></script>
   <script src="/static/js/workspace-move.js?v=asset-23ce42c27241" defer></script>
 </body>
 </html>"""

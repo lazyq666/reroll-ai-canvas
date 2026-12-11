@@ -2,7 +2,7 @@
     'use strict';
     // Preserve the explicit, read-only prototype; normal Lab routes use the paid service.
     if (['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) && new URLSearchParams(location.search).get('prototype') === 'music') {
-        const { mountMusicPrototype } = await import('/static/js/music-lab-prototype.js?v=asset-599dfa358df6');
+        const { mountMusicPrototype } = await import('/static/js/music-lab-prototype.js?v=asset-bcd41a3e49b9');
         await mountMusicPrototype();
         return;
     }

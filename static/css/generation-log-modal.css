@@ -180,7 +180,7 @@
 .generation-log-lightbox img { max-width:min(760px, 82vw); max-height:78vh; object-fit:contain; border-radius:var(--ui-radius-m); box-shadow:var(--ui-shadow-modal); }
 .generation-log-lightbox ic-icon-button { position:absolute; top:var(--ui-space-5); right:var(--ui-space-5); color:var(--ui-color-text-white); }
 
-html[data-studio-scale="off"].studio-scale-managed .generation-log-dialog { zoom:var(--studio-ui-scale, 1); }
+html[data-studio-scale="off"].studio-scale-managed .generation-log-dialog { zoom:1; }
 
 @media (max-width:760px) {
     .generation-log-modal { --ui-dialog-block-size-large:calc(100dvh - (var(--ui-space-3) * 2)); }
