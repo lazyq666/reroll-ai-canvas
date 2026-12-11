@@ -454,7 +454,7 @@ export class IcGenerationSettingsPicker extends HTMLElement {
         .pixel-pair input:focus-visible, .pixel-pair button:focus-visible, .pixel-heading button:focus-visible { outline:var(--ui-focus-ring); outline-offset:var(--ui-focus-ring-offset); }
         .pixel-message { margin:0; color:var(--ui-color-text-tertiary); font:var(--ui-text-caption); }
         .pixel-message.invalid { color:var(--ui-color-text-danger); }
-        [hidden] { display:none !important; }
+        :host [hidden] { display:none; }
         .setting-label { color: var(--ic-generation-settings-label-foreground); font: var(--ui-text-label); }
         .warning { margin: 0; padding: var(--ui-space-2); border-radius: var(--ui-radius-s); background: var(--ui-color-surface-warning); color: var(--ui-color-text-primary); font: var(--ui-text-caption); }
         ic-aspect-ratio-picker { --ic-aspect-ratio-selected-foreground: var(--ic-generation-settings-selected-foreground); inline-size: 100%; }
@@ -465,14 +465,14 @@ export class IcGenerationSettingsPicker extends HTMLElement {
         .segment:focus-visible { outline: var(--ui-focus-ring); outline-offset: var(--ui-focus-ring-offset); box-shadow: var(--ui-focus-ring-shadow); }
         .duration-heading { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ui-space-3); }
         .duration-value { color: var(--ic-generation-settings-label-foreground); font: var(--ui-text-body); font-variant-numeric: tabular-nums; }
-        .duration-scale { --duration-thumb-size: 1.25rem; position: relative; block-size: 2rem; }
+        .duration-scale { --duration-thumb-size: 1.25rem; --duration-track-height: .375rem; position: relative; block-size: 2rem; }
         .duration-ticks { position: absolute; inset-inline: calc(var(--duration-thumb-size) / 2); inset-block-start: 50%; block-size: 0; pointer-events: none; }
-        .duration-ticks::before { content: ''; position: absolute; inset-inline: 0; inset-block-start: -0.1875rem; block-size: 0.375rem; border-radius: var(--ui-radius-pill); background: var(--ui-color-surface-subtle); }
+        .duration-ticks::before { content: ''; position: absolute; inset-inline: 0; inset-block-start: -0.1875rem; block-size: var(--duration-track-height); border-radius: var(--ui-radius-pill); background: var(--ui-color-surface-subtle); }
         .duration-tick { position: absolute; inset-inline-start: var(--tick-position); inline-size: 0.3125rem; block-size: 0.3125rem; border-radius: var(--ui-radius-pill); background: var(--ui-color-border-tertiary); translate: -50% -50%; }
         .duration-slider { position: absolute; inset: 0; inline-size: 100%; block-size: 2rem; margin: 0; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer; }
-        .duration-slider::-webkit-slider-runnable-track { block-size: 0.375rem; border-radius: var(--ui-radius-pill); background: transparent; }
-        .duration-slider::-webkit-slider-thumb { inline-size: var(--duration-thumb-size); block-size: var(--duration-thumb-size); margin-block-start: -0.4375rem; appearance: none; -webkit-appearance: none; border: var(--ui-border-width-thin) solid var(--ui-color-border-primary); border-radius: var(--ui-radius-pill); background: var(--ui-color-surface); box-shadow: var(--ui-shadow-none); }
-        .duration-slider::-moz-range-track { block-size: 0.375rem; border: 0; border-radius: var(--ui-radius-pill); background: transparent; }
+        .duration-slider::-webkit-slider-runnable-track { block-size: var(--duration-track-height); border-radius: var(--ui-radius-pill); background: transparent; }
+        .duration-slider::-webkit-slider-thumb { inline-size: var(--duration-thumb-size); block-size: var(--duration-thumb-size); margin-block-start: calc((var(--duration-track-height) - var(--duration-thumb-size)) / 2); appearance: none; -webkit-appearance: none; border: var(--ui-border-width-thin) solid var(--ui-color-border-primary); border-radius: var(--ui-radius-pill); background: var(--ui-color-surface); box-shadow: var(--ui-shadow-none); }
+        .duration-slider::-moz-range-track { block-size: var(--duration-track-height); border: 0; border-radius: var(--ui-radius-pill); background: transparent; }
         .duration-slider::-moz-range-thumb { inline-size: var(--duration-thumb-size); block-size: var(--duration-thumb-size); border: var(--ui-border-width-thin) solid var(--ui-color-border-primary); border-radius: var(--ui-radius-pill); background: var(--ui-color-surface); box-shadow: var(--ui-shadow-none); }
         .duration-slider:focus-visible { outline: none; }
         .duration-slider:focus-visible::-webkit-slider-thumb { outline: var(--ui-focus-ring); outline-offset: var(--ui-focus-ring-offset); box-shadow: var(--ui-focus-ring-shadow); }

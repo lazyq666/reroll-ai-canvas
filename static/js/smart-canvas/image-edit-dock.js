@@ -1,12 +1,10 @@
+import { CONTROL_DENSITY_STYLES } from '../infinite-canvas-ui/control-density.js?v=asset-192f535d2483';
 import { define } from '../infinite-canvas-ui/registration.js?v=asset-eada5a68f303';
 import './image-edit-controls.js?v=asset-5f0a64155878';
 
 const IMAGE_EDIT_DOCK_STYLE = `
+  ${CONTROL_DENSITY_STYLES.cssText}
   :host {
-    --ui-density-control-height:var(--ui-control-height-s);
-    --ui-density-font-size:var(--ui-font-size-2);
-    --ui-density-inline-padding:var(--ui-space-2);
-    --ui-density-gap:var(--ui-space-1);
     box-sizing:border-box;
     display:inline-flex;
     width:fit-content;
@@ -72,7 +70,12 @@ export class ImageEditDock extends HTMLElement {
     this._observer = new MutationObserver(() => this.syncActionState());
   }
 
+  get density() { return this.getAttribute('density') || 'compact'; }
+  set density(value) { this.setAttribute('density', value); }
+
   connectedCallback() {
+    if (Object.hasOwn(this, 'density')) { const value = this.density; delete this.density; this.density = value; }
+    if (!this.hasAttribute('density')) this.density = 'compact';
     this.render();
     this._observer.observe(this, {attributes:true, childList:true, subtree:true, attributeFilter:['hidden']});
     this.syncActionState();

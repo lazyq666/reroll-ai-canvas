@@ -29,27 +29,27 @@
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
     <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-1a6965d50112"></script>
-    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-5564437e515c">
+    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-b14ac257e7d5">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-7ce1a37af323">
     <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-ae3fb5aee4f1">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-30f8f3bfaf27">
-    <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-c4bd96c31dce" onerror="window.__showSmartCanvasBootError()"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-571323c8de54" onerror="window.__showSmartCanvasBootError()"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-88fce39f9f8d"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/ai-processor-dialog.js?v=asset-bc9ab5bf12d5"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/blocks/image-edit-mode-toolbar.js?v=asset-030e9c2cbe94"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-canvas-dock.js?v=asset-9b1b3b95e2d5"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-node-context-menu.js?v=asset-4652d3d2c3aa"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-node-toolbar.js?v=asset-0ad39b7437f3"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/ai-processor-dialog.js?v=asset-6ae350717bce"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/blocks/image-edit-mode-toolbar.js?v=asset-a2318276d99e"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-canvas-dock.js?v=asset-bd17fdec8077"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-node-context-menu.js?v=asset-7b15ba38811e"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-node-toolbar.js?v=asset-ad2b75ae3fc6"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/canvas-grid/canvas-grid.js?v=asset-217a58a85795"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/canvas-navigation.js?v=asset-0d13eccbff42"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/generation-pending.js?v=asset-8cb09d6d8666"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/generation-recovery.js?v=asset-f020f9f6ef22"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/mention-picker.js?v=asset-93dd5105aa45"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/nodes.js?v=asset-3efa525b7674"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/generation-pending.js?v=asset-99b525260eba"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/generation-recovery.js?v=asset-b6351783a913"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/mention-picker.js?v=asset-200536746039"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/nodes.js?v=asset-49accbe05c3c"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/prompt-composer.js?v=asset-ccf456a856c1"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/prompt-template-library.js?v=asset-0bc4d3bf2af0"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/workspace-asset-library.js?v=asset-ea3453bd98b6"></script>
-    <script type="module" src="/static/js/smart-canvas/image-edit-dock.js?v=asset-86fcd7ad3c5e"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/prompt-template-library.js?v=asset-cffdccca1640"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/workspace-asset-library.js?v=asset-6bdf0b7b2c2d"></script>
+    <script type="module" src="/static/js/smart-canvas/image-edit-dock.js?v=asset-bb3f35a58572"></script>
     <link rel="stylesheet" href="/static/css/frontend-update.css?v=asset-a3ea0bb161ca">
 </head>
 <body>
@@ -333,9 +333,9 @@
                                         <button type="button" data-value="custom" data-panorama-ratio="custom" data-i18n="smart.custom">自定义</button>
                                     </ic-tabs>
                                     <span id="panoramaCustomRatio" class="panorama-custom-ratio" style="display:none">
-                                        <ic-number-input id="panoramaRatioW" name="panorama-ratio-width" label="全景比例宽度" data-i18n-label="smart.panoramaWidth" min="1" max="999" step="1" value="16" size="small"></ic-number-input>
+                                        <ic-number-input density="compact" id="panoramaRatioW" name="panorama-ratio-width" label="全景比例宽度" data-i18n-label="smart.panoramaWidth" min="1" max="999" step="1" value="16" size="small"></ic-number-input>
                                         <span>:</span>
-                                        <ic-number-input id="panoramaRatioH" name="panorama-ratio-height" label="全景比例高度" data-i18n-label="smart.panoramaHeight" min="1" max="999" step="1" value="9" size="small"></ic-number-input>
+                                        <ic-number-input density="compact" id="panoramaRatioH" name="panorama-ratio-height" label="全景比例高度" data-i18n-label="smart.panoramaHeight" min="1" max="999" step="1" value="9" size="small"></ic-number-input>
                                     </span>
                                 </ic-image-edit-selector>
                             </div>
@@ -396,7 +396,7 @@
                         <span class="image-edit-option-name" data-i18n="canvas.scale">缩放倍数</span>
                         <div class="image-edit-option-input image-resize-option-input">
                             <ic-slider label-hidden id="imageResizeScaleRange" name="image-resize-scale" label="缩放倍数" data-i18n-label="canvas.scale" min="0.05" max="1" step="0.05" value="0.5" value-text="0.5×"></ic-slider>
-                            <span class="image-resize-number"><ic-number-input id="imageResizeScaleInput" name="image-resize-scale-number" label="缩放倍数" data-i18n-label="smart.scaleFactor" min="0.05" max="1" step="0.05" value="0.5" size="small"></ic-number-input><span>×</span></span>
+                            <span class="image-resize-number"><ic-number-input density="compact" id="imageResizeScaleInput" name="image-resize-scale-number" label="缩放倍数" data-i18n-label="smart.scaleFactor" min="0.05" max="1" step="0.05" value="0.5" size="small"></ic-number-input><span>×</span></span>
                         </div>
                     </ic-image-edit-slider>
                     <ic-image-edit-value class="image-edit-option-row" label="输出尺寸" data-i18n-label="smart.outputSize">
@@ -404,7 +404,7 @@
                         <div class="image-edit-option-input"><ic-badge kind="label" tone="neutral"><span id="imageResizeResolution" class="image-resize-resolution">-</span></ic-badge></div>
                     </ic-image-edit-value>
                     </ic-toolbar>
-                    <ic-toolbar id="imageGridTools" class="image-edit-tools" label="宫格工具" data-i18n-label="smart.gridTools" appearance="plain" orientation="horizontal" data-dock-width="wide" hidden>
+                    <ic-toolbar id="imageGridTools" density="compact" class="image-edit-tools" label="宫格工具" data-i18n-label="smart.gridTools" appearance="plain" orientation="horizontal" data-dock-width="wide" hidden>
                     <ic-image-edit-selector class="image-edit-option-row" label="宫格操作" data-i18n-label="smart.gridOperation">
                         <span class="image-edit-option-name" data-i18n="smart.gridOperation">宫格操作</span>
                         <div class="image-edit-option-input">
@@ -450,8 +450,8 @@
                             </ic-segmented-control></div>
                     </ic-image-edit-selector>
                     <div id="gridRegularControls" class="grid-split-control grid-number-controls" style="display:contents">
-                        <ic-image-edit-selector class="image-edit-option-row" label="横向线"><span class="image-edit-option-name" data-i18n="canvas.gridHLines">横向线</span><div class="image-edit-option-input"><ic-number-input label-hidden id="gridHorizontalLines" name="grid-horizontal-lines" label="横向线" data-i18n-label="canvas.gridHLines" min="0" max="20" step="1" value="2" size="small"></ic-number-input></div></ic-image-edit-selector>
-                        <ic-image-edit-selector class="image-edit-option-row" label="竖向线"><span class="image-edit-option-name" data-i18n="canvas.gridVLines">竖向线</span><div class="image-edit-option-input"><ic-number-input label-hidden id="gridVerticalLines" name="grid-vertical-lines" label="竖向线" data-i18n-label="canvas.gridVLines" min="0" max="20" step="1" value="2" size="small"></ic-number-input></div></ic-image-edit-selector>
+                        <ic-image-edit-selector class="image-edit-option-row" label="横向线"><span class="image-edit-option-name" data-i18n="canvas.gridHLines">横向线</span><div class="image-edit-option-input"><ic-number-input density="compact" label-hidden id="gridHorizontalLines" name="grid-horizontal-lines" label="横向线" data-i18n-label="canvas.gridHLines" min="0" max="20" step="1" value="2" size="small"></ic-number-input></div></ic-image-edit-selector>
+                        <ic-image-edit-selector class="image-edit-option-row" label="竖向线"><span class="image-edit-option-name" data-i18n="canvas.gridVLines">竖向线</span><div class="image-edit-option-input"><ic-number-input density="compact" label-hidden id="gridVerticalLines" name="grid-vertical-lines" label="竖向线" data-i18n-label="canvas.gridVLines" min="0" max="20" step="1" value="2" size="small"></ic-number-input></div></ic-image-edit-selector>
                     </div>
                     <ic-image-edit-selector id="gridCustomControls" class="image-edit-option-row grid-split-control" label="切割线方向" data-i18n-label="smart.gridLineDirection" style="display:none">
                         <span class="image-edit-option-name" data-i18n="smart.direction">方向</span>
@@ -785,7 +785,7 @@
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-897f58299524" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-fbd842c6888b" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>

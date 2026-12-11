@@ -1,9 +1,9 @@
-import './text-entry/input.js?v=asset-f09ddbc72103';
-import './actions/icon-button.js?v=asset-3d9c849f2eb2';
+import './text-entry/input.js?v=asset-586150b44491';
+import './actions/icon-button.js?v=asset-cb4760caf966';
 import './icon.js?v=asset-0aa5429198c3';
-import './text-entry/form-field.js?v=asset-d5e632aa09f3';
-import './confirm-popover.js?v=asset-1a9302bc2d9f';
-import './actions/button.js?v=asset-e517e7531f03';
+import './text-entry/form-field.js?v=asset-b7e26d20b9c1';
+import './confirm-popover.js?v=asset-dbc2e4bcfe70';
+import './actions/button.js?v=asset-9ed74f5ee794';
 import { define } from './registration.js?v=asset-eada5a68f303';
 const escapeText = value => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -408,7 +408,7 @@ export class IcWorkspaceAssetLibrary extends HTMLElement {
         .search-field ic-input::part(input)::-webkit-search-cancel-button { display:none; -webkit-appearance:none; }
         [data-search-clear][hidden] { display:none; }
         .folder-heading { display:flex; align-items:center; justify-content:space-between; min-height:var(--ui-control-height-s); padding-inline:var(--ui-space-2); color:var(--ui-color-text-tertiary); font:var(--ui-text-caption); }
-        .folders { display:flex; flex-direction:column; gap:0.125rem; }
+        .folders { display:flex; flex-direction:column; gap:calc(var(--ui-space-1) / 2); }
         .folder-row { position:relative; min-width:0; }
         .folder-button,.folder-new { position:relative; width:100%; min-height:var(--ui-control-height-s); display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--ui-space-2); padding:0 var(--ui-space-2); border:0; border-radius:var(--ui-radius-s); color:var(--ui-color-text-primary); background:transparent; font-family:var(--ui-font-sans); font-size:var(--ui-font-size-3); font-weight:var(--ui-font-weight-regular); line-height:calc(5 * var(--ui-space-1)); text-align:start; }
         .folder-button { padding-inline-end:calc(2rem + var(--ui-space-2)); }

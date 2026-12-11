@@ -1,5 +1,5 @@
 export { IcCanvasNode } from './nodes/node.js?v=asset-88502e1b10e3';
-export { IcCanvasMultiSelection } from './nodes/multi-selection.js?v=asset-f96177af2d7b';
+export { IcCanvasMultiSelection } from './nodes/multi-selection.js?v=asset-0bd1de7ffd51';
 export { IcPromptNodeFocusSurface } from './nodes/prompt-focus-surface.js?v=asset-c4da5c66205f';
 export {
   CANVAS_FRAME_DEFAULT_COLOR,

@@ -2,9 +2,9 @@ export const ORIENTATIONS = new Set(['horizontal', 'vertical']);
 export const COMPONENT_SIZES = new Set(['small', 'medium', 'large']);
 export const NAVIGATION_SIZE_STYLES = `
   :host {
-    --ic-navigation-control-height: var(--ui-density-control-height);
-    --ic-navigation-font-size: var(--ui-density-font-size);
-    --ic-navigation-inline-padding: var(--ui-density-inline-padding);
+    --ic-navigation-control-height: var(--ic-control-height, var(--ui-density-control-height));
+    --ic-navigation-font-size: var(--ic-control-font-size, var(--ui-density-font-size));
+    --ic-navigation-inline-padding: var(--ic-control-inline-padding, var(--ui-density-inline-padding));
   }
   :host([size="small"]) {
     --ic-navigation-control-height: var(--ui-control-height-s);

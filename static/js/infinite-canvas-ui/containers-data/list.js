@@ -25,7 +25,7 @@ export class IcList extends IcContainerElement {
       :host { display:block; min-width:0; }
       .list { min-width:0; color:var(--ui-color-text-primary); }
       ::slotted(ul),::slotted(ol),::slotted(dl) { margin:0; padding:0; }
-      ::slotted(ul),::slotted(ol) { padding-inline-start:1.35rem; }
+      ::slotted(ul),::slotted(ol) { padding-inline-start:var(--ui-space-6); }
       :host-context([data-ui-density="small"]) .list { font-size:var(--ui-density-font-size); }
     </style><div class="list"><slot></slot></div>`;
     this.validateAndExpose(); this.bindSlotValidation();

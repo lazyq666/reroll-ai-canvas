@@ -497,13 +497,13 @@ class UiComponentLibraryPageTests(unittest.TestCase):
         )
         self.assertIsNotNone(horizontal_tabs)
         self.assertIn('space="0.125rem"', horizontal_tabs.group(0))
-        self.assertIn('gap:var(--ic-tabs-space,0.125rem)', re.sub(r"\s+", "", self.navigation_command))
+        self.assertIn('gap:var(--ic-tabs-space,calc(var(--ui-space-1)/2))', re.sub(r"\s+", "", self.navigation_command))
         self.assertIn(
             ':host([data-legal-combination="horizontal-automatic-label"]){border-radius:10px}',
             re.sub(r"\s+", "", self.navigation_command),
         )
         self.assertIn('border-radius:var(--ui-radius-s)', re.sub(r"\s+", "", self.navigation_command))
-        self.assertIn('font-size:var(--ic-navigation-font-size)!important', re.sub(r"\s+", "", self.navigation_command))
+        self.assertIn('font-size:var(--ic-navigation-font-size)', re.sub(r"\s+", "", self.navigation_command))
         self.assertNotIn('data-component-name="ic-tabs-horizontal-automatic-label"', self.navigation_command_case)
         for alias in ("ic-segmented-control", "ic-segmented-control-icon"):
             self.assertIn(f'data-component-name="{alias}"', self.navigation_command_case)

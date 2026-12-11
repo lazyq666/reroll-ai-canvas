@@ -1,7 +1,7 @@
-import './actions/button.js?v=asset-e517e7531f03';
-import './selection-adjustment/slider.js?v=asset-ed8d96874373';
-import './selection-adjustment/switch.js?v=asset-9ed0544017d9';
-import './selection-adjustment/color-field.js?v=asset-ecbb952acee6';
+import './actions/button.js?v=asset-9ed74f5ee794';
+import './selection-adjustment/slider.js?v=asset-ac917bac366b';
+import './selection-adjustment/switch.js?v=asset-aeff9d7f8273';
+import './selection-adjustment/color-field.js?v=asset-e1d63523a643';
 import { define } from './registration.js?v=asset-eada5a68f303';
 
 const DEFAULTS = Object.freeze({

@@ -1,4 +1,4 @@
-import '../actions/button.js?v=asset-e517e7531f03';
+import '../actions/button.js?v=asset-9ed74f5ee794';
 import { ensureDialogStyles } from './styles.js?v=asset-4b64e4531064';
 ensureDialogStyles();
 import { define } from '../registration.js?v=asset-eada5a68f303';

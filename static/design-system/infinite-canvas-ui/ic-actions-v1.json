@@ -14,7 +14,7 @@
       "status": "implemented",
       "implementedOn": "2026-08-09",
       "evidence": [
-        "/static/js/infinite-canvas-ui/actions.js?v=asset-9d026c5e0e2b",
+        "/static/js/infinite-canvas-ui/actions.js?v=asset-1c23fd907621",
         "/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-88fce39f9f8d",
         "/static/js/infinite-canvas-ui/theme-adapter.js?v=asset-80fae8167f78",
         "/static/design-system/infinite-canvas-ui/actions.html"

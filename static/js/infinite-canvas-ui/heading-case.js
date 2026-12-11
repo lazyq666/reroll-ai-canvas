@@ -1,3 +1,5 @@
+import './heading.js?v=asset-bd5c0f3e8319';
+
 const params = new URLSearchParams(window.location.search);
 const allowed = {
   theme: ['light', 'dark'],
@@ -22,7 +24,7 @@ const [contract] = await Promise.all([
     if (!response.ok) throw new Error(`Heading contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-c4bd96c31dce'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-571323c8de54'),
 ]);
 await customElements.whenDefined('ic-heading');
 

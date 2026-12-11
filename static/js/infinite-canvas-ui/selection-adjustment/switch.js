@@ -1,4 +1,4 @@
-import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-c67916e94853';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-4f35a3ff7069';
 ensureSelectionAdjustmentStyles();
 import { define, engineStyles } from '../registration.js?v=asset-eada5a68f303';
 import WaSwitch from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/switch/switch.js';

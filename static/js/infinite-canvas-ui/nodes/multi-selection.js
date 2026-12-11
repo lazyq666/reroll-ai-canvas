@@ -1,4 +1,4 @@
-import '../actions/icon-button.js?v=asset-3d9c849f2eb2';
+import '../actions/icon-button.js?v=asset-cb4760caf966';
 import { define } from '../registration.js?v=asset-eada5a68f303';
 export class IcCanvasMultiSelection extends HTMLElement {
   static get observedAttributes() {

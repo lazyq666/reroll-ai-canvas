@@ -7320,7 +7320,7 @@ function loopNumberControlHtml({label, value, key, nodeId, min=1, max=100, quick
             <div class="loop-number-grid">
                 ${quick.map(n => `<ic-button type="button" size="xs" hierarchy="quiet" class="loop-smart-control loop-number-cell ${n === v ? 'active' : ''}" data-loop-number="${escapeAttr(key)}" data-loop-value="${n}">${n}</ic-button>`).join('')}
             </div>
-            <ic-number-input class="loop-smart-control loop-number-input" label="${escapeAttr(tr('common.custom'))}" name="loop-${escapeAttr(key)}-${escapeAttr(nodeId)}" min="${min}" max="${max}" step="1" size="small" data-loop-number-input="${escapeAttr(key)}" value="${v}"></ic-number-input>
+            <ic-number-input class="loop-smart-control loop-number-input" density="compact" label="${escapeAttr(tr('common.custom'))}" name="loop-${escapeAttr(key)}-${escapeAttr(nodeId)}" min="${min}" max="${max}" step="1" size="small" data-loop-number-input="${escapeAttr(key)}" value="${v}"></ic-number-input>
         </ic-popover>
     </div>`;
 }
@@ -7440,7 +7440,7 @@ function smartLoopBodyHtml(node){
             <div class="loop-smart-section-label">${escapeHtml(tr('smart.batchExecution'))}</div>
             <div class="loop-smart-setting-row">
                 <span class="loop-smart-setting-label">${escapeHtml(tr('smart.batchExecutionMode'))}</span>
-                <ic-segmented-control class="loop-smart-control loop-smart-seg" label="${escapeAttr(`${tr('smart.batchSequential')} / ${tr('smart.batchConcurrent')}`)}" value="${escapeAttr(node.mode)}" data-legal-combination="single-label">
+                <ic-segmented-control class="loop-smart-control loop-smart-seg" density="compact" label="${escapeAttr(`${tr('smart.batchSequential')} / ${tr('smart.batchConcurrent')}`)}" value="${escapeAttr(node.mode)}" data-legal-combination="single-label">
                     <button type="button" data-value="serial">${escapeHtml(tr('smart.batchSequential'))}</button>
                     <button type="button" data-value="parallel" title="${escapeAttr(tr('smart.loopParallelTip'))}">${escapeHtml(tr('smart.batchConcurrent'))}</button>
                 </ic-segmented-control>

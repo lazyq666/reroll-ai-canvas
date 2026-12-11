@@ -1,5 +1,5 @@
-import '../selection-adjustment/slider.js?v=asset-ed8d96874373';
-import '../actions/icon-button.js?v=asset-3d9c849f2eb2';
+import '../selection-adjustment/slider.js?v=asset-ac917bac366b';
+import '../actions/icon-button.js?v=asset-cb4760caf966';
 import { define } from '../registration.js?v=asset-eada5a68f303';
 const PLAYER_KINDS = new Set(['video', 'audio']);
 const escapeHtml = value => String(value ?? '')
@@ -265,7 +265,7 @@ export class IcMediaPlayerControls extends HTMLElement {
       ic-slider::part(indicator){background:var(--ui-color-text-white)}
       ic-slider::part(thumb){background:var(--ui-color-text-white);border-color:var(--ui-color-text-white);box-shadow:none;opacity:0}
       ic-slider:hover::part(thumb),ic-slider:focus-within::part(thumb){opacity:1}
-      @container(max-width:240px){.row{inset-inline:var(--ui-space-1);gap:var(--ui-space-1)}.pill{padding:0 var(--ui-space-3) 0 var(--ui-space-1)}.time{font-size:10px}.actions{gap:2px}.actions ic-icon-button{width:1.75rem;height:1.75rem}ic-icon-button::part(base){width:1.75rem;height:1.75rem}}
+      @container(max-width:240px){.row{inset-inline:var(--ui-space-1);gap:var(--ui-space-1)}.pill{padding:0 var(--ui-space-3) 0 var(--ui-space-1)}.time{font-size:10px}.actions{gap:calc(var(--ui-space-1) / 2)}.actions ic-icon-button{width:1.75rem;height:1.75rem}ic-icon-button::part(base){width:1.75rem;height:1.75rem}}
     </style><div class="controls"><div class="row"><div class="pill">${button('play','play-filled',text.play)}<span class="time" data-time data-width-reserve="8:88 / 8:88"><span data-time-value>0:00 / 0:00</span></span></div><div class="actions">${button('loop','loop',text.loopOn)}${button('mute','volume',text.mute)}${button('expand','focus-editor',text.expand)}</div></div><ic-slider appearance="seek" class="seek" data-seek size="xs" label="${escapeHtml(text.seek)}" min="0" max="1" step="0.01" value="0" disabled></ic-slider></div>`;
     this._bindControls();
   }

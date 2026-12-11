@@ -1,4 +1,4 @@
-import './core.js?v=asset-c4bd96c31dce';
+import './core.js?v=asset-571323c8de54';
 
 await customElements.whenDefined('ic-icon');
 await customElements.whenDefined('ic-empty-state');

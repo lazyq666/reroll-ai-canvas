@@ -1,0 +1,60 @@
+// Real Chrome cascade, density and input regression contracts; synthetic state only.
+const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path'),os=require('node:os');
+const {chromium}=require('playwright');
+const root=process.env.COMPONENT_STYLE_ROOT||path.resolve(__dirname,'..');
+const output=process.env.COMPONENT_STYLE_ARTIFACTS||fs.mkdtempSync(path.join(os.tmpdir(),'component-style-'));
+fs.mkdirSync(output,{recursive:true});
+const assets=JSON.parse(fs.readFileSync(path.join(root,'static/frontend-assets.json'))).assets;
+const asset=n=>'/'+n+'?v='+assets[n].version;
+const script=n=>`<script type="module" src="${asset('static/js/infinite-canvas-ui/'+n+'.js')}"></script>`;
+const buttons=['primary','secondary','quiet'].flatMap(h=>['neutral','danger'].map(t=>`<ic-button id="${h}-${t}" hierarchy="${h}" tone="${t}">${h} ${t}</ic-button>`)).join('')+['auto','ghost'].flatMap(b=>['primary','secondary','quiet'].map(h=>`<ic-icon-button id="${b}-${h}" background="${b}" hierarchy="${h}" icon="plus" label="${b} ${h}"></ic-icon-button>`)).join('')+`<ic-button id="toggle" toggle>Toggle</ic-button><ic-button id="pill" toggle shape="pill">Pill</ic-button><ic-icon-button id="icon-pill" toggle shape="pill" icon="plus" label="Pill"></ic-icon-button><ic-button id="ghost" ghost>Ghost</ic-button><ic-button id="invalid" hierarchy="primary" toggle>Invalid</ic-button><ic-button id="kind" data-component-variant="generation-kind">Generate</ic-button>`;
+const groups=['wa-button-group','ic-button-group'].flatMap(tag=>['horizontal','vertical'].map(o=>`<${tag} orientation="${o}" label="Group">${['primary','secondary','quiet'].map((h,i)=>`<ic-button id="${tag}-${o}-${i}" hierarchy="${h}">${i+1}</ic-button>`).join('')}</${tag}>`)).join('');
+const html=theme=>`<!doctype html><html lang="en" data-ui-theme="${theme}"><head><link rel="stylesheet" href="/static/css/design-tokens.css"><link rel="stylesheet" href="${asset('static/css/smart-canvas.css')}"><style>body{position:static;overflow:auto;margin:0;padding:var(--ui-space-6);background:var(--ui-color-surface-canvas);color:var(--ui-color-text-primary)}main,section{display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-4)}main{display:grid}section{padding:var(--ui-space-4)}.loop-number-input{max-width:10rem}</style>${script('core')}${script('actions/button-group')}${script('selection-adjustment')}${script('navigation-command/segmented-control')}${script('navigation-command/toolbar')}<script type="module" src="${asset('static/js/smart-canvas/image-edit-dock.js')}"></script></head><body><main><section id="buttons">${buttons}</section><section id="groups">${groups}<fieldset disabled><ic-button id="fieldset">Inherited disabled</ic-button></fieldset></section><section><ic-segmented-control id="seg" class="loop-smart-seg" density="compact" label="Choice" value="a"><button data-value="a">Alpha</button><button data-value="b">Beta</button></ic-segmented-control><ic-number-input id="number" class="loop-number-input" density="compact" size="small" label="Count" name="count" value="2" min="0" max="10" step="1"></ic-number-input><ic-slider id="slider" label="Range" name="range" min="0" max="100" value="40"></ic-slider><ic-switch id="switch" label="Enable" checked></ic-switch></section><ic-toolbar id="imageGridTools" density="compact" label="Grid"><ic-number-input id="grid-number" label="Rows" name="rows" size="small" value="2"></ic-number-input><ic-button id="grid-button">Grid</ic-button></ic-toolbar></main></body></html>`;
+const server=http.createServer((req,res)=>{const u=new URL(req.url,'http://local');if(u.pathname==='/fixture')return res.writeHead(200,{'Content-Type':'text/html'}).end(html(u.searchParams.get('theme')));const f=path.resolve(root,'.'+u.pathname);if(!f.startsWith(root+path.sep))return res.writeHead(403).end();fs.readFile(f,(e,s)=>e?res.writeHead(404).end():res.writeHead(200,{'Content-Type':{'.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.html':'text/html'}[path.extname(f)]||'application/octet-stream'}).end(s));});
+(async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({headless:true,executablePath:process.env.IC_BROWSER_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});const report={browser:await browser.version(),states:[],errors:[],checks:0};
+ try{for(const theme of ['light','dark'])for(const motion of ['no-preference','reduce']){
+  const context=await browser.newContext({viewport:{width:1400,height:1100},reducedMotion:motion});await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());const page=await context.newPage();page.on('pageerror',e=>report.errors.push(e.message));await page.goto(origin+'/fixture?theme='+theme);await page.evaluate(async()=>{await Promise.all(['ic-icon-button','ic-number-input','ic-slider','ic-segmented-control','ic-toolbar','wa-button-group','ic-button-group'].map(n=>customElements.whenDefined(n)));await Promise.all([...document.querySelectorAll('*')].map(e=>e.updateComplete));});
+  async function capture(state){await page.waitForTimeout(230);report.states.push({theme,motion,state,values:await page.evaluate(()=>{const out={};for(const e of document.querySelectorAll('[id]')){const part=e.shadowRoot?.querySelector('[part~=base],[part~=slider]')||e;const c=getComputedStyle(part),r=part.getBoundingClientRect();out[e.id]={width:r.width,height:r.height,color:c.color,background:c.backgroundColor,border:c.borderColor,borderWidth:c.borderWidth,radius:c.borderRadius,corner:c.cornerShape,padding:c.padding,font:c.fontSize,gap:c.gap,opacity:c.opacity,shadow:c.boxShadow,transform:c.transform,outline:c.outline,transition:c.transitionDuration};if(e.localName==='ic-segmented-control')out[e.id].children=[...e.children].map(x=>{const s=getComputedStyle(x),r=x.getBoundingClientRect();return {height:r.height,width:r.width,font:s.fontSize,padding:s.padding,gap:s.gap};});}return out;})});}
+  if(!process.env.COMPONENT_STYLE_ROOT){
+   const config=await page.evaluate(async()=>{
+    const seg=document.getElementById('seg'),number=document.getElementById('number');
+    seg.density='normal';number.density='normal';await number.updateComplete;
+    const reflected=[seg.getAttribute('density'),number.getAttribute('density')];
+    seg.density='compact';number.density='compact';await number.updateComplete;
+    return {reflected,seg:getComputedStyle(seg).height,number:getComputedStyle(number.shadowRoot.querySelector('[part~=base]')).height};
+   });assert.deepEqual(config,{reflected:['normal','normal'],seg:'32px',number:'32px'});report.checks++;
+   const upgraded=await page.evaluate(async()=>{
+    const Frame=await new Promise(r=>{const f=document.createElement('iframe');f.src='/fixture?theme=light';f.onload=()=>r(f);document.body.append(f);});
+    const doc=Frame.contentDocument,w=Frame.contentWindow;
+    // A fresh realm lets property configuration precede the owner's definition.
+    const fresh=doc.createElement('iframe');doc.body.append(fresh);const win=fresh.contentWindow;
+    win.document.body.innerHTML='<ic-segmented-control label="Before upgrade" value="a"><button data-value="a">A</button><button data-value="b">B</button></ic-segmented-control><ic-number-input label="Count" name="count" value="2"></ic-number-input>';
+    const elements=[...win.document.body.children];elements.forEach(e=>e.density='compact');
+    const paths=[...doc.querySelectorAll('script[src]')].map(e=>e.src).filter(x=>x.includes('/segmented-control.')||x.includes('/selection-adjustment.'));
+    await win.eval('Promise.all('+JSON.stringify(paths)+'.map(p=>import(p)))');
+    await Promise.all(elements.map(e=>e.updateComplete));const values=elements.map(e=>e.getAttribute('density'));Frame.remove();return values;
+   });assert.deepEqual(upgraded,['compact','compact']);report.checks++;
+  }
+  if(!process.env.COMPONENT_STYLE_ROOT){
+   const hidden=await page.evaluate(async paths=>{
+    await Promise.all(paths.map(p=>import(p)));
+    const box=document.createElement('section');box.innerHTML='<style>.hidden-contract{display:flex}ic-floating-toolbar > .hidden-contract{display:block}</style><ic-video-play-button class="hidden-contract" label="Play" hidden></ic-video-play-button><ic-card class="hidden-contract" hidden>Card</ic-card><ic-alert class="hidden-contract" hidden>Alert</ic-alert><ic-file-input class="hidden-contract" label="File" hidden></ic-file-input><ic-media-player-controls class="hidden-contract" kind="audio" label="Audio" hidden></ic-media-player-controls><ic-media-player-controls class="hidden-contract" variant="node" kind="audio" label="Node audio" hidden></ic-media-player-controls><ic-floating-toolbar label="Actions"><button class="hidden-contract" hidden>Hidden action</button></ic-floating-toolbar>';
+    document.body.append(box);await Promise.all([...box.querySelectorAll('*')].map(e=>e.updateComplete));const values=[...box.querySelectorAll('.hidden-contract')].map(e=>({tag:e.localName,display:getComputedStyle(e).display}));box.remove();return values;
+   },['actions/video-play-button','containers-data','feedback-progress','file-media-input','navigation-command/floating-toolbar'].map(n=>asset('static/js/infinite-canvas-ui/'+n+'.js')));
+   assert.ok(hidden.every(e=>e.display==='none'),JSON.stringify(hidden));report.hidden=hidden;report.checks++;
+  }
+  await capture('default');await page.screenshot({path:path.join(output,theme+'-'+motion+'-default.png')});
+  for(const id of ['primary-neutral','ghost-primary','ghost-secondary','icon-pill','kind']){await page.locator('#'+id).hover();await capture('hover-'+id);await page.mouse.down();await capture('press-'+id);await page.mouse.up();}
+  await page.mouse.move(0,0);await page.keyboard.press('Tab');await page.locator('#secondary-neutral button').focus();await capture('focus');
+  await page.locator('#toggle').click();assert.equal(await page.locator('#toggle').evaluate(e=>e.pressed),true);report.checks++;
+  await page.locator('#seg button').first().focus();await page.keyboard.press('ArrowRight');assert.equal(await page.locator('#seg').getAttribute('value'),'b');report.checks++;
+  await page.locator('#number input').focus();await page.keyboard.press('ArrowUp');assert.equal(await page.locator('#number').evaluate(e=>Number(e.value)),3);report.checks++;
+  await page.locator('#slider [role=slider]').focus();await page.keyboard.press('ArrowRight');assert.equal(await page.locator('ic-slider#slider').evaluate(e=>Number(e.value)),41);report.checks++;
+  await page.locator('#slider [role=slider]').hover();await page.mouse.down();await capture('slider-active');if(motion==='reduce'){assert.equal(await page.locator('ic-slider#slider').evaluate(e=>getComputedStyle(e.shadowRoot.querySelector('[part~=thumb]')).scale),'1');report.checks++;}await page.mouse.up();
+  await page.evaluate(async()=>{for(const e of document.querySelectorAll('ic-button,ic-icon-button,ic-number-input,ic-slider,ic-switch')){e.disabled=true;await e.updateComplete;}});await capture('disabled');assert.deepEqual(await page.locator('#groups ic-button').evaluateAll(els=>els.slice(0,12).map(e=>getComputedStyle(e.shadowRoot.querySelector('[part~=base]')).borderRadius)),Array(12).fill('16px'));report.checks++;await page.screenshot({path:path.join(output,theme+'-'+motion+'-disabled.png')});
+  assert.equal(await page.locator('#fieldset button').isDisabled(),true);report.checks++;
+  await context.close();
+ }assert.equal(report.errors.length,0,JSON.stringify(report.errors));}catch(e){report.failure=e.stack;process.exitCode=1;}finally{fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(report,null,2));console.log(JSON.stringify({states:report.states.length,checks:report.checks,errors:report.errors,failure:report.failure}));await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));}
+})();

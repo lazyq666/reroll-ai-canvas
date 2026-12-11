@@ -1,4 +1,4 @@
-import './feedback-progress.js?v=asset-2af132f1f7f2';
+import './feedback-progress.js?v=asset-e8238fd0c30f';
 import { define } from './registration.js?v=asset-eada5a68f303';
 import { paintGenerationOrb } from './generation-orb.js?v=asset-f0901e6016db';
 

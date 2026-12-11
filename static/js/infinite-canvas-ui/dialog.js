@@ -1,1 +1,1 @@
-export { IcConfirmationDialog, IcDialog } from './dialog/index.js?v=asset-4b937fca3535';
+export { IcConfirmationDialog, IcDialog } from './dialog/index.js?v=asset-1cd95bae2b9a';

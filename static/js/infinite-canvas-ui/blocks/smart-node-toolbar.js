@@ -1,7 +1,7 @@
-import { ensureBlockStyles } from './styles.js?v=asset-d43fb31cc957';
+import { ensureBlockStyles } from './styles.js?v=asset-f0ef5972c298';
 ensureBlockStyles();
 import { define } from '../registration.js?v=asset-eada5a68f303';
-import { IcFloatingToolbar } from '../navigation-command/floating-toolbar.js?v=asset-96c03b01fe0c';
+import { IcFloatingToolbar } from '../navigation-command/floating-toolbar.js?v=asset-122172d9560a';
 
 export class IcSmartNodeToolbar extends IcFloatingToolbar {
   connectedCallback() {

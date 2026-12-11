@@ -1,6 +1,6 @@
 import { define } from '../registration.js?v=asset-eada5a68f303';
-import { IcComposite } from './composite.js?v=asset-6c8360b1eab0';
-import { contractState } from './shared.js?v=asset-9224845d05d6';
+import { IcComposite } from './composite.js?v=asset-28c7d1784337';
+import { contractState } from './shared.js?v=asset-5d91c8f5b450';
 
 
 export class IcFloatingToolbar extends IcComposite {

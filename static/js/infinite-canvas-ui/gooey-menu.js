@@ -8,7 +8,7 @@ export const GOOEY_MENU_STYLES = `
   :host([variant="reference-generate"]) [part="surface"] {
     width:152px; height:108px; min-width:0; max-width:calc(100vw - 24px); padding:0; border:0;
     background:transparent; box-shadow:none; backdrop-filter:none; overflow:visible;
-    transform:none !important; transition:none; pointer-events:none;
+    transform:none; transition:none; pointer-events:none;
   }
   :host([variant="reference-generate"]) .menu-content { position:relative; width:152px; height:108px; z-index:1; pointer-events:none; }
   :host([variant="reference-generate"]) ::slotted(ic-menu-item) { position:absolute; top:30px; }

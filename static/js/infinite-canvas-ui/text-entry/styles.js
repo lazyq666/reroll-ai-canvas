@@ -15,7 +15,7 @@ ic-input, ic-textarea {
 
 ic-input {
       --ic-input-text-fade-size: var(--ui-space-1);
-      --wa-form-control-padding-inline: calc(var(--ui-density-inline-padding) - var(--ic-input-text-fade-size));
+      --wa-form-control-padding-inline: calc(var(--ic-control-inline-padding, var(--ui-density-inline-padding)) - var(--ic-input-text-fade-size));
     }
 
 :is(ic-input, ic-textarea):is([size="s"], [size="small"]) {

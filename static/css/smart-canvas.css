@@ -317,7 +317,7 @@ body.smart-prompt-split-resize .prompt-node-llm select { pointer-events:none !im
 .loop-smart-section + .loop-smart-section { padding-top:var(--ui-space-2); border-top:var(--ui-border-width-thin) solid var(--ui-color-border-secondary); }
 .loop-smart-section-label { color:var(--ui-color-text-tertiary); font-size:var(--ui-font-size-1); line-height:var(--ui-line-height-tight); font-weight:var(--ui-font-weight-bold); letter-spacing:.04em; }
 .loop-smart-row { width:100%; display:flex; align-items:center; gap:var(--ui-space-2); min-width:0; }
-.loop-smart-seg { --ui-density-control-height:var(--ui-control-height-s); --ui-density-inline-padding:var(--ui-space-2); flex:1 1 auto; inline-size:auto; max-inline-size:220px; }
+.loop-smart-seg { flex:1 1 auto; inline-size:auto; max-inline-size:220px; }
 .loop-smart-seg > button { min-width:0; flex:1 1 0; }
 .loop-smart-variable-row { width:100%; min-width:0; display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center; gap:var(--ui-space-2); }
 .loop-smart-toggle { min-width:0; }
@@ -379,7 +379,7 @@ body.smart-prompt-split-resize .prompt-node-llm select { pointer-events:none !im
 .loop-number-cell { width:100%; font-variant-numeric:tabular-nums; }
 .loop-number-cell::part(base) { box-sizing:border-box; width:100%; min-height:24px; padding:var(--ui-space-0); border-radius:var(--ui-radius-s); }
 .loop-number-cell.active::part(base) { background:var(--ui-color-action-secondary-selected); color:var(--ui-color-text-primary); }
-.loop-number-input { --ui-density-control-height:var(--ui-control-height-s); --ui-density-inline-padding:var(--ui-space-2); --ui-density-font-size:var(--ui-font-size-2); width:100%; min-width:0; margin-top:var(--ui-space-2); font-variant-numeric:tabular-nums; }
+.loop-number-input { width:100%; min-width:0; margin-top:var(--ui-space-2); font-variant-numeric:tabular-nums; }
 .loop-number-input::part(input) { text-align:right; font-weight:var(--ui-font-weight-bold); }
 .smart-node-quick-add-zone { --smart-node-quick-add-size:1.5rem; --smart-node-quick-add-zone-size:3rem; position:absolute; top:50%; z-index:9; width:var(--smart-node-quick-add-zone-size); height:var(--smart-node-quick-add-zone-size); display:grid; place-items:center; opacity:0; pointer-events:none; transform:translateY(-50%); cursor:default; transition:opacity var(--ui-motion-duration-fast) var(--ui-motion-ease-standard); }
 .smart-node-quick-add-zone--out { left:100%; }
@@ -1828,7 +1828,6 @@ body.smart-temporary-pan .shell.panning .image-node { cursor:grabbing; }
 .image-edit-option-input > ic-number-input { width:6.5rem; max-width:none; }
 .image-edit-option-input ic-slider::part(label),.image-edit-option-input ic-color-field::part(form-control-label),.image-edit-option-input ic-select::part(form-control-label),.image-edit-option-input ic-number-input::part(form-control-label) { display:none; }
 .image-edit-option-input ic-slider::part(slider) { width:100%; margin-block-start:calc((var(--ui-control-height-s) - .5em) / 2); }
-.image-edit-option-input ic-number-input { --ui-density-control-height:var(--ui-control-height-s); }
 .image-edit-option-input ic-number-input::part(base) { height:var(--ui-control-height-s); min-height:var(--ui-control-height-s); }
 .image-resize-option-input { flex-direction:row; align-items:center; gap:var(--ui-space-2); }
 .image-resize-option-input > ic-slider { width:14rem; max-width:none; }
@@ -1836,7 +1835,7 @@ body.smart-temporary-pan .shell.panning .image-node { cursor:grabbing; }
 .image-edit-preset-actions { display:flex; align-items:center; gap:var(--ui-space-1); }
 .image-edit-preset-actions > * { min-width:0; }
 .image-edit-tools .grid-preset-row { flex-wrap:nowrap; }
-#imageGridTools { --ui-density-control-height:var(--ui-control-height-s); --ui-density-font-size:var(--ui-font-size-2); --ui-density-inline-padding:var(--ui-space-2); gap:calc(var(--ui-space-1) / 2); }
+#imageGridTools { gap:calc(var(--ui-space-1) / 2); }
 .image-edit-tools ic-segmented-control > button { box-sizing:border-box; height:calc(var(--ui-control-height-s) - 2 * var(--ui-space-1)); min-height:calc(var(--ui-control-height-s) - 2 * var(--ui-space-1)); padding-block:0; }
 .image-edit-option-input .grid-gap-value { flex:0 0 auto; }
 .image-edit-commit-actions { width:auto; height:100%; flex:0 0 auto; flex-wrap:nowrap; align-items:center; justify-content:flex-end; gap:var(--ui-space-1); padding-block:0; padding-inline:var(--ui-space-1) var(--ui-space-3); border-inline-start:0; }

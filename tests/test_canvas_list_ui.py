@@ -37,7 +37,7 @@ class CanvasListUiRegressionTests(unittest.TestCase):
         self.assertIn(".ws-project-row { --ic-tabs-item-inline-padding:var(--ui-space-3);", styles)
         self.assertIn("padding-inline:var(--ui-space-3);", styles)
         self.assertIn("var(--ic-tabs-item-inline-padding,var(--ic-navigation-inline-padding))", navigation)
-        self.assertIn(':host{box-sizing:border-box;display:flex;gap:var(--ic-tabs-space,0.125rem)', navigation)
+        self.assertIn('box-sizing:border-box;display:flex;gap:var(--ic-tabs-space,calc(var(--ui-space-1) / 2))', navigation)
         self.assertIn("row.className = `ws-project-row${canManageProjects ? ' has-actions' : ''}`;", (ROOT / "static/js/canvas-list.js").read_text(encoding="utf-8"))
         self.assertIn(".ws-project-actions { position:absolute;", styles)
         self.assertIn("inset-inline-end:var(--ui-space-3);", styles)

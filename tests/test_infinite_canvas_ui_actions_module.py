@@ -94,11 +94,13 @@ class InfiniteCanvasUiActionsModuleTests(unittest.TestCase):
         button_styles, icon_button_styles = self.styles.split(
             "export const ICON_BUTTON_STYLES", maxsplit=1
         )
+        self.assertIn("engineStyles(super.styles)", self.button)
+        self.assertNotIn("!important", self.styles)
         self.assertIn("corner-shape: squircle;", button_styles)
-        self.assertIn("border-radius: var(--ui-radius-m) !important;", button_styles)
+        self.assertIn("border-radius: var(--ui-radius-m);", button_styles)
         self.assertIn("corner-shape: round;", icon_button_styles)
         self.assertIn(
-            "border-radius: var(--ui-radius-pill) !important;",
+            "border-radius: var(--ui-radius-pill);",
             icon_button_styles,
         )
         for selector in (
@@ -107,7 +109,7 @@ class InfiniteCanvasUiActionsModuleTests(unittest.TestCase):
         ):
             with self.subTest(selector=selector):
                 rule = icon_button_styles.split(selector, 1)[1].split("}", 1)[0]
-                self.assertIn("border-radius: var(--ui-radius-m) !important;", rule)
+                self.assertIn("border-radius: var(--ui-radius-m);", rule)
                 self.assertIn("corner-shape: squircle;", rule)
 
     def test_secondary_icon_buttons_use_a_raised_bordered_surface(self):
@@ -128,7 +130,7 @@ class InfiniteCanvasUiActionsModuleTests(unittest.TestCase):
         icon_button_styles = self.styles.split("export const ICON_BUTTON_STYLES", 1)[1]
         selector = ":host([background='ghost'][hierarchy][tone]) [part~='base']"
         rule = icon_button_styles.split(selector, 1)[1].split("}", 1)[0]
-        self.assertIn("background: var(--ui-color-action-tertiary) !important;", rule)
+        self.assertIn("background: var(--ui-color-action-tertiary);", rule)
         self.assertIn("border: var(--ui-border-width-none);", rule)
         self.assertIn("box-shadow: var(--ui-shadow-none);", rule)
         self.assertNotIn("var(--ui-color-border-secondary)", rule)
@@ -175,7 +177,7 @@ class InfiniteCanvasUiActionsModuleTests(unittest.TestCase):
 
     def test_primary_pointer_hover_uses_the_same_semantic_rule_as_preview(self):
         self.assertIn(
-            ":host([hierarchy='primary'][tone='neutral']:not([disabled]):not([loading])) [part~='base']:hover,",
+            ":host([hierarchy='primary'][tone='neutral']:where(:not([disabled]):not([loading]))) [part~='base']:hover,",
             self.styles,
         )
         self.assertRegex(

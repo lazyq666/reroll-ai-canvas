@@ -242,15 +242,16 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title data-i18n="{title_key}">{safe_title}</title>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
+  <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-b0dbe6cca52c">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-7c480f5c53c1">
   <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-944adeecc527">
   <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
-  <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
 </head>
 <body class="runtime-page">
   {page_content}
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-c4bd96c31dce"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-571323c8de54"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-ea78e2fc01cb"></script>
   <script>
     const runtimeDetailKey = {detail_key!r};
     const runtimeDetailFallback = document.getElementById('runtime-detail')?.textContent || '';
@@ -300,6 +301,7 @@ def _recovery_page() -> str:
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title data-i18n="runtime.recoveryPageTitle">恢复工作区 · Reroll</title>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
+  <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-b0dbe6cca52c">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-7c480f5c53c1">
   <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
@@ -362,7 +364,8 @@ def _recovery_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-c4bd96c31dce"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-571323c8de54"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-ea78e2fc01cb"></script>
   <script>
     const tr = key => window.StudioI18n?.t?.(key) || key;
     const input = document.getElementById('workspace-directory');
@@ -388,7 +391,7 @@ def _recovery_page() -> str:
           delete target.dataset.i18n;
           target.textContent = text;
         }
-        target.tone = tone;
+        target.setAttribute('tone', tone);
       }
       target.hidden = !text;
     }
@@ -529,7 +532,8 @@ def _workspace_move_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-c4bd96c31dce"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-571323c8de54"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-ea78e2fc01cb"></script>
   <script src="/static/js/workspace-move.js?v=asset-23ce42c27241" defer></script>
 </body>
 </html>"""

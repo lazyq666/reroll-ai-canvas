@@ -1,10 +1,10 @@
-import '../menu-popover.js?v=asset-705aa623508f';
+import '../menu-popover.js?v=asset-473a7fe65aa5';
 import { define } from '../registration.js?v=asset-eada5a68f303';
 import { IC_ICON_NAMES } from '../icon.js?v=asset-0aa5429198c3';
 import { activeOverlayScope } from '../overlay-layer.js?v=asset-5c6dc85ecbcd';
-import { IcButton } from './button.js?v=asset-e517e7531f03';
+import { IcButton } from './button.js?v=asset-9ed74f5ee794';
 import { syncMetalEffect, disconnectMetalEffect } from './metal-effect.js?v=asset-d3a68767de2c';
-import { ICON_BUTTON_STYLES } from './styles.js?v=asset-69f63dc92991';
+import { ICON_BUTTON_STYLES } from './styles.js?v=asset-31b000c5a3ff';
 
 
 const ICON_BUTTON_BACKGROUNDS = new Set(['auto', 'ghost']);

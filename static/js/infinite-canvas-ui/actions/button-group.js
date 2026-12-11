@@ -1,6 +1,6 @@
 import { define } from '../registration.js?v=asset-eada5a68f303';
 import WaButtonGroup from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/button-group/button-group.js';
-import { BUTTON_GROUP_STYLES } from './styles.js?v=asset-69f63dc92991';
+import { BUTTON_GROUP_STYLES } from './styles.js?v=asset-31b000c5a3ff';
 
 
 export class IcButtonGroup extends WaButtonGroup {

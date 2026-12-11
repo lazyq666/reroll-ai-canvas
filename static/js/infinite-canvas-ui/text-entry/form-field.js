@@ -1,4 +1,4 @@
-import { ensureTextEntryStyles } from './styles.js?v=asset-8947ef405d7f';
+import { ensureTextEntryStyles } from './styles.js?v=asset-8cd5a811ede4';
 ensureTextEntryStyles();
 import { define } from '../registration.js?v=asset-eada5a68f303';
 import { setContractStatus } from './shared.js?v=asset-72cacddc4241';

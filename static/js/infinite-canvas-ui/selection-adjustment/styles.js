@@ -24,6 +24,12 @@ export function ensureSelectionAdjustmentStyles() {
       --wa-form-control-value-font-size: var(--ui-font-size-4);
     }
 
+/* Density is an owned control contract; native input text inset is preserved. */
+ic-number-input[density="compact"] {
+      --wa-form-control-height: var(--ui-control-height-s);
+      --wa-form-control-value-font-size: var(--ui-font-size-2);
+    }
+
 ic-checkbox,
     ic-switch {
       --wa-form-control-activated-color: var(--ui-color-action-primary);
@@ -50,7 +56,7 @@ ic-select {
     }
 
 :is(ic-checkbox, ic-radio):not([disabled]):not([data-ic-contract-status="invalid"]):active::part(control) {
-      scale: .88;
+      scale: var(--ic-selection-press-scale, .88);
       transition-duration: var(--ui-motion-duration-press);
       transition-timing-function: var(--ui-motion-ease-press);
     }
@@ -64,7 +70,7 @@ ic-switch:not([disabled]):not([data-ic-contract-status="invalid"])::part(thumb) 
     }
 
 ic-switch:not([disabled]):not([data-ic-contract-status="invalid"]):active::part(thumb) {
-      scale: 1.25 .86;
+      scale: var(--ic-selection-press-scale, 1.25 .86);
       transition-duration: var(--ui-motion-duration-press);
       transition-timing-function: var(--ui-motion-ease-press);
     }
@@ -79,23 +85,23 @@ ic-slider:not([disabled]):not([data-ic-contract-status="invalid"])::part(thumb) 
     }
 
 ic-slider:not([disabled]):not([data-ic-contract-status="invalid"]):active::part(thumb) {
-      scale: .88;
+      scale: var(--ic-selection-press-scale, .88);
       transition-duration: var(--ui-motion-duration-press);
       transition-timing-function: var(--ui-motion-ease-press);
     }
 
 ic-radio-group:is([appearance="tabs"], [appearance="tabs-underline"]) > ic-radio {
       box-sizing: border-box;
-      min-block-size: var(--ui-density-control-height);
+      min-block-size: var(--ic-control-height, var(--ui-density-control-height));
       margin: 0;
       padding-block: 0;
-      padding-inline: var(--ui-density-inline-padding);
+      padding-inline: var(--ic-control-inline-padding, var(--ui-density-inline-padding));
       align-items: center;
       border: 0;
       border-radius: var(--ui-radius-s);
       background: var(--ui-color-action-tertiary);
       color: var(--ui-color-text-tertiary);
-      font-size: var(--ui-density-font-size);
+      font-size: var(--ic-control-font-size, var(--ui-density-font-size));
       white-space: nowrap;
     }
 
@@ -123,7 +129,7 @@ ic-radio-group:is([appearance="tabs"], [appearance="tabs-underline"]) > ic-radio
     }
 
 ic-radio-group[appearance="tabs-underline"] > ic-radio {
-      height: 49px; padding-inline: 5px; border-radius: 0; border-bottom: 2px solid transparent;
+      height: 49px; padding-inline: calc(var(--ui-space-1) + var(--ui-border-width-thin)); border-radius: 0; border-bottom: 2px solid transparent;
       background: transparent; font-size: 12px;
     }
 
@@ -304,7 +310,7 @@ ic-select[data-component-variant="model-picker"] [data-ic-select-option-start-ic
       min-inline-size: 1rem;
       block-size: 1rem;
       margin-inline-start: 0.5rem;
-      margin-inline-end: 10px;
+      margin-inline-end: calc(var(--ui-space-2) + var(--ui-space-1) / 2);
       overflow: hidden;
       border-radius: var(--ui-radius-xs);
     }
@@ -457,11 +463,11 @@ ic-checkbox:focus-visible::part(control),
       cursor: not-allowed;
     }
 
-html[data-ui-motion="reduced"]
-      :is(ic-checkbox, ic-radio, ic-switch, ic-slider):active::part(control),
-    html[data-ui-motion="reduced"]
-      :is(ic-switch, ic-slider):active::part(thumb) {
-      scale: 1 !important;
+html[data-ui-motion="reduced"] :is(ic-checkbox, ic-radio, ic-switch, ic-slider) {
+      --ic-selection-press-scale: 1;
+    }
+@media (prefers-reduced-motion: reduce) {
+      :is(ic-checkbox, ic-radio, ic-switch, ic-slider) { --ic-selection-press-scale: 1; }
     }
 
 ic-checkbox[data-ic-contract-status="invalid"],
@@ -569,12 +575,12 @@ export const SELECTION_STYLES = css`
       overflow-x: auto;
     }
 
-:host(ic-radio-group[appearance="tabs-underline"]) [part~="form-control-input"] { gap: 30px; padding: 0; }
+:host(ic-radio-group[appearance="tabs-underline"]) [part~="form-control-input"] { gap: var(--ui-space-8); padding: 0; }
 
 :host(ic-checkbox[appearance="checkmark-end"]) [part~="base"] {
       box-sizing: border-box;
       inline-size: 100%;
-      min-block-size: var(--ui-density-control-height);
+      min-block-size: var(--ic-control-height, var(--ui-density-control-height));
       align-items: center;
       justify-content: space-between;
       gap: var(--ui-space-2);
@@ -877,11 +883,6 @@ export const SELECTION_STYLES = css`
 
 :host(ic-slider[appearance="media"]) [part~="track"] { inline-size: 100%; }
 
-@media (prefers-reduced-motion: reduce) {:host(:is(ic-checkbox, ic-radio, ic-switch, ic-slider):active) [part~="control"],
-:host(:is(ic-switch, ic-slider):active) [part~="thumb"] {
-        scale: 1 !important;
-      }
-}
 
 :host(:is(ic-checkbox, ic-radio, ic-switch)[disabled]) [part~="control"],
 :host(ic-slider[disabled]) [part~="track"],
