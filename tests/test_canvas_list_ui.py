@@ -1,3 +1,4 @@
+from tests.css_rule_test_support import css_declarations
 import unittest
 import subprocess
 from pathlib import Path
@@ -50,10 +51,13 @@ class CanvasListUiRegressionTests(unittest.TestCase):
     def test_project_navigation_fills_the_tab_row(self):
         styles = (ROOT / "static/css/canvas-list.css").read_text(encoding="utf-8")
 
-        self.assertIn(
-            ".ws-project-nav { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:var(--ui-space-2); width:100%; min-width:0; }",
-            styles,
-        )
+        declarations = css_declarations(styles, ".ws-project-nav")
+        for prop, value in {
+            "display": "grid", "grid-template-columns": "auto minmax(0, 1fr) auto",
+            "align-items": "center", "gap": "var(--ui-space-2)",
+            "width": "100%", "min-width": "0",
+        }.items():
+            self.assertEqual(declarations[prop], value)
 
     def test_sidebar_icons_keep_small_size_with_medium_stroke(self):
         page = (ROOT / "static/canvas-list.html").read_text(encoding="utf-8")
@@ -171,9 +175,9 @@ class CanvasListUiRegressionTests(unittest.TestCase):
         self.assertNotIn('class="ws-card-labels"', script)
         self.assertNotIn(".ws-card-privacy", styles)
         self.assertNotIn(".ws-card-labels", styles)
-        self.assertIn(".ws-card-menu { --ic-icon-context-stroke-width:var(--ui-icon-stroke-width-m); }", styles)
+        self.assertEqual(css_declarations(styles, ".ws-card-menu")["--ic-icon-context-stroke-width"], "var(--ui-icon-stroke-width-m)")
         self.assertNotIn(".ws-card-kind", styles)
-        self.assertIn(".ws-card-menu { margin-left:auto;", styles)
+        self.assertEqual(css_declarations(styles, ".ws-card-menu")["margin-left"], "auto")
         self.assertNotIn("[data-ui-theme=\"dark\"] .ws-card-kind", styles)
 
     def test_card_more_action_keeps_small_size_with_medium_stroke(self):
@@ -182,7 +186,7 @@ class CanvasListUiRegressionTests(unittest.TestCase):
 
         self.assertIn('<ic-icon-button class="ws-card-menu" type="button" size="x-small"', script)
         self.assertIn('hierarchy="secondary" icon="more"', script)
-        self.assertIn(".ws-card-menu { --ic-icon-context-stroke-width:var(--ui-icon-stroke-width-m); }", styles)
+        self.assertEqual(css_declarations(styles, ".ws-card-menu")["--ic-icon-context-stroke-width"], "var(--ui-icon-stroke-width-m)")
         self.assertNotIn("ic-icon-button.ws-card-menu::part(base)", styles)
         owner = (ROOT / "static/js/infinite-canvas-ui/actions/styles.js").read_text()
         self.assertIn(":host([size='x-small'])", owner)

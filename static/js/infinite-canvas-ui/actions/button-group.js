@@ -1,4 +1,4 @@
-import { define } from '../registration.js?v=asset-682b51a34dce';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
 import WaButtonGroup from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/button-group/button-group.js';
 import { BUTTON_GROUP_STYLES } from './styles.js?v=asset-31b000c5a3ff';
 

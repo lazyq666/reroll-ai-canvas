@@ -1,3 +1,4 @@
+from tests.css_rule_test_support import css_declarations
 import json
 import unittest
 from pathlib import Path
@@ -116,7 +117,8 @@ class AccountManagementPageContractTests(unittest.TestCase):
         self.assertIn('.account-field-value {', self.style)
         self.assertIn('.account-name {', self.style)
         self.assertIn('.account-display-name {', self.style)
-        self.assertGreaterEqual(self.style.count('font: var(--ui-text-body)'), 3)
+        for selector in (".account-field-value", ".account-name", ".account-display-name"):
+            self.assertEqual(css_declarations(self.style, selector)["font"], "var(--ui-text-body)")
         for selector in (
             ".button.primary",
             ".button.secondary",

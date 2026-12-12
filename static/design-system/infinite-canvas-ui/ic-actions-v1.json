@@ -14,9 +14,9 @@
       "status": "implemented",
       "implementedOn": "2026-08-09",
       "evidence": [
-        "/static/js/infinite-canvas-ui/actions.js?v=asset-a767a573a068",
-        "/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-a8f96ec28b28",
-        "/static/js/infinite-canvas-ui/theme-adapter.js?v=asset-a8f25dfc57b3",
+        "/static/js/infinite-canvas-ui/actions.js?v=asset-1d4e3745dbbb",
+        "/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-3f986509f481",
+        "/static/js/infinite-canvas-ui/theme-adapter.js?v=asset-2f6803c8a853",
         "/static/design-system/infinite-canvas-ui/actions.html"
       ]
     },

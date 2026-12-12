@@ -1,3 +1,4 @@
+from tests.css_rule_test_support import css_declarations
 from tests.frontend_asset_helpers import asset_url
 import json
 import re
@@ -85,8 +86,12 @@ class AvailableModelManagementPageContractTests(unittest.TestCase):
         self.assertIn("state.capabilityTags.get(`${model.provider_id}:${model.model}`)", self.script)
         self.assertIn(f"midjourney: {{ label: 'Midjourney', src: '{asset_url('/static/images/providers/midjourney.svg')}'", self.vendor_icons)
         self.assertIn("if (/mid[-_ ]?journey/.test(value)) return 'midjourney';", self.vendor_icons)
-        self.assertIn(".model-vendor-icon { width: 18px;", self.style)
-        self.assertIn('img[data-monochrome="true"]', self.style)
+        vendor_style = (ROOT / "static/css/model-vendor-icons.css").read_text()
+        self.assertIn('/static/css/model-vendor-icons.css', self.page)
+        for prop in ("width", "min-width", "height"):
+            self.assertEqual(css_declarations(vendor_style, ".model-vendor-icon")[prop], "18px")
+        self.assertEqual(css_declarations(self.style, ".model-vendor-icon")["justify-content"], "flex-start")
+        self.assertIn('img[data-monochrome="true"]', vendor_style)
 
     def test_model_type_counts_ordering_and_save_outcomes_are_preserved(self):
         for kind in ("image", "video", "text"):
@@ -132,8 +137,10 @@ class AvailableModelManagementPageContractTests(unittest.TestCase):
         self.assertIn('"/static/available-model-management.html"', self.auth)
 
     def test_page_styles_keep_layout_without_legacy_component_chrome(self):
-        self.assertIn('html[data-ui-theme="light"] body:has(> .model-page) { background: var(--ui-color-surface); }', self.style)
-        self.assertIn(".model-page {", self.style)
+        self.assertEqual(css_declarations(self.style, "body")["background"], "var(--ui-color-surface-canvas)")
+        self.assertNotIn('class="model-page"', self.page)
+        self.assertIn('id="providerOverview"', self.page)
+        self.assertIn('/static/css/model-providers.css', self.page)
         self.assertIn(".model-row {", self.style)
         self.assertIn("color: var(--ui-color-text-primary)", self.style)
         self.assertNotIn("--ui-palette-", self.style)

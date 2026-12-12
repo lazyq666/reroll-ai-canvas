@@ -21,6 +21,19 @@
     .ui-page { margin: 0; color: var(--ui-color-text-primary); background: var(--ui-color-surface-canvas); font: var(--ui-text-body); }
     .ui-page, .ui-page * { box-sizing: border-box; }
     .ui-page-shell { width: min(100%, 82rem); margin-inline: auto; padding: var(--ui-space-8) var(--ui-space-6); }
+    .ui-page-shell--framed {
+        width: auto;
+        min-height: calc(100vh - (2 * var(--ui-space-4)));
+        display: grid;
+        place-items: center;
+        margin: var(--ui-space-4);
+        padding: var(--ui-space-10) var(--ui-space-6);
+        border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
+        border-radius: var(--ui-radius-l);
+        background-color: var(--ui-color-surface-subtle);
+        background-image: radial-gradient(var(--ui-color-border-secondary) var(--ui-border-width-thin), transparent var(--ui-border-width-thin));
+        background-size: var(--ui-control-height-xs) var(--ui-control-height-xs);
+    }
     .ui-page-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-4); margin-bottom: var(--ui-space-8); }
     .ui-eyebrow {
         color: var(--ui-color-text-tertiary);

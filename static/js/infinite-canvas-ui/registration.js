@@ -1,6 +1,6 @@
 import { i as css } from '../../vendor/webawesome/3.10.0/package/dist-cdn/chunks/chunk.TLFIX76K.js';
 // Shared policies run before any owner registers or upgrades its elements.
-import { ensureThemeAdapterStyles } from './theme-adapter.js?v=asset-a8f25dfc57b3';
+import { ensureThemeAdapterStyles } from './theme-adapter.js?v=asset-2f6803c8a853';
 import { ensureScrollbarStyles, INFINITE_CANVAS_UI_SCROLLBAR, refreshScrollbarStyles } from './scrollbar.js?v=asset-8d85878aaeb6';
 import { installFocusPolicy } from './focus-policy.js?v=asset-383b6358e45a';
 import { installOverlayScopePolicy } from './overlay-layer.js?v=asset-5c6dc85ecbcd';

@@ -1,7 +1,7 @@
-import '../icon.js?v=asset-269acfa1492d';
+import '../icon.js?v=asset-ca9087e7a5bd';
 import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-4f35a3ff7069';
 ensureSelectionAdjustmentStyles();
-import { define, engineStyles } from '../registration.js?v=asset-682b51a34dce';
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaCheckbox from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/checkbox/checkbox.js';
 import { applyContractState, CHECKBOX_APPEARANCES, withProjectEvents } from './shared.js?v=asset-15b3b74e35cb';
 

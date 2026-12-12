@@ -1,4 +1,4 @@
-const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-file-media-input-v1.json?v=asset-583eca104d75';
+const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-file-media-input-v1.json?v=asset-f9d7aa69ca87';
 const host = document.querySelector('[data-file-media-input-contract]');
 const status = document.querySelector('[data-file-media-input-review-status]');
 const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');

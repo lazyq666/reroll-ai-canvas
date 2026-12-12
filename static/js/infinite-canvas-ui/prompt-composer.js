@@ -1,4 +1,4 @@
-import { define } from './registration.js?v=asset-682b51a34dce';
+import { define } from './registration.js?v=asset-8c35a8eca837';
 const EDITABLE_VALUES = new Set(['true', 'false']);
 const STYLE_MARKER = 'ic-prompt-composer-v2';
 let focusModalityReady = false;

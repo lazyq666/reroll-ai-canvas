@@ -1,5 +1,5 @@
 import { CONTROL_DENSITY_STYLES } from '../control-density.js?v=asset-192f535d2483';
-import { define, engineStyles } from '../registration.js?v=asset-682b51a34dce';
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaButton from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/button/button.js';
 import { withProjectEvents } from './shared.js?v=asset-84acb0f53b28';
 import { BUTTON_STYLES } from './styles.js?v=asset-31b000c5a3ff';

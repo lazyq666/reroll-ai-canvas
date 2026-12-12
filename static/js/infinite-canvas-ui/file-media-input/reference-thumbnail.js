@@ -1,6 +1,6 @@
-import './thumb-hovercard.js?v=asset-95ee88717866';
-import '../icon.js?v=asset-269acfa1492d';
-import { define } from '../registration.js?v=asset-682b51a34dce';
+import './thumb-hovercard.js?v=asset-df405ff8a42a';
+import '../icon.js?v=asset-ca9087e7a5bd';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
 const STYLE_MARKER = 'ic-reference-thumbnail-v2';
 const KINDS = new Set(['image', 'video', 'audio', 'text']);
 

@@ -1,6 +1,6 @@
 import { TEXT_ENTRY_STYLES, ensureTextEntryStyles } from './styles.js?v=asset-8cd5a811ede4';
 ensureTextEntryStyles();
-import { define, engineStyles } from '../registration.js?v=asset-682b51a34dce';
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaTextarea from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/textarea/textarea.js';
 import {
   observeHiddenAccessibleName,

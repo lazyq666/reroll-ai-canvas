@@ -14,19 +14,19 @@
             } catch(e) {}
         })();
     </script>
-    <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-fdcf6de93783">
+    <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
     <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-1a6965d50112"></script>
     <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-8e604a43cc15">
-    <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-3ba4cc278f6d">
-    <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-30f8f3bfaf27">
-    <link rel="stylesheet" href="/static/css/available-model-management.css?v=asset-bbbd306eaca0">
-    <link rel="stylesheet" href="/static/css/model-providers.css?v=asset-2f3b0b0ac415">
+    <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-191c3c6f4d43">
+    <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-dd7d6aac8e20">
+    <link rel="stylesheet" href="/static/css/available-model-management.css?v=asset-7e92bb7cb490">
+    <link rel="stylesheet" href="/static/css/model-providers.css?v=asset-a933436c650c">
     <script src="/static/js/available-model-management-state.js?v=asset-b3f96dc1ade0"></script>
 </head>
 <body class="provider-settings ui-page">
     <main id="providerOverview" class="page api-settings-page">
-        <header class="providers-header">
+        <header class="providers-header ui-page-header">
             <h1 data-i18n="providers.title">模型供应商</h1>
             <div class="providers-actions">
                 <ic-menu id="providerBackupMenu" label="备份" data-i18n-label="providers.backup">
@@ -209,7 +209,7 @@
                         </div>
 
                         <section id="manualModelPanel" class="manual-model-panel" aria-label="手动添加模型" data-i18n-aria-label="providers.manualModel" hidden>
-                            <div class="manual-model-fields">
+                            <div class="manual-model-fields ui-stack">
                                 <ic-input id="manualModelId" name="manual_model_id" label="模型 ID" data-i18n-label="api.modelId" hint="粘贴供应商提供的模型 ID，例如 gpt-image-2。" data-i18n-hint="providers.modelIdHelp"></ic-input>
                                 <ic-input id="manualModelName" name="manual_model_name" label="显示名称（可选）" data-i18n-label="providers.localNameOptional"></ic-input>
                                 <ic-radio-group id="manualModelType" name="manual_model_type" label="模型类型" data-i18n-label="models.types" orientation="horizontal" value="image">
@@ -224,12 +224,12 @@
                                 <ic-button id="manualModelSubmit" hierarchy="primary" onclick="submitManualModel()" data-i18n="api.manualAddModel">添加模型</ic-button>
                             </div>
                         </section>
-                        <section id="modelPickerPanel" class="model-picker-panel" aria-label="供应商列表" data-i18n-aria-label="providers.providerCatalog" hidden>
+                        <section id="modelPickerPanel" class="model-picker-panel ui-stack" aria-label="供应商列表" data-i18n-aria-label="providers.providerCatalog" hidden>
                             <ic-alert id="modelDiscoveryError" tone="danger" hidden></ic-alert>
                             <ic-button id="retryDiscovery" hierarchy="secondary" onclick="fetchModels()" data-i18n="providers.retry" hidden>重试</ic-button>
                             <ic-loading id="modelDiscoveryLoading" label="正在获取模型…" data-i18n-label="providers.loadingModels" presentation="region" hidden></ic-loading>
-                            <div id="modelDiscoveryResults" hidden>
-                                <div class="model-selection-filters">
+                            <div id="modelDiscoveryResults" class="ui-stack" hidden>
+                                <div class="model-selection-filters ui-stack">
                                     <ic-input id="pickerFilter" type="search" aria-label="搜索模型" placeholder="按名称搜索模型…" data-i18n-aria-label="api.searchModels" data-i18n-placeholder="api.searchModels" oninput="renderModelPicker(event)"></ic-input>
                                     <ic-tabs id="pickerCategoryTabs" label="模型类型" data-i18n-label="api.modelTypes" value="all" activation="automatic" data-legal-combination="horizontal-automatic-label">
                                         <button data-value="all" data-cat="all" data-i18n="api.all">全部</button>
@@ -368,18 +368,18 @@
         <ic-button slot="footer" hierarchy="primary" id="api-transfer-submit" data-i18n="api.continue">继续</ic-button>
     </ic-dialog>
     <ic-confirmation-dialog id="apiImportConfirmation" label="确认导入备份" data-i18n-label="api.confirmImportTitle" description="按平台 ID 更新或新增配置。" data-i18n-description="api.confirmPackageImport" cancel-label="取消" data-i18n-cancel-label="common.cancel" confirm-label="确认导入" data-i18n-confirm-label="api.confirmImportAction" consequence="neutral"><p data-confirmation-copy data-i18n="api.confirmPackageImport">按平台 ID 更新或新增配置。</p></ic-confirmation-dialog>
-    <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-f8dc5c42a2fc"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/aspect-ratio-picker.js?v=asset-b1650c948cea"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-0dcfae6e689b"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/file-media-input.js?v=asset-9880cef1397d"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/heading.js?v=asset-845ff2e63456"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/tabs.js?v=asset-3eda897c22ee"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/toolbar.js?v=asset-02e1760c8afa"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/checkbox.js?v=asset-fdfb5cc8bdbd"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/number-input.js?v=asset-546d4fce220d"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/radio-group.js?v=asset-8576f2c235e1"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-6953bf64a7ed"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-7fa3517fcce4"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/aspect-ratio-picker.js?v=asset-632119306fce"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/file-media-input.js?v=asset-672ec3d2f3b4"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/heading.js?v=asset-8d443bc38b14"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/tabs.js?v=asset-75bf09e6f8c5"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/toolbar.js?v=asset-d8234754a469"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/checkbox.js?v=asset-65130f188b89"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/number-input.js?v=asset-a1ae466de208"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/radio-group.js?v=asset-b9b35f4440af"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-0d788ca54643"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-d50ab247a61b"></script>
     <script src="/static/js/available-model-management.js?v=asset-01996ccd5100" defer></script>
     <script type="module" src="/static/js/model-capability-workbench.js?v=asset-f2881350ccdf"></script>
     <script src="/static/js/api-settings.js?v=asset-920be2bdf0a7" defer></script>

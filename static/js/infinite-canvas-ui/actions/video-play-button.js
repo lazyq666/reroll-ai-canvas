@@ -1,5 +1,5 @@
-import '../icon.js?v=asset-269acfa1492d';
-import { define } from '../registration.js?v=asset-682b51a34dce';
+import '../icon.js?v=asset-ca9087e7a5bd';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
 const VALID_SIZES = new Set(['s', 'm']);
 
 export class IcVideoPlayButton extends HTMLElement {

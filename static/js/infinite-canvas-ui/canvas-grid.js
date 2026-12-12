@@ -1,1 +1,1 @@
-export { IcCanvasGrid } from './canvas-grid/canvas-grid.js?v=asset-fa7805469818';
+export { IcCanvasGrid } from './canvas-grid/canvas-grid.js?v=asset-d03480b9940a';

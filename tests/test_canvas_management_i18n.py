@@ -92,11 +92,13 @@ class CanvasManagementI18nTests(unittest.TestCase):
         self.assertIn("tr('smart.messageSeparator')", scripts)
 
     def test_model_backup_actions_wrap_for_long_english_copy(self):
-        styles = (ROOT / "static/css/available-model-management.css").read_text(encoding="utf-8")
-        block = styles[styles.index(".model-backup-actions {") :]
-        block = block[: block.index("}")]
-        self.assertIn("display: flex;", block)
-        self.assertIn("flex-wrap: wrap;", block)
+        page = (ROOT / "static/api-settings.html").read_text(encoding="utf-8")
+        styles = (ROOT / "static/css/model-providers.css").read_text(encoding="utf-8")
+        self.assertIn('id="providerBackupMenu"', page)
+        self.assertIn('class="providers-actions"', page)
+        self.assertRegex(styles, r"@media \(max-width: 45rem\)[\s\S]*?\.providers-header\s*\{\s*flex-wrap: wrap;")
+        for action in ("export-model-settings", "import-model-settings"):
+            self.assertIn(f'id="{action}"', page)
 
     def test_management_english_copy_uses_action_oriented_sentence_case(self):
         resources = "\n".join(

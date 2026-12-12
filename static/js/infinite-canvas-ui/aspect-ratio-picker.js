@@ -1,4 +1,4 @@
-import { define } from './registration.js?v=asset-682b51a34dce';
+import { define } from './registration.js?v=asset-8c35a8eca837';
 const PROJECT_ASPECT_RATIO_PRESETS = Object.freeze([
   Object.freeze({ value: 'source', label: '原图', kind: 'source' }),
   Object.freeze({ value: 'square', label: '1:1', width: 1, height: 1 }),

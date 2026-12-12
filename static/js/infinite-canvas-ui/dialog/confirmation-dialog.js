@@ -1,8 +1,8 @@
-import '../actions/button.js?v=asset-3650dd91ca71';
+import '../actions/button.js?v=asset-c7c7f34d98f4';
 import { ensureDialogStyles } from './styles.js?v=asset-4b64e4531064';
 ensureDialogStyles();
-import { define } from '../registration.js?v=asset-682b51a34dce';
-import { IcDialog } from './dialog.js?v=asset-4461957e16e2';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
+import { IcDialog } from './dialog.js?v=asset-2e08fb06f800';
 import { CONSEQUENCES } from './shared.js?v=asset-47bcd0176fe3';
 
 

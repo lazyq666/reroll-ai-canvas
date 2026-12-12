@@ -1,6 +1,6 @@
-import '../selection-adjustment/slider.js?v=asset-92c2c7ad8cc8';
-import '../actions/icon-button.js?v=asset-31945e8c054a';
-import { define } from '../registration.js?v=asset-682b51a34dce';
+import '../selection-adjustment/slider.js?v=asset-b820b5c649a2';
+import '../actions/icon-button.js?v=asset-249d39e8cfd9';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
 const PLAYER_KINDS = new Set(['video', 'audio']);
 const escapeHtml = value => String(value ?? '')
   .replaceAll('&', '&amp;')

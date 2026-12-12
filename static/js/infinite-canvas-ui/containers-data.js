@@ -1,4 +1,4 @@
-import { define } from './registration.js?v=asset-682b51a34dce';
+import { define } from './registration.js?v=asset-8c35a8eca837';
 const CARD_TONES = new Set(['plain', 'subtle', 'bare']);
 const CARD_SIZES = new Set(['small', 'medium', 'large']);
 const TABLE_SELECTION = new Set(['none', 'single', 'multiple']);

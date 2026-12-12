@@ -1,7 +1,7 @@
 import { ensureBlockStyles } from './styles.js?v=asset-f0ef5972c298';
 ensureBlockStyles();
-import { define } from '../registration.js?v=asset-682b51a34dce';
-import { IcToolbar } from '../navigation-command/toolbar.js?v=asset-02e1760c8afa';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
+import { IcToolbar } from '../navigation-command/toolbar.js?v=asset-d8234754a469';
 
 
 export class IcSmartCanvasDock extends IcToolbar {

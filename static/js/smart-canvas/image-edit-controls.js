@@ -1,4 +1,4 @@
-import { define } from '../infinite-canvas-ui/registration.js?v=asset-682b51a34dce';
+import { define } from '../infinite-canvas-ui/registration.js?v=asset-8c35a8eca837';
 const FIELD_STYLE = `
   :host {
     box-sizing:border-box;

@@ -1,4 +1,4 @@
-import { define } from '../registration.js?v=asset-682b51a34dce';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
 import {
   CANVAS_FRAME_DEFAULT_COLOR,
   CANVAS_NODE_KINDS,

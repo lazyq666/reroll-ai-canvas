@@ -1,6 +1,6 @@
 import { DIALOG_STYLES, ensureDialogStyles } from './styles.js?v=asset-4b64e4531064';
 ensureDialogStyles();
-import { define, engineStyles } from '../registration.js?v=asset-682b51a34dce';
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaDialog from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/dialog/dialog.js';
 import { i as css } from '../../../vendor/webawesome/3.10.0/package/dist-cdn/chunks/chunk.TLFIX76K.js';
 import { activateOverlayScope } from '../overlay-layer.js?v=asset-5c6dc85ecbcd';

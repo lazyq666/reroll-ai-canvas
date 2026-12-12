@@ -1,3 +1,4 @@
+from tests.css_rule_test_support import css_declarations
 import json
 import re
 import subprocess
@@ -175,10 +176,7 @@ process.stdout.write(report);
 
     def test_styles_are_scoped_and_follow_theme_tokens(self):
         self.assertIn(".generation-log-modal", self.style)
-        self.assertIn(
-            ".generation-log-modal::part(header) { padding:var(--ui-space-4); }",
-            self.style,
-        )
+        self.assertEqual(css_declarations(self.style, ".generation-log-modal::part(header)")["padding"], "var(--ui-space-4)")
         self.assertIn('content="panel"', self.dialog_opening)
         self.assertIn(':host([content="panel"]) [part~="body"] { min-height:0; padding:0; overflow:hidden; }', self.dialog_style)
         self.assertIn("var(--ui-color-surface)", self.style)
@@ -197,21 +195,21 @@ process.stdout.write(report);
         self.assertIn("*::-webkit-scrollbar", self.scrollbar)
         self.assertIn("width: 4px", self.scrollbar)
         self.assertNotIn(".generation-log-status-icon.success", self.style)
-        status_icon_rule = self.style.split(".generation-log-status-icon {", 1)[1].split("}", 1)[0]
-        self.assertIn("width:var(--ui-icon-size-xs)", status_icon_rule)
-        self.assertIn("height:var(--ui-icon-size-xs)", status_icon_rule)
-        failed_icon_rule = self.style.split(".generation-log-status-icon.failed {", 1)[1].split("}", 1)[0]
+        status_icon_rule = css_declarations(self.style, ".generation-log-status-icon")
+        self.assertEqual(status_icon_rule["width"], "var(--ui-icon-size-xs)")
+        self.assertEqual(status_icon_rule["height"], "var(--ui-icon-size-xs)")
+        failed_icon_rule = css_declarations(self.style, ".generation-log-status-icon.failed")
         self.assertNotIn("background", failed_icon_rule)
-        detail_icon_rule = self.style.split(".generation-log-status-icon.is-detail {", 1)[1].split("}", 1)[0]
-        self.assertIn("width:var(--ui-icon-size-s)", detail_icon_rule)
-        self.assertIn("height:var(--ui-icon-size-s)", detail_icon_rule)
-        failure_rule = self.style.split(".generation-log-failure-summary {", 1)[1].split("}", 1)[0]
-        self.assertIn("background:var(--ui-color-action-secondary-danger)", failure_rule)
-        self.assertIn("border-radius:var(--ui-radius-s)", failure_rule)
+        detail_icon_rule = css_declarations(self.style, ".generation-log-status-icon.is-detail")
+        self.assertEqual(detail_icon_rule["width"], "var(--ui-icon-size-s)")
+        self.assertEqual(detail_icon_rule["height"], "var(--ui-icon-size-s)")
+        failure_rule = css_declarations(self.style, ".generation-log-failure-summary")
+        self.assertEqual(failure_rule["background"], "var(--ui-color-action-secondary-danger)")
+        self.assertEqual(failure_rule["border-radius"], "var(--ui-radius-s)")
         self.assertNotIn("border-left", failure_rule)
-        actions_rule = self.style.split(".generation-log-actions {", 1)[1].split("}", 1)[0]
-        self.assertIn("padding:var(--ui-space-4)", actions_rule)
-        self.assertNotIn("var(--ui-space-3)", actions_rule)
+        actions_rule = css_declarations(self.style, ".generation-log-actions")
+        self.assertEqual(actions_rule["padding"], "var(--ui-space-4)")
+        self.assertNotIn("var(--ui-space-3)", actions_rule.values())
 
     def test_modal_references_only_declared_design_tokens(self):
         declared = set(re.findall(r"(--ui-[a-z0-9-]+)\s*:", self.tokens))

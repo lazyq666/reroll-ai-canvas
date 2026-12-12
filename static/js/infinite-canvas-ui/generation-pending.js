@@ -1,5 +1,5 @@
-import './feedback-progress.js?v=asset-a4ca1968f3aa';
-import { define } from './registration.js?v=asset-682b51a34dce';
+import './feedback-progress.js?v=asset-58a32bb8522f';
+import { define } from './registration.js?v=asset-8c35a8eca837';
 import { paintGenerationOrb } from './generation-orb.js?v=asset-f0901e6016db';
 
 const PENDING_KINDS = new Set(['image', 'video', 'text']);

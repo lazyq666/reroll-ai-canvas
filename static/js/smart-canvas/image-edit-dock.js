@@ -1,6 +1,6 @@
 import { CONTROL_DENSITY_STYLES } from '../infinite-canvas-ui/control-density.js?v=asset-192f535d2483';
-import { define } from '../infinite-canvas-ui/registration.js?v=asset-682b51a34dce';
-import './image-edit-controls.js?v=asset-8c28884605b5';
+import { define } from '../infinite-canvas-ui/registration.js?v=asset-8c35a8eca837';
+import './image-edit-controls.js?v=asset-93fe593dda71';
 
 const IMAGE_EDIT_DOCK_STYLE = `
   ${CONTROL_DENSITY_STYLES.cssText}

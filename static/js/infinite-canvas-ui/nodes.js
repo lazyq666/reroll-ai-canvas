@@ -1,6 +1,6 @@
-export { IcCanvasNode } from './nodes/node.js?v=asset-78563b43643c';
-export { IcCanvasMultiSelection } from './nodes/multi-selection.js?v=asset-32fe9a516f7f';
-export { IcPromptNodeFocusSurface } from './nodes/prompt-focus-surface.js?v=asset-938bfc1bb58b';
+export { IcCanvasNode } from './nodes/node.js?v=asset-e53d74e8883a';
+export { IcCanvasMultiSelection } from './nodes/multi-selection.js?v=asset-df17c5e9aae2';
+export { IcPromptNodeFocusSurface } from './nodes/prompt-focus-surface.js?v=asset-8973b2096e95';
 export {
   CANVAS_FRAME_DEFAULT_COLOR,
   CANVAS_NODE_KINDS,
