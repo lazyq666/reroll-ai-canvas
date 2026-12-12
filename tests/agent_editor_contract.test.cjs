@@ -142,159 +142,119 @@ test('validation failure is reported once and stale replies cannot automatically
     assert.equal(h.sent.at(-1).submitted, true);
 });
 
-function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], enabled = true} = {}) {
-    const copied = [], reads = [], decisions = [], events = {};
-    const fields = {'#agent-save-status': {innerHTML: ''}, '#agent-device-code': {value: ''}};
-    let dictionary, language = 'zh', dialog;
-    let expiresAt = 0;
+function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], role = 'designer',
+    enabled = true, bootstrap = 'synthetic-bootstrap', denyCopy = false} = {}) {
+    const copied = [], requests = [], events = {};
+    let dictionary, language = 'zh', dialog, confirmIssuance;
+    let devices = [{id: 'fixture', name: '<Device & test>', last_used_at: 100}];
     const window = {
         location: {origin},
         StudioI18n: {register(bundle) { dictionary = bundle; }, t(key) { return dictionary[key]?.[language] || key; },
             format(key, values) { return this.t(key).replace(/\{([^{}]+)\}/g, (match, name) => values[name] ?? match); }},
         addEventListener(key, listener) { events[key] = listener; },
     };
-    const context = {
-        window, URL, navigator: {clipboard: {async writeText(value) { copied.push(value); }}},
-        document: {body: {appendChild() {}}, createElement: () => dialog = {
-            listeners: {}, setAttribute() {}, addEventListener(type, listener) { this.listeners[type] = listener; },
-            querySelector: query => fields[query] || null, async show() { this.open = true; },
+    const context = vm.createContext({
+        window, URL, Blob, navigator: {clipboard: {async writeText(value) {
+            if (denyCopy) throw new Error();
+            copied.push(value);
+        }}},
+        document: {documentElement: {lang: 'en'}, body: {appendChild() {}}, execCommand: () => false,
+            createElement: name => name === 'textarea' ? {remove() {}, focus() {}, select() {}} : dialog = {
+                listeners: {}, setAttribute() {}, addEventListener(type, listener) { this.listeners[type] = listener; },
+                querySelector: () => null, append() {}, async show() { this.open = true; },
         }},
-        customElements: {get() {}, whenDefined: async () => {}}, setTimeout() {}, clearTimeout() {},
+        customElements: {whenDefined: async () => {}}, setInterval() {}, clearInterval() {},
         fetch: async (path, options) => {
-            reads.push([path, options.method]);
-            if (path.endsWith('/code')) {
-                expiresAt = Date.now() / 1000 + 300;
-                return {ok: true, json: async () => ({code: 'rp_0123456789abcdABCDEFGHIJKLMNOPQR', expires_at: expiresAt})};
+            requests.push({path, method: options.method, headers: options.headers,
+                data: options.body ? JSON.parse(options.body) : null});
+            if (path.endsWith('agent-bootstrap')) {
+                await new Promise(resolve => { confirmIssuance = resolve; });
+                return {ok: true, json: async () => ({bootstrap})};
             }
-            if (path.endsWith('/decision')) {
-                const decision = JSON.parse(options.body);
-                decisions.push(decision);
-                if (decision.approve) expiresAt = 0;
-                return {ok: true, json: async () => ({state: decision.approve ? 'approved' : 'denied'})};
-            }
-            return {ok: true, json: async () => path.endsWith('/me') ? {user: {role: 'designer'}}
-                : path.endsWith('/agent-pairings') ? {requests: expiresAt ? [{expires_at: expiresAt}] : []}
-                : {enabled, concurrency: 3, confirmation: false, lan_addresses: addresses, tokens: [{name: 'Private name'}]}};
+            if (options.method === 'DELETE') devices = [];
+            if (options.method === 'PATCH') enabled = JSON.parse(options.body).enabled;
+            return {ok: true, json: async () => path.endsWith('/me') ? {user: {role}}
+                : {enabled, lan_addresses: addresses, tokens: devices}};
         },
-    };
-    vm.createContext(context);
-    for (const file of ['i18n/preferences.js', 'agent-access.js']) vm.runInContext(fs.readFileSync('static/js/' + file, 'utf8'), context);
-    return {copied, reads, decisions, fields, show: window.openAgentAccess,
+    });
+    for (const file of ['i18n/preferences.js', 'agent-access.js']) {
+        vm.runInContext(fs.readFileSync('static/js/' + file, 'utf8'), context);
+    }
+    return {copied, requests, show: window.openAgentAccess, sign: () => confirmIssuance(),
         get html() { return dialog.innerHTML; },
         lang(value) { language = value; events['studio-lang-change'](); },
-        hide() { dialog.open = false; dialog.listeners['ic-after-hide'](); },
         mode(value) { return dialog.listeners['ic-change']({target: {id: 'agent-install-mode'}, detail: {value}}); },
-        click(action) { return dialog.listeners.click({target: {closest: () => ({dataset: {action}})}}); },
+        change(checked) { return dialog.listeners.change({target: {id: 'agent-enabled', checked}}); },
+        click(action, id) { return dialog.listeners.click({target: {closest: () => ({dataset: {action, id}})}}); },
     };
 }
 
-test('installation copies localized prompts for the selected local or LAN service', async () => {
+test('clicking copy signs one localized prompt for the exact local or LAN service', async () => {
     const h = accessHarness({addresses: ['http://192.168.1.25:4317']});
     await h.show();
-    assert.match(h.html, /复制安装 Prompt/);
-    assert.doesNotMatch(h.html, /Private name/);
+    assert.match(h.html, /复制接入 Prompt/);
+    assert.match(h.html, /&lt;Device &amp; test&gt;/);
+    assert.doesNotMatch(h.html, /pair|confirmation|concurrency|synthetic-bootstrap/);
+    assert.equal(h.requests.some(request => request.method === 'POST'), false);
+    const first = h.click('copy-prompt');
     await h.click('copy-prompt');
-    assert.match(h.copied[0], /请.*安装.*Reroll/);
-    const posix = url => `(set -o pipefail && curl -fsSL ${url}/api/agent/installer/install.sh | bash) && export PATH="$HOME/.local/bin:$PATH"`;
-    assert.ok(h.copied[0].split('\n').includes(posix('http://127.0.0.1:4317')), 'the local command configures the calling shell');
-    assert.match(h.copied[0], /reroll doctor --target http:\/\/127\.0\.0\.1:4317/);
+    h.sign();
+    await first;
+    assert.equal(h.copied.length, 1);
+    const signed = h.requests.filter(request => request.method === 'POST');
+    assert.equal(signed.length, 1);
+    assert.equal(signed[0].path, '/api/account/agent-bootstrap');
+    assert.deepEqual(signed[0].data, {target: 'http://127.0.0.1:4317'});
+    assert.equal(signed[0].headers['X-Reroll-Intent'], 'agent-bootstrap');
+    const posix = h.copied[0].split('\n').find(line => line.startsWith('(set +x;'));
+    assert.ok(posix.includes("printf '%s\\n' 'synthetic-bootstrap' | bash"));
+    assert.match(posix, /export PATH="\$HOME\/\.local\/bin:\$PATH"/);
+    assert.doesNotMatch(h.html, /synthetic-bootstrap/);
+
     h.mode('lan');
     h.lang('en');
-    assert.match(h.html, /LAN colleague/);
-    await h.click('copy-prompt');
-    assert.match(h.copied[1], /Install the Reroll CLI/);
-    assert.ok(h.copied[1].split('\n').includes(posix('http://192.168.1.25:4317')), 'the LAN command configures the calling shell');
-    assert.match(h.copied[1], /irm http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.ps1 \| iex/);
-    assert.match(h.copied[1], /curl\.exe -fsSLO http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.bat/);
-    assert.match(h.copied[1], /SKILL\.md/);
-    assert.match(h.copied[1], /reroll login/);
-    assert.doesNotMatch(h.copied[1], /127\.0\.0\.1|localhost|Private name/);
+    assert.match(h.html, /Local network/);
+    const second = h.click('copy-prompt');
+    h.sign();
+    await second;
+    assert.deepEqual(h.requests.at(-1).data, {target: 'http://192.168.1.25:4317'});
+    assert.match(h.copied[1], /curl\.exe .*'http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.ps1'/);
+    assert.match(h.copied[1], /SKILL\.md.*authorization is authorized/);
+    assert.doesNotMatch(h.copied[1], /127\.0\.0\.1|localhost|Device|reroll login/);
 });
 
-test('LAN mode refuses loopback fallbacks and only issues pairing codes on request', async () => {
-    const unavailable = accessHarness({addresses: ['http://127.0.0.1:4317']});
+test('disabled access, missing LAN, unsafe receipt and clipboard failure do not expose a grant', async () => {
+    const unavailable = accessHarness({addresses: ['http://127.0.0.1:4317', 'http://bad;host'], role: 'admin'});
     await unavailable.show();
     unavailable.mode('lan');
-    assert.match(unavailable.html, /未检测到/);
+    assert.match(unavailable.html, /没有可用的局域网地址/);
     await unavailable.click('copy-prompt');
-    assert.deepEqual(unavailable.copied, []);
-    assert.equal(unavailable.reads.some(([path]) => path.endsWith('/code')), false);
     unavailable.mode('local');
-    await unavailable.click('pair-code');
-    assert.match(unavailable.html, /rp_0123456789abcdABCDEFGHIJKLMNOPQR/);
-    assert.equal(unavailable.reads.filter(([path, method]) => path.endsWith('/code') && method === 'POST').length, 1);
+    await unavailable.change(false);
     await unavailable.click('copy-prompt');
-    assert.doesNotMatch(unavailable.copied[0], /rp_0123456789/);
+    assert.equal(unavailable.requests.filter(request => request.method === 'POST').length, 0);
+
+    for (const options of [{bootstrap: "opaque'; reject"}, {denyCopy: true}]) {
+        const failed = accessHarness(options);
+        await failed.show();
+        const clicked = failed.click('copy-prompt');
+        failed.sign();
+        await clicked;
+        assert.equal(failed.copied.length, 0);
+        assert.match(failed.html, /失败/);
+        assert.doesNotMatch(failed.html, /synthetic-bootstrap|opaque/);
+    }
 });
 
-test('the initiating account can reopen the dialog and explicitly approve a device code', async () => {
+test('connected devices are escaped and the account can revoke its own device', async () => {
     const h = accessHarness();
     await h.show();
-    assert.doesNotMatch(h.html, /data-action="approve-device"/);
-    await h.click('pair-code');
-    assert.match(h.html, /终端显示的设备确认码/);
-    assert.equal(h.decisions.length, 0);
-    h.hide();
-    await h.show();
-    assert.match(h.html, /data-action="approve-device"/);
-    assert.doesNotMatch(h.html, /rp_0123456789/);
-    await h.click('approve-device');
-    assert.equal(h.decisions.length, 0);
-    h.fields['#agent-device-code'].value = '1111-2222-3333-4444';
-    await h.click('deny-device');
-    assert.deepEqual(h.decisions[0], {device_code: '1111-2222-3333-4444', approve: false});
-    assert.match(h.html, /data-action="approve-device"/);
-    h.fields['#agent-device-code'].value = 'AAAA-BBBB-CCCC-DDDD';
-    await h.click('approve-device');
-    assert.deepEqual(h.decisions[1], {device_code: 'AAAA-BBBB-CCCC-DDDD', approve: true});
-    assert.match(h.html, /设备已确认/);
-    assert.doesNotMatch(h.html, /data-action="approve-device"/);
-});
-
-test('autosave serializes edits, retains failed changes across closing, and retries the latest values', async () => {
-    const writes=[], releases=[];
-    const status={innerHTML:''};
-    let dialog, failed=false;
-    let stored={enabled:true,concurrency:2,confirmation:false};
-    const window={StudioI18n:{t:key=>key},addEventListener(){}};
-    vm.runInNewContext(fs.readFileSync('static/js/agent-access.js','utf8'),{
-        window,document:{createElement:()=>dialog={listeners:{},setAttribute(){},addEventListener(k,fn){this.listeners[k]=fn;},querySelector:s=>s==='#agent-save-status'?status:null,async show(){this.open=true;},async hide(){this.open=false;}},body:{appendChild(){}}},
-        customElements:{whenDefined:async()=>{}},
-        fetch:async(path,options)=>{
-            if(options.method==='PATCH') {
-                const values=JSON.parse(options.body);writes.push(values);
-                await new Promise(resolve=>releases.push(resolve));
-                if(failed)return {ok:false,json:async()=>({code:'failed'})};
-                stored={...stored,...values};
-            }
-            return {ok:true,json:async()=>path.endsWith('/me')?{user:{role:'admin'}}:{...stored}};
-        },
-    });
-    await window.openAgentAccess();
-    const change=(id,value)=>{const host={id,...value};return dialog.listeners.change({type:'change',target:{id:'input'},composedPath:()=>[{id:'input'},host]});};
-    const first=change('agent-concurrency',{value:'3'});
-    await change('agent-concurrency',{value:'4'});
-    await change('agent-confirmation',{checked:true});
-    assert.deepEqual(writes,[{concurrency:3}]);
-    assert.match(status.innerHTML,/agent.saving/);
-    releases.shift()();await new Promise(setImmediate);
-    assert.deepEqual(writes,[{concurrency:3},{concurrency:4,confirmation:true}]);
-    releases.shift()();await first;
-    assert.equal(stored.concurrency,4);assert.equal(stored.confirmation,true);
-    assert.equal(status.innerHTML,'');
-    await change('agent-concurrency',{value:'9'});
-    assert.equal(writes.length,2);assert.match(status.innerHTML,/agent.numberInvalid/);
-    failed=true;
-    const failing=change('agent-concurrency',{value:'5'});
-    await change('agent-concurrency',{value:'6'});
-    releases.shift()();await failing;
-    assert.match(status.innerHTML,/agent.saveFailed/);
-    await dialog.hide();await window.openAgentAccess();
-    assert.match(dialog.innerHTML,/value="6"/);
-    assert.match(status.innerHTML,/agent.saveFailed/);
-    failed=false;
-    const retry=dialog.listeners.click({target:{closest:()=>({dataset:{action:'retry-save'}})}});
-    assert.deepEqual(writes.at(-1),{concurrency:6});
-    releases.shift()();await retry;
-    assert.equal(stored.concurrency,6);assert.equal(status.innerHTML,'');
+    assert.match(h.html, /最近活跃/);
+    await h.click('revoke', 'unknown');
+    assert.equal(h.requests.some(request => request.method === 'DELETE'), false);
+    await h.click('revoke', 'fixture');
+    assert.equal(h.requests.at(-1).path, '/api/account/agent-tokens/fixture');
+    assert.equal(h.requests.at(-1).method, 'DELETE');
+    assert.match(h.html, /暂无已连接设备/);
+    assert.match(h.html, /已撤销设备访问/);
 });

@@ -197,7 +197,7 @@ Reroll 本身不收费，个人和公司内部都可以用。用在线模型生�
 ## 进阶用法
 
 - **用本地 ComfyUI 生成视频：** 在“工作流设置”里接入你的 ComfyUI 和工作流，见 H3 工作流说明。
-- **让 AI 助手接入 Reroll** 在账号菜单打开「Agent 接入」，复制本机或局域网安装 Prompt。安装后用账号的一次性配对码授权。[Reroll CLI 指南](tools/reroll-mcp/README.md#reroll-cli)
+- **让 AI 助手接入 Reroll** 在账号菜单打开「Agent 接入」，选择本机或局域网，点击「复制接入 Prompt」并粘贴给 AI。AI 会自动安装、授权并报告连接和可用模型。[Reroll CLI 指南](tools/reroll-mcp/README.md#reroll-cli)
 - **在终端直接生成图片或视频** 用 `reroll models` 找到模型，用 `reroll generate` 生成。浏览器关闭后也能查看进度和下载。
 - **用 LaunchManager 等工具在后台启动：** 如果在线服务需要代理，要给启动项单独配置网络环境，见后台启动的网络环境。
 - **在两台电脑之间轮流使用（OneDrive）：** 换电脑前用“保存位置 → 安全关闭并交接”，见工作区安全交接；也可以用 Turso 在线交接，省去手动输入交接编号。真实双设备验收仍在进行中。

@@ -66,13 +66,11 @@ def parser():
     result.add_argument('--target', help=tr('target_help'))
     result.add_argument('--json', action='store_true', help=tr('json_help'))
     commands = result.add_subparsers(dest='command', parser_class=Parser, title=tr('commands'))
-    for name in ('doctor', 'status', 'login', 'targets', 'profiles', 'use', 'models', 'generate', 'result', 'canvases', 'canvas', 'search', 'upload', 'media'):
+    for name in ('doctor', 'status', 'targets', 'profiles', 'use', 'models', 'generate', 'result', 'canvases', 'canvas', 'search', 'upload', 'media'):
         command = commands.add_parser(name, help=tr(name + '_help'), description=tr(name + '_help'), add_help=False, allow_abbrev=False)
         command.add_argument('-h', '--help', action='help', help=tr('help'))
         command.add_argument('--json', action='store_true', default=argparse.SUPPRESS, help=tr('json_help'))
         command.add_argument('--target', default=argparse.SUPPRESS, help=tr('target_help'))
-        if name == 'login':
-            command.add_argument('--code-stdin', action='store_true', help=tr('code_stdin_help'))
         if name == 'use':
             command.add_argument('selector', help=tr('target_help'))
             command.add_argument('--name', help=tr('profile_name_help'))

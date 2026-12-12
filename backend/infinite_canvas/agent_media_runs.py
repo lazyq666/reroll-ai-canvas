@@ -80,9 +80,6 @@ class AgentMediaRuns:
     async def submit(self, actor, token, body, language="en"):
         from .agent_api import digest
         self.permission(actor, token)
-        settings = await asyncio.to_thread(self.api.auth.agent_settings, actor["id"])
-        if settings["confirmation"]:
-            self.fail("confirmation_required", status=409)
         value = self.request(body)
         signature = digest(value)
         owner = str(actor["id"])

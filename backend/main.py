@@ -11669,7 +11669,8 @@ from infinite_canvas.agent_api import AgentAPI
 
 
 def agent_available_models():
-    return [{"id": entry["id"], "provider_id": entry["provider_id"], "model": entry["model"], "kind": kind}
+    return [{"id": entry["id"], "provider_id": entry["provider_id"], "model": entry["model"],
+             "name": entry["name"], "kind": kind}
             for kind, entries in available_models(include_hidden=False).items()
             if kind in ("image", "video") for entry in entries]
 
@@ -11704,6 +11705,7 @@ AGENT_API = AgentAPI(
     generation_runs=lambda: _AGENT_GENERATION_RUNS,
     compile_image=_compile_agent_image_run,
     compile_video=_compile_agent_video_run,
+    workspace_name=lambda: Path(WORKSPACE_SERVICE.current().directory).name,
     image_prompt_maximum=ONLINE_IMAGE_PROMPT_MAX_LENGTH,
     video_prompt_maximum=VIDEO_PROMPT_MAX_LENGTH,
 )

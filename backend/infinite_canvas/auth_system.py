@@ -252,9 +252,14 @@ class AuthSystem:
         with self._connect() as connection:
             rows = dict(connection.execute("SELECT key, value FROM agent_preferences"))
         prefs = json.loads(rows.get(user_id, '{}'))
-        return {"enabled": rows.get('enabled') == 'true',
+        return {"enabled": rows.get('enabled', 'true') == 'true',
                 "concurrency": prefs.get('concurrency', 2),
                 "confirmation": prefs.get('confirmation', False)}
+
+    @staticmethod
+    def agent_enabled(connection: sqlite3.Connection) -> bool:
+        row = connection.execute("SELECT value FROM agent_preferences WHERE key='enabled'").fetchone()
+        return row is None or row[0] == 'true'
 
     def agent_service_id(self) -> str:
         with self._connect(invalidate_cache=False) as connection:
@@ -278,6 +283,8 @@ class AuthSystem:
             if 'enabled' in values:
                 connection.execute("INSERT OR REPLACE INTO agent_preferences VALUES ('enabled', ?)",
                                    (json.dumps(values['enabled']),))
+                if not values['enabled']:
+                    connection.execute('DELETE FROM agent_bootstrap_grants')
             connection.execute("INSERT OR REPLACE INTO agent_preferences VALUES (?, ?)",
                                (actor['id'], json.dumps({"concurrency": concurrency,
                                 "confirmation": values.get('confirmation', prefs['confirmation'])})))
@@ -304,25 +311,32 @@ class AuthSystem:
                                (token_id, actor['id'], self._token_hash(token), name.strip(), json.dumps(sorted(set(scopes))), now, now + days*86400 if days else 0))
         return {"id": token_id, "token": token, "name": name.strip(), "scopes": scopes}
 
-    def list_agent_tokens(self, actor: dict) -> list:
+    def list_agent_tokens(self, actor: dict, *, workspace_id: str | None = None) -> list:
         with self._connect() as connection:
             connection.execute('DELETE FROM agent_tokens WHERE revoked_at < ?', (int(time.time()) - 90*86400,))
-            rows = connection.execute('SELECT id,user_id,name,scopes,created_at,expires_at,revoked_at,last_used_at,last_ip FROM agent_tokens' + ('' if actor['role'] == 'admin' else ' WHERE user_id=?'),
-                                      () if actor['role'] == 'admin' else (actor['id'],)).fetchall()
+            query = 'SELECT id,user_id,name,scopes,created_at,expires_at,revoked_at,last_used_at,last_ip FROM agent_tokens'
+            if workspace_id is not None:
+                rows = connection.execute(query + " WHERE user_id=? AND workspace_id IN ('', ?)",
+                                          (actor['id'], workspace_id)).fetchall()
+            elif actor['role'] == 'admin':
+                rows = connection.execute(query).fetchall()
+            else:
+                rows = connection.execute(query + ' WHERE user_id=?', (actor['id'],)).fetchall()
         return [{**dict(row), 'scopes': json.loads(row['scopes'])} for row in rows]
 
-    def revoke_agent_token(self, actor: dict, token_id: str) -> None:
+    def revoke_agent_token(self, actor: dict, token_id: str, *, workspace_id: str | None = None) -> None:
         with self._connect() as connection:
-            row = connection.execute('SELECT user_id FROM agent_tokens WHERE id=?', (token_id,)).fetchone()
+            row = connection.execute('SELECT user_id,workspace_id FROM agent_tokens WHERE id=?', (token_id,)).fetchone()
             if row is None or (row['user_id'] != actor['id'] and actor['role'] != 'admin'):
+                raise PermissionError('forbidden')
+            if workspace_id is not None and (row['user_id'] != actor['id'] or row['workspace_id'] not in ('', workspace_id)):
                 raise PermissionError('forbidden')
             connection.execute('UPDATE agent_tokens SET revoked_at=? WHERE id=?', (int(time.time()), token_id))
 
     def authenticate_agent(self, token: str, ip: str, *, workspace_id: str = "", record_use: bool = True) -> tuple[dict, dict]:
         now = int(time.time())
         with self._connect(invalidate_cache=False) as connection:
-            enabled = connection.execute("SELECT value FROM agent_preferences WHERE key='enabled'").fetchone()
-            if not enabled or enabled[0] != 'true':
+            if not self.agent_enabled(connection):
                 raise PermissionError('agent_access_disabled')
             if not token.startswith('reroll_agent_') or len(token) > 200:
                 raise PermissionError('unauthorized')
@@ -434,6 +448,10 @@ class AuthSystem:
                     created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0,
                     revoked_at INTEGER, last_used_at INTEGER, last_ip TEXT NOT NULL DEFAULT '',
                     workspace_id TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS agent_bootstrap_grants (
+                    digest TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    workspace_id TEXT NOT NULL, target_origin TEXT NOT NULL, expires_at INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY,
@@ -2370,18 +2388,16 @@ def install_access_control(
                         content={"detail": "请先完成首次运行设置"},
                     )
                 return RedirectResponse(url="/setup", status_code=303)
-        pairing_write = method == 'POST' and path in {
-            '/api/agent/pairing/start', '/api/agent/pairing/request',
-            '/api/agent/pairing/status', '/api/agent/pairing/complete',
-        }
-        if pairing_write or path.startswith('/api/agent/v1/'):
+        bootstrap_write = method == 'POST' and path == '/api/agent/bootstrap/redeem'
+        if bootstrap_write or path.startswith('/api/agent/v1/'):
             agent_identity = getattr(request.app.state, 'agent_identity', None)
             identity = agent_identity() if agent_identity else {}
             for field, header in (('service_id', 'x-reroll-service'), ('workspace_id', 'x-reroll-workspace')):
                 expected = request.headers.get(header)
-                if expected is not None and expected != identity.get(field):
-                    return JSONResponse(status_code=409, content={'code': 'target_changed'})
-        if pairing_write:
+                if (bootstrap_write and not expected) or (expected is not None and expected != identity.get(field)):
+                    return JSONResponse(status_code=409, content={'code': 'target_changed'},
+                                        headers={'Cache-Control': 'no-store'})
+        if bootstrap_write:
             if _cross_site_write(request, method):
                 return JSONResponse(status_code=403, content={'code': 'forbidden'})
             return await call_next(request)

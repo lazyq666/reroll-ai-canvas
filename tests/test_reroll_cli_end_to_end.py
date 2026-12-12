@@ -3,8 +3,6 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import re
-import select
 import socket
 import subprocess
 import shutil
@@ -106,7 +104,7 @@ class CliHttpAcceptanceTests(unittest.TestCase):
             yield run
 
     @unittest.skipUnless(os.name == 'posix' and shutil.which('bash') and shutil.which('curl'), 'needs Bash and curl')
-    def test_one_line_install_pairs_and_reads_canvases_with_no_editor(self):
+    def test_one_line_install_authorizes_and_reads_canvases_with_no_editor(self):
         fixture = fixtures.AgentImageRunApiTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
@@ -121,54 +119,57 @@ class CliHttpAcceptanceTests(unittest.TestCase):
             environment = {key: value for key, value in os.environ.items() if not key.startswith('REROLL_')}
             environment.update(HOME=home, XDG_CONFIG_HOME=str(root / '.config'), SHELL='/bin/bash',
                                PATH=os.pathsep.join((str(installed_python), os.defpath)), REROLL_LANGUAGE='en')
-            command = (f'(set -o pipefail && curl -fsSL {address}/api/agent/installer/install.sh | bash) '
-                       '&& export PATH="$HOME/.local/bin:$PATH" '
-                       '&& test "$(command -v reroll)" = "$HOME/.local/bin/reroll" && reroll --help')
-            installed = subprocess.run(['bash', '-c', command], env=environment, capture_output=True, timeout=20)
-            self.assertEqual(0, installed.returncode, installed.stderr.decode())
-            executable = root / '.local/bin/reroll'
-            self.assertTrue(executable.is_file())
-            self.assertIn('Reroll CLI PATH', (root / '.bashrc').read_text())
-            self.assertEqual(0, subprocess.run(['bash', '-lc', 'command -v reroll'], env=environment,
-                                              capture_output=True, timeout=10).returncode)
+            owner, auth = fixture.fixture.other, fixture.fixture.auth
+            with httpx.Client(base_url=address, cookies={SESSION_COOKIE: auth.create_session(owner['id'])}, trust_env=False) as browser:
+                response = browser.post('/api/account/agent-bootstrap', json={'target': address},
+                                        headers={'Origin': address, 'X-Reroll-Intent': 'agent-bootstrap'})
+                self.assertEqual(200, response.status_code)
+                bootstrap = response.json()['bootstrap']
+                command = (
+                    "(set +x; set -o pipefail; reroll_setup=$(mktemp) && trap 'rm -f -- \"$reroll_setup\"' EXIT "
+                    f"&& curl -q -fsS --noproxy '*' --output \"$reroll_setup\" -- '{address}/api/agent/installer/install.sh' "
+                    f"&& printf '%s\\n' '{bootstrap}' | bash \"$reroll_setup\" --bootstrap-stdin) "
+                    '&& export PATH="$HOME/.local/bin:$PATH"'
+                )
+                installed = subprocess.run(['bash', '--noprofile', '--norc', '-s'],
+                    input=command + '\nstatus=$?; test "$status" = 0 || exit "$status"\n'
+                                  'test "$(command -v reroll)" = "$HOME/.local/bin/reroll"\n',
+                    env=environment, cwd=home, capture_output=True, text=True, timeout=20)
+                self.assertEqual(0, installed.returncode)
+                self.assertTrue(bootstrap not in installed.stdout + installed.stderr)
+                summary = json.loads(installed.stdout)
+                self.assertEqual('authorized', summary['authorization'])
+                self.assertEqual(['image'], summary['model_names'])
+                self.assertEqual(1, summary['model_count'])
+                self.assertEqual(address, summary['target']['url'])
+                self.assertTrue(summary['target']['default'])
+                executable = root / '.local/bin/reroll'
+                self.assertTrue(executable.is_file())
+                self.assertIn('Reroll CLI PATH', (root / '.bashrc').read_text())
+                self.assertEqual(0, subprocess.run(['bash', '-lc', 'command -v reroll'], env=environment,
+                                                  capture_output=True, timeout=10).returncode)
+                credentials = Path(summary['target']['credential_path'])
+                self.assertEqual(0o600, credentials.stat().st_mode & 0o777)
+                original = credentials.read_bytes()
+                repeated = subprocess.run(['bash', '--noprofile', '--norc', '-s'], input=command + '\n',
+                                          env=environment, cwd=home, capture_output=True, text=True, timeout=20)
+                self.assertNotEqual(0, repeated.returncode)
+                self.assertIn('bootstrap_unavailable', repeated.stderr)
+                self.assertTrue(bootstrap not in repeated.stdout + repeated.stderr)
+                self.assertTrue(original == credentials.read_bytes())
+                self.assertEqual(1, len(browser.get('/api/account/agent-access').json()['tokens']))
 
             def run(*args):
                 result = subprocess.run([str(executable), *args, '--json'], env=environment, cwd=home,
                                         text=True, capture_output=True, timeout=10)
-                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(0, result.returncode)
                 return json.loads(result.stdout)
 
             doctor = run('doctor')
-            self.assertEqual('required', doctor['authorization'])
-            self.assertIn('reroll doctor', Path(doctor['skill_path']).read_text())
-            owner = fixture.fixture.other
-            auth = fixture.fixture.auth
-            with httpx.Client(base_url=address, cookies={SESSION_COOKIE: auth.create_session(owner['id'])}) as browser:
-                response = browser.post('/api/account/agent-pairings/code')
-                self.assertEqual(200, response.status_code)
-                login = subprocess.Popen([str(executable), 'login', '--code-stdin', '--json'], env=environment,
-                                         cwd=home, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, text=True)
-                try:
-                    login.stdin.write(response.json()['code'] + '\n')
-                    login.stdin.close()
-                    login.stdin = None
-                    readable, _, _ = select.select([login.stderr], [], [], 10)
-                    self.assertTrue(readable, 'CLI did not display a device confirmation code')
-                    seen = re.fullmatch(r'Device code ([A-F0-9]{4}(?:-[A-F0-9]{4}){3})', login.stderr.readline().strip())
-                    self.assertTrue(seen, 'CLI confirmation prompt was missing')
-                    self.assertEqual(auth.list_agent_tokens(owner), [])
-                    approved = browser.post('/api/account/agent-pairings/decision', json={
-                        'device_code': seen[1], 'approve': True,
-                    })
-                    self.assertEqual(approved.status_code, 200)
-                    stdout, _ = login.communicate(timeout=10)
-                    self.assertEqual(login.returncode, 0)
-                    self.assertEqual(json.loads(stdout)['authorization'], 'authorized')
-                finally:
-                    if login.poll() is None:
-                        login.kill()
-                    login.communicate(timeout=5)
+            self.assertEqual('authorized', doctor['authorization'])
+            self.assertEqual(summary['model_names'], doctor['model_names'])
+            self.assertIn('reroll search', Path(doctor['skill_path']).read_text())
+            self.assertIn('items', run('search', 'fixture'))
             self.assertEqual(owner['username'], run('status')['account'])
             self.assertEqual('canvas-test', run('canvases')['canvases'][0]['id'])
             canvas = run('canvas', 'canvas-test')

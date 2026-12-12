@@ -54,7 +54,6 @@ class AgentApiTests(unittest.TestCase):
         self.other = self.auth.create_user(
             username="other", password="password-long", role="designer"
         )
-        self.auth.save_agent_settings(self.admin, {"enabled": True})
         self.token = self.auth.create_agent_token(
             self.admin, "test", ["authoring", "run"]
         )
@@ -683,7 +682,9 @@ class AgentApiTests(unittest.TestCase):
         request = self.post(
             {"node_ids": task_ids}, key="confirm-status", path="/run-requests"
         ).json()["requests"][0]
-        self.assertEqual("awaiting_confirmation", request["state"])
+        self.assertEqual("queued", request["state"])
+        with self.api.data() as state:
+            state["runs"][request["id"]]["state"] = "awaiting_confirmation"
         session = RealtimeSession(
             canvas_id="canvas-test", client_id="editor-a", websocket="a",
             actor_id=self.admin["id"], access_epoch=0, access_scope={}, revision=0,
@@ -697,9 +698,10 @@ class AgentApiTests(unittest.TestCase):
             self.assertEqual(state, response["state"])
             self.assertNotIn("claimed", response)
 
-    def test_claim_concurrency_lease_recovery_confirmation_and_expiry(self):
+    def test_claim_ignores_legacy_concurrency_and_preserves_lease_recovery_expiry(self):
         from infinite_canvas.canvas_sync import RealtimeSession
 
+        self.auth.save_agent_settings(self.admin, {"concurrency": 1})
         result = self.post({"tasks": [self.recipe() for _ in range(3)]}).json()
         queued = self.post(
             {"node_ids": result["task_ids"]}, key="lease-run", path="/run-requests"
@@ -731,7 +733,7 @@ class AgentApiTests(unittest.TestCase):
         for r in queued:
             asyncio.run(claim(a, r["id"]))
         rows = self.api.run_items(self.admin, "canvas-test")
-        self.assertEqual(2, sum(r["state"] == "claimed" for r in rows))
+        self.assertEqual(3, sum(r["state"] == "claimed" for r in rows))
         asyncio.run(claim(b, queued[0]["id"]))
         self.assertFalse(self.notifier.sent[-1][1]["claimed"])
         with self.api.data() as state:
@@ -739,7 +741,7 @@ class AgentApiTests(unittest.TestCase):
         asyncio.run(claim(b, queued[0]["id"]))
         self.assertTrue(self.notifier.sent[-1][1]["claimed"])
         with self.api.data() as state:
-            state["runs"][queued[2]["id"]]["created_at"] = time.time() - 86401
+            state["runs"][queued[2]["id"]].update(created_at=time.time() - 86401, lease_until=time.time() - 1)
         self.assertEqual(
             "expired", self.api.run_items(self.admin, "canvas-test")[-1]["state"]
         )

@@ -26,11 +26,6 @@ from targets import canonical_url
 
 
 TRANSPORT_ERRORS = (TransportError, httpx.TransportError) if httpx else (TransportError,)
-PAIRING_ERRORS = {
-    'agent_access_disabled', 'authorization_denied', 'credential_already_used', 'forbidden',
-    'pairing_closed', 'pairing_code_invalid', 'pairing_code_required', 'pairing_not_approved',
-    'pairing_request_limit', 'pairing_update_required', 'target_changed', 'token_limit',
-}
 
 
 class RequestOptions(TypedDict, total=False):
@@ -92,18 +87,6 @@ class Bridge:
             except OSError:
                 raise BridgeError('credential_store_unavailable') from None
 
-    def reset_credential(self):
-        credentials = self.credentials
-        if credentials is None:
-            raise BridgeError('unauthorized')
-        try:
-            credentials.reset()
-        except OSError:
-            raise BridgeError('credential_store_unavailable') from None
-        self.target = None
-        self.token = credentials.data['token']
-        self.client.headers['Authorization'] = 'Bearer ' + self.token
-
     def authorize(self):
         if not self.credentials or self.credentials.data['approved']:
             return
@@ -115,90 +98,8 @@ class Bridge:
             raise BridgeError('authorization_required', {
                 'url': self.url,
                 'client_name': self.credentials.name,
-                'instruction': 'Sign in at this URL, create a pairing code in Agent access, and run reroll login with this client name as REROLL_CLIENT_NAME. Confirm the terminal device code in Agent access.',
             }) from None
         self.mark_approved()
-
-    def pairing_post(self, action, body):
-        try:
-            response = self.client.post('api/agent/pairing/' + action, headers={'Authorization': ''},
-                                        json=body, timeout=5)
-        except TRANSPORT_ERRORS:
-            raise BridgeError('server_unreachable') from None
-        if response.status_code in (404, 405) or action == 'request' and response.status_code == 401:
-            raise BridgeError('pairing_update_required')
-        try:
-            data = response.json()
-        except ValueError:
-            raise BridgeError('invalid_response') from None
-        if not isinstance(data, dict):
-            raise BridgeError('invalid_response')
-        if not response.is_success:
-            code = data.get('code')
-            raise BridgeError(code if isinstance(code, str) and code in PAIRING_ERRORS else 'pairing_failed')
-        return data
-
-    def login(self, code, *, on_device_code=None, clock=time.monotonic, sleep=time.sleep):
-        try:
-            info = self.info()
-        except BridgeError as error:
-            if error.code != 'unauthorized' or self.credentials is None:
-                raise
-        else:
-            self.mark_approved()
-            return info
-        if not code or not re.fullmatch(r'rp_[A-Za-z0-9_-]{32}', code):
-            raise BridgeError('pairing_code_invalid' if code else 'authorization_required', {'url': self.url})
-        # The candidate belongs to this login attempt. Persist it only after the
-        # signed-in owner confirms this device and the service proves the grant.
-        candidate = Credentials.new()['token']
-        request = self.pairing_post('request', {
-            'token_hash': hashlib.sha256(candidate.encode()).hexdigest(),
-            'name': self.credentials.name, 'code': code,
-        })
-        device_code = request.get('device_code')
-        expires_in = request.get('expires_in')
-        if (request.get('state') != 'pending' or not isinstance(device_code, str)
-                or not re.fullmatch(r'[A-F0-9]{4}(?:-[A-F0-9]{4}){3}', device_code)
-                or type(expires_in) is not int or not 1 <= expires_in <= 300):
-            raise BridgeError('invalid_response')
-        deadline = clock() + expires_in
-        if on_device_code is not None:
-            on_device_code(device_code)
-        proof = {'token': candidate}
-        while clock() < deadline:
-            try:
-                state = self.pairing_post('status', proof).get('state')
-                if state == 'approved':
-                    try:
-                        self.pairing_post('complete', proof)
-                    except BridgeError as error:
-                        # A successful completion can lose its HTTP response.
-                        if error.code != 'pairing_not_approved':
-                            raise
-                    info = self.info(token=candidate)
-                    break
-                if state == 'denied':
-                    raise BridgeError('authorization_denied')
-                if state == 'expired':
-                    raise BridgeError('pairing_expired')
-                if state != 'pending':
-                    raise BridgeError('invalid_response')
-            except BridgeError as error:
-                if error.code != 'server_unreachable':
-                    raise
-            sleep(min(1, max(0, deadline - clock())))
-        else:
-            raise BridgeError('pairing_expired')
-        self.credentials.data = {'token': candidate, 'approved': True}
-        try:
-            self.credentials.save()
-        except OSError:
-            raise BridgeError('credential_store_unavailable') from None
-        self.token = candidate
-        self.client.headers['Authorization'] = 'Bearer ' + candidate
-        self.target = None
-        return info
 
     def request(self, method, path, *, body=None, params=None, key=None, files=None, deadline=None, clock=time.monotonic):
         self.authorize()
@@ -245,8 +146,7 @@ class Bridge:
             if not isinstance(data, dict):
                 data = {}
             if data.get('code') == 'unauthorized' and self.credentials:
-                self.reset_credential()
-                raise BridgeError('authorization_revoked', {'instruction': 'Run reroll login to renew browser authorization.'})
+                raise BridgeError('authorization_revoked', {'status': response.status_code})
             raise BridgeError(data.get("code", "api_error"), data.get("details", {"status": response.status_code}))
         return response.json()
 

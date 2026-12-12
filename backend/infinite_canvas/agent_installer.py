@@ -37,10 +37,13 @@ def installer_origin(url: str) -> str:
     if not host or parsed.netloc.endswith(':') or parsed.port == 0:
         raise ValueError('invalid_installer')
     if parsed.netloc.startswith('['):
-        ipaddress.IPv6Address(host)
+        host = f'[{ipaddress.IPv6Address(host)}]'
     elif not re.fullmatch(r'[a-z0-9](?:[a-z0-9.-]*[a-z0-9.])?', host):
         raise ValueError('invalid_installer')
-    return f'{parsed.scheme}://{parsed.netloc}'
+    default = 443 if parsed.scheme == 'https' else 80
+    if parsed.port is not None and parsed.port != default:
+        host = f'{host}:{parsed.port}'
+    return f'{parsed.scheme}://{host}'
 
 
 def lan_addresses(request: Request) -> list[str]:

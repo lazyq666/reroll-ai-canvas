@@ -218,24 +218,10 @@
   min-height: var(--ui-control-height-m);
 }
 #agent-access-dialog {
-    & .agent-settings-row > :first-child { flex: 0 0 auto; }
-    & .agent-settings-row > :last-child { min-width: 0; }
-    & .agent-settings-copy { display: grid; gap: var(--ui-space-1); }
-    & .agent-settings-copy .preferences-note { white-space: normal; }
-    & ic-number-input { width: 6rem; flex: 0 0 auto; }
     & .agent-address { overflow-wrap: anywhere; color: var(--ui-color-text-secondary); }
-    & .agent-onboarding-actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
-    & #agent-manual > summary { cursor: pointer; }
-    & #agent-manual > p { margin-block-start: var(--ui-space-2); }
-    & #agent-manual > pre {
-      margin-block: var(--ui-space-1) var(--ui-space-3);
-      padding: var(--ui-space-2);
-      border-radius: var(--ui-radius-s);
-      background: var(--ui-color-surface-subtle);
-      overflow-wrap: anywhere;
-      white-space: pre-wrap;
-    }
-    & :is(#agent-save-status, #agent-pair-status, #agent-prompt-status):empty { display: none; }
+    & .agent-device-list { display: grid; gap: var(--ui-space-2); margin: 0; padding: 0; }
+    & .agent-device-list li > div { min-width: 0; overflow-wrap: anywhere; }
+    & #agent-prompt-status:empty { display: none; }
 }
 @media (max-width: 560px) {
   #agent-access-dialog .agent-settings-row { flex-wrap: wrap; }

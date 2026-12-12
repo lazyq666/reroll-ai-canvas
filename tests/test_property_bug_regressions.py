@@ -29,7 +29,6 @@ ensure_test_workspace()
 
 import main  # noqa: E402, F401 - wires provider runtime ports for http_impl
 from infinite_canvas import (
-    agent_pairing,
     auth_system,
     canvas_realtime,
     cli_updates,
@@ -478,32 +477,6 @@ class TestPropertyBackendBugRegressions(unittest.TestCase):
                 lease.release()
                 with self.assertRaises(TursoError):
                     lease.acquire()
-
-    def test_p11_agent_pairing_single_use_rbac_and_code_validation(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            auth = auth_system.AuthSystem(Path(tmpdir) / "auth.db")
-            admin = auth.create_user(username="admin", password="StrongPassword123!", role="admin")
-            auth.save_agent_settings(admin, {"enabled": True})
-            pairing = agent_pairing.AgentPairing(auth)
-            viewer = {"id": "u-view", "username": "viewer", "role": "guest", "status": "active"}
-            code = pairing.issue(admin)["code"]
-            for bad in ["short", "G" * 64, "a" * 63, "a" * 65, "", "raw-secret-token"]:
-                with self.assertRaisesRegex(ValueError, "invalid_pairing"):
-                    pairing.request(bad, "Codex", code)
-            for bad in ["short", "rp_" + "A" * 32, "rp_" + "B" * 33, None]:
-                with self.assertRaisesRegex(ValueError, "pairing_code_(invalid|required)"):
-                    pairing.request("a" * 64, "Codex", bad)
-            with self.assertRaises(PermissionError):
-                pairing.pending(viewer)
-            with self.assertRaises(PermissionError):
-                pairing.issue(viewer)
-            attempt = pairing.request("a" * 64, "Codex", code)
-            self.assertEqual(attempt["state"], "pending")
-            with self.assertRaises(PermissionError):
-                pairing.decide(viewer, attempt["device_code"], True)
-            self.assertEqual(pairing.decide(admin, attempt["device_code"], True), {"state": "approved"})
-            with self.assertRaisesRegex(ValueError, "pairing_closed"):
-                pairing.request("b" * 64, "Another agent", code)
 
     def test_p12_cli_updates_version_total_preorder(self) -> None:
         rng = random.Random(763094)

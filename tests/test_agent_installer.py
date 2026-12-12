@@ -92,6 +92,7 @@ class CliInstallerTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(base_url, response.text)
                 self.assertIn('/api/agent/installer/reroll.pyz', response.text)
+                self.assertIn('"$@"' if extension == 'sh' else '--bootstrap-stdin', response.text)
                 self.assertNotIn(self.token['token'], response.text)
                 self.assertEqual(response.headers['cache-control'], 'no-store')
         response = self.client.get('/api/agent/installer/reroll.pyz')
@@ -101,6 +102,7 @@ class CliInstallerTests(unittest.TestCase):
             self.assertIn('SKILL.md', archive.namelist())
             self.assertIn(b'reroll doctor', archive.read('SKILL.md'))
             self.assertIn(b'reroll search', archive.read('SKILL.md'))
+            self.assertNotIn(b'reroll login', archive.read('SKILL.md'))
             self.assertIn(b'recipe.params', archive.read('SKILL.md'))
             self.assertFalse(any(name.endswith(('.db', '.json')) for name in archive.namelist()))
         with tempfile.TemporaryDirectory() as directory:

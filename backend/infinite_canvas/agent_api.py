@@ -185,6 +185,7 @@ class AgentAPI:
         image_runs=None,
         compile_image=None,
         compile_video=None,
+        workspace_name=None,
         image_prompt_maximum=20000,
         video_prompt_maximum=20000,
     ):
@@ -204,6 +205,7 @@ class AgentAPI:
         )
         self.image_prompt_maximum = image_prompt_maximum
         self.video_prompt_maximum = video_prompt_maximum
+        self.workspace_name = workspace_name
         self.generation_runs, self.compile_video = generation_runs, compile_video
         self.image_runs, self.compile_image = image_runs, compile_image
         from .agent_image_runs import AgentImageRuns
@@ -1731,16 +1733,15 @@ class AgentAPI:
                 and t["revoked_at"] is None
                 and (not t["expires_at"] or t["expires_at"] > time.time())
                 and "run" in t["scopes"]
-                for t in self.auth.list_agent_tokens(actor)
+                for t in self.auth.list_agent_tokens(actor, workspace_id=self.sync.workspace_identity())
             )
             if not valid:
                 row["state"] = "cancelled"
                 return
             kind = message["type"]
             if kind == "agent_run_confirm" and row["state"] == "awaiting_confirmation":
-                row["state"] = (
-                    "queued" if message.get("accept") is True else "cancelled"
-                )
+                # An already held request still belongs to its previous approval flow.
+                row["state"] = "queued" if message.get("accept") is True else "cancelled"
             elif kind == "agent_run_cancel" and row["state"] in (
                 "queued",
                 "awaiting_confirmation",
@@ -1772,16 +1773,11 @@ class AgentAPI:
                 elif not node or not repair and task_state(node) != "draft":
                     row["state"] = "submitted" if node else "failed"
                 else:
-                    active = sum(
-                        r["user_id"] == actor["id"] and r["state"] == "claimed"
-                        for r in state["runs"].values()
+                    row.update(
+                        state="claimed",
+                        client_id=session.client_id,
+                        lease_until=time.time() + 60,
                     )
-                    if active < self.auth.agent_settings(actor["id"])["concurrency"]:
-                        row.update(
-                            state="claimed",
-                            client_id=session.client_id,
-                            lease_until=time.time() + 60,
-                        )
             elif row["state"] == "claimed" and row["client_id"] == session.client_id:
                 if kind == "agent_run_renew":
                     row["lease_until"] = time.time() + 60
@@ -1824,10 +1820,9 @@ class AgentAPI:
             return {'service_id': service_id, 'workspace_id': self.sync.workspace_identity()}
 
         app.state.agent_identity = agent_identity
-        from .agent_pairing import AgentPairing
-        self.pairing = AgentPairing(self.auth, self.sync.workspace_identity)
-        self.pairing.install(app)
-        from .agent_installer import install_routes, lan_addresses
+        from .agent_bootstrap import AgentBootstrap
+        AgentBootstrap(self.auth, agent_identity).install(app)
+        from .agent_installer import NO_STORE, install_routes, lan_addresses
         install_routes(app)
         install_corpus_routes(app, self.corpus)
 
@@ -1866,11 +1861,15 @@ class AgentAPI:
 
         @app.get("/api/account/agent-access")
         def settings(request: Request):
-            return {
+            return JSONResponse({
                 **self.auth.agent_settings(actor(request)["id"]),
-                "tokens": self.auth.list_agent_tokens(actor(request)),
+                "tokens": [
+                    {key: token[key] for key in ("id", "name", "created_at", "last_used_at")}
+                    for token in self.auth.list_agent_tokens(actor(request), workspace_id=self.sync.workspace_identity())
+                    if token["revoked_at"] is None and (not token["expires_at"] or token["expires_at"] > time.time())
+                ],
                 "lan_addresses": lan_addresses(request),
-            }
+            }, headers=NO_STORE)
 
         @app.patch("/api/account/agent-access")
         async def save_settings(request: Request):
@@ -1884,26 +1883,10 @@ class AgentAPI:
                     status=403 if isinstance(error, PermissionError) else 400,
                 )
 
-        @app.post("/api/account/agent-tokens")
-        async def create_token(request: Request):
-            body = await self.body(request)
-            try:
-                return self.auth.create_agent_token(
-                    actor(request),
-                    body.get("name", ""),
-                    body.get("scopes", ["authoring"]),
-                    body.get("days", 0),
-                )
-            except (ValueError, PermissionError) as error:
-                raise AgentError(
-                    str(error),
-                    status=403 if isinstance(error, PermissionError) else 400,
-                )
-
         @app.delete("/api/account/agent-tokens/{token_id}")
         async def revoke_token(token_id: str, request: Request):
             try:
-                self.auth.revoke_agent_token(actor(request), token_id)
+                self.auth.revoke_agent_token(actor(request), token_id, workspace_id=self.sync.workspace_identity())
             except PermissionError:
                 raise AgentError("forbidden", status=403)
             return {"revoked": True}
@@ -1917,6 +1900,7 @@ class AgentAPI:
                 "version": self.version,
                 "account": actor(request),
                 "scopes": request.state.agent_token["scopes"],
+                "workspace_name": self.workspace_name() if self.workspace_name else "",
             }
 
         @app.get(prefix + "/canvases")
@@ -2407,11 +2391,6 @@ class AgentAPI:
                         for r in state["runs"].values()
                     ):
                         raise AgentError("run_already_requested", status=409)
-                initial = (
-                    "awaiting_confirmation"
-                    if self.auth.agent_settings(actor(request)["id"])["confirmation"]
-                    else "queued"
-                )
                 for index, nid in enumerate(ids):
                     rid = f"{operation_id}:{index}"
                     state["runs"][rid] = {
@@ -2422,7 +2401,7 @@ class AgentAPI:
                         "node_id": nid,
                         "operation_id": operation_id,
                         "request_hash": digest([canvas_id, body]),
-                        "state": initial,
+                        "state": "queued",
                         "created_at": time.time(),
                         "lease_until": 0,
                         "client_id": "",

@@ -1,8 +1,6 @@
 """CLI onboarding and target selection shared by all command entry points."""
-import getpass
 import json
 import os
-import sys
 from urllib.parse import quote, urlencode
 
 from bridge import BridgeError
@@ -12,7 +10,7 @@ from reroll_cli_i18n import tr
 from targets import DEFAULT_URL, Target, TargetError, canonical_url, default_name, probe, url_port
 
 
-ACCESS_COMMANDS = {'doctor', 'status', 'login', 'targets', 'profiles', 'use'}
+ACCESS_COMMANDS = {'doctor', 'status', 'targets', 'profiles', 'use'}
 
 
 def credential_options(target):
@@ -74,6 +72,19 @@ def print_payload(args, payload, lines=()):
         print('\n'.join(lines))
 
 
+def authorized_summary(bridge, account):
+    def label(value):
+        return ''.join(char for char in value if char.isprintable()).strip()[:320] if isinstance(value, str) else ''
+
+    catalog = bridge.request('GET', 'models')
+    if not isinstance(catalog, dict) or not isinstance(catalog.get('models'), list):
+        raise BridgeError('invalid_response')
+    names = [name for item in catalog['models'] if isinstance(item, dict)
+             and (name := label(item.get('name')) or label(item.get('model')))]
+    return {'authorization': 'authorized', 'workspace_name': label(account.get('workspace_name')),
+            'model_count': len(names), 'model_names': names}
+
+
 def access_command(args, profiles, bridge_factory):
     command = args.command
     if command in ('targets', 'profiles'):
@@ -114,34 +125,12 @@ def access_command(args, profiles, bridge_factory):
         return 0
 
     target, token = resolve_target(profiles, args)
-    if command == 'login' and not target.name:
-        target = profiles.save(target, default=False)
     health = {'service_id': target.service_id, 'workspace_id': target.workspace_id}
     target_row = row(target, profiles.default(), health)
     skill = str(profiles.root / 'skills/reroll/SKILL.md')
-    if command == 'login':
-        bridge = bridge_factory(target.url, token=token, binding=target, **credential_options(target))
-        try:
-            info = bridge.login(None)
-        except BridgeError as error:
-            if error.code != 'authorization_required':
-                raise
-            if args.code_stdin:
-                code = sys.stdin.readline(256).strip()
-            elif sys.stdin.isatty():
-                print(tr('authorization_required', url=target.url), file=sys.stderr)
-                code = getpass.getpass(tr('pairing_code_prompt')).strip()
-            else:
-                raise
-            def show_device_code(value):
-                print(tr('pairing_show_device', code=value, url=target.url), file=sys.stderr, flush=True)
-
-            info = bridge.login(code, on_device_code=show_device_code)
-        print_payload(args, {'authorization': 'authorized', 'target': target_row},
-                      [tr('login_success', account=info.get('account', {}).get('username', ''), url=target.url)])
-        return 0
 
     account = None
+    connection = {}
     has_approved_grant = bool(token)
     try:
         if token or credential_file(target).is_file():
@@ -150,6 +139,8 @@ def access_command(args, profiles, bridge_factory):
             info = bridge.info()
             account = info.get('account', {}).get('username')
             authorization = 'authorized'
+            if command == 'doctor':
+                connection = authorized_summary(bridge, info)
         else:
             response = Client(target.url, headers=target.headers, timeout=5).get('api/agent/v1/info')
             code = response.json().get('code', 'unauthorized')
@@ -165,7 +156,7 @@ def access_command(args, profiles, bridge_factory):
     lines = [f"{target_row['name']}\t{target.url}\t{target.workspace_id or '—'}",
              tr('doctor_' + authorization, url=target.url, account=account or ''), tr('doctor_skill', path=skill)]
     print_payload(args, {'status': 'ready', 'target': target_row, 'authorization': authorization,
-                         'account': account, 'skill_path': skill}, lines)
+                         'account': account, 'skill_path': skill, **connection}, lines)
     return 0
 
 

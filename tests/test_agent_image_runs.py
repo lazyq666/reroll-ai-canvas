@@ -148,10 +148,8 @@ class AgentImageRunApiTests(unittest.TestCase):
         response = self.client.get(original["outputs"][0]["download_url"])
         self.assertEqual(self.png, response.content)
 
-    def test_authorization_confirmation_and_account_isolation(self):
-        self.auth.save_agent_settings(self.fixture.admin, {"confirmation": True})
-        self.assertEqual("confirmation_required", self.submit().json()["code"])
-        self.auth.save_agent_settings(self.fixture.admin, {"confirmation": False, "concurrency": 1})
+    def test_authorization_ignores_old_confirmation_and_protects_account_isolation(self):
+        self.auth.save_agent_settings(self.fixture.admin, {"confirmation": True, "concurrency": 1})
         authoring = self.auth.create_agent_token(self.fixture.admin, "authoring", ["authoring"])
         saved_token = self.client.headers["Authorization"]
         self.client.headers["Authorization"] = "Bearer " + authoring["token"]
@@ -252,7 +250,7 @@ class AgentImageRunApiTests(unittest.TestCase):
                 self.assertNotIn(accepted['run_id'], seen)
                 seen.add(accepted['run_id'])
 
-    def test_editor_and_cli_runs_do_not_consume_each_others_concurrency(self):
+    def test_editor_and_cli_runs_ignore_legacy_concurrency(self):
         from infinite_canvas.canvas_sync import RealtimeSession
         actor = self.fixture.admin
         self.auth.save_agent_settings(actor, {"concurrency": 1})
@@ -270,16 +268,15 @@ class AgentImageRunApiTests(unittest.TestCase):
             json={"node_ids": response.json()["task_ids"]}, headers={"Idempotency-Key": "editor-run"})
         self.assertEqual(200, response.status_code, response.text)
         editor_requests = response.json()["requests"]
-        # CLI work does not occupy the editor's one lease, in either direction.
+        # Both execution paths keep independent queues and leases.
         self.client.portal.call(self.api.handle_run_message, session, actor,
                                 {"type": "agent_run_claim", "id": editor_requests[0]["id"]})
         self.assertTrue(self.fixture.notifier.sent[-1][1]["claimed"])
         another = self.submit(request_id="while-editor-claimed")
         self.assertEqual(200, another.status_code, another.text)
-        # Canvas requests still share the existing account preference.
         self.client.portal.call(self.api.handle_run_message, session, actor,
                                 {"type": "agent_run_claim", "id": editor_requests[1]["id"]})
-        self.assertFalse(self.fixture.notifier.sent[-1][1]["claimed"])
+        self.assertTrue(self.fixture.notifier.sent[-1][1]["claimed"])
         self.adapter.block = False
         for run_id in (accepted["run_id"], another.json()["run_id"]):
             self.assertEqual("succeeded", self.wait(run_id).json()["status"])

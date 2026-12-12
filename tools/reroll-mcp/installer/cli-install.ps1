@@ -1,3 +1,6 @@
+param([switch]$BootstrapStdin)
+
+$Bootstrap = if ($BootstrapStdin) { $input | Select-Object -First 1 }
 & {
     $ErrorActionPreference = 'Stop'
     $RerollUrl = '@REROLL_BASE_URL@'
@@ -15,11 +18,16 @@
     if (-not $Launcher) { throw 'Reroll CLI requires Python 3.11 or newer on PATH.' }
     $Package = Join-Path ([IO.Path]::GetTempPath()) ('reroll-' + [Guid]::NewGuid().ToString('N') + '.pyz')
     try {
-        Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -Uri "$RerollUrl/api/agent/installer/reroll.pyz" -OutFile $Package
+        curl.exe -q --fail --silent --show-error --noproxy '*' --globoff --proto '=http,https' --output $Package -- "$RerollUrl/api/agent/installer/reroll.pyz"
+        if ($LASTEXITCODE -ne 0) { throw 'Reroll package download failed.' }
         $PreviousInstallerPython = $env:REROLL_INSTALL_PYTHON
         try {
             $env:REROLL_INSTALL_PYTHON = [IO.Path]::GetFileNameWithoutExtension($Launcher)
-            & $Launcher @LauncherArgs -I $Package --install $RerollUrl
+            if ($BootstrapStdin) {
+                [string]$Bootstrap | & $Launcher @LauncherArgs -I $Package --install $RerollUrl --bootstrap-stdin
+            } else {
+                & $Launcher @LauncherArgs -I $Package --install $RerollUrl
+            }
         } finally {
             $env:REROLL_INSTALL_PYTHON = $PreviousInstallerPython
         }

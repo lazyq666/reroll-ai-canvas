@@ -37,7 +37,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(result.isError)
 
 
-    async def test_tokenless_stdio_requires_account_pairing_and_reuses_grant(self):
+    async def test_tokenless_stdio_requires_authorization_and_reuses_grant(self):
         import json
         import tempfile
         import threading
@@ -56,7 +56,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                              {'models': []} if state['approved'] else {'code':'unauthorized'})
             def do_POST(self):
                 state['requests'] += 1
-                self.respond(400, {'code': 'pairing_code_required'})
+                self.respond(405, {'code': 'method_not_allowed'})
         server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
         threading.Thread(target=server.serve_forever,daemon=True).start()
         try:

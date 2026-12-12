@@ -21,10 +21,8 @@ path when it is not on the client's PATH):
 
 The bridge accepts `REROLL_URL` or `REROLL_TARGET`. To share a signed-in CLI grant on
 this machine, set `REROLL_CLIENT_NAME=Reroll CLI` in the MCP environment and use the
-same service URL as the CLI. If you keep a different MCP client name, run `reroll login`
-with the same `REROLL_CLIENT_NAME` to authorize it separately. The bridge returns
-its name in the `authorization_required` details. Existing integrations can continue
-to supply `REROLL_AGENT_TOKEN` for the explicitly configured URL. Use `REROLL_CREDENTIAL_DIR`
+same service URL as the CLI. Existing integrations can continue to supply
+`REROLL_AGENT_TOKEN` for the explicitly configured URL. Use `REROLL_CREDENTIAL_DIR`
 to override the private credential directory in both processes. The browser editor
 must remain open for MCP canvas run claims.
 
@@ -183,14 +181,28 @@ python -m unittest discover -s tools/reroll-mcp/tests
 
 ## Reroll CLI / 命令行
 
-Open **Agent access** in the Reroll account menu. Choose **This computer** or
-**LAN colleague**, copy the install prompt, and paste it into Claude Code, Codex,
-Antigravity, or Cursor. The prompt uses your Reroll service address and covers
-installation, reading the Skill, and signing in.
+Open **Agent access** from the account menu. Choose **Local** or **Local network**,
+then **Copy access prompt** and paste it into a terminal-capable Agent. The Agent
+runs the single command for its system. It installs the CLI and Skill, sets the
+default target, checks the connection, and reports the address, workspace, and
+available model names and count. Onboarding ends there.
 
-在 Reroll 账号菜单打开「Agent 接入」，选择「本机使用」或「局域网同事」，将安装 Prompt
-粘贴给 Claude Code、Codex、Antigravity 或 Cursor。Prompt 会带上选中的服务地址，并引导
-安装、读取 Skill 和登录授权。
+从账号菜单打开「Agent 接入」，选择「本机」或「局域网」，点击「复制接入 Prompt」并粘贴给
+能执行终端命令的 AI。AI 执行对应系统的一条命令，自动安装、授权并自检，回复连接地址、工作区
+和可用模型的名称与数量。到这里接入就完成了。
+
+Each prompt is a sensitive credential tied to the signed-in account, service
+address, and current workspace. It can be used once within ten minutes. On the
+local network, teammates sign in as themselves to copy their own prompt. Use
+HTTPS where available and plain HTTP only on a trusted network. Remove a device’s
+authorization under **Connected devices**. Agent access starts enabled and an
+administrator can turn it off for the instance.
+
+The access prompt replaces the earlier terminal and browser pairing flow so the
+user can finish onboarding with one paste. Previously authorized devices remain
+valid. Existing account confirmation and concurrency preferences continue to
+load for compatibility. New authorized requests use the normal generation queue
+and its validation.
 
 ### Manual installation / 手动安装
 
@@ -233,22 +245,12 @@ to read directly, usually at `~/.config/reroll/skills/reroll/SKILL.md`.
 
 ### Connect and generate / 连接和生成
 
-1. Run `reroll doctor --target http://HOST:PORT` to check the service and Workspace.
-2. Sign into that address. In **Agent access**, choose **Create pairing code**. Run
-   `reroll login --target http://HOST:PORT` and enter the pairing code at the hidden prompt.
-   Copy the device code displayed by that terminal into **Agent access** using the
-   same Reroll account. Choose **Allow device** to let the matching terminal finish
-   signing in. The request expires five minutes after the pairing code is issued.
-   If connections are disabled, ask an administrator to turn them on.
-3. Run `reroll use http://HOST:PORT --name studio` to select a named default if needed.
-   Run `reroll models` and use an exact Provider ID and Model ID to generate.
+Use `reroll doctor --json` to check the default connection. Use `reroll search`
+to find reusable history before a creation request. Choose an exact provider and
+model from `reroll models` before submitting a run.
 
-1. 用 `reroll doctor --target http://HOST:PORT` 核对服务和工作区。
-2. 登录同一地址，在「Agent 接入」创建配对码。运行 `reroll login --target http://HOST:PORT`
-   后在隐藏提示中输入配对码。用签发配对码的账号回到「Agent 接入」，核对并输入该终端显示的设备确认码，
-   点击「授权设备」。对应的终端会完成登录。配对请求在签发后五分钟失效。功能关闭时由管理员开启。
-3. 需要设置默认服务时运行 `reroll use http://HOST:PORT --name studio`。用 `reroll models`
-   查到准确的 Provider ID 和 Model ID 后再生成。
+用 `reroll doctor --json` 核对默认连接。创作前用 `reroll search` 搜索可复用的历史，
+再用 `reroll models` 核对供应商与模型 ID。
 
 ```sh
 reroll models --json
@@ -308,19 +310,18 @@ against the same target that issued the Run ID.
 同一地址换服务或工作区后，用新别名明确保存。取结果时使用生成 Run ID 的同一目标。
 
 The CLI keeps credentials separately by URL, service, Workspace, and client name.
-An existing unscoped cached credential may need fresh pairing for a named profile.
+An unscoped cached credential can be replaced with a fresh access prompt.
 `REROLL_AGENT_TOKEN` remains supported at the explicit legacy `REROLL_URL`. When the
 server supplies an identity, the CLI remembers it before using the credential again.
-Keep pairing codes and credentials private and use HTTP on a trusted LAN.
 
 `reroll canvases`, `reroll canvas <id-or-name>`, `reroll upload <file>`, and
 `reroll media <media-id>` operate on persisted data. `reroll canvas` without an ID
 uses the active editor’s context. Live selection and MCP canvas run claims require
 an open editor signed into the same account. The CLI and Skill describe those limits.
-Account confirmation preferences, access settings, and revocation still apply.
+Account permissions, access settings, and device revocation apply.
 
 CLI runs use a separate queue and `data/agent-runs.sqlite3` in the selected
-Workspace. Canvas concurrency applies to Agent claims in the editor. CLI submissions
+Workspace. The editor claims Canvas runs. CLI submissions
 and uploads still observe Account rate limits and Provider limits. Update both the
 server and the CLI to use video generation.
 
