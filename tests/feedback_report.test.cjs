@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const {spawnSync} = require('node:child_process');
 const {test} = require('node:test');
 
-function loadFeedback(...scripts){
+function loadFeedback(scripts=[], globals={}){
     const context = vm.createContext({
         Blob, TextEncoder, URL, AbortController, setTimeout, clearTimeout,
         location:new URL('http://reroll.test/static/smart-canvas.html?id=canvas-7'),
@@ -13,6 +13,7 @@ function loadFeedback(...scripts){
         addEventListener(){},
         navigator:{platform:'MacIntel', userAgent:'Macintosh AppleWebKit/537.36 Chrome/150.0.0.0'},
         screen:{width:1440, height:900}, innerWidth:1200, innerHeight:800, devicePixelRatio:2,
+        ...globals,
     });
     context.window = context;
     for(const script of ['smart-canvas/generation-failure-feedback.js', ...scripts]){
@@ -52,8 +53,8 @@ test('shared redaction removes secrets from nested diagnostics and handwritten t
     assert.match(diagnostic, /"status":429/);
 });
 
-test('automatic context keeps bounded actions, exact run identifiers and metadata only', async () => {
-    const page = loadFeedback('feedback-diagnostics.js');
+test('automatic context keeps bounded actions, exact run identifiers and metadata only', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
     const observer = page.StudioFeedbackDiagnostics;
     for(let index = 1; index <= 50; index++) observer.record('canvas', 'action ' + index);
     const failure = observer.describeFailure({
@@ -78,6 +79,51 @@ test('automatic context keeps bounded actions, exact run identifiers and metadat
     assert.doesNotMatch(JSON.stringify(snapshot), /private (prompt|reference|key)|[?]id=/);
 });
 
+test('console-only errors share the bounded history and forward untouched console arguments', () => {
+    const listeners = new Map();
+    const printed = [];
+    const nativeResult = {};
+    const nativeConsole = {
+        error(...args){
+            printed.push({receiver:this, args});
+            return nativeResult;
+        },
+    };
+    const page = loadFeedback(['feedback-diagnostics.js'], {
+        console:nativeConsole,
+        addEventListener(type, listener){ listeners.set(type, listener); },
+    });
+    const observer = page.StudioFeedbackDiagnostics;
+    observer.observe();
+    let inspected = false;
+    const privateObject = new Proxy({prompt:'unlabeled private prompt'}, {
+        get(){ inspected = true; return 'private object field'; },
+        getPrototypeOf(){ inspected = true; return Object.prototype; },
+        ownKeys(){ inspected = true; return []; },
+    });
+    const message = 'unlabeled private input and Bearer demo-console-secret';
+    assert.equal(page.console.error(message, '%o', privateObject), nativeResult);
+    assert.equal(printed.length, 1);
+    assert.equal(printed[0].receiver, nativeConsole);
+    assert.deepEqual(printed[0].args, [message, '%o', privateObject]);
+    assert.equal(inspected, false);
+    assert.equal(observer.snapshot().recentErrors[0]?.kind, 'console error');
+    assert.equal(observer.snapshot().recentErrors.length, 1);
+
+    listeners.get('unhandledrejection')({reason:{get name(){ inspected = true; return 'TypeError'; }}});
+    assert.equal(inspected, false);
+    const rejection = observer.snapshot().recentErrors.at(-1);
+    assert.equal(rejection.kind, 'unhandled rejection');
+    assert.equal(rejection.name, 'Error');
+    for(let index = 0; index < 18; index++) page.console.error(message, privateObject);
+    assert.equal(printed.length, 19);
+    assert.equal(inspected, false);
+    const latest = observer.snapshot().recentErrors;
+    assert.equal(latest.length, 16);
+    assert.ok(latest.every(error => error.kind === 'console error'));
+    assert.doesNotMatch(JSON.stringify(latest), /unlabeled private|private object field|demo-console-secret/);
+});
+
 const labels = {
     'feedback.bug':'Bug report', 'feedback.suggestion':'Feature suggestion',
     'feedback.type':'Type', 'feedback.diagnostics':'Diagnostics',
@@ -86,7 +132,7 @@ const labels = {
 const tr = key => labels[key] || key;
 
 test('diagnostics are redacted in preview and excluded from opt-out Markdown', async () => {
-    const report = loadFeedback('feedback-report.js').StudioFeedbackReport;
+    const report = loadFeedback(['feedback-report.js']).StudioFeedbackReport;
     const request = {
         kind:'suggestion', title:'A shorter workflow', body:'Please keep the menu open.\nAPI key: demo-manual-key',
         diagnostics:{app:{version:'demo-private-version'}, events:[{error:'Bearer demo-diagnostic-token', status:403}]},
@@ -108,7 +154,7 @@ test('diagnostics are redacted in preview and excluded from opt-out Markdown', a
 });
 
 test('ZIP downloads contain readable Markdown and image files matching their bytes', async () => {
-    const report = loadFeedback('feedback-report.js').StudioFeedbackReport;
+    const report = loadFeedback(['feedback-report.js']).StudioFeedbackReport;
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jffkAAAAASUVORK5CYII=', 'base64');
     const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
     const screenshots = await Promise.all([

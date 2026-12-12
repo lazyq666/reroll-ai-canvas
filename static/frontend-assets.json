@@ -1032,7 +1032,7 @@
       "dependencies": []
     },
     "static/index.html": {
-      "version": "asset-d805dde26ed9",
+      "version": "asset-cbf7c883aeb9",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/cli-updates.css",
@@ -1201,7 +1201,7 @@
       "dependencies": []
     },
     "static/js/feedback-diagnostics.js": {
-      "version": "asset-c062ad22700b",
+      "version": "asset-60146d2dcba8",
       "dependencies": []
     },
     "static/js/feedback-dialog.js": {
@@ -2871,7 +2871,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-428de78b1ef7",
+      "version": "asset-2025b6a9b36b",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",

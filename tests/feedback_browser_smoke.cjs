@@ -15,6 +15,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const version = {version:'2026.12.12.4', frontend_revision:'a'.repeat(64)};
 const user = {id:'42', username:'tester', role:'designer', status:'active'};
+const consoleProbe = '/static/js/feedback-console-probe.js';
 const failures = [
     {id:'log-latest', runId:'run-latest', status:'failed', createdAt:1765515000000, model:'image-test'},
     {
@@ -64,6 +65,12 @@ test('Feedback through the production workbench and canvas on insecure HTTP', as
         if(!['GET','HEAD'].includes(request.method())){
             writes.push(url.pathname);
             return route.abort();
+        }
+        if(url.pathname === consoleProbe){
+            return route.fulfill({
+                contentType:'text/javascript',
+                body:"console.error('Console probe only: %s', 'private user input', {prompt:'private console prompt', api_key:'demo-console-value'});",
+            });
         }
         if(url.pathname.startsWith('/api/')){
             if(offline) return route.abort();
@@ -164,6 +171,15 @@ test('Feedback through the production workbench and canvas on insecure HTTP', as
     const standalone = await context.newPage();
     await standalone.goto(origin + canvasPath);
     await standalone.locator('html[data-canvas-opening-phase="ready"]').waitFor();
+    const nativeConsole = standalone.waitForEvent('console', {
+        predicate:message => message.type() === 'error' && message.text().includes('Console probe only'),
+    });
+    await standalone.addScriptTag({url:origin + consoleProbe + '?api_key=demo-probe-url-value'});
+    const printed = await nativeConsole;
+    assert.equal(new URL(printed.location().url).pathname, consoleProbe);
+    assert.deepEqual(await Promise.all(printed.args().map(arg => arg.jsonValue())), [
+        'Console probe only: %s', 'private user input', {prompt:'private console prompt', api_key:'demo-console-value'},
+    ]);
     await standalone.evaluate(async () => {
         const response = await fetch('/api/generation-runs/synthetic-error?api_key=demo-fetch-value');
         if(response.status !== 503 || (await response.json()).detail !== 'private response body'){
@@ -181,8 +197,11 @@ test('Feedback through the production workbench and canvas on insecure HTTP', as
     assert.equal(log.recentGenerationFailures[0].runId, 'run-latest');
     assert.ok(log.recentErrors.some(error => error.path === '/api/generation-runs/:id' && error.status === 503));
     assert.ok(log.recentErrors.some(error => error.kind === 'window error'));
-    assert.ok(log.recentErrors.some(error => error.kind === 'unhandled rejection'));
-    assert.doesNotMatch(JSON.stringify(log), /private|demo-fetch-value|demo-error-token/);
+    assert.ok(log.recentErrors.some(error => error.kind === 'unhandled rejection' && error.name === 'TypeError'));
+    const consoleEntry = log.recentErrors.find(error => error.kind === 'console error' && error.source === consoleProbe);
+    assert.equal(consoleEntry?.line, 1, JSON.stringify(log.recentErrors.map(({kind, source, line}) => ({kind, source, line}))));
+    const privateValues = /private|demo-(?:fetch|error|console|probe)-|Console probe only/;
+    assert.doesNotMatch(JSON.stringify(log), privateValues);
     await standalone.keyboard.press('Escape');
     await standalone.locator('#rerollFeedbackDialog[open]').waitFor({state:'detached'});
 
@@ -192,9 +211,15 @@ test('Feedback through the production workbench and canvas on insecure HTTP', as
     await standalone.getByRole('button', {name:'Report this issue'}).click();
     assert.equal((await preview(standalone)).reportedFailure.runId, 'run-earlier');
     await standalone.locator('[data-feedback="include"]').click();
+    assert.equal(await locator(standalone, 'details').isVisible(), false);
+    assert.equal(await locator(standalone, 'preview').textContent(), '');
     await locator(standalone, 'copy').click();
     const failureCopy = await standalone.evaluate(() => window.copiedReportForTest);
-    assert.doesNotMatch(failureCopy, /Diagnostics|run-earlier|feedback-test|tester/);
+    const omitted = /Diagnostics|run-earlier|feedback-test|tester|console error|unhandled rejection|feedback-console-probe/;
+    assert.doesNotMatch(failureCopy, omitted);
+    const optOutDownload = standalone.waitForEvent('download');
+    await locator(standalone, 'download').click();
+    assert.doesNotMatch((await readDownload(await optOutDownload)).toString(), omitted);
     await standalone.keyboard.press('Escape');
     await standalone.locator('#rerollFeedbackDialog[open]').waitFor({state:'detached'});
 
@@ -215,7 +240,10 @@ test('Feedback through the production workbench and canvas on insecure HTTP', as
     await locator(standalone, 'download').click();
     const md = await markdown;
     assert.match(md.suggestedFilename(), /^reroll-feedback-.*\.md$/);
-    assert.match((await readDownload(md)).toString(), /诊断信息/);
+    const offlineMarkdown = (await readDownload(md)).toString();
+    assert.match(offlineMarkdown, /诊断信息/);
+    assert.match(offlineMarkdown, /feedback-console-probe\.js/);
+    assert.doesNotMatch(offlineMarkdown, privateValues);
     assert.deepEqual(writes, []);
     assert.deepEqual(foreignRequests, []);
 });

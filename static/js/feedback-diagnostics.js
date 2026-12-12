@@ -3,6 +3,7 @@
     const failureFeedback = window.SmartCanvasModules.generationFailureFeedback;
     const {safeText, safeObject} = failureFeedback;
     const observers = new WeakMap();
+    const diagnosticsScript = scriptPath(document.currentScript?.src);
     const endpoints = /^\/api\/(?:app-info|auth\/me|api-providers|available-models|canvases|canvas-(?:image|video|llm)(?:-tasks)?|generation-runs|image-task-query|jimeng\/query-media|prompt-optimization-settings)(?:$|\/)/;
     const errorNames = new Set([
         'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError',
@@ -17,8 +18,11 @@
         return Number.isFinite(parsed) ? parsed : undefined;
     }
 
-    function errorName(error){
+    function errorName(error, page){
         try {
+            const isError = typeof page.Error.isError === 'function'
+                ? page.Error.isError(error) : error instanceof page.Error;
+            if(!isError && !(typeof page.DOMException === 'function' && error instanceof page.DOMException)) return 'Error';
             const name = error?.name;
             if(errorNames.has(name)) return name;
         } catch(_) {}
@@ -39,6 +43,22 @@
             if(url.origin === location.origin && /^\/static\/js\/[\w./-]+\.js$/.test(url.pathname)) return url.pathname;
         } catch(_) {}
         return undefined;
+    }
+
+    function consoleLocation(){
+        let stack;
+        try { stack = new Error().stack; } catch(_) {}
+        if(typeof stack !== 'string') return {};
+        for(const frame of stack.split('\n', 12)){
+            const match = /(https?:\/\/[^\s)]+):(\d+):(\d+)\)?$/.exec(frame);
+            if(!match) continue;
+            const [, url, line, column] = match;
+            const source = scriptPath(url);
+            if(source && source !== diagnosticsScript){
+                return {source, line:number(line), column:number(column)};
+            }
+        }
+        return {};
     }
 
     function requestPath(page, input){
@@ -107,17 +127,34 @@
         }, true);
 
         const recordError = (kind, fields) => push(errors, 16, {kind, ...fields});
+        const pageConsole = page.console;
+        if(typeof pageConsole?.error === 'function'){
+            let recordingConsoleError = false;
+            pageConsole.error = new Proxy(pageConsole.error, {
+                get apply(){
+                    // The getter observes the call without seeing its arguments. An undefined
+                    // trap lets the engine invoke the original console method at the call site.
+                    if(!recordingConsoleError){
+                        recordingConsoleError = true;
+                        try { recordError('console error', consoleLocation()); }
+                        catch(_) {}
+                        finally { recordingConsoleError = false; }
+                    }
+                    return undefined;
+                },
+            });
+        }
         page.addEventListener('error', event => {
             if(typeof event.message !== 'string') return;
             // Error messages and promise values can echo form or provider payloads.
             recordError('window error', {
-                name:errorName(event.error),
+                name:errorName(event.error, page),
                 source:scriptPath(event.filename), line:number(event.lineno), column:number(event.colno),
             });
         });
         page.addEventListener('unhandledrejection', event => {
             recordError('unhandled rejection', {
-                name:errorName(event.reason),
+                name:errorName(event.reason, page),
             });
         });
         if(typeof page.fetch === 'function'){
@@ -130,7 +167,7 @@
                     if(!result.ok) recordError('fetch', {path, status:result.status});
                     return result;
                 }, error => {
-                    if(errorName(error) !== 'AbortError') recordError('fetch', {path, status:'network error'});
+                    if(errorName(error, page) !== 'AbortError') recordError('fetch', {path, status:'network error'});
                     throw error;
                 });
             };
