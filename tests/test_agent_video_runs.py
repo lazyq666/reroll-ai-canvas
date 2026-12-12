@@ -133,6 +133,34 @@ class AgentVideoRunApiTests(unittest.TestCase):
         self.assertEqual(404, self.client.get(url.rsplit("/", 1)[0] + "/1").status_code)
         self.assertEqual(404, self.client.get(f"/api/agent/v1/image-runs/{run_id}").status_code)
 
+    def test_sqlite_receipt_stays_pending_before_provider_returns_a_remote_id(self):
+        from infinite_canvas.agent_generation_runtime import AgentGenerationRuntime
+
+        async def open_runtime():
+            return await AgentGenerationRuntime.open(
+                self.fixture.root / "agent-runs.sqlite3", workspace_id="workspace-a",
+                executor=self.adapter, effects=fixtures.ImageEffects(),
+            )
+
+        portal = self.client.portal
+        runtime = portal.call(open_runtime)
+        self.addCleanup(portal.call, runtime.close)
+        self.fixture.runs = runtime.runs
+        self.adapter.block = True
+        try:
+            response = self.submit()
+            self.assertEqual(200, response.status_code, response.text)
+            run_id = response.json()["run_id"]
+            receipt = self.client.get("/api/agent/v1/video-runs/by-request", params={"request_id": "video job 1"})
+            self.assertEqual(200, receipt.status_code, receipt.text)
+            self.assertEqual((run_id, "pending"), (receipt.json()["run_id"], receipt.json()["status"]))
+            repeated = self.submit().json()
+            self.assertEqual((run_id, "pending"), (repeated["run_id"], repeated["status"]))
+        finally:
+            self.adapter.block = False
+        self.assertEqual("succeeded", self.wait(run_id)["status"])
+        self.assertEqual(1, len(self.adapter.calls))
+
     def test_frames_and_results_require_the_correct_account_and_scope(self):
         image = self.upload("frame.png", self.fixture.png, "image/png")
         response = self.submit(first_frame=image, last_frame=image)
