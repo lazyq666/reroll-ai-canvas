@@ -2367,7 +2367,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch-host.js": {
-      "version": "asset-ebe884061257",
+      "version": "asset-c9b881eb450e",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch-panel.js": {
@@ -2375,7 +2375,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch.js": {
-      "version": "asset-e6e035d82dca",
+      "version": "asset-f4987499db7e",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-far-presentation.js": {
@@ -2455,7 +2455,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/generation-run.js": {
-      "version": "asset-37a85017edc4",
+      "version": "asset-fc444a9755de",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-settings.js": {
@@ -2878,7 +2878,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-be7fff08f367",
+      "version": "asset-1bb03347d088",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-batch.css",

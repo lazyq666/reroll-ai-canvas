@@ -67,7 +67,12 @@ async function pastePrompts(page, text) {
     },text);
 }
 async function status(page, expected) {
-    await page.waitForFunction(value => document.querySelector('[data-batch-status]')?.textContent === value,expected);
+    try {
+        await page.waitForFunction(value => document.querySelector('[data-batch-status]')?.textContent === value,expected);
+    } catch(error) {
+        const current = await page.locator('[data-batch-status]').textContent();
+        throw new Error(`Expected "${expected}", got "${current}"`,{cause:error});
+    }
 }
 
 test('group prefill, canvas picking, upload and editing update the combination count', {timeout:60000}, async t => {
@@ -291,4 +296,34 @@ test('a grid by input uses each model’s compatible settings when there is no o
     const rows = new Map(results.map(node => [node.prompt,results.filter(other => other.prompt === node.prompt)]));
     assert.deepEqual([...rows.values()].map(row => new Set(row.map(node => node.box.y)).size),[1,1]);
     assert.equal(new Set(results.map(node => node.box.y)).size,2);
+});
+
+test('removing a queued slot leaves its peer runnable and a late result needs no retry', {timeout:90000}, async t => {
+    const page = await openCanvas(t);
+    const mock = await mockGeneration(page,request => request.prompt === 'One' ? {count:1} : null);
+    await page.mouse.click(1350,620,{button:'right'});
+    await page.locator('#createMenu ic-menu-item[value="canvas-batch"]').click();
+    await pastePrompts(page,'One\nTwo\nThree\nFour');
+    await page.locator('[data-batch-count]').selectOption('2');
+    await page.locator('[data-batch-action="start"]').click();
+    await waitRequestCount(page,mock.requests,3);
+    await page.evaluate(() => {
+        const slot = nodes.find(node => node.batchImage && node.runPrompt === 'Four');
+        canvasMutation.remove({nodeIds:[slot.id]});
+    });
+    mock.finish();
+    await status(page,'6 / 8 complete · 1 failed · 1 cancelled');
+    assert.equal(mock.requests.find(request => request.prompt === 'Four')?.n,1);
+    await page.evaluate(() => {
+        const slot = nodes.find(node => node.batchImage && node.runPrompt === 'One' && !node.images?.length);
+        window.SmartCanvasModules.generationOutput.apply({
+            node:slot,kind:'image',strategy:'task',taskId:'mock-1',
+            outputs:[{url:'/static/images/test/fixture.svg#late',kind:'image'}]
+        });
+        render();
+    });
+    await page.locator('[data-batch-action="retry-all"]').click();
+    await status(page,'7 / 8 complete · 1 cancelled');
+    assert.equal(mock.requests.length,4);
+    assert.equal((await resultNodes(page)).filter(node => node.output.endsWith('#late')).length,1);
 });

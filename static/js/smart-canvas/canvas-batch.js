@@ -64,7 +64,7 @@
             }
             indexes.forEach((index, position) => {
                 const result = results?.[position];
-                const state = ['succeeded','recoverable'].includes(result?.state) ? result.state : 'failed';
+                const state = ['succeeded','recoverable','cancelled'].includes(result?.state) ? result.state : 'failed';
                 outputs[index] = {state,error:state === 'failed' ? result?.error || reason : ''};
             });
             emit();

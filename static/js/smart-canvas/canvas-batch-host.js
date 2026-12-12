@@ -111,11 +111,18 @@
         return {targets,outputs};
     }
 
-    function completeOutput(node, result, reason) {
-        if((node.images || []).some(image => image?.url)) return {state:'succeeded'};
-        if(result?.deferred && (node.jimengPending || node.pendingTasks?.length)){
-            return {state:'recoverable'};
-        }
+    function hasImage(node) {
+        return node?.images?.some(image => image?.url);
+    }
+
+    function hasUnsettledTask(node) {
+        return node.jimengPending || node.pendingTasks?.length;
+    }
+
+    function completeOutput(node, result, reason, operationId) {
+        if(!node) return {state:'cancelled'};
+        if(hasImage(node)) return {state:'succeeded'};
+        if(node.generationOperationId !== operationId || hasUnsettledTask(node)) return {state:'recoverable'};
         const error = result?.error || reason || tr('smart.errNoOutImages');
         node.pending = 0;
         node.running = false;
@@ -139,11 +146,16 @@
         modules.viewportSelection.viewport.reveal(nodeRect(outputs[0]),{smooth:true});
 
         let groupId = '';
+        const placedResults = new Set();
         function groupResults(){
             if(draft.layout !== 'group') return;
-            const results = outputs.map(output => nodes.find(node => node.id === output.id))
-                .filter(node => node?.images?.some(image => image?.url) && !smartContainer.groupFor(node.id))
-                .map(node => node.id);
+            const results = [];
+            for(const output of outputs) {
+                const node = nodes.find(candidate => candidate.id === output.id);
+                if(!hasImage(node) || placedResults.has(node.id)) continue;
+                placedResults.add(node.id);
+                if(!smartContainer.groupFor(node.id)) results.push(node.id);
+            }
             if(!results.length) return;
             if(groupId && nodes.some(node => node.id === groupId)) {
                 smartContainer.add(groupId,results,{skipUndo:true,reconcileFrames:true});
@@ -171,12 +183,22 @@
             },
             async execute(item,indexes) {
                 const ids = targets.get(item.id);
-                indexes.forEach(index => queuedIds.delete(ids[index]));
-                const targetNodes = indexes.map(index => targetNode(item,index));
-                if(targetNodes.some(node => !node)) throw new Error(tr('smart.runReplaced'));
+                const toSubmit = new Map();
+                const outcomes = indexes.map(index => {
+                    queuedIds.delete(ids[index]);
+                    const node = targetNode(item,index);
+                    if(!node) return {state:'cancelled'};
+                    if(hasImage(node)) return {state:'succeeded'};
+                    if(hasUnsettledTask(node) || node.pending || node.running) return {state:'recoverable'};
+                    toSubmit.set(index,node);
+                    return null;
+                });
+                if(!toSubmit.size) return outcomes;
+                const targetNodes = [...toSubmit.values()];
                 const settings = runSettings(item,draft,targetNodes.length);
                 const refs = item.refs;
                 const startedAt = nowMs();
+                const promptRefs = refs.map(inputReferenceSnapshot);
                 targetNodes.forEach((node,index) => {
                     node.pending = 1;
                     node.runStartedAt = startedAt;
@@ -190,26 +212,26 @@
                     delete node.runElapsedMs;
                     attachRunMeta(node,{
                         prompt:item.prompt, promptText:item.prompt, promptHtml:escapeHtml(item.prompt),
-                        promptRefs:refs.map(inputReferenceSnapshot), settings, createdAt:startedAt
+                        promptRefs, settings, createdAt:startedAt
                     });
                 });
                 render();
                 let result;
                 let reason = '';
+                const operationId = uid('canvas-batch-run');
                 try {
-                    result = await modules.generationRun.submitImageSlots({targets:targetNodes,prompt:item.prompt,refs,settings});
+                    result = await modules.generationRun.submitImageSlots({
+                        targets:targetNodes, prompt:item.prompt, refs, settings, operationId
+                    });
                 } catch(error) {
                     reason = error?.message || tr('smart.errRunFailed');
                 }
-                const states = indexes.map((index,position) => {
-                    const node = targetNode(item,index);
-                    if(!node) return {state:'failed',error:tr('smart.runReplaced')};
-                    const slot = result?.slotResults?.[position] || result;
-                    return completeOutput(node,slot,reason);
-                });
+                const settled = new Map([...toSubmit.keys()].map((index,position) => [
+                    index, completeOutput(targetNode(item,index),result?.slotResults?.[position] || result,reason,operationId)
+                ]));
                 render();
                 canvasPersistence.schedule();
-                return states;
+                return outcomes.map((outcome,position) => outcome || settled.get(indexes[position]));
             }
         });
         return {
