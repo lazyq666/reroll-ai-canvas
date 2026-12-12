@@ -51,6 +51,19 @@ class ImageCapabilityTests(unittest.TestCase):
         self.assertNotIn("21:9", fallback.aspect_ratios)
         self.assertFalse(fallback.supports_transparent_png)
 
+    def test_native_gemini_editors_use_the_documented_reference_limit(self):
+        registry = ImageCapabilityRegistry(
+            Path(__file__).resolve().parents[1]
+            / "resources"
+            / "image-model-capabilities.json"
+        )
+        for model in ("gemini-nano-banana-2.1", "gemini-3.1-flash-image"):
+            with self.subTest(model=model):
+                capability = registry.resolve("gemini", model)
+                self.assertIn("image.edit", capability.operations)
+                self.assertEqual(14, capability.image_input_maximum)
+                self.assertEqual("1K", capability.default_resolution_tier)
+
     def test_source_priority_and_conservative_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "capabilities.json"

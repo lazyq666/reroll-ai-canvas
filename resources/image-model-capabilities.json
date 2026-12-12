@@ -2,6 +2,28 @@
   "version": 1,
   "capabilities": [
     {
+      "provider_id": "gemini",
+      "model_id": "gemini-nano-banana-2.1",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 14,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "confirmed_at": "2026-12-12"
+    },
+    {
+      "provider_id": "gemini",
+      "model_id": "gemini-3.1-flash-image",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 14,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "confirmed_at": "2026-12-12"
+    },
+    {
       "provider_id": "apimart",
       "model_id": "gemini-3.1-flash-image-preview",
       "operations": ["image.generate", "image.edit"],

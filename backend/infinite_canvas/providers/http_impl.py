@@ -2997,7 +2997,7 @@ def extract_images(data):
             if not isinstance(parts, list):
                 continue
             for part in parts:
-                if not isinstance(part, dict):
+                if not isinstance(part, dict) or part.get("thought") is True:
                     continue
                 inline = part.get("inlineData") or part.get("inline_data") or {}
                 if not isinstance(inline, dict):
@@ -3095,28 +3095,6 @@ def extract_image(data):
             return images[0]
     except HTTPException:
         pass
-    candidates = data.get("candidates") if isinstance(data, dict) else None
-    if isinstance(candidates, list):
-        for candidate in candidates:
-            if not isinstance(candidate, dict):
-                continue
-            content = candidate.get("content") or {}
-            parts = content.get("parts") if isinstance(content, dict) else None
-            if not isinstance(parts, list):
-                continue
-            for part in parts:
-                if not isinstance(part, dict):
-                    continue
-                inline = part.get("inlineData") or part.get("inline_data") or {}
-                if not isinstance(inline, dict):
-                    continue
-                value = inline.get("data")
-                if value:
-                    return {
-                        "type": "b64",
-                        "value": value,
-                        "mime_type": inline.get("mimeType") or inline.get("mime_type") or "image/png",
-                    }
     if isinstance(data.get("data"), dict) and isinstance(data["data"].get("result"), dict):
         data = data["data"]
     if isinstance(data.get("result"), dict):
