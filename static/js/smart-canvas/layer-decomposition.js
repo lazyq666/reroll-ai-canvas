@@ -1,7 +1,5 @@
 /* Smart Canvas image layer decomposition controller. */
 (function(){
-    const DEFAULT_PROVIDER = 'apimart';
-    const DEFAULT_MODEL = 'seedream-5-0-pro';
     const OPERATION = 'image.layer_decomposition';
     const ACTIVE = new Set(['submitting','queued','running','recoverable']);
 
@@ -92,11 +90,8 @@
                     return {
                         ...entry,
                         layerCapability:capability,
-                        // Reviewed APIMart Seedream bbox dialect, not a model-name heuristic.
-                        supportsLayerRegions:entry.model === 'seedream-5-0-pro' && (
-                            entry.provider_id === 'apimart' || entry.protocol === 'apimart'
-                            || /^https:\/\/api\.apimart\.ai(?:\/|$)/i.test(entry.base_url || '')
-                        ),
+                        supportsLayerRegions:capability.media_contract?.layer_decomposition_mode === 'regions',
+                        requiresLayerPrompt:Number(capability.inputs?.text?.minimum || 0) > 0,
                         resolutionTiers,
                         defaultResolution
                     };
@@ -179,8 +174,8 @@
         async function run({
             node,
             imageIndex=0,
-            providerId=DEFAULT_PROVIDER,
-            modelId=DEFAULT_MODEL,
+            providerId='',
+            modelId='',
             capabilityContext={},
             resolutionTier='2K',
             prompt=''
@@ -239,6 +234,7 @@
                         image:{
                             url:source.url,
                             role:'source',
+                            kind:'image',
                             natural_w:Number(source.natural_w || source.width || 0),
                             natural_h:Number(source.natural_h || source.height || 0)
                         },

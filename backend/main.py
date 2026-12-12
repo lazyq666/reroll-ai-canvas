@@ -164,10 +164,10 @@ from infinite_canvas.image_capabilities import (
 )
 from infinite_canvas.image_materialization import materialize_image_cover
 from infinite_canvas.image_repair import (
+    BINARY_MASK_VERSION,
     ImageRepairError,
-    SUPPORTED_REPAIR_RATIOS,
     validate_recipe as validate_repair_recipe,
-    open_media as open_repair_media,
+    open_binary_repair_inputs,
     compose_repair,
     repair_layers,
 )
@@ -3538,6 +3538,8 @@ class OnlineImageRequest(BaseModel):
     reference_aspect_ratio: str = ""
     resolution_tier: str = ""
     quality: str = "auto"
+    thinking_level: str = ""
+    background: str = ""
     output_format: str = ""
     output_compression: Optional[int] = Field(default=None, strict=True)
     frame_count: Optional[int] = Field(default=None, strict=True)
@@ -3563,6 +3565,7 @@ class LayerDecompositionRequest(BaseModel):
     provider_id: str = "apimart"
     model: str = "seedream-5-0-pro"
     resolution_tier: str = "2K"
+    thinking_level: str = ""
     prompt: str = Field(default="", max_length=ONLINE_IMAGE_PROMPT_MAX_LENGTH)
     image: AIReference
     source_media_id: str = Field(default="", max_length=240)
@@ -7192,29 +7195,113 @@ async def _query_generation_remote(
     return run.result
 
 
+def _compile_binary_mask_run(payload, provider, model, capability, publication):
+    require_current_user("admin", "designer")
+    if payload.canvas_id or payload.local_repair is not None:
+        load_canvas(payload.canvas_id, write=True)
+    operation = "image.edit"
+    contract = resolved_model_capability(provider["id"], model, operation)
+    if (
+        payload.provider_id.strip().lower() != provider["id"]
+        or not capability.supports_binary_mask or contract.get("support_state") != "supported"
+        or model not in (provider.get("image_models") or [])
+    ):
+        raise HTTPException(status_code=422, detail={"code": "repair_model_unavailable", "field": "model"})
+    if (
+        "size" in payload.model_fields_set or payload.size_mode != "standard" or payload.transparent_png or payload.quality != "auto"
+        or any(getattr(payload, field) not in (None, "") for field in (
+            "target_aspect_ratio", "reference_aspect_ratio", "resolution_tier", "background",
+            "output_format", "output_compression", "svg", "frame_count", "frame_duration_ms",
+        ))
+    ):
+        raise HTTPException(status_code=422, detail={"code": "repair_mask_options", "field": "size"})
+    if not payload.prompt.strip():
+        raise HTTPException(status_code=422, detail={"code": "input_minimum", "field": "text", "minimum": 1})
+
+    references = [ref.model_dump() for ref in payload.reference_images]
+    if not references or any(not ref["url"] or not is_image_reference(ref) for ref in references):
+        raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
+    masks = [ref for ref in references if ref["role"].strip().lower() == "mask"]
+    bases = [ref for ref in references if ref["role"].strip().lower() == "base_image"]
+    originals = [ref for ref in references if ref not in masks]
+    if not originals or len(bases) > 1 or len(masks) > 1:
+        raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
+    base = bases[0] if bases else originals[0]
+    extra = [ref for ref in originals if ref is not base]
+    try:
+        if payload.local_repair is not None:
+            if masks or payload.mask_url is not None or payload.local_repair.get("version") != BINARY_MASK_VERSION:
+                raise ImageRepairError("repair_invalid")
+            repair = validate_repair_recipe(payload.local_repair, require_patch=False)
+            if repair["source"]["url"] != base["url"]:
+                raise ImageRepairError("repair_source_changed")
+            source, _mask = open_binary_repair_inputs(repair["source"], repair["mask"], output_file_from_url)
+            if source.size != (repair["width"], repair["height"]):
+                raise ImageRepairError("repair_source_changed")
+        else:
+            if masks and payload.mask_url is not None:
+                raise ImageRepairError("repair_invalid")
+            mask = masks[0] if masks else {"url": payload.mask_url}
+            source, _mask = open_binary_repair_inputs(base, mask, output_file_from_url)
+            repair = validate_repair_recipe({
+                "version": BINARY_MASK_VERSION, "source": base, "mask": mask,
+                "width": source.width, "height": source.height,
+            }, require_patch=False)
+    except ImageRepairError as exc:
+        raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
+
+    parameters = {"count": payload.n}
+    if payload.thinking_level.strip():
+        parameters["thinking_level"] = payload.thinking_level.strip().lower()
+    validation = MODEL_CAPABILITY_CATALOG.validate(
+        contract, input_counts={"text": 1, "image": len(extra) + 2}, parameters=parameters,
+        catalog_revision=str(payload.catalog_revision or ""),
+    )
+    raise_model_capability_validation(validation)
+    payload.catalog_revision = contract["catalog_revision"]
+    return ImageRun(
+        prompt=payload.prompt.strip(),
+        settings={
+            "provider_id": provider["id"], "provider_name": provider.get("name") or provider["id"],
+            "model": model, "operation": operation, "local_repair": repair,
+            "quality": "auto", "output_format": "png",
+            "catalog_revision": payload.catalog_revision,
+            "capability_schema_version": contract["capability_schema_version"],
+            **({"thinking_level": parameters["thinking_level"]} if "thinking_level" in parameters else {}),
+        },
+        references=(
+            {**base, "role": "base_image"}, {**repair["mask"], "role": "mask", "kind": "image"},
+            *({**ref, "role": "reference"} for ref in extra),
+        ),
+        count=payload.n,
+        publication=publication,
+    )
+
+
 def _compile_flat_image_run(payload, *, provider, publication="online-image", infer_aspect_ratio=True):
     """Compile one flat image intent for both Canvas HTTP and Agent clients."""
     default_model = (provider.get("image_models") or [IMAGE_MODEL])[0]
     model = selected_model(payload.model, default_model)
     payload.model = model
     capability = resolved_image_capability(provider, model)
+    roles = {ref.role.strip().lower() for ref in payload.reference_images}
+    if payload.markup_url is not None or payload.markup is not None or "markup" in roles:
+        raise HTTPException(status_code=422, detail={"code": "image_format_conflict", "field": "markup"})
+    if payload.local_repair is not None or payload.mask_url is not None or roles.intersection({"base_image", "mask"}):
+        return _compile_binary_mask_run(payload, provider, model, capability, publication)
+    if any(ref.name.lower().endswith("_mask.png") for ref in payload.reference_images):
+        raise HTTPException(status_code=422, detail={"code": "image_format_conflict", "field": "mask"})
     output_format = str(payload.output_format or "").strip().lower()
     animated = output_format == "gif"
     if animated and "size" not in payload.model_fields_set:
         payload.size = "512x512"
     if animated and (payload.target_aspect_ratio or payload.reference_aspect_ratio or payload.resolution_tier or payload.size_mode != "standard"):
         raise HTTPException(status_code=422, detail={"code": "image_format_conflict", "field": "size", "format": output_format})
-    if any(getattr(payload, field) is not None for field in ("mask_url", "markup_url", "markup")):
-        raise HTTPException(status_code=422, detail={"code": "image_format_conflict", "field": "markup"})
-    if output_format in {"gif", "svg"} and (payload.local_repair or any(
-        ref.role in {"mask", "markup"} or ref.name.lower().endswith("_mask.png") for ref in payload.reference_images
-    )):
-        raise HTTPException(status_code=422, detail={"code": "image_format_conflict", "field": "image"})
     transparent_png = bool(payload.transparent_png)
     custom_size = payload.size_mode == "custom"
     if payload.size_mode not in {"standard", "custom"}:
         raise HTTPException(status_code=422, detail={"code": "custom_size_mode", "field": "size_mode"})
-    if custom_size and (payload.target_aspect_ratio or payload.reference_aspect_ratio or payload.resolution_tier or payload.local_repair):
+    if custom_size and (payload.target_aspect_ratio or payload.reference_aspect_ratio or payload.resolution_tier):
         raise HTTPException(status_code=422, detail={"code": "custom_size_exclusive", "field": "custom_size"})
     target_aspect_ratio = str(payload.target_aspect_ratio or "").strip()
     if infer_aspect_ratio and not custom_size and not animated and not target_aspect_ratio:
@@ -7283,6 +7370,14 @@ def _compile_flat_image_run(payload, *, provider, publication="online-image", in
             raise HTTPException(status_code=422, detail={"code": "svg_model_required", "field": "svg_model"})
     capability_parameters = {"count": int(payload.n)} if "count" in parameter_definitions else {}
     capability_parameters.update(format_settings)
+    image_options = {
+        field: getattr(payload, field).strip().lower()
+        for field in ("thinking_level", "background") if getattr(payload, field).strip()
+    }
+    for field in image_options:
+        if field not in capability.generation_parameters:
+            raise HTTPException(status_code=422, detail={"code": "parameter_unknown", "field": field})
+    capability_parameters.update(image_options)
     if "quality" in parameter_definitions:
         capability_parameters["quality"] = str(payload.quality or "auto").strip().lower() or "auto"
     if custom_size:
@@ -7336,32 +7431,6 @@ def _compile_flat_image_run(payload, *, provider, publication="online-image", in
         reference_aspect_ratio = (
             f"{reference_width}:{reference_height}"
         )
-    repair = None
-    if getattr(payload, "local_repair", None) is not None:
-        require_current_user("admin", "designer")
-        load_canvas(payload.canvas_id, write=True)
-        if not image_inputs:
-            raise HTTPException(status_code=422, detail={"code": "repair_invalid"})
-        try:
-            repair = validate_repair_recipe(payload.local_repair, require_patch=False)
-            if target_aspect_ratio not in SUPPORTED_REPAIR_RATIOS:
-                raise ImageRepairError("repair_invalid")
-            a, b = map(int, target_aspect_ratio.split(":"))
-            crop = repair["crop"]
-            if crop["width"] * b != crop["height"] * a:
-                raise ImageRepairError("repair_invalid")
-            repair["preserve_geometry"] = True
-            # Request exact aspect multiples; the general size table rounds each
-            # axis independently and is not suitable for spatial repair patches.
-            size_parts = str(request_size).lower().split("x")
-            long_side = max(map(int, size_parts)) if len(size_parts) == 2 and all(p.isdigit() for p in size_parts) else 1024
-            step = max(1, round(long_side / (max(a, b) * 16))) * 16
-            request_size = f"{a * step}x{b * step}"
-            source = open_repair_media(repair["source"], output_file_from_url)
-            if source.size != (repair["width"], repair["height"]):
-                raise ImageRepairError("repair_source_changed")
-        except ImageRepairError as exc:
-            raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
     return ImageRun(
         prompt=payload.prompt,
         settings={
@@ -7373,17 +7442,18 @@ def _compile_flat_image_run(payload, *, provider, publication="online-image", in
             "size_mode": payload.size_mode,
             "quality": payload.quality,
             **format_settings,
+            **image_options,
             "target_aspect_ratio": target_aspect_ratio,
             "reference_aspect_ratio": reference_aspect_ratio,
             "resolution_tier": resolution_tier,
             "native_image_settings": True,
+            **({"single_output_submission": True} if resolution_tier in capability.single_output_tiers else {}),
             "transparent_png": transparent_png,
             "catalog_revision": model_capability["catalog_revision"],
             "capability_schema_version": model_capability[
                 "capability_schema_version"
             ],
             "operation": operation,
-            **({"local_repair": repair} if repair else {}),
         },
         references=tuple(image_inputs),
         count=int(payload.n),
@@ -7407,7 +7477,7 @@ def _compile_agent_image_run(intent):
         resolution_tier=intent.get("resolution") or "",
         reference_images=intent.get("references") or [],
         catalog_revision=intent.get("catalog_revision") or "",
-        **{key: intent[key] for key in ("quality", "output_format", "output_compression", "frame_count", "frame_duration_ms", "svg", "n") if key in intent},
+        **{key: intent[key] for key in ("quality", "thinking_level", "background", "output_format", "output_compression", "frame_count", "frame_duration_ms", "svg", "n") if key in intent},
     )
     return _compile_flat_image_run(
         payload, provider=get_api_provider_exact(payload.provider_id), infer_aspect_ratio=False,
@@ -7427,7 +7497,13 @@ def _layer_decomposition_run(payload: LayerDecompositionRequest) -> ImageRun:
         )
     image["role"] = "source"
     capability = resolved_model_capability(provider_id, model, operation)
-    if capability.get("support_state") != "supported":
+    maintained_mode = resolved_image_capability(provider, model).layer_decomposition_mode
+    mode = maintained_mode or capability.get("media_contract", {}).get("layer_decomposition_mode")
+    if (
+        provider_id != payload.provider_id.strip().lower() or model not in (provider.get("image_models") or [])
+        or capability.get("support_state") != "supported"
+        or (maintained_mode != "prompt" and not is_apimart_provider(provider))
+    ):
         raise HTTPException(
             status_code=422,
             detail={
@@ -7441,24 +7517,30 @@ def _layer_decomposition_run(payload: LayerDecompositionRequest) -> ImageRun:
         resolution_tier = "auto"
     else:
         resolution_tier = resolution_tier.upper()
+    prompt = payload.prompt.strip()
+    thinking = payload.thinking_level.strip().lower()
+    parameters = {"resolution_tier": resolution_tier, "count": 1}
+    if thinking:
+        parameters["thinking_level"] = thinking
     validation = MODEL_CAPABILITY_CATALOG.validate(
         capability,
         input_counts={
-            "text": 1 if payload.prompt else 0,
+            "text": 1 if prompt else 0,
             "image": 1,
             "video": 0,
             "audio": 0,
             "file": 0,
         },
         input_roles={"image": ["source"]},
-        parameters={"resolution_tier": resolution_tier, "count": 1},
+        parameters=parameters,
         catalog_revision=str(payload.catalog_revision or ""),
     )
     raise_model_capability_validation(validation)
     payload.catalog_revision = str(capability["catalog_revision"])
     payload.resolution_tier = resolution_tier
+    thinking = thinking or capability["parameters"].get("thinking_level", {}).get("default")
     return ImageRun(
-        prompt=str(payload.prompt or ""),
+        prompt=prompt,
         settings={
             "provider_id": provider_id,
             "provider_name": str(provider.get("name") or provider_id),
@@ -7467,6 +7549,8 @@ def _layer_decomposition_run(payload: LayerDecompositionRequest) -> ImageRun:
             "requested_size": resolution_tier,
             "resolution_tier": resolution_tier,
             "operation": operation,
+            "layer_decomposition_mode": mode,
+            **({"thinking_level": thinking} if thinking else {}),
             "catalog_revision": capability["catalog_revision"],
             "capability_schema_version": capability[
                 "capability_schema_version"
@@ -7786,6 +7870,7 @@ _DIAGNOSTIC_PARAMETER_KEYS = {
     "width", "height", "resolution", "aspect_ratio", "ratio", "duration",
     "fps", "seed", "steps", "strength", "style", "mode", "workflow",
     "submission_count", "publication", "media_kind",
+    "thinking_level", "background", "resolution_tier",
 }
 _DIAGNOSTIC_BILLING_KEYS = {
     "cost", "fee", "charged", "charge", "credits", "currency",
@@ -8077,8 +8162,8 @@ async def create_canvas_layer_decomposition_task(
             target=target,
             public_metadata={
                 "type": "layer-decomposition",
-                "provider_id": "apimart",
-                "model": "seedream-5-0-pro",
+                "provider_id": request.settings["provider_id"],
+                "model": request.settings["model"],
                 "operation": "image.layer_decomposition",
                 "catalog_revision": request.settings["catalog_revision"],
                 "capability_schema_version": request.settings[
@@ -8165,6 +8250,8 @@ def resolved_image_capability(provider: dict, model: str):
         provider_default_resolution=str(
             provider.get("default_image_resolution") or ""
         ),
+        protocol=effective_protocol(provider, model),
+        image_request_mode=effective_image_request_mode(provider, model),
     )
 
 
@@ -8199,7 +8286,7 @@ def resolved_model_capability(
         str(model or ""),
         str(operation or ""),
         context=ModelCapabilityContext(
-            protocol=str(protocol or provider.get("protocol") or ""),
+            protocol=str(protocol or (effective_protocol(provider, model) if request_mode else provider.get("protocol")) or ""),
             base_url=str(base_url or provider.get("base_url") or ""),
             image_request_mode=request_mode,
             discovered_image=provider_image_capability_data(provider, str(model or "")),
@@ -8246,7 +8333,7 @@ def build_image_param_fields(engine: str, provider: dict, model: str):
         "resolutions": image_resolutions,
         "resolution_hidden": not capability.show_resolution_control,
         "default": {
-            "ratio": capability.aspect_ratios[0],
+            "ratio": next(iter(capability.aspect_ratios), ""),
             "resolution": (
                 capability.default_resolution_tier.lower()
                 if capability.default_resolution_tier
@@ -8258,9 +8345,18 @@ def build_image_param_fields(engine: str, provider: dict, model: str):
         "key": "n", "type": "int", "label": "数量", "control": "chips",
         "options": [1, 2, 3, 4], "default": 1,
     }
-    refs_field = {"key": "reference_images", "type": "refs", "label": "参考图", "max": ONLINE_IMAGE_REFERENCE_MAX}
+    refs_field = {"key": "reference_images", "type": "refs", "label": "参考图",
+                  "max": min(ONLINE_IMAGE_REFERENCE_MAX, capability.image_input_maximum)}
 
     fields = [size_field]
+    for key, label in (("thinking_level", "思考等级"), ("background", "背景")):
+        parameter = capability.generation_parameters.get(key)
+        if parameter:
+            fields.append({
+                "key": key, "type": "select", "label": label, "control": "chips",
+                "options": [{"value": value, "label": value} for value in parameter["values"]],
+                "default": parameter["default"],
+            })
     if engine in ("api", "volcengine"):
         fields.append({
             "key": "quality", "type": "select", "label": "质量", "control": "chips",
@@ -9566,6 +9662,8 @@ async def render_image_repair(canvas_id: str, node_id: str, payload: ImageRepair
     _node, media = saved_image_repair(canvas_id, node_id, payload.image_index)
     if media.get("url") != payload.expected_url:
         raise HTTPException(status_code=409, detail={"code": "repair_conflict"})
+    if media["local_repair"].get("version") == BINARY_MASK_VERSION:
+        raise HTTPException(status_code=422, detail={"code": "repair_mask_options"})
     recipe = {**media["local_repair"], "transform": payload.transform, "feather": payload.feather}
     if payload.recipe_version is not None:
         recipe["version"] = payload.recipe_version
@@ -11475,7 +11573,10 @@ install_local_generation_routes(
 
 
 def _image_format_request_fields(settings):
-    result = {}
+    result = {
+        key: str(settings[key]).strip().lower()
+        for key in ("thinking_level", "background") if settings.get(key)
+    }
     if settings.get("outputFormat"):
         result["output_format"] = settings["outputFormat"]
     if settings.get("outputFormat") == "gif":

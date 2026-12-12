@@ -3342,7 +3342,8 @@ function renderVideoToggleControl(key, label){
 function renderImageFormatControl(capability=smartCurrentImageCapability('')){
     const formats = capability.model_capability?.parameters?.output_format?.values || [];
     const options = [];
-    if(capability.supports_transparent_png === true) options.push({value:'transparent_png',label:tr('smart.transparentPng')});
+    const background = window.SmartCanvasModules.modelCapabilities.imageParameterOptions(capability.model_capability).includes('background');
+    if(capability.supports_transparent_png === true && !background) options.push({value:'transparent_png',label:tr('smart.transparentPng')});
     for(const format of ['gif','svg']){
         if(formats.includes(format)) options.push({value:format,label:tr(`smart.format${format.toUpperCase()}`)});
     }
@@ -3356,6 +3357,17 @@ function renderImageFormatControl(capability=smartCurrentImageCapability('')){
         ${options.map(option => `<option value="${option.value}" ${option.value === current ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select>`;
+}
+function renderImageParameterOptions(capability=smartCurrentImageCapability('').model_capability){
+    return window.SmartCanvasModules.modelCapabilities.imageParameterOptions(capability).map(field=>{
+        const definition = capability.parameters[field];
+        const selected = settings[field] || (field === 'background' && settings.transparentPng ? 'transparent' : definition.default);
+        const value = definition.values.includes(selected) ? selected : definition.default;
+        return `<ic-select name="${field}" data-smart-select-param="${field}" aria-label="${escapeAttr(tr(`smart.imageOptions.${field}`))}" value="${escapeAttr(value)}" hierarchy="quiet" size="small" placement="top" data-component-variant="secondary">
+            ${definition.values.map(item=>`<option value="${escapeAttr(item)}">${escapeHtml(tr(`smart.imageOptions.${item}`))}</option>`).join('')}
+            <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
+        </ic-select>`;
+    }).join('');
 }
 function renderVideoCapabilityToggle(capability, option, label){
     const module = window.SmartCanvasModules.videoCapabilities;
@@ -3402,6 +3414,17 @@ function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSi
     if(resolutionValue === 'auto') return 'auto';
     if(resolutionValue === 'custom') return String(customSizeValue || '').trim();
     const resolutionKey = resolutionValue || '1k';
+    const ratioKey = ratioValue && SIZE_MAP[ratioValue] ? ratioValue : 'square';
+    const nativeTier = /^[1-9]\d*(?:\.\d+)?k$/i.test(resolutionKey) && !RES_LONG_SIDE[resolutionKey];
+    if(nativeTier){
+        const resolved = ratioValue === 'custom' || ratioValue === 'source' ? customRatioValue : ratioValue;
+        const ratio = parseRatioValue(resolved) || parseRatioValue(SIZE_MAP[ratioKey]['1k']);
+        if(ratio){
+            const edge = parseFloat(resolutionKey)*1024;
+            const aligned = value => Math.max(16,Math.round(value/16)*16);
+            return `${aligned(Math.min(edge,edge*ratio))}x${aligned(Math.min(edge,edge/ratio))}`;
+        }
+    }
     if(ratioValue === 'custom' || ratioValue === 'source' || String(ratioValue || '').includes(':')){
         const parsed = parseRatioValue(ratioValue === 'custom' || ratioValue === 'source' ? customRatioValue : ratioValue);
         const longSide = RES_LONG_SIDE[resolutionKey] || 1024;
@@ -3414,7 +3437,6 @@ function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSi
             return `${Math.max(64, width)}x${Math.max(64, height)}`;
         }
     }
-    const ratioKey = ratioValue && SIZE_MAP[ratioValue] ? ratioValue : 'square';
     return SIZE_MAP[ratioKey]?.[resolutionKey] || SIZE_MAP.square[resolutionKey] || SIZE_MAP.square['1k'];
 }
 function normalizeApiSizeSettings(prefix=''){
@@ -3532,6 +3554,7 @@ function renderApiParams(){
         ${renderCatalogModelControl('image')}
         ${renderSizePickerControl('', true)}
         ${renderCountVisualControl()}
+        ${renderImageParameterOptions()}
         ${renderImageFormatControl()}
         ${renderImageFormatControls()}
     `;
@@ -4045,6 +4068,7 @@ function setDynamicSetting(key, value){
         key = 'outputFormat';
         value = ['gif','svg'].includes(value) ? value : '';
     }
+    if(key === 'background') settings.transparentPng = false;
     const capabilityModelKeys = new Set(['modelChoice','model']);
     const changesImageModel = capabilityModelKeys.has(requestedKey);
     const capabilityPrefix = '';
@@ -11772,6 +11796,7 @@ function aiProcessorDialogModels(entries){
             icon:brand?.src || icon ? '' : 'sparkles',
             resolutionTiers:entry.resolutionTiers || [],
             supportsLayerRegions:Boolean(entry.supportsLayerRegions),
+            requiresLayerPrompt:Boolean(entry.requiresLayerPrompt),
             defaultResolution:entry.defaultResolution || ''
         };
     });
@@ -12170,7 +12195,6 @@ async function submitLayerDecompositionProcessor(context,detail,model){
     const {source,image,index}=layerDecompositionSource(context);
     if(!source||!image?.url||mediaKindForItem(image)!=='image') throw new Error(tr('smart.reversePromptSourceUnavailable'));
     if(!flushLayerDecompositionDraft()) throw new Error(aiProcessorDialog.errorMessage);
-    if(aiProcessorDialog.layerDraft.mode==='regions'&&!model.supportsLayerRegions) throw new Error(tr('smart.layerAuthoring.unsupported'));
     const pending=await smartLayerDecomposition.run({
         node:source,
         imageIndex:index,

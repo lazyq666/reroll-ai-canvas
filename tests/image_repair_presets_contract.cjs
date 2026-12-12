@@ -14,8 +14,13 @@ for(language of ['zh','en']){
         assert.equal(presets.resolve({[key]:'Custom repair'})[key],'Custom repair');
         assert.equal(presets.resolve({[key]:''})[key],'');
     }
+    for(const key of [...presets.keys,'suffix']){
+        const prior='prior'+key[0].toUpperCase()+key.slice(1);
+        assert.notEqual(presets.defaults(key),presets.defaults(prior));
+        assert.equal(presets.resolve({[key]:presets.defaults(prior)})[key],presets.defaults(key));
+    }
     const current=presets.defaults('suffix');
-    assert.ok(current.includes('precisely aligned with the source image'));
+    assert.ok(current.includes(language==='en'?'edges of the selection':'选区边缘'));
     assert.equal(presets.resolve({suffix:presets.defaults('legacySuffix')}).suffix,current);
     assert.equal(presets.resolve({suffix:'Custom alignment rule'}).suffix,'Custom alignment rule');
     assert.equal(presets.resolve({suffix:''}).suffix,'');

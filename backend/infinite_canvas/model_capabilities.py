@@ -373,6 +373,28 @@ class ModelCapabilityCatalog:
         if not isinstance(patch, Mapping):
             return copy.deepcopy(dict(capability))
         merged = self._merge_capability(capability, patch)
+        media = capability.get("media_contract") or {}
+        resolved_media = merged.get("media_contract")
+        if isinstance(resolved_media, dict) and identity[2].startswith("image."):
+            if "supports_binary_mask" not in media:
+                resolved_media.pop("supports_binary_mask", None)
+            parameter_names = media.get("generation_parameter_names", [])
+            if parameter_names:
+                resolved_media["generation_parameter_names"] = list(parameter_names)
+            else:
+                resolved_media.pop("generation_parameter_names", None)
+            for key in parameter_names:
+                maintained = capability.get("parameters", {}).get(key)
+                if not isinstance(maintained, Mapping):
+                    continue
+                parameter = merged["parameters"].get(key) or {}
+                values = [value for value in maintained.get("values", ()) if value in parameter.get("values", ())]
+                values = values or list(maintained.get("values", ()))
+                default = parameter.get("default", maintained.get("default"))
+                merged["parameters"][key] = {
+                    **maintained, "values": values,
+                    "default": default if default in values else values[0],
+                }
         inputs = merged.get("inputs")
         if isinstance(inputs, Mapping):
             if identity[2].startswith("image."):
@@ -733,6 +755,8 @@ class ModelCapabilityCatalog:
             model_id,
             discovered=context.discovered_image,
             provider_default_resolution=context.default_image_resolution,
+            protocol=context.protocol,
+            image_request_mode=context.image_request_mode,
         )
         operations = set(getattr(media, "operations", ()) or ())
         state = "supported" if media.known and operation in operations else "unknown"
@@ -779,7 +803,7 @@ class ModelCapabilityCatalog:
                 "minimum": 1 if is_edit else 0,
                 "maximum": declared_reference_maximum if is_edit else 0,
                 "required": is_edit,
-                "roles": ["reference", "mask"] if is_edit else [],
+                "roles": (["reference", "base_image", "mask"] if media.supports_binary_mask else ["reference", "mask"]) if is_edit else [],
                 "sources": ["managed_media", "local_upload", "remote_url"]
                 if is_edit
                 else [],
@@ -859,6 +883,7 @@ class ModelCapabilityCatalog:
                 "invalidation_behavior": "clear",
             },
         }
+        parameters.update(media.generation_parameters)
         return self._base(
             provider_id,
             model_id,

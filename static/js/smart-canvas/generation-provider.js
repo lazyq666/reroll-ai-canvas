@@ -48,7 +48,14 @@ function generationProviderRunIdentity(context={},index=0){
 }
 function generationProviderWorkflowErrorMessage(code, fallback=''){
     const keys = {
-        'generation.output_save_failed':'smart.workflowProgressSaveRetry'
+        'generation.output_save_failed':'smart.workflowProgressSaveRetry',
+        repair_model_unavailable:'smart.repair.noModels',
+        repair_mask_dimensions:'smart.repair.maskDimensions',
+        repair_result_dimensions:'smart.repair.resultDimensions',
+        repair_mask_binary:'smart.repair.binaryMask',
+        repair_mask_empty:'smart.repair.selectRegion',
+        repair_base_opaque:'smart.repair.opaqueRequired',
+        repair_aspect_mismatch:'smart.repair.aspectLimit'
     };
     const key = keys[String(code || '').split(':')[0].trim()];
     return key ? tr(key) : fallback || String(code || '');
@@ -89,6 +96,22 @@ async function generationProviderPrepareApiImage(prompt, refs, runSettings, cont
     const modelCapability = modelCapabilityModule
         ? await modelCapabilityModule.load(runSettings.provider_id, runSettings.model, operation)
         : capability?.model_capability;
+    const count = Math.max(1, Math.round(Number(runSettings.count || 1)));
+    if(context.localRepair){
+        const recipe = context.localRepair;
+        if(modelCapability?.support_state !== 'supported' || !modelCapability.media_contract?.supports_binary_mask){
+            throw new Error(tr('smart.repair.noModels'));
+        }
+        if(recipe.version !== 3 || !recipe.mask?.url || recipe.source?.url !== imageReferences[0]?.url){
+            throw new Error(tr('smart.repair.sourceChanged'));
+        }
+        const validation = modelCapabilityModule.validate(modelCapability, {
+            inputs:{text:1,image:imageReferences.length+1},parameters:{count},catalogRevision:modelCapability.catalog_revision
+        });
+        if(!validation.valid) throw new Error(modelCapabilityModule.validationMessage(validation, tr('smart.errRunFailed')));
+        return {prompt,provider_id:runSettings.provider_id,model:runSettings.model,n:count,
+            reference_images:imageReferences,catalog_revision:modelCapability.catalog_revision,local_repair:recipe};
+    }
     if(modelCapability?.media_contract){
         capability = capabilityModule.clean({...modelCapability.media_contract,model_capability:modelCapability},runSettings.provider_id,runSettings.model);
     }
@@ -113,7 +136,6 @@ async function generationProviderPrepareApiImage(prompt, refs, runSettings, cont
     if(sizeValidation && !sizeValidation.valid){
         throw new Error(sizeValidation.reason?.startsWith('custom_size_') ? capabilityModule.customMessage(sizeValidation.reason, capability?.custom_size_limits) : tr('smart.errInvalidSize'));
     }
-    const count = Math.max(1, Math.round(Number(runSettings.count || 1)));
     const referenceAspectRatio = resolvedOutput?.automatic
         ? capabilityModule?.referenceAspectRatio?.(imageReferences) || ''
         : '';
@@ -124,6 +146,12 @@ async function generationProviderPrepareApiImage(prompt, refs, runSettings, cont
             : reference
     ));
     const capabilityParameters = {count};
+    const imageOptions = {};
+    for(const field of modelCapabilityModule?.imageParameterOptions?.(modelCapability) || []){
+        const definition = modelCapability.parameters[field];
+        imageOptions[field] = runSettings[field] || (field === 'background' && runSettings.transparentPng ? 'transparent' : definition.default);
+    }
+    Object.assign(capabilityParameters,imageOptions);
     if(modelCapability?.parameters?.quality){
         capabilityParameters.quality = runSettings.quality || modelCapability.parameters.quality.default || 'auto';
     }
@@ -138,7 +166,7 @@ async function generationProviderPrepareApiImage(prompt, refs, runSettings, cont
     });
     if(outputFormat === 'svg') capabilityParameters.svg_model = runSettings.svgModel || modelCapability?.parameters?.svg_model?.default || '';
     if(runSettings.outputCompression !== '' && runSettings.outputCompression != null) capabilityParameters.output_compression = Number(runSettings.outputCompression);
-    if(capability?.supports_transparent_png === true && runSettings.transparentPng === true){
+    if(!imageOptions.background && capability?.supports_transparent_png === true && runSettings.transparentPng === true){
         capabilityParameters.transparent_png = true;
     }
     const catalogValidation = modelCapabilityModule?.validate?.(modelCapability, {
@@ -159,7 +187,8 @@ async function generationProviderPrepareApiImage(prompt, refs, runSettings, cont
         reference_aspect_ratio:referenceAspectRatio,
         resolution_tier:animated || resolvedOutput?.custom_size ? '' : String(runSettings.resolution || '').toUpperCase(),
         quality:capabilityParameters.quality || 'auto',
-        transparent_png:capability?.supports_transparent_png === true && runSettings.transparentPng === true,
+        transparent_png:capabilityParameters.transparent_png === true,
+        ...imageOptions,
         n:count,
         reference_images:referenceImages,
         catalog_revision:modelCapability?.catalog_revision || capability?.catalog_revision || ''
@@ -168,7 +197,6 @@ async function generationProviderPrepareApiImage(prompt, refs, runSettings, cont
     if(animated) Object.assign(payload,{frame_count:capabilityParameters.frame_count,frame_duration_ms:capabilityParameters.frame_duration_ms});
     if(outputFormat === 'svg') payload.svg = {model:capabilityParameters.svg_model};
     if('output_compression' in capabilityParameters) payload.output_compression = capabilityParameters.output_compression;
-    if(context.localRepair) payload.local_repair = context.localRepair;
     return payload;
 }
 async function generationProviderSubmitApiImage(prompt, refs, runSettings, context={}){

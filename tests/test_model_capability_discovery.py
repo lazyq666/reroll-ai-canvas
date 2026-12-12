@@ -174,6 +174,29 @@ class ApiMartSeedreamDocsSourceTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ApiMartModelsCapabilitySourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_expanded_image_schema_preserves_native_options_and_typed_references(self):
+        source = ApiMartModelsCapabilitySource(
+            "apimart", "https://api.apimart.ai/v1/models?expand=parameters",
+            [{"model_id": "gemini-nano-banana-3", "category": "image",
+              "capability_tags": ["Text to Image", "Image to Image"],
+              "parameters": {"input_schema": {"properties": {
+                  "size": {"type": "string", "enum": ["auto", "1:1", "8:1"], "default": "auto"},
+                  "image_references": {"type": "array", "maxItems": 14},
+                  "thinking_level": {"type": "string", "enum": ["minimal", "medium", "high"], "default": "medium"},
+                  "background": {"type": "string", "enum": ["auto", "transparent"]},
+                  "resolution": {"type": "string", "enum": ["1K", "2K", "4K", "8K"]},
+              }}}}],
+        )
+        snapshot = await source.collect()
+        records = {record["operation"]: record["capability"] for record in snapshot.records}
+        self.assertEqual({"image.generate", "image.edit"}, set(records))
+        edit = records["image.edit"]
+        self.assertEqual(14, edit["inputs"]["image"]["maximum"])
+        self.assertEqual("medium", edit["parameters"]["thinking_level"]["default"])
+        self.assertEqual(["1K", "2K", "4K", "8K"], edit["parameters"]["resolution_tier"]["values"])
+        self.assertEqual(["1:1", "8:1"], edit["parameters"]["aspect_ratio"]["values"])
+        self.assertNotIn("default", edit["parameters"]["aspect_ratio"])
+
     async def test_expanded_schema_becomes_reviewable_video_candidate(self):
         source = ApiMartModelsCapabilitySource(
             "team-apimart",

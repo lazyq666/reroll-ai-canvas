@@ -19,7 +19,7 @@ import { define } from './registration.js?v=asset-8c35a8eca837';
 import { IcDialog } from './dialog.js?v=asset-1ea717f45888';
 import { ensureAiProcessorDialogStyles } from './ai-processor-dialog/styles.js?v=asset-f4a72e0b93da';
 import { GridGifControls } from './ai-processor-dialog/grid-gif.js?v=asset-cf731149a610';
-import { LayerAuthoring } from './ai-processor-dialog/layer-authoring.js?v=asset-d13a2522ec01';
+import { LayerAuthoring } from './ai-processor-dialog/layer-authoring.js?v=asset-8c522403f1c0';
 
 ensureAiProcessorDialogStyles();
 
@@ -75,6 +75,7 @@ function normalizeModels(value) {
     resolutionTiers:(Array.isArray(item.resolutionTiers) ? item.resolutionTiers : []).map(String).filter(Boolean),
     defaultResolution:String(item.defaultResolution || ''),
     supportsLayerRegions:Boolean(item.supportsLayerRegions),
+    requiresLayerPrompt:Boolean(item.requiresLayerPrompt),
   }));
 }
 const GENERIC_MODEL_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.8"></rect><rect x="14" y="3" width="7" height="7" rx="1.8"></rect><rect x="8.5" y="14" width="7" height="7" rx="1.8"></rect></svg>';
@@ -439,14 +440,14 @@ export class IcAiProcessorDialog extends IcDialog {
     return `<div data-ai-processor-layout="layer-decomposition"><section data-layer-source-column>
       ${this.layerAuthoring.sourceMarkup()}
     </section><section data-ai-processor-panel>
-      ${this.layerAuthoring.modeMarkup()}
+      ${model?.supportsLayerRegions?this.layerAuthoring.modeMarkup():''}
       ${this.modelMarkup(this.message('model'))}
       ${model?`<div class="ai-processor-field ai-processor-layer-resolution"><span class="ai-processor-option-title">${escapeHtml(label)}</span><ic-segmented-control name="layer-resolution" label="${escapeHtml(label)}" value="${escapeHtml(this.layerResolution)}" size="small" data-legal-combination="single-label" data-layer-resolution-options>
         ${resolutions.map(value=>`<button type="button" data-value="${escapeHtml(value)}">${escapeHtml(value.toLowerCase()==='auto'?this.message('automatic'):value)}</button>`).join('')}
       </ic-segmented-control></div>`:''}
       ${this.layerAuthoring.controlsMarkup()}
       <ic-button data-layer-discard hidden hierarchy="quiet" size="small">${escapeHtml(this.layerAuthoring.t('discardUnsaved'))}</ic-button>
-      <div data-layer-price><span>${escapeHtml(this.message('price'))}</span><strong>${escapeHtml(this.message('priceRange'))}</strong></div>
+      ${model?.supportsLayerRegions?`<div data-layer-price><span>${escapeHtml(this.message('price'))}</span><strong>${escapeHtml(this.message('priceRange'))}</strong></div>`:''}
     </section></div>`;
   }
   renderBody(){
