@@ -208,14 +208,14 @@ function canvasMutationApplySelection(node, options={}){
     selectedIds = [];
     selectedImage = {nodeId:'', index:-1};
 }
-function canvasMutationPlanDrafts(drafts=[], intent={}){
-    const context = JSON.parse(JSON.stringify(intent));
+function canvasMutationPlanDrafts(drafts=[], intent={}, snapshotNodes=nodes){
+    const context = {batchPlacement:'down-right',...JSON.parse(JSON.stringify(intent))};
     if(!Object.prototype.hasOwnProperty.call(context,'viewport')) {
         context.viewport = window.SmartCanvasModules?.viewportSelection?.viewport?.bounds?.() || null;
     }
     const planner = window.SmartCanvasModules?.nodePlacement;
     if(!planner?.plan) throw new Error('Node Placement Module failed to load');
-    const plan = planner.plan({snapshot:{nodes},drafts,intent:context});
+    const plan = planner.plan({snapshot:{nodes:snapshotNodes},drafts,intent:context});
     if(!plan?.ok){
         const error = new Error('Canvas Mutation could not place draft Nodes');
         error.diagnostics = plan?.diagnostics || [];
@@ -226,10 +226,15 @@ function canvasMutationPlanDrafts(drafts=[], intent={}){
         intent:{...context,frameId:plan.frameId}};
     drafts.forEach(node=>canvasMutationPlacements.set(String(node.id),{...placement,frameUpdates:plan.frameUpdates || []}));
     const positions = new Map(plan.placements.map(position=>[String(position.id),position]));
+    const sourceId = context.anchor?.kind==='source' && context.relation!=='upstream'
+        && context.arrangement!=='rigid'
+        ? context.anchor.sourceNodeId || (context.anchor.sourceNodeIds?.length===1 ? context.anchor.sourceNodeIds[0] : '')
+        : '';
     drafts.forEach(draft=>{
         const position = positions.get(String(draft.id));
         draft.x = position.x;
         draft.y = position.y;
+        if(sourceId) draft.placementSourceNodeId = String(sourceId);
     });
     return plan;
 }
@@ -260,10 +265,11 @@ function canvasMutationStabilizeDraftGeometry(node){
 function canvasMutationReveal(nodeList=[], options={}){
     if(!options.reveal) return false;
     return Boolean(
-        window.SmartCanvasModules?.viewportSelection?.viewport?.reveal?.(
-            canvasMutationBounds(nodeList),
-            {smooth:options.smoothReveal !== false,fit:nodeList.length > 1}
-        )
+        window.SmartCanvasModules?.viewportSelection?.viewport?.revealNodes?.({
+            nodeIds:nodeList.map(node=>node.id),
+            sourceNodeId:options.sourceNodeId,
+            smooth:options.smoothReveal !== false
+        })
     );
 }
 function canvasMutationCreate(kind='image', data={}, options={}){
@@ -426,7 +432,7 @@ function canvasMutationCreate(kind='image', data={}, options={}){
     if(options.render !== false){
         render({syncVirtualization:false,nodeIds:[node.id]});
     }
-    canvasMutationReveal([node],options);
+    canvasMutationReveal([node],{...options,sourceNodeId:options.placement?.anchor?.sourceNodeId});
     if(options.save !== false) canvasMutationPersistenceModule.schedule();
     return node;
 }
@@ -434,30 +440,29 @@ function canvasMutationCreateBatch({drafts=[],intent={},connections=[],options={
     if(!canvas || !Array.isArray(drafts) || !drafts.length) return [];
     const staged = drafts.filter(Boolean);
     if(!staged.length) return [];
-    const existingNodeIds = new Set(
-        (options.existingNodeIds || []).map(value => String(value || '')).filter(Boolean)
-    );
-    const existingDrafts = staged.filter(node => existingNodeIds.has(String(node?.id || '')));
-    if(existingDrafts.some(node => !nodes.some(candidate => candidate.id === node.id))){
-        throw new Error('Canvas Mutation existing batch Node is missing');
-    }
-    const added = staged.filter(node=>!existingNodeIds.has(String(node.id)));
-    const availableIds=new Set([...nodes,...added].map(node=>node.id));
+    const replaced = options.replaceNodeId && nodes.find(node=>node.id===options.replaceNodeId);
+    if(options.replaceNodeId && !replaced) throw new Error('Canvas Mutation replacement Node is missing');
+    const members = new Set(replaced?.items || []);
+    const retained = new Map(nodes.filter(node=>members.has(node.id) && staged.includes(node)).map(node=>[node.id,node]));
+    const added = staged.filter(node=>!retained.has(node.id));
+    const availableIds=new Set([...nodes,...added].filter(node=>node!==replaced).map(node=>node.id));
     if(new Set(staged.map(node=>node.id)).size!==staged.length
         || added.some(node=>!node.id || nodes.some(existing=>existing.id===node.id))
         || connections.some(connection=>{
             const from=connection.fromId || connection.from, to=connection.toId || connection.to;
             return !availableIds.has(from) || !availableIds.has(to) || from===to;
         })) throw new Error('Canvas Mutation batch contains invalid identities or connections');
-    // A reused result keeps its identity and coordinates, and remains an obstacle.
-    if(added.length) canvasMutationPlanDrafts(added,{
-        ...intent,
-        ...(existingDrafts.length && ['horizontal-batch','vertical-batch'].includes(intent.arrangement)
-            ? {fixedNodeId:existingDrafts[0].id} : {})
-    });
+    // Plan against the canvas after ungroup, keeping live children untouched until the plan succeeds.
+    const planned = staged.map(node=>retained.has(node.id) ? {...node} : node);
+    canvasMutationPlanDrafts(planned,intent,nodes.filter(node=>node!==replaced && !retained.has(node.id)));
     if(!options.skipUndo) canvasMutationHistory('push');
+    if(replaced) canvasMutationRemove([replaced.id],{skipUndo:true,render:false,save:false});
+    planned.forEach(({id,x,y})=>{
+        const node = retained.get(id);
+        if(node) Object.assign(node,{x,y});
+    });
     nodes.push(...added);
-    canvasMutationFinalizePlacement(added);
+    canvasMutationFinalizePlacement(staged);
     (connections || []).forEach(connection => {
         if(connection?.exact) canvasMutationConnectExact(connection);
         else canvasMutationConnect(connection);
@@ -470,7 +475,7 @@ function canvasMutationCreateBatch({drafts=[],intent={},connections=[],options={
     if(options.render !== false){
         render({syncVirtualization:false,nodeIds:staged.map(node => node.id)});
     }
-    canvasMutationReveal(staged,options);
+    canvasMutationReveal(staged,{...options,sourceNodeId:intent.anchor?.sourceNodeId});
     if(options.save !== false) canvasMutationPersistenceModule.schedule();
     return staged;
 }
@@ -552,6 +557,7 @@ function canvasMutationCloneNode(node){
     copy.x = Number(node.x) || 0;
     copy.y = Number(node.y) || 0;
     clearSmartNodeTransientRunState(copy, {clearRunHistory:true});
+    delete copy.placementSourceNodeId;
     const generationOutputModule = window.SmartCanvasModules?.generationOutput;
     if(isSmartImageNode(node) && node.generationOutputNode && generationOutputModule?.prepareDuplicate){
         generationOutputModule.prepareDuplicate({source:node,copy});
@@ -559,15 +565,6 @@ function canvasMutationCloneNode(node){
     if(copy.type === 'smart-group') copy.title = copy.title || canvasMutationText('smart.smartGroup');
     if(copy.type === 'smart-frame') copy.title = copy.title || canvasMutationText('smart.frameDefault');
     return copy;
-}
-function canvasMutationBounds(nodeList=[]){
-    const rects = nodeList.filter(Boolean).map(nodeRect);
-    if(!rects.length) return {x:0,y:0,width:0,height:0};
-    const left = Math.min(...rects.map(rect => rect.x));
-    const top = Math.min(...rects.map(rect => rect.y));
-    const right = Math.max(...rects.map(rect => rect.x + rect.width));
-    const bottom = Math.max(...rects.map(rect => rect.y + rect.height));
-    return {x:left,y:top,width:right - left,height:bottom - top};
 }
 function canvasMutationDuplicate(options={}){
     if(!canvas || isEditableTarget(document.activeElement)){
@@ -638,6 +635,12 @@ function canvasMutationDuplicate(options={}){
                 ? (idMap.get(copy.sourceNodeId) || copy.sourceNodeId)
                 : (idMap.get(copy.sourceNodeId) || '');
         }
+        if(copy.generationBatchSourceNodeId){
+            copy.generationBatchSourceNodeId = idMap.get(copy.generationBatchSourceNodeId) || '';
+        }
+        if(idMap.has(source.placementSourceNodeId)){
+            copy.placementSourceNodeId = idMap.get(source.placementSourceNodeId);
+        }
     });
     if(mode === 'offset'){
         canvasMutationPlanDrafts(copies,{
@@ -655,6 +658,8 @@ function canvasMutationDuplicate(options={}){
             relation:'free',
             arrangement:'rigid'
         });
+    } else if(mode === 'alt'){
+        copies.forEach(node=>canvasMutationPlacements.set(node.id,{mode:'exact',gap:canvasMutationNodeGeometry.nodeGap}));
     }
     if(!options.skipUndo) canvasMutationHistory('push');
     const newConnections = sourceConnections.map(connection => {

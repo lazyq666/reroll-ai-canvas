@@ -261,7 +261,26 @@ test('automatic retry uses frozen viewport and keeps a reused seed fixed',()=>{
     assert.ok(n.x>=164 && n.y<550);
     assert.equal(s.pending.node_creates[0].placement.intent.viewport.x,0);
 });
-test('generation retains actual input parents but arranges new results around the reused first node',()=>{
+test('a conflict retry keeps two pending columns in their original batch order',()=>{
+    const s=mutation([source('p')]);
+    const api=s.SmartCanvasModules.canvasMutation;
+    const intent={anchor:{kind:'source',sourceNodeId:'p'},relation:'downstream',arrangement:'vertical-batch'};
+    api.createBatch({drafts:[source('a'),source('b')],intent});
+    api.createBatch({drafts:[source('c'),source('d')],intent});
+    s.before={nodes:[source('p'),source('competing',164,0)],connections:[]};
+    s.pending={node_creates:s.nodes.slice(1).map(node=>({
+        node,placement:api.placementIntent({nodeId:node.id})
+    }))};
+    load(s,'canvas-persistence');
+    const result=vm.runInContext(`(()=>{
+        canvasPersistenceReplanCreatedNodes(pending,before);
+        return canvasPersistenceApplyChanges(before,pending);
+    })()`,s);
+    assert.deepEqual(clone(result.nodes.slice(2).map(({x,y})=>[x,y])),
+        [[164,164],[164,328],[328,0],[328,164]]);
+    assert.deepEqual(clone(result.nodes.slice(0,2)),s.before.nodes);
+});
+test('generation reserves every slot beside the authoring Node without converting it into a result',()=>{
     const s=mutation([source('p'),source('q',300),{...source('seed',900,700),images:[],referenceGenerationKind:'image'}]);
     s.canvas.connections=[{from:'p',to:'seed',kind:'input'},{from:'q',to:'seed',kind:'input'}];
     Object.assign(s,{pendingBoxSize:()=>({w:100,h:100}),MEDIA_NODE_DEFAULT_SCALE:2,nowMs:()=>100,
@@ -269,12 +288,16 @@ test('generation retains actual input parents but arranges new results around th
     s.SmartCanvasModules.generationPending={};
     load(s,'generation-output');
     const seed=s.nodes.find(n=>n.id==='seed');
-    const outputs=s.SmartCanvasModules.generationOutput.createPendingBatch({sourceNode:seed,expectedCount:3,reuseSource:true});
-    assert.equal(outputs[0],seed);
-    assert.deepEqual([seed.x,seed.y],[900,700]);
-    assert.deepEqual([outputs[1].x,outputs[1].y],[1064,700]);
-    assert.equal(outputs[2].x-outputs[1].x-outputs[1].w,64);
-    assert.deepEqual(clone(s.SmartCanvasModules.canvasMutation.placementIntent({nodeId:outputs[1].id}).intent.anchor.sourceNodeIds),['p','q']);
+    const before=clone(seed);
+    const outputs=s.SmartCanvasModules.generationOutput.createPendingBatch({
+        sourceNode:seed,expectedCount:3,inheritSourceConnections:true
+    });
+    assert.deepEqual(clone(seed),before);
+    assert.deepEqual(clone(outputs.map(({x,y})=>[x,y])),[[1064,700],[1064,864],[1064,1028]]);
+    for(const output of outputs){
+        assert.equal(s.SmartCanvasModules.canvasMutation.placementIntent({nodeId:output.id}).intent.anchor.sourceNodeId,'seed');
+        assert.deepEqual(s.canvas.connections.filter(edge=>edge.to===output.id).map(edge=>edge.from),['p','q']);
+    }
 });
 test('invalid batch endpoints and invalid explicit anchors leave the canvas and Undo untouched',()=>{
     const s=mutation([source('p')]), api=s.SmartCanvasModules.canvasMutation;
@@ -285,13 +308,13 @@ test('invalid batch endpoints and invalid explicit anchors leave the canvas and 
     const invalid=plan([],[source('new')],{anchor:{kind:'point',x:Infinity,y:1}});
     assert.equal(invalid.ok,false);
 });
-test('a failed initial multi-result placement restores a reused seed completely',()=>{
+test('a failed initial multi-result placement leaves the source unchanged',()=>{
     const s=mutation([{...source('seed'),images:[],referenceGenerationKind:'image'}]);
     Object.assign(s,{pendingBoxSize:()=>({w:100,h:100}),MEDIA_NODE_DEFAULT_SCALE:2,nowMs:()=>100,attachRunMeta:()=>{},uid:p=>p+'-id'});
     s.SmartCanvasModules.generationPending={};load(s,'generation-output');
     const seed=s.nodes[0],before=clone(seed);
     s.SmartCanvasModules.nodePlacement={plan:()=>({ok:false})};
-    assert.throws(()=>s.SmartCanvasModules.generationOutput.createPendingBatch({sourceNode:seed,expectedCount:2,reuseSource:true}));
+    assert.throws(()=>s.SmartCanvasModules.generationOutput.createPendingBatch({sourceNode:seed,expectedCount:2}));
     assert.deepEqual(clone(seed),before);
     assert.equal(s.nodes.length,1);
 });
@@ -324,12 +347,12 @@ test('losing the source during a placement retry cancels the pending graph and f
     assert.equal(vm.runInContext('canvasPersistencePendingSave',s),false);
 });
 
-test('duplicate and generated results share avoidance, viewport scoring and source identity',()=>{
+test('duplicate goes right and generated results shift vertically while both stay anchored to the source',()=>{
     for(const scenario of [
-        {nodes:[source('p',10,20)],viewport:null},
-        {nodes:[source('p',10,20),source('occupied',174,20)],viewport:null},
-        {nodes:[source('p',10,450)],viewport:{x:0,y:0,width:800,height:500}},
-        {nodes:[source('p',10,450),source('occupied',174,400)],viewport:{x:0,y:0,width:800,height:500}}
+        {nodes:[source('p',10,20)],viewport:null,duplicate:[174,20],result:[174,20]},
+        {nodes:[source('p',10,20),source('occupied',174,20)],viewport:null,duplicate:[338,20],result:[174,184]},
+        {nodes:[source('p',10,450)],viewport:{x:0,y:0,width:800,height:500},duplicate:[174,450],result:[174,450]},
+        {nodes:[source('p',10,450),source('occupied',174,400)],viewport:{x:0,y:0,width:800,height:500},duplicate:[338,450],result:[174,564]}
     ]){
         const s=mutation(scenario.nodes);
         s.uid=()=> 'copy';s.clearSmartNodeTransientRunState=()=>{};s.clearDetachedRunInputRefs=()=>{};s.demoteHistoryGroupNode=()=>{};s.isHistoryGroupNode=()=>false;
@@ -338,9 +361,11 @@ test('duplicate and generated results share avoidance, viewport scoring and sour
         const metadata=clone(s.SmartCanvasModules.canvasMutation.placementIntent({nodeId:'copy'}));
         assert.equal(metadata.mode,'auto');
         assert.deepEqual(metadata.intent.anchor,{kind:'source',sourceNodeIds:['p']});
-        // A same-sized generated result uses the existing single-result intent.
-        const generated=plan(scenario.nodes,[source('result')],{...downstream,viewport:scenario.viewport});
-        assert.deepEqual([copy.x,copy.y],[generated.placements[0].x,generated.placements[0].y]);
+        const generated=plan(scenario.nodes,[source('result')],{
+            ...downstream,batchPlacement:'down-right',viewport:scenario.viewport
+        });
+        assert.deepEqual([copy.x,copy.y],scenario.duplicate);
+        assert.deepEqual([generated.placements[0].x,generated.placements[0].y],scenario.result);
         if(scenario.nodes[1])assert.ok(copy.x!==scenario.nodes[1].x || copy.y!==scenario.nodes[1].y);
     }
 });
@@ -384,25 +409,28 @@ test('duplicate retries around a concurrent result using the original source, no
     assert.deepEqual([winner.x,winner.y],[copy.x,copy.y]);
 });
 
-test('four generated images stay near a fixed first result and remain visible when a two-row layout fits',()=>{
-    for(const batchLayout of ['horizontal','vertical']){
+test('four generated images stay in their column even in an old document with a small viewport',()=>{
+    for(const batchLayout of ['horizontal','vertical',undefined]){
     const s=mutation([{...source('p',0,100),w:300,h:300},
         {...source('seed',364,100),w:400,h:300,images:[],referenceGenerationKind:'image'}]);
     s.canvas.connections=[{from:'p',to:'seed',kind:'input'}];
+    if(batchLayout) s.canvas.settings.generationBatchLayout=batchLayout;
     Object.assign(s,{pendingBoxSize:()=>({w:400,h:300}),MEDIA_NODE_DEFAULT_SCALE:2,nowMs:()=>100,
         attachRunMeta:()=>{},uid:(()=>{let i=0;return p=>p+'-'+(++i);})()});
     s.SmartCanvasModules.generationPending={};load(s,'generation-output');
     const seed=s.nodes[1],viewport={x:0,y:0,width:1300,height:800};
-    const outputs=s.SmartCanvasModules.generationOutput.createPendingBatch({sourceNode:seed,
-        expectedCount:4,reuseSource:true,batchLayout,placementViewport:viewport});
+    const outputs=s.SmartCanvasModules.generationOutput.createPendingBatch({
+        sourceNode:seed,expectedCount:4,placementViewport:viewport
+    });
     assert.deepEqual([seed.x,seed.y],[364,100]);
     assert.equal(outputs.length,4);
-    assert.deepEqual(clone(outputs.map(n=>[n.x,n.y])),batchLayout==='horizontal'
-        ? [[364,100],[828,100],[364,464],[828,464]]
-        : [[364,100],[364,464],[828,100],[828,464]]);
-    assert.equal(s.SmartCanvasModules.canvasMutation.placementIntent({nodeId:outputs[1].id}).intent.fixedNodeId,'seed');
-    for(const node of outputs)assert.ok(node.x>=0 && node.y>=0 && node.x+node.w<=viewport.width && node.y+node.h<=viewport.height,
-        `output outside viewport: ${JSON.stringify({x:node.x,y:node.y,w:node.w,h:node.h})}`);
+    assert.deepEqual(clone(outputs.map(n=>[n.x,n.y])),[[828,100],[828,464],[828,828],[828,1192]]);
+    assert.equal(s.SmartCanvasModules.canvasMutation.placementIntent({nodeId:outputs[1].id}).intent.batchPlacement,'down-right');
+    load(s,'canvas-persistence');
+    const saved=vm.runInContext('canvasPersistenceSharedDocument()',s);
+    assert.equal(saved.settings.generationBatchLayout,batchLayout);
+    assert.equal(Object.hasOwn(saved.settings,'generationBatchLayout'),Boolean(batchLayout));
+    assert.deepEqual(clone(saved.nodes.slice(0,2).map(({x,y})=>[x,y])),[[0,100],[364,100]]);
     }
 });
 
@@ -439,6 +467,28 @@ test('fully visible wrapped slots are not displaced by floating-point visibility
         [sized('b'),sized('c'),sized('d')],{...downstream,arrangement:'horizontal-batch',fixedNodeId:'seed',
             viewport:{x:0,y:0,width:1338,height:1144}});
     assert.deepEqual(result.placements.map(n=>[n.x,n.y]),[[868,100],[364,604],[868,604]]);
+});
+
+test('new runs open columns at the actual source even when they inherit upstream inputs',()=>{
+    const s = mutation([source('a'),source('b',600,200)]);
+    s.canvas.connections = [{from:'a',to:'b',kind:'input'}];
+    s.canvas.settings.generationBatchLayout = 'horizontal';
+    Object.assign(s,{
+        pendingBoxSize:()=>({w:100,h:100}),MEDIA_NODE_DEFAULT_SCALE:2,
+        nowMs:()=>100,attachRunMeta:()=>{},uid:(()=>{let id=0;return prefix=>prefix+'-'+(++id);})()
+    });
+    s.SmartCanvasModules.generationPending = {};
+    load(s,'generation-output');
+    const api = s.SmartCanvasModules.generationOutput;
+    const options = {sourceNode:s.nodes[1],inheritSourceConnections:true};
+    for(const [index,count] of [1,1,1,4,4,1,8].entries()){
+        const outputs = count === 1 ? [api.createPending(options)] : api.createPendingBatch({...options,expectedCount:count});
+        assert.deepEqual(clone(outputs.map(({x,y})=>[x,y])),
+            Array.from({length:count},(_,row)=>[764+index*164,200+row*164]));
+        for(const output of outputs){
+            assert.deepEqual(s.canvas.connections.filter(edge=>edge.to===output.id).map(edge=>edge.from),['a']);
+        }
+    }
 });
 
 test('single and batched derivative outputs start beside B and keep their edge from B',()=>{

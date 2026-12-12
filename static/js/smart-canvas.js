@@ -162,7 +162,6 @@ const smartShortcutSettingsAction = document.getElementById('smartShortcutSettin
 const smartCanvasDock = document.getElementById('smartCanvasDock');
 const smartCanvasDockDivider = smartCanvasDock?.querySelector('.smart-canvas-dock-divider');
 const smartCanvasDockPositionControl = document.getElementById('smartCanvasDockPositionControl');
-const smartGenerationBatchLayoutControl = document.getElementById('smartGenerationBatchLayoutControl');
 const smartPointerTool = document.getElementById('smartPointerTool');
 const smartHandTool = document.getElementById('smartHandTool');
 const smartBrushTool = document.getElementById('smartBrushTool');
@@ -234,7 +233,6 @@ let smartAnnotationTool = '';
 let smartFrameToolActive = false;
 let smartAnnotationOptionsOpen = false;
 let smartSettingsOpen = false;
-let smartGenerationBatchLayout = 'horizontal';
 let smartBrushSize = 6;
 let smartBrushColor = '#111827';
 let smartTextSize = 'medium';
@@ -807,7 +805,6 @@ function refreshSmartCanvasSettings(){
     }
     if(smartShortcutSettingsShortcut) smartShortcutSettingsShortcut.textContent = smartShortcutLabel('shortcuts');
     smartCanvasDockPositionControl?.setAttribute('value', smartCanvasDockPosition);
-    smartGenerationBatchLayoutControl?.setAttribute('value', smartGenerationBatchLayout);
     if(smartImagePerformanceToggle) smartImagePerformanceToggle.checked = smartImagePerformanceOptimization;
     syncSmartCanvasSpeedControl(smartCanvasZoomSpeedInput, smartCanvasZoomSpeed);
     syncSmartCanvasSpeedControl(smartCanvasPanSpeedInput, smartCanvasPanSpeed);
@@ -863,7 +860,9 @@ function mediaItemForStorage(item){
 function canvasForStorage(){
     const clean = JSON.parse(JSON.stringify(canvas || {}));
     clean.settings = settingsForStorage(canvasDefaultSmartSettings || initialSmartSettings);
-    clean.settings.generationBatchLayout = smartGenerationBatchLayout;
+    if(Object.hasOwn(canvas?.settings || {},'generationBatchLayout')){
+        clean.settings.generationBatchLayout = canvas.settings.generationBatchLayout;
+    }
     // 日志预览的临时节点（编辑器打开期间临时塞进 nodes）绝不能被持久化，否则刷新后会留下幽灵节点。
     if(Array.isArray(clean.nodes)) clean.nodes = clean.nodes.filter(node => node.id !== SMART_LOG_PREVIEW_NODE_ID);
     (clean.nodes || []).forEach(node => {
@@ -1029,6 +1028,7 @@ function insertSmartNodePackageIntoCanvas(imported, placementContext={}){
         const copy = serializableSmartNode(source);
         const oldId = copy.id || uid(copy.type || 'smart');
         copy.id = uid(copy.type || 'smart');
+        delete copy.placementSourceNodeId;
         copy.x = Number(copy.x || 0);
         copy.y = Number(copy.y || 0);
         copy.created_at = copy.created_at || Date.now();
@@ -1037,6 +1037,9 @@ function insertSmartNodePackageIntoCanvas(imported, placementContext={}){
     }).filter(Boolean);
     newNodes.forEach((copy,index) => {
         const source = srcNodes[index];
+        if(idMap.has(source.placementSourceNodeId)){
+            copy.placementSourceNodeId = idMap.get(source.placementSourceNodeId);
+        }
         if(smartContainer.isGroup(copy)){
             smartContainer.remapCopy(copy,source,idMap);
         } else if(Array.isArray(copy.items)){
@@ -1048,6 +1051,7 @@ function insertSmartNodePackageIntoCanvas(imported, placementContext={}){
         }
         if(Array.isArray(copy.inputNodeIds)) copy.inputNodeIds = copy.inputNodeIds.map(id => idMap.get(id)).filter(Boolean);
         if(copy.sourceNodeId) copy.sourceNodeId = idMap.get(copy.sourceNodeId) || '';
+        if(copy.generationBatchSourceNodeId) copy.generationBatchSourceNodeId = idMap.get(copy.generationBatchSourceNodeId) || '';
     });
     const newConnections = srcConnections
         .map(conn => ({...JSON.parse(JSON.stringify(conn)), from:idMap.get(conn.from), to:idMap.get(conn.to)}))
@@ -1056,7 +1060,8 @@ function insertSmartNodePackageIntoCanvas(imported, placementContext={}){
         drafts:newNodes,
         intent:{anchor:{kind:'viewport',x:target.x,y:target.y},relation:'free',arrangement:'rigid',
             viewport:placementContext.viewport || window.SmartCanvasModules.viewportSelection.viewport.bounds()},
-        connections:newConnections.map(connection=>({...connection,exact:true}))
+        connections:newConnections.map(connection=>({...connection,exact:true})),
+        options:{reveal:true}
     });
     activeComposerSubject = null;
     return {nodes:newNodes, connections:newConnections};
@@ -4633,9 +4638,10 @@ async function insertWorkspaceAssetIntoCanvas(item={}){
     }
     workspaceAssetInsertPending = true;
     try {
-        const node = createImageNodeAt(null, [image]);
+        const node = createImageNodeAt(null, [image], {reveal:false});
         if(!node) throw new Error(tr('smart.assetInsertFailed'));
         if(workspaceAssetDialog?.open) await workspaceAssetDialog.hide('asset-insert');
+        window.SmartCanvasModules.viewportSelection.viewport.revealNodes({nodeIds:[node.id]});
         shell?.focus?.({preventScroll:true});
         toast(trf('smart.assetInserted', {name:image.name}), {tone:'success'});
         return node;
@@ -8160,8 +8166,11 @@ async function openSmartFrameCapture(nodeId, imageIndex=0, requestedMode='custom
                 output.scale = mediaNodeDefaultScale(output);
                 return output;
             });
-            canvasMutation.createBatch({drafts:outputs,intent:{anchor:{kind:'source',sourceNodeId:nodeId},relation:'downstream',arrangement:'horizontal-batch'},options:{select:true,reveal:true}});
-            canvasPersistence.schedule();
+            canvasMutation.createBatch({
+                drafts:outputs,
+                intent:{anchor:{kind:'source',sourceNodeId:nodeId},relation:'downstream',arrangement:'vertical-batch'},
+                options:{reveal:true}
+            });
             toast(tr('smart.exportedToCanvas'));
         },
         onClose(){
@@ -12042,16 +12051,9 @@ async function submitOutpaintProcessor(context,detail,model){
     const paddedFile=await aiProcessorGeometry.uploadBlob(padded.blob,`outpaint-padded-${padded.width}x${padded.height}.png`);
     const working=await aiProcessorWorkingFile(paddedFile.url,target,model,detail.fillColor,{plan});
     canvasMutation.history({action:'capture'}); context.historyCaptured=true;
-    const paddedNode=canvasMutation.create({
-        kind:'image',
-        data:{images:[{...paddedFile,natural_w:target.width,natural_h:target.height,width:target.width,height:target.height}]},
-        options:{skipUndo:true,select:false,render:false,save:false,placement:{anchor:{kind:'source',sourceNodeId:source.id},relation:'downstream',arrangement:'single'}}
-    });
-    canvasMutation.connect({fromId:source.id,toId:paddedNode.id,input:true});
-    render(); canvasPersistence.schedule();
     try{
         await generationRun.processor({
-            nodeId:paddedNode.id,imageIndex:0,input:{...working.file,natural_w:working.plan.inputWidth,natural_h:working.plan.inputHeight,width:working.plan.inputWidth,height:working.plan.inputHeight},
+            nodeId:source.id,imageIndex:context.imageIndex,input:{...working.file,natural_w:working.plan.inputWidth,natural_h:working.plan.inputHeight,width:working.plan.inputWidth,height:working.plan.inputHeight},
             width:working.plan.inputWidth,height:working.plan.inputHeight,prompt:detail.prompt,
             runSettings,
             processorKind:'outpaint',
@@ -12060,11 +12062,11 @@ async function submitOutpaintProcessor(context,detail,model){
                 node.aiProcessorPostprocess={width:target.width,height:target.height};
                 canvasMutation.history({action:'commit'}); context.historyCaptured=false;
                 aiProcessorDialog.pending=false; await aiProcessorDialog.hide('accepted'); aiProcessorDialogContext=null;
-                window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:paddedNode.id,nodeIds:[node.id]});
+                window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:[node.id]});
             }
         });
     }catch(error){
-        canvasMutation.history({action:'commit'}); context.historyCaptured=false;
+        canvasMutation.history({action:'discard'}); context.historyCaptured=false;
         render(); canvasPersistence.schedule(); throw error;
     }
 }
@@ -14059,7 +14061,7 @@ function appendImagesToSmartNode(uploaded, targetId='', opts={}){
         });
         return targetGroup;
     }
-    let node = targetGroup ? null : (nodes.find(n => n.id === targetId) || window.SmartCanvasModules.viewportSelection.selection.node());
+    let node = nodes.find(n => n.id === targetId) || (!opts.point && window.SmartCanvasModules.viewportSelection.selection.node());
     if(node && !isSmartImageNode(node)) node = null;
     if(opts.forceNew) node = null;
     const applyUpload = (target, append=true) => {
@@ -14088,6 +14090,20 @@ function appendImagesToSmartNode(uploaded, targetId='', opts={}){
             mutate:target => applyUpload(target),
             options:{skipUndo:true,select:true,reveal:true}
         });
+    }
+    if(!opts.point && images.length>1){
+        const center = opts.viewportCenter || window.SmartCanvasModules.viewportSelection.viewport.center();
+        const drafts = images.map(image=>({
+            id:uid('smart'),type:'smart-image',x:0,y:0,
+            images:[image],uploadedAttachment:true,scale:MEDIA_NODE_DEFAULT_SCALE,
+            title:uploadTitleForItems([image],'Image'),created_at:Date.now()
+        }));
+        drafts.forEach(inheritNodeMetaFromImage);
+        return canvasMutation.createBatch({
+            drafts,
+            intent:{anchor:{kind:'viewport',...center},relation:'free',arrangement:'vertical-batch',viewport:opts.viewport},
+            options:{skipUndo:true,reveal:true}
+        })[0];
     }
     if(!node){
         const center = opts.point || opts.viewportCenter || window.SmartCanvasModules.viewportSelection.viewport.center();
@@ -15749,7 +15765,7 @@ async function runPromptLLMNode(nodeId, options={}){
             kind:'prompt',
             data:{title:tr('smart.promptGenerationNode'),llmEnabled:true,llmInstruction:node.llmInstruction ?? node.text ?? '',llmInstructionHtml:node.llmInstructionHtml || '',llmProvider:provider,llmModel:model,llmInputMedia:mediaRefs},
             options:{select:false,reveal:false,skipUndo:true,render:false,save:false,placement:{
-                anchor:window.SmartCanvasModules.generationOutput.sourceAnchor({sourceNode:node}),
+                anchor:{kind:'source',sourceNodeId:node.id},
                 relation:'downstream',arrangement:'single'
             }}
         });
@@ -15780,6 +15796,9 @@ async function runPromptLLMNode(nodeId, options={}){
     delete outputNode.runElapsedMs;
     outputNode.runTimerHidden = false;
     render();
+    if(!reuseSource){
+        window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:sourceId,nodeIds:[outputId]});
+    }
     canvasPersistence.schedule();
     let submissionAccepted = false;
     let submissionAttempted = false;
@@ -15896,60 +15915,22 @@ function ungroupNode(groupId){
         return smartContainer.ungroup(groupId);
     }
     if(!Array.isArray(group.images) || group.images.length < 2) return false;
-    canvasMutation.history({action:'push'});
-    const layout = imageLayout(group.images || [], nodeScale(group), group);
-    const pad = 16;
-    const gap = nodeGeometry.nodeGap;
-    const cols = Math.max(1, layout.cols || 1);
-    // Thumbnails are only the group's presentation. Split at the same display
-    // size as a standalone import, with row/column spacing for the larger Nodes.
-    const sizes = group.images.map(img => singleImageLayout(img, {}, MEDIA_NODE_DEFAULT_SCALE));
-    const columnWidths = Array(cols).fill(0);
-    const rowHeights = Array(Math.ceil(sizes.length / cols)).fill(0);
-    sizes.forEach((size, index) => {
-        const col = index % cols;
-        const row = Math.floor(index / cols);
-        columnWidths[col] = Math.max(columnWidths[col], size.width);
-        rowHeights[row] = Math.max(rowHeights[row], size.height);
-    });
-    const created = (group.images || []).map((img, index) => {
-        const col = index % cols;
-        const row = Math.floor(index / cols);
-        const size = sizes[index];
-        const x = Math.round(Number(group.x || 0) + pad
-            + columnWidths.slice(0, col).reduce((total, width) => total + width + gap, 0));
-        const y = Math.round(Number(group.y || 0) + pad
-            + rowHeights.slice(0, row).reduce((total, height) => total + height + gap, 0));
+    const drafts = group.images.map(image => {
         const node = {
-            id:uid('smart'),
-            type:'smart-image',
-            x,
-            y,
-            w:size.width,
-            h:size.height,
-            title:tr('smart.kindImage'),
-            images:[stripImageGenerationMeta({...img})],
-            scale:MEDIA_NODE_DEFAULT_SCALE,
-            created_at:Date.now()
+            id:uid('smart'),type:'smart-image',x:0,y:0,title:tr('smart.kindImage'),
+            images:[stripImageGenerationMeta({...image})],
+            scale:MEDIA_NODE_DEFAULT_SCALE,created_at:Date.now()
         };
         inheritNodeMetaFromImage(node);
         clearDetachedRunInputRefs(node);
         return node;
     });
-    nodes = nodes.filter(n => n.id !== groupId);
-    nodes.push(...created);
-    if(canvas) canvas.connections = (canvas.connections || []).filter(c => c.from !== groupId && c.to !== groupId);
-    nodes.forEach(node => {
-        if(Array.isArray(node.inputNodeIds)){
-            node.inputNodeIds = node.inputNodeIds.filter(inputId => inputId !== groupId);
-        }
+    canvasMutation.createBatch({
+        drafts,
+        intent:{anchor:{kind:'near-point',x:Number(group.x)||0,y:Number(group.y)||0,attachment:'top-left'},
+            relation:'free',arrangement:'vertical-batch'},
+        options:{replaceNodeId:group.id,reveal:true}
     });
-    selectedIds = created.map(node => node.id);
-    selectedId = selectedIds.length === 1 ? selectedIds[0] : '';
-    selectedImage = {nodeId:'', index:-1};
-    smartContainer.reconcileFrames();
-    render();
-    canvasPersistence.schedule();
     return true;
 }
 function closeCreateMenu(){
@@ -17045,20 +17026,6 @@ smartCanvasPanSpeedInput?.addEventListener('input', event => {
 smartCanvasDockPositionControl?.addEventListener('ic-change', event => {
     event.stopPropagation();
     applySmartCanvasDockPosition(event.detail?.value || event.currentTarget.getAttribute('value'), {persist:true});
-});
-smartGenerationBatchLayoutControl?.addEventListener('ic-change', event => {
-    event.stopPropagation();
-    smartGenerationBatchLayout = (event.detail?.value || event.currentTarget.getAttribute('value')) === 'vertical'
-        ? 'vertical'
-        : 'horizontal';
-    if(canvas){
-        canvas.settings = {
-            ...(canvas.settings || {}),
-            generationBatchLayout:smartGenerationBatchLayout
-        };
-    }
-    refreshSmartCanvasSettings();
-    canvasPersistence.schedule();
 });
 smartCanvasDock?.addEventListener('click', event => {
     if(event.target.closest?.('#smartSettingsToggle, #smartSettingsPanel')) return;

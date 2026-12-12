@@ -154,8 +154,12 @@ function generationRunResumeQueued(){
             } else if(intent.action === 'regenerate'){
                 await regenerateGenerationRun(current.id);
             } else if(intent.action === 'single'){
+                const source = intent.options?.queuedSourceId
+                    ? nodes.find(item=>item.id===intent.options.queuedSourceId)
+                    : current;
+                if(!source) return;
                 await runGeneration({
-                    node:current,
+                    node:source,
                     ...(intent.options || {}),
                     request:intent.request,
                     runSettings:intent.runSettings
@@ -903,8 +907,8 @@ async function runGeneration(options={}){
         if(!nodeEligibility.runnable) return false;
     }
     const sourceInFlight = smartNodeInFlight(node);
-    const completedOutputHasMedia = node.generationOutputNode === true
-        && (node.images || []).some(item => item?.url);
+    const sourceHasMedia = (node.images || []).some(item => item?.url);
+    const completedOutputHasMedia = node.generationOutputNode === true && sourceHasMedia;
     const runContext = activeGenerationCascadeModule()?.context?.() || null;
     const requestedOutpaintWidth = Math.round(Number(options.outpaintSize?.width) || 0);
     const requestedOutpaintHeight = Math.round(Number(options.outpaintSize?.height) || 0);
@@ -982,37 +986,12 @@ async function runGeneration(options={}){
         meta.promptText = editablePrompt;
     }
     const logKind = runPlan.outputKind;
-    const queueLocally = async target => {
-        const queued = generationRunQueueIntent(target, queuedIntent);
-        if(queued) await options.onQueued?.({node:target, submission:{state:'local-queued'}});
-        return queued;
-    };
+    const online = generationRunOnline();
     // Agent repair requests are leased by the server. Do not turn a lost lease
     // connection into an independent offline run that could execute twice.
-    if(options.agentRepairRequestId && !generationRunOnline()) return false;
+    if(options.agentRepairRequestId && !online) return false;
     options.validateSource?.();
-    if(!generationRunOnline()){
-        if(options.createOutput === true || (!sourceInFlight && !completedOutputHasMedia)) return queueLocally(node);
-        const inheritSourceConnections = completedOutputHasMedia
-            || generationRunHasIncomingSourceConnection(node);
-        const queuedNode = generationOutputModule.createPending({
-            sourceNode:node,
-            placementViewport:options.placementViewport,
-            expectedCount:1,
-            meta:inheritSourceConnections ? stripRunInputMeta(meta) : meta,
-            connectSource:completedOutputHasMedia ? null : options.connectSource,
-            selectOutput:!options.fromDraft,
-            outputKind:logKind,
-            refs,
-            inheritSourceConnections
-        });
-        if(!queuedNode) return false;
-        queuedNode.pending = 0;
-        queuedNode.running = false;
-        delete queuedNode.runStartedAt;
-        return queueLocally(queuedNode);
-    }
-    if(isApiLikeEngine(runSettings.engine) && runSettings.apiKind !== 'video'){
+    if(online && isApiLikeEngine(runSettings.engine) && runSettings.apiKind !== 'video'){
         await window.SmartCanvasModules.generationProvider.prepareApiImage?.(
             prompt, refs, runSettings, {localRepair:options.localRepair}
         );
@@ -1024,26 +1003,23 @@ async function runGeneration(options={}){
     const apiConcurrentRun = runPlan.concurrent;
     const useBatchOutputs = logKind === 'image' && expectedCount > 1;
     const nodeHasImages = generationRunContainerModule.isGroup(node) ? imagesForNode(node).some(img => img?.url) : (node.images || []).some(img => img?.url);
-    let branchNode = null;
-    let branchNodes = [];
+    let branchNodes = (options.queuedOutputIds || []).map(id=>nodes.find(item=>item.id===id));
+    if(branchNodes.some(target=>!target) || branchNodes.length && branchNodes.length!==expectedCount) return false;
     const groupRun = generationRunContainerModule.isGroup(node);
     const inheritParallelSourceConnections = Boolean(
         (generationRunHasIncomingSourceConnection(node) || completedOutputHasMedia)
         && !groupRun
         && options.createOutput !== true
         && (
-            sourceInFlight
+            useBatchOutputs
+            || sourceInFlight
             || completedOutputHasMedia
         )
-    );
-    const createSiblingOutputFromInputs = Boolean(
-        nodeHasImages
-        && inheritParallelSourceConnections
     );
     const shouldCreateBranchOutput = sourceInFlight
         || groupRun
         || options.createOutput === true
-        || createSiblingOutputFromInputs;
+        || nodeHasImages;
     const parallelConnectSource = options.createOutput === true
         ? options.connectSource
         : completedOutputHasMedia
@@ -1054,29 +1030,12 @@ async function runGeneration(options={}){
         : groupRun
         ? false
         : options.connectSource;
-    const reuseGenerationNodeForBatch = Boolean(
-        useBatchOutputs
-        && !nodeHasImages
-        && !sourceInFlight
-        && !groupRun
-        && options.createOutput !== true
-        && typeof referenceGenerationKind === 'function'
-        && referenceGenerationKind(node) === 'image'
-    );
-    const generationBatchSeedSnapshot = reuseGenerationNodeForBatch
-        ? generationRunClone(node)
-        : null;
     delete node.generationRunFeedback;
-    if(nodeHasImages && !shouldCreateBranchOutput && !useBatchOutputs){
-        node.generationPreviousPresentation = captureGenerationPresentationSnapshot(node);
-    }
-    const pendingMeta = reuseGenerationNodeForBatch
-        ? meta
-        : shouldCreateBranchOutput || useBatchOutputs
+    const pendingMeta = shouldCreateBranchOutput || useBatchOutputs
         ? stripRunInputMeta(meta)
         : meta;
     const displaySize = generationRunRepairDisplaySize(options.localRepair);
-    if(useBatchOutputs){
+    if(!branchNodes.length && useBatchOutputs){
         branchNodes = generationOutputModule.createPendingBatch({
             sourceNode:node,
             placementViewport:options.placementViewport,
@@ -1087,13 +1046,11 @@ async function runGeneration(options={}){
             selectOutput:!options.fromDraft,
             outputKind:logKind,
             refs,
-            reuseSource:reuseGenerationNodeForBatch,
             inheritSourceConnections:inheritParallelSourceConnections
         });
-        branchNode = branchNodes[0] || null;
         generationRunContainerModule.reconcileFrames?.();
-    } else if(shouldCreateBranchOutput){
-        branchNode = generationOutputModule.createPending({
+    } else if(!branchNodes.length && shouldCreateBranchOutput){
+        const branchNode = generationOutputModule.createPending({
             sourceNode:node,
             placementViewport:options.placementViewport,
             expectedCount,
@@ -1107,6 +1064,7 @@ async function runGeneration(options={}){
         });
         branchNodes = branchNode ? [branchNode] : [];
     }
+    const branchNode = branchNodes[0] || null;
     const pendingNode = branchNode || node;
     const pendingNodes = branchNodes.length ? branchNodes : [pendingNode];
     pendingNodes.forEach(target => {
@@ -1121,6 +1079,41 @@ async function runGeneration(options={}){
         target.outputKind = logKind;
         delete target.generationRunFeedback;
     });
+    const queueLocally = async () => {
+        queuedIntent.options.queuedSourceId = node.id;
+        queuedIntent.options.queuedOutputIds = branchNodes.map(target=>target.id);
+        pendingNodes.forEach(target=>{
+            target.pending = 0;
+            target.running = false;
+            delete target.runStartedAt;
+        });
+        const queued = generationRunQueueIntent(pendingNode,queuedIntent);
+        if(queued){
+            generationRunPersistenceModule.schedule();
+            await options.onQueued?.({node:pendingNode,submission:{state:'local-queued'}});
+        }
+        return queued;
+    };
+    const reveal = () => {
+        if(branchNodes.length && !options.onPrepared && !options.processorKind && !options.fromDraft && !options.queuedOutputIds){
+            window.SmartCanvasModules.viewportSelection?.viewport?.revealNodes?.({
+                sourceNodeId:node.id,nodeIds:branchNodes.map(output=>output.id)
+            });
+        }
+    };
+    if(!online){
+        const queued = await queueLocally();
+        reveal();
+        if(queued && branchNode) options.onPrepared?.({node:pendingNode,nodes:pendingNodes});
+        return queued;
+    }
+    if(options.queuedOutputIds?.length){
+        pendingNodes.forEach(target=>{
+            target.pending = 1;
+            target.runStartedAt = nowMs();
+            target.runTimerHidden = false;
+        });
+    }
     const submissionSnapshot = generationOutputModule.submissionSnapshot({node:pendingNode});
     if(!branchNode){
         pendingNode.pending = Math.max(1, Number(expectedCount) || 1);
@@ -1146,6 +1139,7 @@ async function runGeneration(options={}){
         syncRunButtonState();
     }
     render();
+    reveal();
     let submissionAccepted = false;
     let locallyAccepted = false;
     const onLocalAccepted = options.onLocalAccepted ? async detail => {
@@ -1270,13 +1264,7 @@ async function runGeneration(options={}){
             !options.localRepair && (e?.generationSyncPending || !generationRunOnline())
         );
         if(shouldQueueRun){
-            if(branchNode && !useBatchOutputs){
-                generationRunMutationModule.remove({
-                    nodeIds:[branchNode.id],
-                    options:{skipUndo:true,render:false,save:false}
-                });
-                if(!options.fromDraft) selectedId = node.id;
-            } else if(!useBatchOutputs) {
+            if(!branchNode) {
                 if((pendingNode.images || []).length){
                     restoreGenerationPresentationSnapshot(pendingNode);
                 } else {
@@ -1284,21 +1272,7 @@ async function runGeneration(options={}){
                     delete pendingNode.h;
                 }
             }
-            if(useBatchOutputs && branchNodes.length){
-                const removableNodes = reuseGenerationNodeForBatch
-                    ? branchNodes.filter(target => target.id !== node.id)
-                    : branchNodes;
-                generationRunMutationModule.remove({
-                    nodeIds:removableNodes.map(target => target.id),
-                    options:{skipUndo:true,render:false,save:false}
-                });
-                if(reuseGenerationNodeForBatch && generationBatchSeedSnapshot){
-                    Object.keys(node).forEach(key => { delete node[key]; });
-                    Object.assign(node, generationBatchSeedSnapshot);
-                }
-                if(!options.fromDraft) selectedId = node.id;
-            }
-            await queueLocally(node);
+            await queueLocally();
             return;
         }
         if(useBatchOutputs){
@@ -1487,6 +1461,9 @@ async function regenerateGenerationRun(nodeId){
     const runLog = smartRunSnapshot(source, prompt, refs, kind, runSettings);
     const startedAt = nowMs();
     render();
+    window.SmartCanvasModules.viewportSelection?.viewport?.revealNodes?.({
+        sourceNodeId:source.id,nodeIds:pendingNodes.map(output=>output.id)
+    });
     try {
         const result = useBatchOutputs
             ? await submitAndSettleGenerationProviderBatch(

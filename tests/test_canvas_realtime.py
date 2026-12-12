@@ -374,6 +374,30 @@ class CanvasRealtimeTests(unittest.TestCase):
         apply_operation(self.canvas,operation("wrap:valid",0,node_creates=batch()),"actor-a")
         self.assertEqual((self.node("seed")["x"],self.node("seed")["y"]),(2000,2000))
 
+    def test_down_right_reserves_the_full_width_of_a_mixed_size_column(self):
+        winner = {"id":"winner","type":"smart-image","x":2200,"y":2000,"w":100,"h":100}
+        apply_operation(self.canvas,operation("columns:winner",0,node_creates=[winner]),"actor-b")
+        placement = {
+            "mode":"auto","gap":64,"collectionId":"mixed",
+            "intent":{"arrangement":"vertical-batch","batchPlacement":"down-right"},
+        }
+
+        def column(y):
+            return [
+                {"node":{"id":"first","type":"smart-image","x":2000,"y":y,"w":100,"h":100},
+                 "placement":placement},
+                {"node":{"id":"second","type":"smart-image","x":2000,"y":y+164,"w":400,"h":100},
+                 "placement":placement},
+            ]
+
+        before = copy.deepcopy(self.canvas)
+        with self.assertRaises(CanvasRealtimeError) as rejected:
+            apply_operation(self.canvas,operation("columns:occupied",0,node_creates=column(2000)),"actor-a")
+        self.assertEqual(rejected.exception.code,"placement_conflict")
+        self.assertEqual(self.canvas,before)
+        apply_operation(self.canvas,operation("columns:clear",0,node_creates=column(2164)),"actor-a")
+        self.assertEqual((self.node("first")["y"],self.node("second")["y"]),(2164,2328))
+
     def test_auto_clearance_is_64_on_both_axes(self):
         for dx,dy,allowed in [(164,0,True),(163,0,False),(0,164,True),(0,163,False)]:
             with self.subTest(dx=dx,dy=dy):

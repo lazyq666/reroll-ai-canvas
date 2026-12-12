@@ -197,14 +197,14 @@
 
     function nextBatchColumnX(measured, drafts, anchor, start) {
         const draft = drafts[0].node;
-        const sourceId = String(draft.generationBatchSourceNodeId
+        const sourceId = String(anchor.sourceNodeId || draft.generationBatchSourceNodeId
             || (anchor.sourceNodeIds.length===1 ? anchor.sourceNodeIds[0] : ''));
         if(!sourceId) return start;
         // Keep progressing right of this source's existing batches even if a
         // user has since moved one of the columns.
         return measured.reduce((edge,{node,measurement})=>
-            node.generationBatchId && node.generationBatchId!==draft.generationBatchId
-                && String(node.generationBatchSourceNodeId)===sourceId
+            (!node.generationBatchId || node.generationBatchId!==draft.generationBatchId)
+                && String(node.placementSourceNodeId || node.generationBatchSourceNodeId || '')===sourceId
                 ? Math.max(edge,right(measurement.footprint)+GAP) : edge,start);
     }
 
