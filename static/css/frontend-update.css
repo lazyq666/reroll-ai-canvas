@@ -33,17 +33,19 @@
     color: var(--ui-color-icon-secondary);
 }
 .frontend-update-dot { fill: var(--ui-color-icon-success); }
-.frontend-update-copy { padding-top: var(--ui-space-1); }
-.frontend-update-copy h2 {
+.frontend-update-copy {
+    & { padding-top: var(--ui-space-1); }
+    & h2 {
     margin: 0;
     font: var(--ui-text-label);
     color: var(--ui-color-text-primary);
 }
-.frontend-update-copy p {
+    & p {
     margin: var(--ui-space-1) 0 0;
     font: var(--ui-text-body-compact);
     color: var(--ui-color-text-secondary);
     overflow-wrap: anywhere;
+}
 }
 .frontend-update-actions {
     grid-column: 1 / -1;

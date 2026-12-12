@@ -31,6 +31,9 @@
   </div>
   <pre id="results"></pre>
   <script type="module">
+import '/static/js/infinite-canvas-ui/mention-picker.js';
+import '/static/js/infinite-canvas-ui/selection-adjustment/select.js';
+
     const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const afterShow = picker => picker.dataset.motionState === 'open'
       ? Promise.resolve()

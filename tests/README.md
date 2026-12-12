@@ -6,6 +6,42 @@ The default deterministic suite is Python `unittest`:
 .venv/bin/python -m unittest discover -s tests
 ```
 
+The style ratchet runs as part of `python3 scripts/lint_repo_contracts.py`.
+Its lexical scope, spacing grid and optional-property rules are documented in
+`scripts/style_contracts.py`; focused regression cases live in
+`tests/test_repo_contracts_lint.py`. `scripts/style-contracts-baseline.json`
+records existing declarations by file, selector, property, value and occurrence
+count, with the initial commit recorded separately. Remove retired entries when
+fixing stock. Do not raise counts or replace entries to admit new violations.
+CI requires zero excess allowances: stale identities and unused multiplicity
+fail alongside new violations, so removing one cannot fund another.
+Palette definitions in `design-tokens.css` and pinned vendor code have separate
+owners; component defaults, runtime definitions and optional fallbacks are
+recognized without excluding entire application files. Legacy catalog runtime
+style fields are checked too, while source-evidence quotations are not.
+
+For reproducible measurements, run `python3 scripts/style_contracts.py --metrics`
+or pass `--root /path/to/snapshot`. CSS bytes/lines cover direct `static/css/*.css`
+files; IC stylesheet lines count occupied physical lines of extracted CSS in
+`static/js/infinite-canvas-ui/**/*.js`, excluding JS and inline attributes.
+Repeated selector-class occurrences, `::part()` selectors, native button tags
+and inline writes are inventory counters, not automatic removal targets.
+CSSOM write sites include direct assignments, `cssText +=`, `setProperty` and
+`Object.assign(element.style, {...})` (one write site per call), with comments
+and ordinary strings excluded. Stylesheet sinks take priority over property-like
+selector prefixes such as `ic-input::part(base)`. Legal multiline expressions are preserved;
+ASI-terminated assignments stop at the next statement. Every violation belongs
+to exactly one `by_scope` bucket, including `other_static`.
+
+Theme preference, first-paint bootstrap and frame propagation contracts are in
+`tests/test_theme_contract.py` and `tests/theme_contract_test.cjs`. The rendered
+theme is the root `data-ui-theme` attribute; the shared token layer supplies
+`color-scheme` and `light-dark()` values. Vendor CSS lives in the lower `vendor`
+layer; unlayered page rules retain their priority during incremental migration.
+The classic-canvas compatibility sheet is loaded only by its retired live-catalog
+fixture context. Its production asset-graph exclusion and zero style debt are
+checked by the theme contract suite; historical previews remain available.
+
 JavaScript state and contract tests use the pinned Node.js development
 dependencies:
 

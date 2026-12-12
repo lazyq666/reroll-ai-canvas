@@ -1,32 +1,20 @@
 <!DOCTYPE html>
 <html lang="zh-CN" data-studio-scale="off" data-ui-scope="canvas-list">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
+    <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script>try { if(window.parent !== window) window.parent.syncStudioCanvasFrameLayout?.(window); } catch (_) {}</script>
     <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
     <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
     <title data-i18n="workspace.pageTitle">项目工作台</title>
-    <script>
-        (function(){
-            try {
-                var theme = localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light';
-                if(theme === 'dark') {
-                    document.documentElement.classList.add('studio-theme-dark');
-                    document.documentElement.classList.add('theme-dark');
-                }
-            } catch(e) {}
-        })();
-    </script>
-    <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
-    <script src="/static/js/theme.js?v=asset-1ddf24aab306"></script>
+    <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
     <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
-    <link rel="stylesheet" href="/static/css/canvas-list.css?v=asset-3e1aff881a28">
+    <link rel="stylesheet" href="/static/css/canvas-list.css?v=asset-9a47a201ea41">
     <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
-    <link rel="stylesheet" href="/static/css/theme.css?v=asset-773d72d0b799">
 </head>
-<body>
+<body class="ui-page">
     <div id="workspace" class="workspace">
         <!-- LEFT: project sidebar -->
         <aside id="sidebar" class="ws-sidebar">
@@ -52,7 +40,7 @@
                     <h1 id="listProjectName" data-i18n="workspace.projects">项目</h1>
                     <ic-toolbar class="ws-topbar-right" label="画布浏览操作" data-i18n-label="workspace.browseActions" appearance="plain" data-ui-density="small">
                     <ic-button id="pasteCanvasBtn" class="ws-paste-btn" type="button" hierarchy="secondary" title="迁移到此项目" data-i18n-title="workspace.pasteHere" hidden><ic-icon slot="start" name="project" aria-hidden="true"></ic-icon><span data-i18n="workspace.pasteHere">迁移到此项目</span></ic-button>
-                    <ic-button id="trashEntry" class="ws-trash-entry" type="button" size="m" hierarchy="quiet"><ic-icon slot="start" class="ws-project-icon" name="delete" size="small" aria-hidden="true"></ic-icon><span data-i18n="workspace.trash">回收站</span><ic-badge id="trashBadge" slot="end" class="ws-trash-badge" kind="count" tone="neutral">0</ic-badge></ic-button>
+                    <ic-button id="trashEntry" toggle class="ws-trash-entry" type="button" size="m" hierarchy="quiet"><ic-icon slot="start" class="ws-project-icon" name="delete" size="small" aria-hidden="true"></ic-icon><span data-i18n="workspace.trash">回收站</span><ic-badge id="trashBadge" slot="end" class="ws-trash-badge" kind="count" tone="neutral">0</ic-badge></ic-button>
                     <ic-icon-button id="boardRefresh" class="ws-icon-btn" type="button" hierarchy="secondary" icon="refresh" label="刷新" data-i18n-label="workspace.refresh"></ic-icon-button>
                     <ic-button id="newCanvasBtn" class="ws-primary-btn" type="button" hierarchy="primary"><ic-icon slot="start" name="add" aria-hidden="true"></ic-icon><span data-i18n="workspace.newCanvas">新建画布</span></ic-button>
                     </ic-toolbar>
@@ -134,10 +122,17 @@
         </div>
     </ic-popover>
 
-    <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/canvas-grid/canvas-grid.js?v=asset-d03480b9940a"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/file-media-input.js?v=asset-fe863dac824d"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/segmented-control.js?v=asset-d9b9a98a9a18"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/tabs.js?v=asset-75bf09e6f8c5"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/toolbar.js?v=asset-d8234754a469"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-5e340297ea80"></script>
     <script src="/static/js/account-avatar.js?v=asset-e24180e8c9db"></script>
     <script src="/static/js/canvas-list-presence.js?v=asset-1b9a85388f49"></script>
-    <script src="/static/js/canvas-list.js?v=asset-42dedf0126e2"></script>
+    <script src="/static/js/canvas-list.js?v=asset-bd34d7995fe1"></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>
 </body>
 </html>

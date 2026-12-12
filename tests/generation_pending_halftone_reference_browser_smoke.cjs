@@ -176,7 +176,7 @@ async function main() {
     await evaluate(cdp, sessionId, `document.querySelector('ic-nav-item[data-target-review="pending-halftone-reference"]').click()`);
     await waitFor(cdp, sessionId, `(() => {
       const frame = document.querySelector('[data-pending-halftone-reference]');
-      return !frame.hidden && frame.contentDocument?.documentElement.dataset.pendingHalftoneReferenceStatus === 'ready';
+      return !frame.hidden && frame.contentDocument?.documentElement?.dataset.pendingHalftoneReferenceStatus === 'ready';
     })()`, 'halftone reference');
 
     await evaluate(cdp, sessionId, `(() => {

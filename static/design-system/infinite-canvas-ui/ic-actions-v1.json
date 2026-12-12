@@ -14,9 +14,9 @@
       "status": "implemented",
       "implementedOn": "2026-08-09",
       "evidence": [
-        "/static/js/infinite-canvas-ui/actions.js?v=asset-ebf9737d8fbb",
-        "/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-9967cc73e443",
-        "/static/js/infinite-canvas-ui/theme-adapter.js?v=asset-2133cafbf454",
+        "/static/js/infinite-canvas-ui/actions.js?v=asset-1d4e3745dbbb",
+        "/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-3f986509f481",
+        "/static/js/infinite-canvas-ui/theme-adapter.js?v=asset-2f6803c8a853",
         "/static/design-system/infinite-canvas-ui/actions.html"
       ]
     },
@@ -263,52 +263,8 @@
         "icon",
         "label"
       ],
-      "attributes": [
-        "icon",
-        "label",
-        "shortcut",
-        "tooltip-disabled",
-        "tooltip-placement",
-        "background",
-        "hierarchy",
-        "tone",
-        "size",
-        "toggle",
-        "pressed",
-        "disabled",
-        "loading",
-        "type",
-        "name",
-        "value"
-      ],
-      "semanticDimensions": {
-        "hierarchy": [
-          "primary",
-          "secondary",
-          "quiet"
-        ],
-        "tone": [
-          "neutral",
-          "danger"
-        ],
-        "behavior": [
-          "action",
-          "toggle"
-        ],
-        "density": [
-          "xs",
-          "small",
-          "medium",
-          "large"
-        ],
-        "content": [
-          "icon-only"
-        ],
-        "background": [
-          "auto",
-          "ghost"
-        ]
-      },
+      "attributes": ["icon", "label", "shortcut", "tooltip-disabled", "tooltip-placement", "background", "hierarchy", "tone", "size", "toggle", "pressed", "disabled", "loading", "type", "name", "value", "surface"],
+      "semanticDimensions": {"hierarchy": ["primary", "secondary", "quiet"], "tone": ["neutral", "danger"], "behavior": ["action", "toggle"], "density": ["xs", "small", "medium", "large"], "content": ["icon-only"], "background": ["auto", "ghost"], "surface": ["default", "media"]},
       "legalCombinations": [
         {
           "id": "secondary-icon-action",
@@ -360,7 +316,8 @@
         "icon accepts only semantic names from ic-icon.",
         "Primary ic-icon-button actions require a non-empty label attribute for their accessible name and Tooltip.",
         "Danger icon actions remain quiet so destructive meaning does not become decorative emphasis."
-      ]
+      ],
+      "styleOwnership": "surface=media preserves white control contrast over video in both themes without overriding shared color tokens."
     },
     {
       "tag": "ic-video-play-button",

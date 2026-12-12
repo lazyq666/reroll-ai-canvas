@@ -1,4 +1,5 @@
-import { contractState } from './shared.js?v=asset-9224845d05d6';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
+import { contractState } from './shared.js?v=asset-5d91c8f5b450';
 
 
 export class IcSteps extends HTMLElement {
@@ -67,7 +68,7 @@ export class IcSteps extends HTMLElement {
       .step[data-state="current"]{color:var(--ui-color-text-primary)}
       .step[data-state="current"] .indicator{color:var(--ui-color-text-primary);border-color:var(--ui-color-border-selected);background:var(--ui-color-action-secondary-selected)}
       .connector{flex:1 1 96px;min-width:8px;max-width:96px;height:var(--ui-border-width-thin);background:var(--ui-color-border-secondary)}
-      ::slotted(*){display:none!important}
+      slot{display:none}
       :host-context(html[data-ui-motion="reduced"]){--ic-steps-state-duration:1ms}
       @media(prefers-reduced-motion:reduce){:host{--ic-steps-state-duration:1ms}}
       @media(max-width:600px){.track{gap:var(--ui-space-2)}.step{gap:var(--ui-space-1)}.label{font-size:var(--ui-font-size-1)}.connector{flex-basis:48px}}
@@ -102,3 +103,5 @@ export class IcSteps extends HTMLElement {
     this.syncCurrentPresentation();
   }
 }
+
+define('ic-steps', IcSteps);

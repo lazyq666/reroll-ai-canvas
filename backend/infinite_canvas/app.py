@@ -242,15 +242,16 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title data-i18n="{title_key}">{safe_title}</title>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
-  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
-  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-8be1fbdd11ea">
-  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-48cf584c51c9">
+  <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
+  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
+  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-5bec3027fc59">
+  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-944adeecc527">
   <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
-  <script src="/static/js/theme.js?v=asset-1ddf24aab306"></script>
 </head>
 <body class="runtime-page">
   {page_content}
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script>
     const runtimeDetailKey = {detail_key!r};
     const runtimeDetailFallback = document.getElementById('runtime-detail')?.textContent || '';
@@ -300,8 +301,9 @@ def _recovery_page() -> str:
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title data-i18n="runtime.recoveryPageTitle">恢复工作区 · Reroll</title>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
-  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
-  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-8be1fbdd11ea">
+  <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
+  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
+  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-5bec3027fc59">
   <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
 </head>
 <body class="runtime-page recovery-page">
@@ -362,7 +364,8 @@ def _recovery_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script>
     const tr = key => window.StudioI18n?.t?.(key) || key;
     const input = document.getElementById('workspace-directory');
@@ -388,7 +391,7 @@ def _recovery_page() -> str:
           delete target.dataset.i18n;
           target.textContent = text;
         }
-        target.tone = tone;
+        target.setAttribute('tone', tone);
       }
       target.hidden = !text;
     }
@@ -494,14 +497,14 @@ def _workspace_move_page() -> str:
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
   <title data-i18n="runtime.movePageTitle">工作区搬家进度 · Reroll</title>
   <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
-  <script src="/static/js/theme.js?v=asset-1ddf24aab306"></script>
+  <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
-  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
-  <link rel="stylesheet" href="/static/css/account-login.css?v=asset-b1ecb1018963">
-  <link rel="stylesheet" href="/static/css/workspace-move.css?v=asset-778a8282e6f1">
+  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
+  <link rel="stylesheet" href="/static/css/account-login.css?v=asset-7753fd2c400d">
+  <link rel="stylesheet" href="/static/css/workspace-move.css?v=asset-df5e1bb6e331">
 </head>
 <body>
-  <main class="workspace-move-shell">
+  <main class="workspace-move-shell ui-page-shell ui-page-shell--framed">
     <ic-card class="workspace-move-card" label="工作区搬家进度">
       <div class="workspace-move-card-content">
         <div class="brand-lockup">
@@ -529,7 +532,8 @@ def _workspace_move_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script src="/static/js/workspace-move.js?v=asset-23ce42c27241" defer></script>
 </body>
 </html>"""

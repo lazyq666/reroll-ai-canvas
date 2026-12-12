@@ -745,6 +745,11 @@ class ApplicationHttpTests(unittest.TestCase):
             self.assertNotIn("取消搬家", page.text)
             self.assertIn("/static/css/design-tokens.css", page.text)
             self.assertIn("/static/css/workspace-move.css", page.text)
+            # The login foundation supplies the shared hidden guard before move overrides.
+            self.assertLess(
+                page.text.index("/static/css/account-login.css"),
+                page.text.index("/static/css/workspace-move.css"),
+            )
             self.assertIn("/static/js/infinite-canvas-ui/core.js", page.text)
             self.assertIn("/static/js/workspace-move.js", page.text)
             self.assertIn('<ic-progress id="move-progress"', page.text)

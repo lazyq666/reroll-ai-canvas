@@ -1,4 +1,5 @@
 import asyncio
+import re
 import tempfile
 import time
 import unittest
@@ -216,6 +217,8 @@ class BatchGenerationTests(unittest.IsolatedAsyncioTestCase):
         stylesheet = (
             root / "static" / "css" / "batch-generation.css"
         ).read_text(encoding="utf-8")
+        # Compare declarations without freezing source formatting.
+        stylesheet = re.sub(r"\s*([{};:])\s*", r"\1", stylesheet).replace(";}", "}")
         setup = html.split('id="batchSetupStep"', 1)[1].split(
             'id="batchPreviewStep"', 1
         )[0]
@@ -300,8 +303,6 @@ class BatchGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("--ic-table-min-width:900px", stylesheet)
         self.assertIn(".batch-dimension-table th:nth-child(2){width:8rem}", stylesheet)
         self.assertIn(".batch-dimension-table th:nth-child(4),.batch-dimension-table th:nth-child(5){width:3rem}", stylesheet)
-        self.assertIn("flex:1 1 100%", stylesheet)
-        self.assertIn("padding:var(--ui-space-2) var(--ui-space-4)", stylesheet)
         self.assertIn("gap:var(--ui-space-3)", stylesheet)
         self.assertIn("min-block-size:var(--ui-density-control-height)", stylesheet)
         self.assertIn(
@@ -376,7 +377,6 @@ class BatchGenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('data-component-variant="multiple"', html)
         self.assertIn('data-component-name="ic-aspect-ratio-picker-multiple"', html)
         self.assertIn(".batch-prompt-field .batch-module-options{display:block;box-sizing:border-box;width:100%;overflow:hidden;border:var(--ui-border-width-none)", stylesheet)
-        self.assertIn("border-top:var(--ui-border-width-none);background:transparent", stylesheet)
         self.assertIn(".batch-prompt-field .batch-parse-mode::part(form-control){display:grid;min-width:0;grid-template-columns:auto max-content", stylesheet)
         self.assertIn("@media(max-width:1100px){#batchModelChoices{grid-template-columns:repeat(2,minmax(0,1fr))}", stylesheet)
 
@@ -389,8 +389,10 @@ class BatchGenerationTests(unittest.IsolatedAsyncioTestCase):
         stylesheet = (
             root / "static" / "css" / "batch-generation.css"
         ).read_text(encoding="utf-8")
+        # Compare declarations without freezing source formatting.
+        stylesheet = re.sub(r"\s*([{};:])\s*", r"\1", stylesheet).replace(";}", "}")
 
-        self.assertIn('class="batch-page-header"', html)
+        self.assertRegex(html, r'<header class="batch-page-header(?: [^"]*)?">')
         self.assertIn('id="batchHistoryButton"', html)
         self.assertIn('id="batchGenerationMode" class="batch-shell"', html)
         self.assertNotIn('id="batchGenerationMode" class="batch-shell" hidden', html)

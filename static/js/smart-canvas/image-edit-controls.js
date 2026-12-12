@@ -1,3 +1,4 @@
+import { define } from '../infinite-canvas-ui/registration.js?v=asset-8c35a8eca837';
 const FIELD_STYLE = `
   :host {
     box-sizing:border-box;
@@ -56,5 +57,5 @@ const IMAGE_EDIT_FIELDS = [
 ];
 
 IMAGE_EDIT_FIELDS.forEach(([name, constructor]) => {
-  if (!customElements.get(name)) customElements.define(name, constructor);
+  define(name, constructor);
 });

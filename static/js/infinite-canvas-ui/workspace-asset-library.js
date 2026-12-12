@@ -1,3 +1,10 @@
+import './text-entry/input.js?v=asset-6cf5d62d6003';
+import './actions/icon-button.js?v=asset-249d39e8cfd9';
+import './icon.js?v=asset-ca9087e7a5bd';
+import './text-entry/form-field.js?v=asset-82400f498f04';
+import './confirm-popover.js?v=asset-c68a541f0d21';
+import './actions/button.js?v=asset-c7c7f34d98f4';
+import { define } from './registration.js?v=asset-8c35a8eca837';
 const escapeText = value => String(value ?? '')
   .replaceAll('&', '&amp;')
   .replaceAll('<', '&lt;')
@@ -401,7 +408,7 @@ export class IcWorkspaceAssetLibrary extends HTMLElement {
         .search-field ic-input::part(input)::-webkit-search-cancel-button { display:none; -webkit-appearance:none; }
         [data-search-clear][hidden] { display:none; }
         .folder-heading { display:flex; align-items:center; justify-content:space-between; min-height:var(--ui-control-height-s); padding-inline:var(--ui-space-2); color:var(--ui-color-text-tertiary); font:var(--ui-text-caption); }
-        .folders { display:flex; flex-direction:column; gap:0.125rem; }
+        .folders { display:flex; flex-direction:column; gap:calc(var(--ui-space-1) / 2); }
         .folder-row { position:relative; min-width:0; }
         .folder-button,.folder-new { position:relative; width:100%; min-height:var(--ui-control-height-s); display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--ui-space-2); padding:0 var(--ui-space-2); border:0; border-radius:var(--ui-radius-s); color:var(--ui-color-text-primary); background:transparent; font-family:var(--ui-font-sans); font-size:var(--ui-font-size-3); font-weight:var(--ui-font-weight-regular); line-height:calc(5 * var(--ui-space-1)); text-align:start; }
         .folder-button { padding-inline-end:calc(2rem + var(--ui-space-2)); }
@@ -526,3 +533,5 @@ export class IcWorkspaceAssetLibrary extends HTMLElement {
     if (restoreSearchFocus) queueMicrotask(() => { const nextSearch = this.shadowRoot.querySelector('[data-search]'); nextSearch?.focus({ preventScroll:true }); nextSearch?.setSelectionRange?.(searchSelection, searchSelection); });
   }
 }
+
+define('ic-workspace-asset-library', IcWorkspaceAssetLibrary);

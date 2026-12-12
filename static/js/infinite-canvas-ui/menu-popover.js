@@ -1,3 +1,5 @@
+import './icon.js?v=asset-ca9087e7a5bd';
+import { define } from './registration.js?v=asset-8c35a8eca837';
 import { closeTopLayer, openTopLayer } from './overlay-layer.js?v=asset-5c6dc85ecbcd';
 import {
   ANCHORED_OVERLAY_MOTION_STYLES,
@@ -6,7 +8,7 @@ import {
   waitForOverlayMotion as waitForSurfaceMotion,
 } from './overlay-motion.js?v=asset-5525a54e7698';
 
-import { animateGooeyMenu, positionGooeyMenu, syncGooeyInvoker, GOOEY_MENU_STYLES } from './gooey-menu.js?v=asset-a03ae192eb02';
+import { animateGooeyMenu, positionGooeyMenu, syncGooeyInvoker, GOOEY_MENU_STYLES } from './gooey-menu.js?v=asset-d89edfe70455';
 
 const MENU_TRIGGERS = new Set(['dropdown', 'context']);
 const MENU_SELECTIONS = new Set(['command', 'single', 'multiple']);
@@ -505,3 +507,11 @@ export class IcTooltip extends HTMLElement {
 }
 
 export { contractState as menuPopoverContractState, SIDES as menuPopoverSides };
+
+define('ic-menu', IcMenu);
+
+define('ic-menu-item', IcMenuItem);
+
+define('ic-popover', IcPopover);
+
+define('ic-tooltip', IcTooltip);

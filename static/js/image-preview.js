@@ -35,9 +35,7 @@
                 pointer-events: none;
                 background: transparent;
             }
-            html.theme-dark .studio-preview-frame,
-            body.theme-dark .studio-preview-frame,
-            .theme-dark .studio-preview-frame {
+            html[data-ui-theme="dark"] .studio-preview-frame {
                 background: var(--ui-color-surface-canvas);
                 border-color: var(--ui-color-border-secondary);
                 box-shadow: var(--ui-shadow-modal);

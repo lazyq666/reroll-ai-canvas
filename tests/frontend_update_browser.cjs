@@ -92,7 +92,7 @@ const root = path.resolve(__dirname, '..');
     await page.bringToFront();
     assert.equal(await dialog.locator('[data-i18n="frontendUpdate.description"]').isVisible(), true);
     await page.screenshot({path:'/tmp/frontend-update-light.png'});
-    await page.evaluate(() => { window.StudioI18n.set('en'); applyTheme('dark'); });
+    await page.evaluate(() => { window.StudioI18n.set('en'); window.StudioTheme.set('dark'); });
     assert.equal(await dialog.locator('h2').innerText(), 'Reroll update available');
     assert.equal(await confirm.innerText(), 'Update now');
     await page.screenshot({path:'/tmp/frontend-update-dark.png'});

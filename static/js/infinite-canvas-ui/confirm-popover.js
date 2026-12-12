@@ -1,4 +1,6 @@
-import { ANCHORED_OVERLAY_MOTION_STYLES, IcPopover, menuPopoverContractState } from './menu-popover.js?v=asset-292cea0cc771';
+import './actions/button.js?v=asset-c7c7f34d98f4';
+import { define } from './registration.js?v=asset-8c35a8eca837';
+import { ANCHORED_OVERLAY_MOTION_STYLES, IcPopover, menuPopoverContractState } from './menu-popover.js?v=asset-2eaa6dbb9b88';
 
 const CONSEQUENCES = new Set(['neutral', 'destructive']);
 let confirmPopoverId = 0;
@@ -118,3 +120,5 @@ export class IcConfirmPopover extends IcPopover {
     this.dispatchEvent(new CustomEvent('ic-confirm', { bubbles: true, composed: true }));
   }
 }
+
+define('ic-confirm-popover', IcConfirmPopover);

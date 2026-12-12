@@ -1,4 +1,4 @@
-const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-containers-data-v1.json?v=asset-1bc4444838ec';
+const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-containers-data-v1.json?v=asset-8c8be47c6c8d';
 const host = document.querySelector('[data-containers-data-contract]');
 const status = document.querySelector('[data-containers-data-review-status]');
 const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');

@@ -1,6 +1,8 @@
+import { CONTROL_DENSITY_STYLES } from '../control-density.js?v=asset-192f535d2483';
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaButton from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/button/button.js';
 import { withProjectEvents } from './shared.js?v=asset-84acb0f53b28';
-import { BUTTON_STYLES } from './styles.js?v=asset-a0803f2fcb59';
+import { BUTTON_STYLES } from './styles.js?v=asset-31b000c5a3ff';
 
 
 const BUTTON_HIERARCHIES = new Set(['primary', 'secondary', 'quiet']);
@@ -13,10 +15,11 @@ export class IcButton extends withProjectEvents(WaButton, {
   static formAssociated = true;
 
   static get styles() {
-    return [...super.styles, BUTTON_STYLES];
+    return [engineStyles(super.styles), CONTROL_DENSITY_STYLES, BUTTON_STYLES];
   }
 
   static properties = {
+    density: { reflect: true },
     hierarchy: { reflect: true },
     tone: { reflect: true },
     ghost: { type: Boolean, reflect: true },
@@ -78,6 +81,7 @@ export class IcButton extends withProjectEvents(WaButton, {
   }
 
   validateContract() {
+    if (this.density && !['compact', 'normal'].includes(this.density)) return 'density must be compact or normal';
     if (!BUTTON_HIERARCHIES.has(this.hierarchy)) {
       return `Unknown hierarchy: ${this.hierarchy || '(empty)'}`;
     }
@@ -179,3 +183,5 @@ export class IcButton extends withProjectEvents(WaButton, {
     super.click();
   }
 }
+
+define('ic-button', IcButton);

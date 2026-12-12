@@ -1,4 +1,14 @@
-import '/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f';
+import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
+import './selection-adjustment/slider.js?v=asset-71e89d1ebd3f';
+import './selection-adjustment/select.js?v=asset-5e340297ea80';
+import './selection-adjustment/radio.js?v=asset-7a69a8d855b3';
+import './selection-adjustment/radio-group.js?v=asset-32524a7970f2';
+import './selection-adjustment/number-input.js?v=asset-e6e148ae8cea';
+import './selection-adjustment/color-field.js?v=asset-f59ce4f65784';
+import './selection-adjustment/checkbox.js?v=asset-2ec17659bb1d';
+import './generation-settings-picker.js?v=asset-54ff99b3f403';
+import './aspect-ratio-picker.js?v=asset-632119306fce';
+import '/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb';
 
 const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
@@ -7,7 +17,6 @@ const locale = params.get('locale') === 'en' ? 'en' : 'zh-CN';
 document.documentElement.dataset.uiTheme = theme;
 document.documentElement.dataset.uiDensity = params.get('density') || 'medium';
 document.documentElement.dataset.uiMotion = params.get('motion') || 'standard';
-document.documentElement.classList.toggle('theme-dark', theme === 'dark');
 document.documentElement.lang = locale;
 document.body.dataset.viewport = viewport;
 

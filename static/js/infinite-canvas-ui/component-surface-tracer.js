@@ -36,8 +36,6 @@ const copy = {
 }[contentMode];
 
 document.documentElement.lang = copy.lang;
-document.documentElement.classList.toggle('theme-dark', theme === 'dark');
-document.documentElement.classList.toggle('studio-theme-dark', theme === 'dark');
 document.documentElement.dataset.uiTheme = theme;
 document.body.dataset.viewport = viewport;
 document.body.dataset.content = contentMode;

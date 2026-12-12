@@ -1,3 +1,4 @@
+import { define } from './registration.js?v=asset-8c35a8eca837';
 const PROJECT_ASPECT_RATIO_PRESETS = Object.freeze([
   Object.freeze({ value: 'source', label: '原图', kind: 'source' }),
   Object.freeze({ value: 'square', label: '1:1', width: 1, height: 1 }),
@@ -480,3 +481,5 @@ export class IcAspectRatioPicker extends HTMLElement {
 }
 
 export { PROJECT_ASPECT_RATIO_PRESETS };
+
+define('ic-aspect-ratio-picker', IcAspectRatioPicker);

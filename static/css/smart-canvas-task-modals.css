@@ -84,6 +84,7 @@
     display:none;
 }
 .smart-node-package-dropzone {
+    & {
     min-height:13.5rem;
     display:grid;
     place-items:center;
@@ -95,18 +96,18 @@
     cursor:pointer;
     transition:border-color var(--ui-motion-duration-fast) var(--ui-motion-ease-standard),background var(--ui-motion-duration-fast) var(--ui-motion-ease-standard);
 }
-.smart-node-package-dropzone:hover,.smart-node-package-dropzone.is-dragging {
-    border-color:var(--ui-color-border-selected);
-    background:var(--ui-color-surface-subtle);
-}
-.smart-node-package-dropzone:focus-visible {
-    border-color:var(--ui-color-border-selected);
-    background:var(--ui-color-surface-subtle);
+    &:hover,
+    &.is-dragging,
+    &:focus-visible { border-color:var(--ui-color-border-selected); background:var(--ui-color-surface-subtle); }
+    &:focus-visible {
+
+
     outline:var(--ui-focus-ring);
     outline-offset:var(--ui-focus-ring-offset);
 }
-.smart-node-package-dropzone[hidden] {
+    &[hidden] {
     display:none;
+}
 }
 .smart-node-package-dropzone-copy {
     display:grid;

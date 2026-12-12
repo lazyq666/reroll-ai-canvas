@@ -1,3 +1,7 @@
+import './radio.js?v=asset-7a69a8d855b3';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-56efdd541a22';
+ensureSelectionAdjustmentStyles();
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaRadioGroup from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/radio-group/radio-group.js';
 import { applyContractState, RADIO_GROUP_APPEARANCES, withProjectEvents } from './shared.js?v=asset-15b3b74e35cb';
 
@@ -5,6 +9,8 @@ import { applyContractState, RADIO_GROUP_APPEARANCES, withProjectEvents } from '
 export class IcRadioGroup extends withProjectEvents(WaRadioGroup, {
   'wa-invalid': 'ic-invalid',
 }) {
+  static get styles() { return [engineStyles(super.styles), SELECTION_STYLES]; }
+
   static formAssociated = true;
 
   static properties = {
@@ -73,3 +79,5 @@ export class IcRadioGroup extends withProjectEvents(WaRadioGroup, {
 }
 
 
+
+define('ic-radio-group', IcRadioGroup);

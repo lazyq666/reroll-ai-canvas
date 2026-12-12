@@ -1,3 +1,4 @@
+import { define } from '../registration.js?v=asset-8c35a8eca837';
 import {
   CANVAS_FRAME_DEFAULT_COLOR,
   CANVAS_NODE_KINDS,
@@ -84,14 +85,14 @@ export class IcCanvasNode extends HTMLElement {
           border:var(--ui-border-width-thin) solid var(--ui-color-border-nodes);
           border-radius:var(--ic-canvas-node-radius);
           background:var(--ui-color-surface);
-          box-shadow:0 1px 2px 0 rgba(20,20,20,.08);
+          box-shadow:var(--ui-shadow-node);
           overflow:visible;
           user-select:none;
           cursor:move;
         }
         :host([kind="image"]:not([state~="empty"]):not([state~="failed"])) {
           --ic-canvas-node-radius:var(--ui-radius-s);
-          padding:2px;
+          padding:var(--ui-border-width-strong); /* inset clears the selected-image stroke */
           border:1px solid var(--ui-color-border-nodes);
           border-radius:var(--ui-radius-s);
           background:transparent;
@@ -105,7 +106,7 @@ export class IcCanvasNode extends HTMLElement {
           border:var(--ui-border-width-strong) solid var(--ui-color-border-focus);
           border-radius:inherit;
           pointer-events:none;
-          z-index:11;
+          z-index:calc(var(--ui-z-raised) + 1);
         }
         :host([data-ic-contract-status="invalid"]) { outline:var(--ui-border-width-strong) dashed var(--ui-color-border-danger); }
         slot { display:contents; }
@@ -113,3 +114,5 @@ export class IcCanvasNode extends HTMLElement {
       <slot></slot>`;
   }
 }
+
+define('ic-canvas-node', IcCanvasNode);

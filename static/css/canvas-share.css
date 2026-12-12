@@ -14,27 +14,33 @@ body { display: grid; grid-template-rows: calc(var(--ui-control-height-l) + var(
 #share-links { position: absolute; top: 0; left: 0; z-index: 1; max-width: none; overflow: visible; pointer-events: none; }
 #share-nodes { position: absolute; inset: 0; }
 .share-link { stroke: var(--ui-color-text-tertiary); stroke-width: 2px; }
-
-.share-node { position: absolute; min-width: 0; min-height: 0; }
-.share-node:not(.share-frame-node) { z-index: 2; }
-.share-node .node-resize-handle, .share-node .smart-node-quick-add-zone { display: none; }
-.share-node :is(ic-button, ic-icon-button, ic-input, ic-number-input, ic-select, ic-upload-surface, button) { pointer-events: none; }
+.share-node {
+    & { position: absolute; min-width: 0; min-height: 0; }
+    &:not(.share-frame-node) { z-index: 2; }
+    & .node-resize-handle,
+    & .smart-node-quick-add-zone { display: none; }
+    & :is(ic-button, ic-icon-button, ic-input, ic-number-input, ic-select, ic-upload-surface, button) { pointer-events: none; }
+}
 .share-node ic-prompt-composer[contenteditable="false"], #promptInput[contenteditable="false"] { cursor: text; user-select: text; }
 .share-frame-node { z-index: var(--ui-z-base); pointer-events: none; }
-.minimap-frame[data-frame-color="blue"] { --share-frame-color: var(--ui-color-border-selected); }
-.minimap-frame[data-frame-color="slate"] { --share-frame-color: var(--ui-color-text-tertiary); }
-.minimap-frame[data-frame-color="violet"] { --share-frame-color: color-mix(in srgb, var(--ui-color-border-selected) 58%, var(--ui-color-text-danger)); }
-.minimap-frame[data-frame-color="amber"] { --share-frame-color: var(--ui-color-text-warning); }
-.minimap-frame[data-frame-color="green"] { --share-frame-color: var(--ui-color-text-success); }
-
-#share-loading { position: absolute; inset: 50% auto auto 50%; z-index: var(--ui-z-raised); padding: var(--ui-space-4) var(--ui-space-5); border-radius: var(--ui-radius-l); background: var(--ui-color-surface-floating); color: var(--ui-color-text-tertiary); box-shadow: var(--ui-shadow-raised); transform: translate(-50%, -50%); pointer-events: none; }
-#share-error { position: absolute; inset: 50% auto auto 50%; z-index: var(--ui-z-raised); width: min(32rem, calc(100% - 2 * var(--ui-space-4))); transform: translate(-50%, -50%); pointer-events: none; }
+.minimap-frame {
+    &[data-frame-color="blue"] { --share-frame-color: var(--ui-color-border-selected); }
+    &[data-frame-color="slate"] { --share-frame-color: var(--ui-color-text-tertiary); }
+    &[data-frame-color="violet"] { --share-frame-color: color-mix(in srgb, var(--ui-color-border-selected) 58%, var(--ui-color-text-danger)); }
+    &[data-frame-color="amber"] { --share-frame-color: var(--ui-color-text-warning); }
+    &[data-frame-color="green"] { --share-frame-color: var(--ui-color-text-success); }
+}
+#share-loading,
+#share-error { position:absolute; inset:50% auto auto 50%; z-index:var(--ui-z-raised); transform:translate(-50%, -50%); pointer-events:none; }
+#share-loading { padding: var(--ui-space-4) var(--ui-space-5); border-radius: var(--ui-radius-l); background: var(--ui-color-surface-floating); color: var(--ui-color-text-tertiary); box-shadow: var(--ui-shadow-raised); }
+#share-error { width: min(32rem, calc(100% - 2 * var(--ui-space-4))); }
 .share-error-copy { display: grid; gap: var(--ui-space-1); }
 .share-error-title { color: var(--ui-color-text-primary); font-weight: var(--ui-font-weight-bold); }
 #share-error-detail { color: var(--ui-color-text-tertiary); }
-
-#share-composer.composer { inset: auto auto var(--ui-space-6) 50%; z-index: var(--ui-z-modal); width: min(48rem, calc(100% - 2 * var(--ui-space-6))); cursor: default; transform: translate(-50%, 10px); }
-#share-composer.composer.open { transform: translate(-50%, 0); }
+#share-composer.composer {
+    & { inset: auto auto var(--ui-space-6) 50%; z-index: var(--ui-z-modal); width: min(48rem, calc(100% - 2 * var(--ui-space-6))); cursor: default; transform: translate(-50%, 10px); }
+    &.open { transform: translate(-50%, 0); }
+}
 
 .minimap { position: absolute; inset: auto var(--ui-space-6) var(--ui-space-6) auto; z-index: var(--ui-z-raised); width: 12rem; box-shadow: var(--ui-shadow-modal); cursor: crosshair; }
 .minimap-content { position: relative; width: 100%; height: 6rem; overflow: hidden; border-radius: var(--ui-radius-xs); background-color: var(--ui-color-surface-subtle); background-image: radial-gradient(var(--ui-color-border-canvas-grid) .5px, transparent .5px); background-size: var(--ui-space-4) var(--ui-space-4); }

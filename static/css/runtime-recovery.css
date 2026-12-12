@@ -49,22 +49,14 @@ body.runtime-page {
   height: var(--ui-icon-size-l);
   border-radius: var(--ui-radius-xs);
 }
-
 .runtime-brand-loading {
+    &,
+    & img { width:var(--ui-control-height-l); height:var(--ui-control-height-l); }
+    & {
   display: inline-flex;
   flex: none;
-  width: var(--ui-control-height-l);
-  height: var(--ui-control-height-l);
-}
 
-.runtime-brand-loading::part(spinner),
-.runtime-brand-loading img {
-  width: var(--ui-control-height-l);
-  height: var(--ui-control-height-l);
 }
-
-.runtime-brand-loading::part(label) {
-  display: none;
 }
 
 .runtime-card {
@@ -84,7 +76,7 @@ body.runtime-page {
 
 .runtime-card h1 {
   margin: var(--ui-space-0);
-  font: var(--ui-font-weight-bold) var(--ui-font-size-7)/var(--ui-line-height-tight) var(--ui-font-display);
+  font: var(--ui-text-display);
   letter-spacing: var(--ui-letter-spacing-tighter);
 }
 
@@ -118,41 +110,36 @@ body.runtime-page {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--ui-space-3);
 }
-
+.recovery-method,
+.recovery-selection { padding:var(--ui-space-4); border-radius:var(--ui-radius-l); background:var(--ui-color-surface-subtle); }
 .recovery-method {
+    & {
   min-width: 0;
-  padding: var(--ui-space-4);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: var(--ui-space-4);
-  border-radius: var(--ui-radius-l);
-  background: var(--ui-color-surface-subtle);
-}
 
-.recovery-method strong {
+}
+    & strong {
   display: block;
   font-size: var(--ui-font-size-3);
   line-height: var(--ui-line-height-tight);
 }
-
-.recovery-method p {
+    & p {
   margin: var(--ui-space-2) var(--ui-space-0) var(--ui-space-0);
   color: var(--ui-color-text-tertiary);
   font-size: var(--ui-font-size-2);
   line-height: var(--ui-line-height-body);
 }
-
-.recovery-method ic-button {
+    & ic-button {
   width: 100%;
 }
-
+}
 .recovery-selection {
-  padding: var(--ui-space-4);
   display: grid;
   gap: var(--ui-space-3);
-  border-radius: var(--ui-radius-l);
-  background: var(--ui-color-surface-subtle);
+
 }
 
 .recovery-actions {

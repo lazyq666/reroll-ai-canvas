@@ -1,8 +1,10 @@
-import { IC_ICON_NAMES } from '../icon.js?v=asset-a93f2c945139';
+import '../menu-popover.js?v=asset-2eaa6dbb9b88';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
+import { IC_ICON_NAMES } from '../icon.js?v=asset-ca9087e7a5bd';
 import { activeOverlayScope } from '../overlay-layer.js?v=asset-5c6dc85ecbcd';
-import { IcButton } from './button.js?v=asset-711a6d1a7341';
+import { IcButton } from './button.js?v=asset-c7c7f34d98f4';
 import { syncMetalEffect, disconnectMetalEffect } from './metal-effect.js?v=asset-d3a68767de2c';
-import { ICON_BUTTON_STYLES } from './styles.js?v=asset-a0803f2fcb59';
+import { ICON_BUTTON_STYLES } from './styles.js?v=asset-31b000c5a3ff';
 
 
 const ICON_BUTTON_BACKGROUNDS = new Set(['auto', 'ghost']);
@@ -170,3 +172,5 @@ export class IcIconButton extends IcButton {
     }
   }
 }
+
+define('ic-icon-button', IcIconButton);

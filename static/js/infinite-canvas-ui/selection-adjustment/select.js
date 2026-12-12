@@ -1,3 +1,7 @@
+import '../icon.js?v=asset-ca9087e7a5bd';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-56efdd541a22';
+ensureSelectionAdjustmentStyles();
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaSelect from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/select/select.js';
 import '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/option/option.js';
 import {
@@ -11,7 +15,7 @@ import {
   GENERIC_MODEL_SVG,
   isSplitModelPickerSelect,
   ModelPickerPanel,
-} from './model-picker-panel.js?v=asset-1f0a379e7218';
+} from './model-picker-panel.js?v=asset-f1154bf1f7e0';
 
 
 export class IcSelect extends withProjectEvents(WaSelect, {
@@ -22,6 +26,8 @@ export class IcSelect extends withProjectEvents(WaSelect, {
   'wa-invalid': 'ic-invalid',
   'wa-show': 'ic-show',
 }) {
+  static get styles() { return [engineStyles(super.styles), SELECTION_STYLES]; }
+
   static formAssociated = true;
 
   static properties = {
@@ -345,3 +351,5 @@ export class IcSelect extends withProjectEvents(WaSelect, {
     applyContractState(this, this.validateContract());
   }
 }
+
+define('ic-select', IcSelect);

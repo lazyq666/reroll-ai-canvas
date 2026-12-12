@@ -1,3 +1,7 @@
+import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
+import './selection-adjustment/select.js?v=asset-5e340297ea80';
+import './generation-settings-picker.js?v=asset-54ff99b3f403';
+import './file-media-input/reference-thumbnail.js?v=asset-3085b58f93a6';
 const root = document.documentElement;
 const composer = document.getElementById('composer');
 const backdrop = document.getElementById('composerFocusBackdrop');
@@ -230,8 +234,7 @@ promptInput.addEventListener('input', syncPromptCharacterCount);
 themeToggle?.addEventListener('click', () => {
   const active = themeToggle.getAttribute('aria-pressed') !== 'true';
   themeToggle.setAttribute('aria-pressed', String(active));
-  root.classList.toggle('theme-dark', active);
-  document.body.classList.toggle('theme-dark', active);
+  root.dataset.uiTheme = active ? 'dark' : 'light';
   themeToggle.textContent = active ? '浅色主题' : '深色主题';
 });
 

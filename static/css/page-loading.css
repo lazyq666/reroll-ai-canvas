@@ -18,13 +18,12 @@
 .ic-page-loading--opaque { background: var(--ui-color-surface-canvas); pointer-events: auto; }
 .ic-page-loading-content { display: grid; justify-items: center; gap: var(--ui-space-3); }
 .ic-page-loading-status { margin: 0; color: var(--ui-color-text-primary); font-size: var(--ui-font-size-3); line-height: var(--ui-line-height-body); }
-.ic-page-loading-brand, .ic-page-loading-brand::part(spinner), .ic-page-loading-brand-fallback {
+.ic-page-loading-brand, .ic-page-loading-brand-fallback {
   display: block;
   width: var(--ui-control-height-l);
   height: var(--ui-control-height-l);
 }
 .ic-page-loading-brand { display: grid; place-items: center; }
-.ic-page-loading-brand::part(label) { display: none; }
 /* Match the shared brand loader: 355-unit Logo inside its padded 403-unit viewBox. */
 .ic-page-loading-brand-fallback {
   width: calc(var(--ui-control-height-l) * 355 / 403);

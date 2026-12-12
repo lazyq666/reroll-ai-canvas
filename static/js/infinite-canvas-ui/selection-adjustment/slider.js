@@ -1,3 +1,6 @@
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-56efdd541a22';
+ensureSelectionAdjustmentStyles();
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaSlider from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/slider/slider.js';
 import { applyContractState, withProjectEvents } from './shared.js?v=asset-15b3b74e35cb';
 
@@ -5,6 +8,8 @@ import { applyContractState, withProjectEvents } from './shared.js?v=asset-15b3b
 export class IcSlider extends withProjectEvents(WaSlider, {
   'wa-invalid': 'ic-invalid',
 }) {
+  static get styles() { return [engineStyles(super.styles), SELECTION_STYLES]; }
+
   static formAssociated = true;
 
   static properties = {
@@ -30,7 +35,7 @@ export class IcSlider extends withProjectEvents(WaSlider, {
   }
 
   validateContract() {
-    if (!['default', 'media'].includes(this.appearance)) return `Unsupported ic-slider appearance: ${this.appearance}`;
+    if (!['default', 'media', 'seek'].includes(this.appearance)) return `Unsupported ic-slider appearance: ${this.appearance}`;
     if (!String(this.label || '').trim()) return 'label is required for every ic-slider';
     for (const attribute of ['min', 'max', 'value']) {
       if (!this.hasAttribute(attribute)) return `${attribute} is required for every ic-slider`;
@@ -60,3 +65,5 @@ export class IcSlider extends withProjectEvents(WaSlider, {
 }
 
 
+
+define('ic-slider', IcSlider);

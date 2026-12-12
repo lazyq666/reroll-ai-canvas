@@ -1,0 +1,94 @@
+/* Historical classic-canvas live previews only. Loaded by their one manifest
+ * context, never a production entry. Only declarations with a measured effect
+ * on these fixtures are retained; shared tokens still own both color schemes.
+ * Kept unlayered to override the catalog's unlayered Tailwind utility snapshot.
+ * Context specificity supplies the needed priority. */
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .gen-btn,
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .llm-run {
+    background-color: var(--ui-color-action-primary);
+    color: var(--ui-color-text-on-action-primary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-open {
+    background: var(--ui-color-surface-canvas);
+    border-color: var(--ui-color-border-secondary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-card-title {
+    color: var(--ui-color-text-on-action-primary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-card-time {
+    color: var(--ui-color-text-tertiary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-delete,
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-preview-mark,
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .create-menu,
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .output-preview,
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .secondary-btn {
+    background: var(--ui-color-surface);
+    border-color: var(--ui-color-border-secondary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-delete:hover {
+    border-color: var(--ui-color-border-danger);
+    color: var(--ui-color-text-danger);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-restore:hover {
+    border-color: var(--ui-color-border-secondary);
+    color: var(--ui-color-text-primary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-delete-box {
+    border: var(--ui-border-width-thin) solid var(--ui-color-border-danger);
+    background: var(--ui-color-surface-danger);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .canvas-confirm-btn {
+    background: var(--ui-color-action-primary);
+    color: var(--ui-color-text-on-action-primary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .output-resolution {
+    background: var(--ui-color-surface-canvas);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .shell .panel {
+    background: var(--ui-color-surface-canvas);
+    border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
+    box-shadow: 0 14px 36px color-mix(in srgb, var(--ui-palette-gray-1100) 18%, var(--ui-palette-transparent));
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .shell .toolbar {
+    gap: var(--ui-space-2);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .shell .tool-btn {
+    border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
+    background: var(--ui-color-action-secondary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .shell .tool-btn:hover {
+    background: var(--ui-color-action-secondary-hover);
+    border-color: var(--ui-color-border-primary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .shell .output-preview img {
+    background: var(--ui-color-surface);
+    border-color: var(--ui-color-border-secondary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] input,
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] select,
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] textarea {
+    background-color: var(--ui-color-surface);
+    color: var(--ui-color-text-primary);
+    border-color: var(--ui-color-border-secondary);
+}
+
+:root[data-ui-scope="canvas"][data-ui-theme="dark"] .text-gray-300 {
+    color: var(--ui-color-text-tertiary);
+}

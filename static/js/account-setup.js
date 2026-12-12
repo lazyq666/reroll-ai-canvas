@@ -40,7 +40,7 @@
   const back = () => '<ic-icon-button id="back" icon="back" label="'+escape(text('back'))+'" '+(state.busy?'disabled':'')+'></ic-icon-button>';
   const field = (id,key,value='',type='text',extra='') =>
     '<ic-form-field label="'+escape(text(key))+'"><ic-input id="'+id+'" type="'+type+'" value="'+escape(value)+'" autocomplete="'+(type==='password'?'new-password':'off')+'" '+extra+' '+(state.busy?'disabled':'')+'></ic-input></ic-form-field>';
-  const title = (heading,subtitle) => '<h1 tabindex="-1">'+text(heading)+'</h1><p class="subtitle">'+text(subtitle)+'</p>';
+  const title = (heading,subtitle) => '<h1 tabindex="-1">'+text(heading)+'</h1><p class="subtitle ui-subtitle">'+text(subtitle)+'</p>';
   const alert = () => state.error ? '<ic-alert open tone="danger">'+tf(state.error,state.errorValues)+'</ic-alert>' : '';
   const actions = content => '<div class="actions">'+content+'</div>';
   const result = (label,value) => '<div class="result"><span>'+escape(label)+'</span><small>'+escape(value)+'</small></div>';
@@ -122,14 +122,14 @@
       const service=current(),d=state.drafts[service.id] ||= {key:'',name:'',url:'',protocol:''};
       html='<div class="queue">'+state.queue.map((id,i)=>'<span class="pill '+(i===state.index?'current':'')+'">'+(state.connected[id]?'✓ ':state.skipped.includes(id)?'○ ':'')+name(getService(id))+'</span>').join('')+'</div><p class="muted">'+text('position',{n:state.index+1,total:state.queue.length})+'</p><h1 tabindex="-1">'+name(service)+'</h1>';
       if(service.cli) {
-        html+='<p class="subtitle">'+text(!state.cli?'detecting':!state.cli.installed?'notInstalled':state.cli.version_ok===false?'cliOutdated':state.cli.logged_in===true?'signedIn':state.cli.logged_in===null?'cliUnknown':'loggedOut')+'</p>';
+        html+='<p class="subtitle ui-subtitle">'+text(!state.cli?'detecting':!state.cli.installed?'notInstalled':state.cli.version_ok===false?'cliOutdated':state.cli.logged_in===true?'signedIn':state.cli.logged_in===null?'cliUnknown':'loggedOut')+'</p>';
         if(state.help) html+='<div class="info">'+text('installHelp')+'<p><a href="'+installUrl(service.id)+'" target="_blank" rel="noopener noreferrer">'+text('helpLink')+'</a></p></div>';
         if(state.cli?.installed && state.cli.logged_in!==true && service.id!=='jimeng') html+='<div class="info">'+text('loginCommand')+'<pre>'+(service.id==='codex'?'codex login':'agy')+'</pre></div>';
         if(state.qr) html+='<p>'+text('loginWaiting')+'</p>'+(state.qr.url?'<img class="qr-image" src="'+escape(state.qr.url)+'" alt="'+escape(text('qrAlt'))+'">':'')+'<pre class="login-output">'+escape(state.qr.text)+'</pre>';
         html+=alert();
         if(state.cli && !state.busy) html+=actions(button(state.cli.installed?'recheck':'install',state.cli.installed?'checkAgain':'install',true)+(service.id==='jimeng'&&state.cli.installed&&state.cli.logged_in!==true?button('login','login',true):''));
       } else {
-        html+='<p class="subtitle">'+text('keySub')+'</p>'+(service.id==='apimart'?'<p><a href="https://apimart.ai/keys" target="_blank" rel="noopener noreferrer">'+text('getKey')+'</a></p>':'')+
+        html+='<p class="subtitle ui-subtitle">'+text('keySub')+'</p>'+(service.id==='apimart'?'<p><a href="https://apimart.ai/keys" target="_blank" rel="noopener noreferrer">'+text('getKey')+'</a></p>':'')+
           '<form id="key-form" class="auth-form">'+(service.id==='other'?field('service-name','serviceName',d.name)+field('service-url','url',d.url,'url'):'')+
           field('api-key','key',d.key,'password')+'<small>'+text('keyHint')+'</small>';
         if(d.advanced) html+='<ic-select label="'+escape(text('protocol'))+'" id="protocol" value="'+escape(d.protocol || 'openai')+'" '+(state.busy?'disabled':'')+'><option value="openai">'+text('openaiCompatible')+'</option><option value="gemini">Gemini</option><option value="apimart">APIMart</option></ic-select>';

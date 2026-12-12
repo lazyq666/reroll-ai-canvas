@@ -7,6 +7,10 @@
  * 组件与页面只使用语义 Token；组件独有含义在组件旁定义，并继续引用这里的语义 Token。
  */
 
+@layer vendor, tokens, base, utilities, components, pages;
+@import url('/static/css/foundation.css?v=asset-6519717bb034');
+
+@layer tokens {
 :root {
     color-scheme: light;
 
@@ -23,16 +27,14 @@
     --ui-palette-gray-800: #212121;
     --ui-palette-gray-950: #141414;
     --ui-palette-gray-1000: #0A0A0A;
+    --ui-palette-gray-1100: #000000;
 
     --ui-palette-blue-50: #EFF6FF;
-    --ui-palette-blue-100: #DBEAFE;
-    --ui-palette-blue-200: #BFDBFE;
     --ui-palette-blue-300: #A9D1FD;
     --ui-palette-blue-400: #60A5FA;
     --ui-palette-blue-500: #3B82F6;
     --ui-palette-blue-600: #2563EB;
     --ui-palette-blue-700: #1D4ED8;
-    --ui-palette-blue-800: #1E40AF;
 
     --ui-palette-green-50: #ECFDF5;
     --ui-palette-green-100: #E6F2EE;
@@ -40,14 +42,12 @@
     --ui-palette-green-300: #8BECC5;
     --ui-palette-green-400: #34D399;
     --ui-palette-green-700: #047857;
-    --ui-palette-green-800: #065F46;
     --ui-palette-green-950: #193329;
     --ui-palette-amber-50: #FFFBEB;
     --ui-palette-amber-100: #F8EEE6;
     --ui-palette-amber-200: #FDE68A;
     --ui-palette-amber-400: #FBBF24;
     --ui-palette-amber-700: #B45309;
-    --ui-palette-amber-800: #92400E;
     --ui-palette-amber-950: #392F17;
     --ui-palette-red-50: #FFF0F2;
     --ui-palette-red-100: #F8E8E8;
@@ -57,7 +57,6 @@
     --ui-palette-red-400: #F87171;
     --ui-palette-red-600: #e03333;
     --ui-palette-red-700: #B91C1C;
-    --ui-palette-red-800: #991B1B;
     --ui-palette-red-900: #583030;
     --ui-palette-red-950: #4B2A2A;
     --ui-palette-red-1000: #382323;
@@ -92,6 +91,19 @@
     --ui-palette-transparent: #00000000;
     --ui-palette-brand: #A7F443;
 
+    --ui-palette-slate-500: #476794;
+    --ui-palette-slate-600: #39567D;
+    --ui-palette-sage-500: #4A783A;
+    --ui-palette-sage-600: #3C652E;
+    --ui-palette-plum-500: #994995;
+    --ui-palette-plum-600: #823B7E;
+    --ui-palette-umber-500: #866240;
+    --ui-palette-umber-600: #715134;
+    --ui-palette-sea-500: #387075;
+    --ui-palette-sea-600: #2D5E62;
+    --ui-palette-iris-500: #525DAB;
+    --ui-palette-iris-600: #434D93;
+
     /* 语义颜色：类别先表达视觉责任，再按需附加强调度、意图和交互状态 */
     /* Surface 只表达静态 UI 容器；可交互容器使用 Action */
     --ui-color-surface-canvas: light-dark(var(--ui-palette-gray-50), var(--ui-palette-gray-1000));
@@ -108,8 +120,11 @@
 
     /* Text 和 Icon 可以引用同一原子色；配对图标优先继承 currentColor */
     --ui-color-text-primary: light-dark(var(--ui-palette-gray-950), var(--ui-palette-gray-50));
+    --ui-color-text-description: light-dark(var(--ui-palette-gray-500), var(--ui-palette-gray-300));
+    --ui-color-text-detail: light-dark(var(--ui-palette-gray-600), var(--ui-palette-gray-300));
     --ui-color-text-secondary: light-dark(var(--ui-palette-gray-700), var(--ui-palette-gray-300));
     --ui-color-text-tertiary: light-dark(var(--ui-palette-gray-400), var(--ui-palette-gray-500));
+    --ui-color-text-placeholder-strong: var(--ui-color-text-description);
     --ui-color-text-placeholder: light-dark(var(--ui-palette-gray-400), var(--ui-palette-gray-500));
     --ui-color-text-disabled: light-dark(var(--ui-palette-gray-300), var(--ui-palette-gray-400));
     --ui-color-text-white: light-dark(var(--ui-palette-gray-0), var(--ui-palette-gray-0));
@@ -124,9 +139,10 @@
     --ui-color-icon-disabled: light-dark(var(--ui-palette-gray-400), var(--ui-palette-gray-400));
     --ui-color-icon-success: light-dark(var(--ui-palette-green-400), var(--ui-palette-green-400));
     --ui-color-icon-warning: light-dark(var(--ui-palette-amber-400), var(--ui-palette-amber-400));
-    --ui-color-icon-danger: light-dark(var(--ui-palette-red-400), var(--ui-palette-red-400));
 
+    --ui-color-icon-danger: light-dark(var(--ui-palette-red-400), var(--ui-palette-red-400));
     /* Border 按强度排序；蓝色仅保留给选取描边 */
+    --ui-color-border-control: light-dark(var(--ui-palette-gray-500), var(--ui-palette-gray-400));
     --ui-color-border-primary: light-dark(var(--ui-palette-gray-200), var(--ui-palette-gray-600));
     --ui-color-border-secondary: light-dark(var(--ui-palette-gray-100), var(--ui-palette-gray-700));
     --ui-color-border-nodes: light-dark(var(--ui-palette-gray-300), var(--ui-palette-gray-700));
@@ -173,16 +189,18 @@
         color-mix(in srgb, var(--ui-palette-gray-50) 45%, var(--ui-palette-transparent)),
         color-mix(in srgb, var(--ui-palette-gray-1000) 58%, var(--ui-palette-transparent))
     ); /* Dialog、Drawer 与 Lightbox 背后的页面级遮罩 */
-    --ui-color-mask: rgb(0 0 0 / 60%); /* 局部内容上的遮罩基色 */
+    --ui-color-overlay-ink: var(--ui-palette-gray-1100); /* invariant shadow pigment */
+    --ui-color-mask-opaque: var(--ui-palette-gray-1100); /* alpha-mask stencil */
+    --ui-color-mask: color-mix(in srgb, var(--ui-palette-gray-1100) 60%, var(--ui-palette-transparent)); /* 局部内容上的遮罩基色 */
     --ui-color-minimap-group: light-dark(var(--ui-palette-gray-300), var(--ui-palette-gray-600));
     --ui-color-minimap-media: light-dark(var(--ui-palette-blue-300), var(--ui-palette-blue-700));
     --ui-color-minimap-text: light-dark(var(--ui-palette-green-300), var(--ui-palette-green-700));
-    --ui-color-prompt-template-placeholder-1: linear-gradient(145deg, #476794 0%, #39567D 100%); /* 无封面 Prompt Template：Slate */
-    --ui-color-prompt-template-placeholder-2: linear-gradient(145deg, #4A783A 0%, #3C652E 100%); /* 无封面 Prompt Template：Sage */
-    --ui-color-prompt-template-placeholder-3: linear-gradient(145deg, #994995 0%, #823B7E 100%); /* 无封面 Prompt Template：Plum */
-    --ui-color-prompt-template-placeholder-4: linear-gradient(145deg, #866240 0%, #715134 100%); /* 无封面 Prompt Template：Umber */
-    --ui-color-prompt-template-placeholder-5: linear-gradient(145deg, #387075 0%, #2D5E62 100%); /* 无封面 Prompt Template：Teal */
-    --ui-color-prompt-template-placeholder-6: linear-gradient(145deg, #525DAB 0%, #434D93 100%); /* 无封面 Prompt Template：Indigo */
+    --ui-color-prompt-template-placeholder-1: linear-gradient(145deg, var(--ui-palette-slate-500) 0%, var(--ui-palette-slate-600) 100%); /* 无封面 Prompt Template：Slate */
+    --ui-color-prompt-template-placeholder-2: linear-gradient(145deg, var(--ui-palette-sage-500) 0%, var(--ui-palette-sage-600) 100%); /* 无封面 Prompt Template：Sage */
+    --ui-color-prompt-template-placeholder-3: linear-gradient(145deg, var(--ui-palette-plum-500) 0%, var(--ui-palette-plum-600) 100%); /* 无封面 Prompt Template：Plum */
+    --ui-color-prompt-template-placeholder-4: linear-gradient(145deg, var(--ui-palette-umber-500) 0%, var(--ui-palette-umber-600) 100%); /* 无封面 Prompt Template：Umber */
+    --ui-color-prompt-template-placeholder-5: linear-gradient(145deg, var(--ui-palette-sea-500) 0%, var(--ui-palette-sea-600) 100%); /* 无封面 Prompt Template：Teal */
+    --ui-color-prompt-template-placeholder-6: linear-gradient(145deg, var(--ui-palette-iris-500) 0%, var(--ui-palette-iris-600) 100%); /* 无封面 Prompt Template：Indigo */
 
     /* Account Avatar 与 Realtime Pointer 共用编号、保持视觉语义独立 */
     --ui-color-collaborator-avatar-background-1: light-dark(var(--ui-palette-red-50), var(--ui-palette-red-950));
@@ -237,7 +255,6 @@
     --ui-font-size-5: 1.125rem;
     --ui-font-size-6: 1.25rem;
     --ui-font-size-7: 1.625rem;
-    --ui-font-size-8: 2.25rem;
     --ui-font-weight-regular: 400;
     --ui-font-weight-medium: 500;
     --ui-font-weight-bold: 600;
@@ -252,6 +269,8 @@
     --ui-letter-spacing-widest: .1em;
 
     /* 语义文字样式：组合好的标题、正文、标签等排版配方，可直接用于 font 属性 */
+    --ui-text-display: var(--ui-font-weight-bold) var(--ui-font-size-7) / var(--ui-line-height-tight) var(--ui-font-display);
+    --ui-text-eyebrow: var(--ui-font-weight-bold) var(--ui-font-size-1) / var(--ui-line-height-compact) var(--ui-font-sans);
     --ui-text-title-1: var(--ui-font-weight-bold) var(--ui-font-size-6) / var(--ui-line-height-tight) var(--ui-font-display);
     --ui-text-title-2: var(--ui-font-weight-bold) var(--ui-font-size-5) / var(--ui-line-height-tight) var(--ui-font-display);
     --ui-text-title-3: var(--ui-font-weight-medium) var(--ui-font-size-4) / var(--ui-line-height-tight) var(--ui-font-display);
@@ -272,6 +291,7 @@
     --ui-space-6: 1.5rem;
     --ui-space-8: 2rem;
     --ui-space-10: 2.5rem;
+    --ui-space-12: 3rem;
     --ui-space-16: 4rem;
     --ui-space-24: 6rem;
 
@@ -287,7 +307,6 @@
     --ui-border-width-none: 0;
     --ui-border-width-thin: 1px;
     --ui-border-width-strong: 2px;
-    --ui-border-width-heavy: 4px;
 
     /* 控件与图标：保持按钮、输入框和图标尺寸一致 */
     --ui-control-height-xs: 1.5rem;
@@ -318,9 +337,10 @@
 
     /* 阴影：从静态表面到模态任务的四级高度层级 */
     --ui-shadow-none: none; /* 无阴影 */
-    --ui-shadow-raised: 0 1px 3px 0 rgba(0, 0, 0, 0.05); /* 轻微抬升 */
-    --ui-shadow-overlay: 0 8px 10px -5px rgba(0, 0, 0, 0.15); /* 菜单、Popover 等浮层 */
-    --ui-shadow-modal: 0 25px 50px -12px rgba(0, 0, 0, 0.25); /* 模态任务 */
+    --ui-shadow-node: 0 1px 2px 0 color-mix(in srgb, var(--ui-palette-gray-950) 8%, var(--ui-palette-transparent));
+    --ui-shadow-raised: 0 1px 3px 0 color-mix(in srgb, var(--ui-palette-gray-1100) 5%, var(--ui-palette-transparent)); /* 轻微抬升 */
+    --ui-shadow-overlay: 0 8px 10px -5px color-mix(in srgb, var(--ui-palette-gray-1100) 15%, var(--ui-palette-transparent)); /* 菜单、Popover 等浮层 */
+    --ui-shadow-modal: 0 25px 50px -12px color-mix(in srgb, var(--ui-palette-gray-1100) 25%, var(--ui-palette-transparent)); /* 模态任务 */
 
     /* 动效：统一持续时间、运动节奏、位移幅度和循环次数 */
     --ui-motion-duration-press: 90ms;
@@ -338,6 +358,14 @@
     --ui-motion-iteration-count: infinite;
 
     /* 空间层级：普通 DOM 的语义回退顺序；标准浮层优先使用浏览器 Top Layer */
+
+      --ui-dialog-size-small: 28rem;
+      --ui-dialog-size-medium: 45rem;
+      --ui-dialog-size-large: 72rem;
+      --ui-dialog-block-size-large: min(48rem, calc(100dvh - 6rem));
+      --ui-dialog-size-x-large: 90vw;
+      --ui-dialog-block-size-x-large: 92vh;
+
     --ui-z-base: 0;
     --ui-z-raised: 10;
     --ui-z-sticky: 20;
@@ -350,15 +378,7 @@
 
 }
 
-:where(input, textarea)::placeholder {
-    color: var(--ui-color-text-placeholder);
-    opacity: 1;
-}
-
-/* data-ui-theme 是唯一标准主题接口。以下两个 class 只兼容尚未迁移的旧页面；
- * 一旦页面提供 data-ui-theme，标准接口始终优先。 */
-html.theme-dark:not([data-ui-theme]),
-html.studio-theme-dark:not([data-ui-theme]),
+/* The root attribute is the sole rendered theme contract. */
 html[data-ui-theme="dark"] {
     color-scheme: dark;
 }
@@ -407,17 +427,6 @@ html[data-ui-motion="reduced"] {
     --ui-motion-iteration-count: 1;
 }
 
-:root[data-ui-scope="api-settings"] {
-    --ui-color-text-secondary: light-dark(var(--ui-palette-gray-600), var(--ui-palette-gray-300));
-    --ui-color-text-tertiary: light-dark(var(--ui-palette-gray-500), var(--ui-palette-gray-300));
-    --ui-color-text-placeholder: light-dark(var(--ui-palette-gray-500), var(--ui-palette-gray-300));
-    --ui-color-border-primary: light-dark(var(--ui-palette-gray-500), var(--ui-palette-gray-400));
-    --ui-font-size-1: var(--ui-font-size-2);
-    --ui-font-size-5: var(--ui-font-size-4);
-    --ui-font-size-7: var(--ui-font-size-6);
-    --ui-font-size-8: var(--ui-font-size-6);
-}
-
 @media (prefers-reduced-motion: reduce) {
     :root {
         /* 跟随系统的“减少动态效果”无障碍偏好 */
@@ -430,4 +439,6 @@ html[data-ui-motion="reduced"] {
         --ui-motion-distance-factor: 0;
         --ui-motion-iteration-count: 1;
     }
+}
+
 }

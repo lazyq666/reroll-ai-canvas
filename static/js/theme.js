@@ -1,62 +1,89 @@
-(function(){
+(function () {
     const KEY = 'studio_theme';
     const LEGACY_KEY = 'canvas_theme';
-    const REVIEW_THEME = (() => {
-        try {
-            const theme = new URLSearchParams(window.location.search).get('token-review-theme');
-            return theme === 'dark' || theme === 'light' ? theme : null;
-        } catch(e) {
-            return null;
-        }
-    })();
+    const root = document.documentElement;
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const valid = value => value === 'light' || value === 'dark';
+    const review = new URLSearchParams(window.location.search).get('token-review-theme');
+    const reviewTheme = valid(review) ? review : null;
+    let inheritedTheme = null;
+    let sessionPreference;
+    let renderedTheme;
 
-    function currentTheme(){
-        if(REVIEW_THEME) return REVIEW_THEME;
+    function preference() {
+        if (sessionPreference) return sessionPreference;
         try {
-            return localStorage.getItem(KEY) || localStorage.getItem(LEGACY_KEY) || 'light';
-        } catch(e) {
-            return 'light';
+            const saved = localStorage.getItem(KEY);
+            if (valid(saved) || saved === 'system') return saved;
+            const legacy = localStorage.getItem(LEGACY_KEY);
+            if (valid(legacy)) return legacy;
+        } catch (_) {}
+        return 'system';
+    }
+
+    function resolve() {
+        if (reviewTheme) return reviewTheme;
+        if (inheritedTheme) return inheritedTheme;
+        const saved = preference();
+        return valid(saved) ? saved : media?.matches ? 'dark' : 'light';
+    }
+
+    function render(theme) {
+        const next = reviewTheme || (valid(theme) ? theme : resolve());
+        const changed = next !== renderedTheme;
+        renderedTheme = next;
+        root.dataset.uiTheme = next;
+        if (changed) {
+            window.dispatchEvent(new CustomEvent('studio-theme-change', { detail: { theme: next } }));
+            document.querySelectorAll('iframe').forEach(frame => {
+                frame.contentWindow?.postMessage({ type: 'studio-theme', theme: next }, '*');
+            });
         }
     }
 
-    function applyTheme(theme){
-        const next = REVIEW_THEME || (theme === 'dark' ? 'dark' : 'light');
-        const dark = next === 'dark';
-        document.documentElement.classList.toggle('studio-theme-dark', dark);
-        document.documentElement.classList.toggle('theme-dark', dark);
-        document.documentElement.dataset.uiTheme = next;
-        if(document.body){
-            document.body.classList.toggle('studio-theme-dark', dark);
-            document.body.classList.toggle('theme-dark', dark);
+    // Read the live shell before styles load, including its temporary review theme.
+    try {
+        if (window.parent !== window) {
+            const parentTheme = window.parent.StudioTheme?.get?.();
+            if (valid(parentTheme)) inheritedTheme = parentTheme;
         }
-        window.dispatchEvent(new CustomEvent('studio-theme-change', { detail: { theme: next } }));
-    }
+    } catch (_) {}
 
-    window.StudioTheme = {
+    window.StudioTheme = Object.freeze({
         key: KEY,
-        get: currentTheme,
-        apply: applyTheme,
-        set(theme){
-            const next = theme === 'dark' ? 'dark' : 'light';
-            if(!REVIEW_THEME) {
+        get: () => renderedTheme,
+        preference,
+        apply(theme) { render(theme); },
+        set(theme) {
+            if (!valid(theme) && theme !== 'system') return;
+            sessionPreference = theme;
+            if (!reviewTheme) {
                 try {
-                    localStorage.setItem(KEY, next);
-                    localStorage.setItem(LEGACY_KEY, next);
-                } catch(e) {}
+                    localStorage.setItem(KEY, theme);
+                    // Keep the supported legacy preference reader in sync.
+                    if (valid(theme)) localStorage.setItem(LEGACY_KEY, theme);
+                    else localStorage.removeItem(LEGACY_KEY);
+                } catch (_) {}
             }
-            applyTheme(next);
+            inheritedTheme = null;
+            render(valid(theme) ? theme : resolve());
         }
-    };
-
-    applyTheme(currentTheme());
-
-    document.addEventListener('DOMContentLoaded', () => {
-        applyTheme(currentTheme());
     });
+
+    render(resolve());
     window.addEventListener('message', event => {
-        if(event.data?.type === 'studio-theme') applyTheme(event.data.theme);
+        if (event.data?.type !== 'studio-theme' || !valid(event.data.theme)) return;
+        inheritedTheme = event.data.theme;
+        render(inheritedTheme);
     });
     window.addEventListener('storage', event => {
-        if(event.key === KEY || event.key === LEGACY_KEY) applyTheme(currentTheme());
+        if (event.key === KEY || event.key === LEGACY_KEY || event.key === null) {
+            inheritedTheme = null;
+            sessionPreference = null;
+            render(resolve());
+        }
+    });
+    media?.addEventListener('change', () => {
+        if (!inheritedTheme && preference() === 'system') render(resolve());
     });
 })();

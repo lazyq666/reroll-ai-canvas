@@ -22,17 +22,6 @@ body {
   font-family: var(--ui-font-sans);
 }
 
-.visually-hidden {
-  position: absolute !important;
-  width: 1px !important;
-  height: 1px !important;
-  padding: 0 !important;
-  margin: -1px !important;
-  overflow: hidden !important;
-  clip: rect(0, 0, 0, 0) !important;
-  white-space: nowrap !important;
-  border: 0 !important;
-}
 
 .app-shell {
   display: flex;
@@ -53,6 +42,7 @@ body {
 
 .sidebar {
   --studio-sidebar-foreground: var(--ui-color-text-primary);
+  --ic-button-quiet-text-color: var(--studio-sidebar-foreground);
   /* App Sidebar 始终使用 M 档描边，不随图标的几何尺寸变化。 */
   --ic-icon-context-stroke-width: var(--ui-icon-stroke-width-m);
   --ic-nav-item-color: var(--studio-sidebar-foreground);
@@ -81,11 +71,6 @@ body {
   color: var(--studio-sidebar-foreground);
 }
 
-.sidebar ic-button::part(base),
-.sidebar ic-icon-button::part(base) {
-  color: var(--studio-sidebar-foreground);
-}
-
 .sidebar.is-pinned {
   width: 232px;
   min-width: 232px;
@@ -100,7 +85,6 @@ body {
 }
 
 .sidebar-logo-toggle {
-  --ui-density-inline-padding: var(--ui-space-0);
   width: 100%;
   height: var(--sidebar-logo-size);
   align-self: center;
@@ -157,8 +141,7 @@ body {
   display: none;
 }
 
-html.studio-theme-dark .sidebar-logo-image,
-html.theme-dark .sidebar-logo-image {
+html[data-ui-theme="dark"] .sidebar-logo-image{
   filter: invert(1);
 }
 
@@ -178,30 +161,10 @@ html.theme-dark .sidebar-logo-image {
   min-width: 0;
 }
 
-.global-navigation ic-nav-item::part(base) {
-  min-height: var(--ui-control-height-m);
-  white-space: nowrap;
-}
-
-.sidebar ic-nav-item[current]::part(base) {
-  background: var(--ui-color-action-secondary-selected);
-  color: var(--ui-color-text-primary);
-  box-shadow: var(--ui-shadow-none);
-}
-
 .sidebar:not(.is-pinned) .global-navigation > ic-nav-item {
   width: var(--ui-control-height-m);
   height: var(--ui-control-height-m);
   align-self: center;
-}
-
-.sidebar:not(.is-pinned) .global-navigation > ic-nav-item::part(base) {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  justify-content: center;
-  padding-inline: 0;
-  font-size: 0;
 }
 
 .sidebar:not(.is-pinned) .account-trigger-copy {
@@ -231,15 +194,6 @@ ic-menu-item[hidden],
   width: var(--ui-control-height-m);
   height: var(--ui-control-height-m);
   align-self: center;
-}
-
-.settings-trigger::part(base) {
-  width: 100%;
-  min-width: 0;
-  height: 100%;
-  min-height: 0;
-  justify-content: center;
-  padding: 0;
 }
 
 .account-menu-trigger::part(base) {
@@ -283,7 +237,7 @@ ic-menu-item[hidden],
 }
 
 .sidebar:not(.is-pinned) .account-menu-trigger > [slot="start"] {
-  margin-inline-end: 0 !important;
+  margin-inline-end: 0;
 }
 
 .account-trigger-copy {
@@ -371,12 +325,6 @@ ic-menu-item[hidden],
   .global-navigation > ic-nav-item {
     width: var(--ui-control-height-m);
     min-width: var(--ui-control-height-m);
-  }
-
-  .global-navigation ic-nav-item::part(base) {
-    justify-content: center;
-    padding-inline: 0;
-    font-size: 0;
   }
 
   .side-actions {

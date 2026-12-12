@@ -21,7 +21,7 @@ const PANEL_STYLE_TEXT = `
   }
 
   #listbox[data-ic-model-picker-split="true"] > slot:not([name]) {
-    display: none !important;
+    display: none;
   }
 
   .ic-mp-root {
@@ -37,7 +37,7 @@ const PANEL_STYLE_TEXT = `
     display: flex;
     align-items: center;
     gap: var(--ui-space-2, 0.5rem);
-    padding: 0.5rem 0.6875rem;
+    padding: var(--ui-space-2) var(--ui-space-3);
     border-block-end: 1px solid var(--ui-color-border-secondary);
   }
 
@@ -108,8 +108,8 @@ const PANEL_STYLE_TEXT = `
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.25rem;
-    padding: 0.375rem;
+    gap: var(--ui-space-1);
+    padding: calc(var(--ui-space-3) / 2);
     border-inline-end: 1px solid var(--ui-color-border-secondary);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -189,8 +189,8 @@ const PANEL_STYLE_TEXT = `
   .ic-mp-list {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 0.375rem;
+    gap: calc(var(--ui-space-1) / 2);
+    padding: calc(var(--ui-space-3) / 2);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -198,10 +198,10 @@ const PANEL_STYLE_TEXT = `
   .ic-mp-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: var(--ui-space-2);
     inline-size: 100%;
     min-block-size: 2rem;
-    padding: 0.3125rem 0.5rem;
+    padding: var(--ui-space-1) var(--ui-space-2);
     border: 0;
     border-radius: var(--ui-radius-s, 0.5rem);
     background: transparent;
@@ -229,7 +229,7 @@ const PANEL_STYLE_TEXT = `
   .ic-mp-row-main {
     display: inline-flex;
     align-items: center;
-    gap: 0.375rem;
+    gap: calc(var(--ui-space-3) / 2);
     min-inline-size: 0;
     flex: 1 1 auto;
     overflow: hidden;
@@ -252,7 +252,7 @@ const PANEL_STYLE_TEXT = `
     flex: 0 0 auto;
     block-size: 1.125rem;
     max-inline-size: 7.25rem;
-    padding: 0 0.4375rem;
+    padding: var(--ui-space-0) var(--ui-space-2);
     border: 1px solid color-mix(in srgb, var(--ui-color-border-primary) 65%, transparent);
     border-radius: var(--ui-radius-pill, 999px);
     color: color-mix(in srgb, var(--ui-color-text-tertiary) 82%, var(--ui-color-text-secondary));
@@ -266,10 +266,10 @@ const PANEL_STYLE_TEXT = `
 
   .ic-mp-row-title mark,
   .ic-mp-provider-tag mark {
-    background: color-mix(in srgb, var(--ui-color-text-link, #2563eb) 22%, transparent);
+    background: color-mix(in srgb, var(--ui-color-text-link) 22%, transparent);
     color: inherit;
     border-radius: 3px;
-    padding: 0 1px;
+    padding: var(--ui-space-0);
   }
 
   .ic-mp-check {

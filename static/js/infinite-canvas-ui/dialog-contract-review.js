@@ -1,4 +1,4 @@
-const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-dialog-v1.json?v=asset-793b52cf34c6';
+const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-dialog-v1.json?v=asset-0b1a4aa98b1e';
 const host = document.querySelector('[data-dialog-contract]');
 const status = document.querySelector('[data-dialog-review-status]');
 

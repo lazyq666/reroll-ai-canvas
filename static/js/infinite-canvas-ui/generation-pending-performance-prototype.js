@@ -1,4 +1,5 @@
-import './core.js?v=asset-3a8b75a5939f';
+import './generation-pending.js?v=asset-9748152697ad';
+import './core.js?v=asset-0cce0aa0aeeb';
 
 // Throwaway benchmark answering: which Pending animation is cheapest with 10 visible instances?
 const INSTANCE_COUNT = 10;

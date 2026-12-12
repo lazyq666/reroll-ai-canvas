@@ -512,7 +512,7 @@ function renderProviderList(event){
                     <span class="provider-summary-copy"><strong>${escapeHtml(item.name || item.id)}</strong><span>${escapeHtml(connection)} · ${escapeHtml(count === 1 ? tr('providers.oneModel') : trf('providers.modelCount', {count:count.toLocaleString(document.documentElement.lang || 'zh-CN')}))}</span></span>
                     <ic-icon name="forward" aria-hidden="true"></ic-icon>
                 </button>
-                <ic-switch class="provider-enabled" data-provider-id="${tabValue}" label="${escapeAttr(trf('providers.use', {name:item.name || item.id}))}" ${item.enabled !== false ? 'checked' : ''}></ic-switch>
+                <ic-switch label-hidden class="provider-enabled" data-provider-id="${tabValue}" label="${escapeAttr(trf('providers.use', {name:item.name || item.id}))}" ${item.enabled !== false ? 'checked' : ''}></ic-switch>
             </div>
         `;
     }).join('') || `<ic-empty-state title="${escapeAttr(tr('providers.noResults'))}" label="${escapeAttr(tr('providers.noResults'))}"></ic-empty-state>`;
@@ -1970,7 +1970,6 @@ try {
 } catch (_) {}
 window.addEventListener('message', event => {
     if(event.origin === location.origin) receiveProviderChange(event);
-    if(event.data?.type === 'studio-theme' && window.StudioTheme) window.StudioTheme.set(event.data.theme);
     if(event.data?.type === 'studio-lang' && window.StudioI18n) {
         window.StudioI18n.set(event.data.lang);
         renderEditor();
@@ -1984,7 +1983,6 @@ window.addEventListener('studio-lang-change', () => {
     if(pickerProviderId === selectedId) renderModelPicker();
 });
 window.onload = () => {
-    if(window.StudioTheme) window.StudioTheme.apply();
     if(window.StudioI18n) window.StudioI18n.apply();
     loadProviders();
     document.getElementById('connectionVerificationResult')?.addEventListener('ic-dismiss', () => {

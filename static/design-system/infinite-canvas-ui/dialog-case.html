@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dialog Case</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-5d6abcef9071">
-  <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-e868922680e6">
+  <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
+  <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-cad18f23f645">
   <style>
     body { margin:0; padding:var(--ui-space-4); color:var(--ui-color-text-primary); background:var(--ui-color-surface-canvas); font-family:var(--ui-font-sans); }
     main { display:grid; gap:var(--ui-space-4); }
@@ -76,7 +76,7 @@
   <ic-confirmation-dialog id="neutral-confirm" label="应用这些设置？" description="可以稍后再次修改。" confirm-label="应用" cancel-label="取消" consequence="neutral"></ic-confirmation-dialog>
   <ic-confirmation-dialog id="danger-confirm" label="永久删除这个画布？" description="删除后无法恢复。" confirm-label="永久删除" cancel-label="取消" consequence="destructive"></ic-confirmation-dialog>
   <ic-ai-processor-dialog id="reverse-prompt-dialog" data-component-name="ic-ai-processor-dialog" processor="reverse-prompt" source-image="/static/design-system/infinite-canvas-ui/reverse-prompt-dialog-fixture.svg?v=asset-039aaa3990b2" source-alt="日落山谷中的现代玻璃小屋" source-width="800" source-height="1000"></ic-ai-processor-dialog>
-  <ic-dialog id="generation-log-preview" class="generation-log-modal" label="生成日志" size="large" dismiss-policy="light">
+  <ic-dialog content="panel" id="generation-log-preview" class="generation-log-modal" label="生成日志" size="large" dismiss-policy="light">
     <div class="generation-log-dialog">
       <div class="generation-log-master-detail">
         <aside class="generation-log-index" aria-label="生成任务">
@@ -90,6 +90,6 @@
     </div>
     </div>
   </ic-dialog>
-  <script type="module" src="/static/js/infinite-canvas-ui/dialog-case.js?v=asset-8f476db09ebd"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/dialog-case.js?v=asset-e97129c52d4c"></script>
 </body>
 </html>

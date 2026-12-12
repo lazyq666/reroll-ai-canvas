@@ -1,11 +1,11 @@
-import '/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f';
+import './prompt-composer.js?v=asset-b11daa62a7d9';
+import '/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb';
 
 const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
 document.documentElement.dataset.uiTheme = theme;
 document.documentElement.dataset.uiDensity = params.get('density') || 'medium';
 document.documentElement.dataset.uiMotion = params.get('motion') || 'standard';
-document.documentElement.classList.toggle('theme-dark', theme === 'dark');
 document.documentElement.lang = params.get('locale') || 'zh-CN';
 const zh = document.documentElement.lang === 'zh-CN';
 const long = params.get('content') === 'long';

@@ -1,4 +1,7 @@
-import { IcToolbar } from '../navigation-command/toolbar.js?v=asset-94d0d12a5407';
+import { ensureBlockStyles } from './styles.js?v=asset-f0ef5972c298';
+ensureBlockStyles();
+import { define } from '../registration.js?v=asset-8c35a8eca837';
+import { IcToolbar } from '../navigation-command/toolbar.js?v=asset-d8234754a469';
 
 
 export class IcSmartCanvasDock extends IcToolbar {
@@ -13,3 +16,5 @@ export class IcSmartCanvasDock extends IcToolbar {
     super.connectedCallback();
   }
 }
+
+define('ic-smart-canvas-dock', IcSmartCanvasDock);

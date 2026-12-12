@@ -1,3 +1,7 @@
+import { CONTROL_DENSITY_STYLES } from '../control-density.js?v=asset-192f535d2483';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-56efdd541a22';
+ensureSelectionAdjustmentStyles();
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaInput from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/input/input.js';
 import { applyContractState, withProjectEvents } from './shared.js?v=asset-15b3b74e35cb';
 
@@ -6,7 +10,10 @@ export class IcNumberInput extends withProjectEvents(WaInput, {
   'wa-clear': 'ic-clear',
   'wa-invalid': 'ic-invalid',
 }) {
+  static get styles() { return [engineStyles(super.styles), CONTROL_DENSITY_STYLES, SELECTION_STYLES]; }
+
   static formAssociated = true;
+  static properties = { density: { reflect: true } };
 
   constructor() {
     super();
@@ -24,6 +31,7 @@ export class IcNumberInput extends withProjectEvents(WaInput, {
   }
 
   validateContract() {
+    if (this.density && !['compact', 'normal'].includes(this.density)) return 'density must be compact or normal';
     if (!String(this.label || '').trim()) return 'label is required for every ic-number-input';
     if (!String(this.name || '').trim()) return 'name is required for every ic-number-input';
     if (this.type !== 'number') return 'ic-number-input does not accept another input type';
@@ -62,3 +70,5 @@ export class IcNumberInput extends withProjectEvents(WaInput, {
 }
 
 
+
+define('ic-number-input', IcNumberInput);

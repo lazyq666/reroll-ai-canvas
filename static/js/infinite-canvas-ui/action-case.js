@@ -1,3 +1,4 @@
+import './navigation-command/floating-toolbar.js?v=asset-270e83ef2fbc';
 const params = new URLSearchParams(window.location.search);
 const allowed = {
   theme: ['light', 'dark'],
@@ -17,17 +18,16 @@ document.documentElement.lang = context.locale;
 document.documentElement.dataset.uiTheme = context.theme;
 document.documentElement.dataset.uiDensity = context.density;
 document.documentElement.dataset.uiMotion = context.motion;
-document.documentElement.classList.toggle('theme-dark', context.theme === 'dark');
 document.body.dataset.viewport = context.viewport;
 document.body.dataset.content = context.content;
 document.body.dataset.locale = context.locale;
 
 const [contract] = await Promise.all([
-  fetch('/static/design-system/infinite-canvas-ui/ic-actions-v1.json?v=asset-008c777487ec').then(response => {
+  fetch('/static/design-system/infinite-canvas-ui/ic-actions-v1.json?v=asset-824378aaabbc').then(response => {
     if (!response.ok) throw new Error(`Actions contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb'),
 ]);
 await Promise.all([
   customElements.whenDefined('ic-button'),

@@ -1,3 +1,6 @@
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-56efdd541a22';
+ensureSelectionAdjustmentStyles();
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaColorPicker from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/color-picker/color-picker.js';
 import { applyContractState, withProjectEvents } from './shared.js?v=asset-15b3b74e35cb';
 
@@ -5,6 +8,8 @@ import { applyContractState, withProjectEvents } from './shared.js?v=asset-15b3b
 export class IcColorField extends withProjectEvents(WaColorPicker, {
   'wa-invalid': 'ic-invalid',
 }) {
+  static get styles() { return [engineStyles(super.styles), SELECTION_STYLES]; }
+
   static formAssociated = true;
 
   static properties = {
@@ -56,3 +61,5 @@ export class IcColorField extends withProjectEvents(WaColorPicker, {
     applyContractState(this, reason);
   }
 }
+
+define('ic-color-field', IcColorField);

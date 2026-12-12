@@ -16,7 +16,7 @@
   },
   "review": {
     "contract": {"status": "confirmed", "reviewer": "User (Codex task)", "note": "同意 Containers/Data 判断 1–10，并确认 25 个通用 Legacy 映射；31 个领域实例保持原处置。", "confirmedOn": "2026-08-09", "evidence": "User explicitly replied ‘同意 开始开发’ after reviewing the ten enumerated judgments and Legacy mapping."},
-    "implementation": {"status": "implemented", "implementedOn": "2026-08-09", "evidence": ["/static/js/infinite-canvas-ui/containers-data.js?v=asset-37c3b467193e", "/static/design-system/infinite-canvas-ui/containers-data.html"]},
+    "implementation": {"status": "implemented", "implementedOn": "2026-08-09", "evidence": ["/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a", "/static/design-system/infinite-canvas-ui/containers-data.html"]},
     "live": {"status": "confirmed", "reviewer": "User (Codex task)", "confirmedOn": "2026-08-10", "note": "验收通过。", "evidence": "/docs/design-system/verification/containers-data-browser.json"},
     "migration": {"status": "confirmed", "confirmedOn": "2026-08-10", "evidence": "Second human Gate approved Containers/Data migration eligibility; no business page migration was performed."}
   },
@@ -53,11 +53,12 @@
       "tag": "ic-card", "purpose": "Group reusable non-domain content into one bounded surface.",
       "useWhen": ["Related heading, body and optional actions need one reusable visual group.", "A settings or content section benefits from surface separation."],
       "prohibitedUses": ["whole-page layout wrapper", "clickable choice without an explicit selection control", "Dialog or Alert", "Node, workflow or Generation Output card"],
-      "attributes": ["label", "tone", "size"], "slots": ["header", "default", "footer"], "parts": ["base", "header", "body", "footer"],
-      "semanticDimensions": {"tone": ["plain", "subtle"], "size": ["small", "medium", "large"], "content": ["body", "header-body", "header-body-footer"]},
+      "attributes": ["label", "tone", "size", "layout"], "slots": ["header", "default", "footer"], "parts": ["base", "header", "body", "footer"],
+      "semanticDimensions": {"tone": ["plain", "subtle", "bare"], "size": ["small", "medium", "large"], "content": ["body", "header-body", "header-body-footer"], "layout": ["default", "single-column"]},
       "presentation": {"elevation": "flat", "radius": "--ui-radius-m (16px)", "tones": {"plain": "surface background with thin border", "subtle": "global surface-subtle background without border"}, "defaultSize": "medium", "padding": {"small": "--ui-space-4 (16px)", "medium": "--ui-space-5 (20px)", "large": "--ui-space-6 (24px)"}, "contentGap": {"small": "--ui-space-2 (8px)", "medium": "--ui-space-3 (12px)", "large": "--ui-space-4 (16px)"}, "contentGapOverride": "--ic-card-content-gap may be set to 0 or another spacing value for specialized body layouts", "optionalRegions": "unassigned header and footer slots render no box or spacing"},
       "legalCombinations": [{"id": "plain-small", "tone": "plain", "size": "small", "content": "body"}, {"id": "plain-medium", "tone": "plain", "size": "medium", "content": "body"}, {"id": "plain-large", "tone": "plain", "size": "large", "content": "body"}, {"id": "subtle-small", "tone": "subtle", "size": "small", "content": "body"}, {"id": "subtle-medium", "tone": "subtle", "size": "medium", "content": "body"}, {"id": "subtle-large", "tone": "subtle", "size": "large", "content": "body"}],
-      "actionLayout": {"footerAlignment": "inline-end", "wrapping": "Actions wrap only when their visible labels cannot fit; content and headings retain start alignment.", "rule": "Footer actions default to the reading-direction inline end without making the Card itself interactive."}
+      "actionLayout": {"footerAlignment": "inline-end", "wrapping": "Actions wrap only when their visible labels cannot fit; content and headings retain start alignment.", "rule": "Footer actions default to the reading-direction inline end without making the Card itself interactive."},
+      "styleOwnership": "tone=bare composes an unframed settings panel with no surface, border or padding; layout=single-column keeps one content column."
     },
     {
       "tag": "ic-divider", "purpose": "Separate adjacent content groups without creating a surface or focus stop.",
@@ -86,10 +87,11 @@
       "tag": "ic-media-container", "purpose": "Frame image, video, audio or file preview content with stable fit, aspect and fallback structure.",
       "useWhen": ["A reusable surface needs predictable media sizing and fallback.", "Caption or accessible media labeling belongs next to the preview."],
       "prohibitedUses": ["Generation Output actions", "Node or Smart Group behavior", "workflow identity", "Asset Library ownership", "lightbox or Dialog behavior"],
-      "requiredAttributes": ["label", "kind"], "attributes": ["label", "kind", "fit", "aspect", "state"], "slots": ["default", "fallback", "caption"],
-      "semanticDimensions": {"kind": ["image", "video", "audio", "file"], "fit": ["contain", "cover"], "aspect": ["auto", "square", "landscape", "portrait"], "state": ["ready", "loading", "unavailable"]},
+      "requiredAttributes": ["label", "kind"], "attributes": ["label", "kind", "fit", "aspect", "state", "corners"], "slots": ["default", "fallback", "caption"],
+      "semanticDimensions": {"kind": ["image", "video", "audio", "file"], "fit": ["contain", "cover"], "aspect": ["auto", "square", "landscape", "portrait"], "state": ["ready", "loading", "unavailable"], "corners": ["rounded", "square"]},
       "legalCombinations": [{"id": "image-cover", "kind": "image", "fit": "cover"}, {"id": "visual-contain", "kind": "image-or-video", "fit": "contain"}, {"id": "audio-structured", "kind": "audio", "fit": "contain"}, {"id": "file-fallback", "kind": "file", "fit": "contain"}],
-      "presentation": {"image": "framed", "video": "framed", "audio": "unframed-native-control-and-caption", "file": "framed-fallback", "rule": "Audio does not receive the generic visual preview frame; its native control and caption provide the visible structure."}
+      "presentation": {"image": "framed", "video": "framed", "audio": "unframed-native-control-and-caption", "file": "framed-fallback", "rule": "Audio does not receive the generic visual preview frame; its native control and caption provide the visible structure."},
+      "styleOwnership": "corners=square lets the owning card clip its edge-to-edge preview."
     }
   ],
   "density": {"contextAttribute": "data-ui-density", "contexts": ["medium", "small"], "default": "medium", "rule": "Density remains inherited for List and compact media collections. Card and Table sizing are selected explicitly with size=small|medium|large and do not change implicitly with page density."},

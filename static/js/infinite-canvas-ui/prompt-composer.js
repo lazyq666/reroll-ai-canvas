@@ -1,3 +1,4 @@
+import { define } from './registration.js?v=asset-8c35a8eca837';
 const EDITABLE_VALUES = new Set(['true', 'false']);
 const STYLE_MARKER = 'ic-prompt-composer-v2';
 let focusModalityReady = false;
@@ -243,3 +244,5 @@ export class IcPromptComposer extends HTMLElement {
     }
   }
 }
+
+define('ic-prompt-composer', IcPromptComposer);

@@ -20,7 +20,7 @@
       "status": "implemented",
       "implementedOn": "2026-08-09",
       "evidence": [
-        "/static/js/infinite-canvas-ui/selection-adjustment.js?v=asset-5ee75c7cd6bd",
+        "/static/js/infinite-canvas-ui/selection-adjustment.js?v=asset-dad6b9009bb1",
         "/static/design-system/infinite-canvas-ui/selection-adjustment.html",
         "/tests/infinite_canvas_ui_selection_adjustment_browser_harness.html"
       ]
@@ -77,11 +77,12 @@
       "tag": "ic-switch",
       "purpose": "Turn an immediately applied setting on or off.",
       "requiredAttributes": ["label"],
-      "optionalAttributes": ["size"],
+      "optionalAttributes": ["size", "label-hidden"],
       "semanticDimensions": {"density": ["small", "medium", "large"]},
       "trackInset": "Horizontal Slider reserves half a Thumb width at both inline edges so the Thumb remains inside the component box at min and max.",
       "formAssociated": true,
-      "prohibitedUses": ["deferred-submit-choice", "multi-select", "unlabeled-control"]
+      "prohibitedUses": ["deferred-submit-choice", "multi-select", "unlabeled-control"],
+      "styleOwnership": "label-hidden visually clips the label while retaining its accessible name."
     },
     {
       "tag": "ic-select",
@@ -109,10 +110,11 @@
       "purpose": "Adjust one continuous or stepped numeric value within a bounded range.",
       "mediaGeometry": "Media appearance supports --ic-slider-track-size and --ic-slider-thumb-size; external audio parameter labels and values may accompany the retained accessible label.",
       "requiredAttributes": ["label", "min", "max", "value"],
-      "optionalAttributes": ["step", "value-text", "disabled", "size", "appearance"],
-      "semanticDimensions": {"density": ["small", "medium", "large"], "appearance": ["default", "media"]},
+      "optionalAttributes": ["step", "value-text", "disabled", "size", "appearance", "label-hidden"],
+      "semanticDimensions": {"density": ["small", "medium", "large"], "appearance": ["default", "media", "seek"]},
       "formAssociated": true,
-      "prohibitedUses": ["discrete-named-options", "unbounded-number", "value-without-accessible-text"]
+      "prohibitedUses": ["discrete-named-options", "unbounded-number", "value-without-accessible-text"],
+      "styleOwnership": "label-hidden visually clips the label while retaining its accessible name. appearance=seek fills the playback timeline edge without the inset used by form sliders."
     },
     {
       "tag": "ic-number-input",

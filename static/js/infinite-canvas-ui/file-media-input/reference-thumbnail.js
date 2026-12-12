@@ -1,3 +1,6 @@
+import './thumb-hovercard.js?v=asset-df405ff8a42a';
+import '../icon.js?v=asset-ca9087e7a5bd';
+import { define } from '../registration.js?v=asset-8c35a8eca837';
 const STYLE_MARKER = 'ic-reference-thumbnail-v2';
 const KINDS = new Set(['image', 'video', 'audio', 'text']);
 
@@ -133,7 +136,7 @@ function ensureReferenceThumbnailStyles() {
     ic-reference-thumbnail.input-self:hover { box-shadow: var(--ui-shadow-none); }
     ic-reference-thumbnail.input-blocked {
       border-color: var(--ui-color-border-secondary);
-      box-shadow: inset 0 0 0 1px rgba(239, 68, 68, .22);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-color-border-danger) 22%, transparent);
     }
     ic-reference-thumbnail.input-blocked > img,
     ic-reference-thumbnail.input-blocked > video { filter: grayscale(1); opacity: .36; }
@@ -145,7 +148,7 @@ function ensureReferenceThumbnailStyles() {
       block-size: 2px;
       background: var(--ui-color-surface);
       transform: rotate(-35deg);
-      box-shadow: 0 0 0 1px rgba(255, 255, 255, .55);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-color-text-white) 55%, transparent);
       pointer-events: none;
     }
     ic-reference-thumbnail.input-blocked::before {
@@ -325,3 +328,5 @@ export class IcReferenceThumbnail extends HTMLElement {
     });
   }
 }
+
+define('ic-reference-thumbnail', IcReferenceThumbnail);

@@ -799,8 +799,7 @@ function refreshSmartCanvasSettings(){
     smartSettingsPanel?.classList.toggle('open', smartSettingsOpen);
     smartSettingsToggle?.setAttribute('aria-expanded', smartSettingsOpen ? 'true' : 'false');
     if(smartCanvasThemeToggle){
-        const dark = document.documentElement.dataset.uiTheme === 'dark'
-            || document.documentElement.classList.contains('theme-dark');
+        const dark = document.documentElement.dataset.uiTheme === 'dark';
         const labelKey = dark ? 'smart.switchToLightTheme' : 'smart.switchToDarkTheme';
         smartCanvasThemeToggle.setAttribute('icon', dark ? 'light' : 'theme');
         smartCanvasThemeToggle.dataset.i18nLabel = labelKey;
@@ -1438,13 +1437,7 @@ function clearPromptInput(options={}){
         activeComposerSubject.promptDraftText = '';
     }
 }
-function applyTheme(theme){
-    const dark = theme === 'dark';
-    document.documentElement.dataset.uiTheme = dark ? 'dark' : 'light';
-    document.documentElement.classList.toggle('theme-dark', dark);
-    document.documentElement.classList.toggle('studio-theme-dark', dark);
-    document.body?.classList.toggle('theme-dark', dark);
-    document.body?.classList.toggle('studio-theme-dark', dark);
+function refreshThemeControls(){
     refreshSmartCanvasSettings();
 }
 function toast(text, options={}){
@@ -2524,7 +2517,9 @@ function refreshSmartAnnotationToolbar(){
     if((pointerActive || handActive || temporaryPan || frameActive) && smartAnnotationCursor) smartAnnotationCursor.hidden = true;
     document.querySelectorAll('[data-smart-brush-size]').forEach(button => button.classList.toggle('active', Number(button.dataset.smartBrushSize) === smartBrushSize));
     document.querySelectorAll('[data-smart-brush-color]').forEach(button => button.classList.toggle('active', String(button.dataset.smartBrushColor || '').toLowerCase() === smartBrushColor.toLowerCase()));
-    document.querySelectorAll('[data-smart-text-size]').forEach(button => button.classList.toggle('active', button.dataset.smartTextSize === smartTextSize));
+    document.querySelectorAll('[data-smart-text-size]').forEach(button => {
+        button.pressed = button.dataset.smartTextSize === smartTextSize;
+    });
 }
 function smartEffectiveTool(){
     return smartSpacePan || smartMiddlePan ? 'hand' : smartBaseTool;
@@ -6944,7 +6939,7 @@ function openSmartLogLightbox(url, kind='image'){
         box = document.createElement('div');
         box.id = 'smartLogLightbox';
         box.className = 'smart-log-lightbox';
-        box.innerHTML = `<img alt="preview" draggable="false"><button class="smart-log-lightbox-close" type="button" aria-label="${escapeAttr(tr('common.close'))}"><i data-lucide="x"></i></button>`;
+        box.innerHTML = `<img alt="preview" draggable="false"><ic-icon-button class="smart-log-lightbox-close" type="button" size="small" hierarchy="quiet" icon="close" label="${escapeAttr(tr('common.close'))}"></ic-icon-button>`;
         document.body.appendChild(box);
         box.addEventListener('click', e => {
             if(e.target === box || e.target.closest('.smart-log-lightbox-close')) closeSmartLogLightbox();
@@ -7380,7 +7375,7 @@ function loopNumberControlHtml({label, value, key, nodeId, min=1, max=100, quick
             <div class="loop-number-grid">
                 ${quick.map(n => `<ic-button type="button" size="xs" hierarchy="quiet" class="loop-smart-control loop-number-cell ${n === v ? 'active' : ''}" data-loop-number="${escapeAttr(key)}" data-loop-value="${n}">${n}</ic-button>`).join('')}
             </div>
-            <ic-number-input class="loop-smart-control loop-number-input" label="${escapeAttr(tr('common.custom'))}" name="loop-${escapeAttr(key)}-${escapeAttr(nodeId)}" min="${min}" max="${max}" step="1" size="small" data-loop-number-input="${escapeAttr(key)}" value="${v}"></ic-number-input>
+            <ic-number-input class="loop-smart-control loop-number-input" density="compact" label="${escapeAttr(tr('common.custom'))}" name="loop-${escapeAttr(key)}-${escapeAttr(nodeId)}" min="${min}" max="${max}" step="1" size="small" data-loop-number-input="${escapeAttr(key)}" value="${v}"></ic-number-input>
         </ic-popover>
     </div>`;
 }
@@ -7500,7 +7495,7 @@ function smartLoopBodyHtml(node){
             <div class="loop-smart-section-label">${escapeHtml(tr('smart.batchExecution'))}</div>
             <div class="loop-smart-setting-row">
                 <span class="loop-smart-setting-label">${escapeHtml(tr('smart.batchExecutionMode'))}</span>
-                <ic-segmented-control class="loop-smart-control loop-smart-seg" label="${escapeAttr(`${tr('smart.batchSequential')} / ${tr('smart.batchConcurrent')}`)}" value="${escapeAttr(node.mode)}" data-legal-combination="single-label">
+                <ic-segmented-control class="loop-smart-control loop-smart-seg" density="compact" label="${escapeAttr(`${tr('smart.batchSequential')} / ${tr('smart.batchConcurrent')}`)}" value="${escapeAttr(node.mode)}" data-legal-combination="single-label">
                     <button type="button" data-value="serial">${escapeHtml(tr('smart.batchSequential'))}</button>
                     <button type="button" data-value="parallel" title="${escapeAttr(tr('smart.loopParallelTip'))}">${escapeHtml(tr('smart.batchConcurrent'))}</button>
                 </ic-segmented-control>
@@ -8463,10 +8458,7 @@ function syncSmartTextOptions(){
     smartTextOptions.classList.toggle('open', open);
     smartTextOptions.setAttribute('aria-hidden', open ? 'false' : 'true');
     smartTextOptions.querySelectorAll('[data-smart-text-size]').forEach(button => {
-        button.classList.toggle(
-            'active',
-            button.dataset.smartTextSize === activeSize
-        );
+        button.pressed = button.dataset.smartTextSize === activeSize;
     });
     if(floating){
         positionSmartTextOptionsForNode(selectedText);
@@ -16940,7 +16932,7 @@ engineSelect.onchange = () => {
 };
 function syncApiKindToggleVisibility(){
     if(!apiKindToggle) return;
-    apiKindToggle.style.display = isApiLikeEngine(settings.engine) ? 'inline-block' : 'none';
+    apiKindToggle.hidden = !isApiLikeEngine(settings.engine);
     const kind = settings.apiKind === 'video' ? 'video' : 'image';
     const forcedKind = smartNodeGenerationEligibility(activeComposerNode()).forcedApiKind;
     const labelKey = kind === 'video' ? 'smart.kindVideoGeneration' : 'smart.kindImageGeneration';
@@ -17026,18 +17018,9 @@ smartSettingsToggle?.addEventListener('click', event => {
 });
 smartCanvasThemeToggle?.addEventListener('click', event => {
     event.stopPropagation();
-    const dark = document.documentElement.dataset.uiTheme === 'dark'
-        || document.documentElement.classList.contains('theme-dark');
+    const dark = document.documentElement.dataset.uiTheme === 'dark';
     const theme = dark ? 'light' : 'dark';
-    if(window.StudioTheme?.set){
-        window.StudioTheme.set(theme);
-        return;
-    }
-    try {
-        localStorage.setItem('studio_theme', theme);
-        localStorage.setItem('canvas_theme', theme);
-    } catch(error) {}
-    applyTheme(theme);
+    window.StudioTheme.set(theme);
 });
 smartImagePerformanceToggle?.addEventListener('change', event => {
     event.stopPropagation();
@@ -17767,7 +17750,7 @@ window.addEventListener('resize', () => {
     positionCanvasFloatingOverlays();
     canvasVirtualization.request();
 });
-window.addEventListener('studio-theme-change', event => applyTheme(event.detail?.theme || 'light'));
+window.addEventListener('studio-theme-change', refreshThemeControls);
 try {
     const apiChannel = new BroadcastChannel('studio-api');
     apiChannel.onmessage = async event => {
@@ -17782,7 +17765,6 @@ window.addEventListener('focus', () => {
 });
 window.addEventListener('message', event => {
     if(event.origin && event.origin !== location.origin) return;
-    if(event.data?.type === 'studio-theme') applyTheme(event.data.theme || 'light');
     if(event.data?.type === 'providers-changed' || event.data?.type === 'models-changed') refreshSmartConfigFromSettings();
     if(event.data?.type === 'canvas_updated') canvasPersistence.receive({message:event.data});
     if(event.data?.type === 'studio-lang' && window.StudioI18n) {
@@ -17869,7 +17851,7 @@ function loadSmartCanvasNodeReview(){
     canvasPersistence.startTransientSession({document:canvas});
     settings = {...settings,...(canvas.settings || {})};
     configureSmartCanvasVirtualization();
-    applyTheme(window.StudioTheme?.get?.() || localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light');
+    refreshThemeControls();
     if(window.StudioI18n) window.StudioI18n.apply();
     render();
     window.SmartCanvasModules.viewportSelection.viewport.fitAll();
@@ -17921,7 +17903,7 @@ window.onload = async () => {
         return;
     }
     configureSmartCanvasVirtualization();
-    applyTheme(window.StudioTheme?.get?.() || localStorage.getItem('studio_theme') || localStorage.getItem('canvas_theme') || 'light');
+    refreshThemeControls();
     loadPromptPresets();
     loadPromptTemplateGroups();
     loadPromptTemplateOverrides();

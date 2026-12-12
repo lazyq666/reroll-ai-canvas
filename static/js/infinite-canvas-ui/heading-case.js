@@ -1,3 +1,5 @@
+import './heading.js?v=asset-8d443bc38b14';
+
 const params = new URLSearchParams(window.location.search);
 const allowed = {
   theme: ['light', 'dark'],
@@ -13,17 +15,16 @@ const caseId = params.get('case') || 'heading-case';
 
 document.documentElement.lang = context.locale;
 document.documentElement.dataset.uiTheme = context.theme;
-document.documentElement.classList.toggle('theme-dark', context.theme === 'dark');
 document.body.dataset.viewport = context.viewport;
 document.body.dataset.content = context.content;
 document.body.dataset.locale = context.locale;
 
 const [contract] = await Promise.all([
-  fetch('/static/design-system/infinite-canvas-ui/ic-heading-v1.json?v=asset-90ff80da829a').then(response => {
+  fetch('/static/design-system/infinite-canvas-ui/ic-heading-v1.json?v=asset-52710435925d').then(response => {
     if (!response.ok) throw new Error(`Heading contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb'),
 ]);
 await customElements.whenDefined('ic-heading');
 

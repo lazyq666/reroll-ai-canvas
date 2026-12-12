@@ -201,12 +201,12 @@ export function ensureAiProcessorDialogStyles() {
     ic-ai-processor-dialog [data-layer-canvas]:focus-visible { outline: var(--ui-focus-ring); outline-offset: var(--ui-focus-ring-offset); }
     ic-ai-processor-dialog [data-layer-canvas] > img { position: absolute; inset: 0; pointer-events: none; }
     ic-ai-processor-dialog [data-layer-canvas] > [data-layer-draw] { position: absolute; inset: 0; }
-    ic-ai-processor-dialog cropper-selection { position: absolute; outline: 1px solid white; box-shadow: 0 0 0 1px #0008; }
+    ic-ai-processor-dialog cropper-selection { position: absolute; outline: 1px solid var(--ui-color-text-white); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-color-overlay-ink) 53.333333%, transparent); }
     ic-ai-processor-dialog cropper-selection:not([data-region-id]) { display: none; }
-    ic-ai-processor-dialog cropper-selection[active] { outline: 2px solid white; }
+    ic-ai-processor-dialog cropper-selection[active] { outline: 2px solid var(--ui-color-text-white); }
     ic-ai-processor-dialog cropper-selection > cropper-handle[action="move"] { position: absolute; inset: 0; }
-    ic-ai-processor-dialog cropper-selection > cropper-handle[action$="-resize"]::after { width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 1px 4px #0008; }
-    ic-ai-processor-dialog [data-layer-number] { position: absolute; top: 3px; left: 3px; z-index: 2; padding: 1px 5px; border-radius: 4px; color: #161616; background: white; font: var(--ui-text-label); pointer-events: none; visibility: visible; }
+    ic-ai-processor-dialog cropper-selection > cropper-handle[action$="-resize"]::after { width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 1px 4px color-mix(in srgb, var(--ui-color-overlay-ink) 53.333333%, transparent); }
+    ic-ai-processor-dialog [data-layer-number] { position: absolute; top: 3px; left: 3px; z-index: 2; padding: 0 var(--ui-space-1); border: var(--ui-border-width-thin) solid transparent; border-radius: 4px; color: color-mix(in srgb, var(--ui-color-overlay-ink) 91.372549%, var(--ui-color-text-white)); background: var(--ui-color-text-white); font: var(--ui-text-label); pointer-events: none; visibility: visible; }
     ic-ai-processor-dialog [data-layer-region-actions] { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
     ic-ai-processor-dialog [data-layer-region-panel] { display: grid; gap: var(--ui-space-3); }
     ic-ai-processor-dialog [data-layer-coordinates] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--ui-space-2); }
@@ -331,7 +331,7 @@ export function ensureAiProcessorDialogStyles() {
       align-items: center;
       gap: var(--ui-space-2);
     }
-    ic-ai-processor-dialog [data-fill-color] { inline-size: 2.25rem; block-size: 2.25rem; padding: .2rem; border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary); border-radius: var(--ui-radius-pill); background: var(--ui-color-surface); }
+    ic-ai-processor-dialog [data-fill-color] { inline-size: 2.25rem; block-size: 2.25rem; padding: calc(var(--ui-space-1) - var(--ui-border-width-thin)); border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary); border-radius: var(--ui-radius-pill); background: var(--ui-color-surface); }
     ic-ai-processor-dialog [data-fill-color][aria-pressed="true"] { box-shadow: inset 0 0 0 var(--ui-border-width-strong) var(--ui-color-border-selected); }
     ic-ai-processor-dialog [data-fill-color] span { display: block; inline-size: 100%; block-size: 100%; border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary); border-radius: inherit; }
     ic-ai-processor-dialog [data-custom-color-option] {
@@ -340,7 +340,7 @@ export function ensureAiProcessorDialogStyles() {
       display: block;
       inline-size: 2.25rem;
       block-size: 2.25rem;
-      padding: .2rem;
+      padding: calc(var(--ui-space-1) - var(--ui-border-width-thin));
       border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
       border-radius: var(--ui-radius-pill);
       background: var(--ui-color-surface);
@@ -357,7 +357,7 @@ export function ensureAiProcessorDialogStyles() {
     ic-ai-processor-dialog [data-custom-color-option] ic-color-field::part(trigger) { inline-size: 100%; block-size: 100%; border: 0; border-radius: var(--ui-radius-pill); }
     ic-ai-processor-dialog [data-custom-color-hint] {
       position: absolute;
-      inset: .2rem;
+      inset: calc(var(--ui-space-1) - var(--ui-border-width-thin));
       pointer-events: none;
       border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
       border-radius: var(--ui-radius-pill);
@@ -419,7 +419,7 @@ export function ensureAiProcessorDialogStyles() {
       inset-inline-start: 50%;
       translate: -50% 0;
       padding: var(--ui-space-2) var(--ui-space-3);
-      border: var(--ui-border-width-thin) solid rgb(255 255 255 / 40%);
+      border: var(--ui-border-width-thin) solid color-mix(in srgb, var(--ui-color-text-white) 40%, transparent);
       border-radius: var(--ui-radius-pill);
       background: color-mix(in srgb, var(--ui-color-mask) 76%, transparent);
       color: var(--ui-color-text-white);
@@ -435,13 +435,13 @@ export function ensureAiProcessorDialogStyles() {
       inline-size: 9rem;
       margin: 0;
       padding: var(--ui-space-2);
-      border: var(--ui-border-width-thin) solid rgb(255 255 255 / 32%);
+      border: var(--ui-border-width-thin) solid color-mix(in srgb, var(--ui-color-text-white) 32%, transparent);
       border-radius: var(--ui-radius-s);
       background: color-mix(in srgb, var(--ui-color-mask) 72%, transparent);
       color: var(--ui-color-text-white);
       box-shadow: var(--ui-shadow-raised);
     }
-    ic-ai-processor-dialog [data-lighting-source-context] img { display: block; inline-size: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: var(--ui-radius-xs); background: #25272c; }
+    ic-ai-processor-dialog [data-lighting-source-context] img { display: block; inline-size: 100%; aspect-ratio: 4 / 3; object-fit: contain; border-radius: var(--ui-radius-xs); background: color-mix(in srgb, var(--ui-color-overlay-ink) 85%, var(--ui-color-text-white)); }
     ic-ai-processor-dialog [data-ai-processor-layout="lighting-reference"] > [data-ai-processor-panel] { min-block-size: 0; overflow: auto; overscroll-behavior: contain; }
     ic-ai-processor-dialog .ai-lighting-controls { display: grid; gap: calc(var(--ui-space-4) + var(--ui-space-2)); }
     ic-ai-processor-dialog .ai-lighting-parameter-group {

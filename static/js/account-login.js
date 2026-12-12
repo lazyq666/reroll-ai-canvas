@@ -72,6 +72,14 @@
     rememberPassword.setAttribute('hint', tr('auth.localOnly'));
   };
 
+  const focusControl = async (control) => {
+    await customElements.whenDefined(control.localName);
+    await control.updateComplete;
+    requestAnimationFrame(() => {
+      if (!control.closest('[hidden]') && control.getClientRects().length) control.focus();
+    });
+  };
+
   const setMode = (mode) => {
     const registering = mode === 'register' && !registerTab.hidden;
     authMode.setAttribute('value', registering ? 'register' : 'login');
@@ -80,7 +88,7 @@
     showMessage(loginError, '');
     showMessage(registerError, '');
     showMessage(registerSuccess, '');
-    requestAnimationFrame(() => (registering ? registerUsername : username)?.focus());
+    focusControl(registering ? registerUsername : username);
   };
 
   authMode.addEventListener('ic-change', (event) => setMode(event.detail.value));
@@ -103,7 +111,7 @@
       return false;
     },
     onUnauthenticated() {
-      requestAnimationFrame(() => username.focus());
+      focusControl(username);
       return true;
     },
   });

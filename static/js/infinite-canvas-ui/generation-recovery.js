@@ -1,3 +1,7 @@
+import './feedback-progress.js?v=asset-58a32bb8522f';
+import './icon.js?v=asset-ca9087e7a5bd';
+import './actions/button.js?v=asset-c7c7f34d98f4';
+import { define } from './registration.js?v=asset-8c35a8eca837';
 const RECOVERY_KINDS = new Set(['image', 'video', 'text']);
 const RECOVERY_STATES = new Set(['queued', 'recoverable', 'querying']);
 
@@ -76,7 +80,7 @@ export class IcGenerationRecovery extends HTMLElement {
         .action { margin-block-start:var(--ui-space-1); }
         :host([data-ic-contract-status="invalid"]) { opacity:.55; }
         @keyframes ic-generation-recovery-spin { to { transform:rotate(360deg); } }
-        @media (prefers-reduced-motion:reduce) { .icon { animation:none !important; } }
+        @media (prefers-reduced-motion:reduce) { :host([state]) .icon { animation:none; } }
       </style>
       <div class="recovery" part="base" data-kind="${escapeHtml(kind)}" data-state="${escapeHtml(state)}">
         <ic-skeleton shape="rectangle" aria-hidden="true"></ic-skeleton>
@@ -100,3 +104,5 @@ export class IcGenerationRecovery extends HTMLElement {
     });
   }
 }
+
+define('ic-generation-recovery', IcGenerationRecovery);

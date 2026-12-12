@@ -1,3 +1,6 @@
+import { TEXT_ENTRY_STYLES, ensureTextEntryStyles } from './styles.js?v=asset-8cd5a811ede4';
+ensureTextEntryStyles();
+import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaInput from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/input/input.js';
 import {
   observeHiddenAccessibleName,
@@ -16,6 +19,8 @@ export class IcInput extends withProjectEvents(WaInput, {
   'wa-clear': 'ic-clear',
   'wa-invalid': 'ic-invalid',
 }) {
+  static get styles() { return [engineStyles(super.styles), TEXT_ENTRY_STYLES]; }
+
   static formAssociated = true;
 
   static properties = {
@@ -97,3 +102,5 @@ export class IcInput extends withProjectEvents(WaInput, {
     setContractStatus(this, typeError || appearanceError || endActionError);
   }
 }
+
+define('ic-input', IcInput);

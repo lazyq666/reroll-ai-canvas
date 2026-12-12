@@ -1,4 +1,8 @@
-import './core.js?v=asset-3a8b75a5939f';
+import './actions/button.js?v=asset-c7c7f34d98f4';
+import './selection-adjustment/slider.js?v=asset-71e89d1ebd3f';
+import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
+import './selection-adjustment/color-field.js?v=asset-f59ce4f65784';
+import { define } from './registration.js?v=asset-8c35a8eca837';
 
 const DEFAULTS = Object.freeze({
   count: 8,
@@ -311,9 +315,7 @@ class IcClickSparkReference extends HTMLElement {
   }
 }
 
-if (!customElements.get('ic-click-spark-reference')) {
-  customElements.define('ic-click-spark-reference', IcClickSparkReference);
-}
+define('ic-click-spark-reference', IcClickSparkReference);
 
 const defaults = { ...DEFAULTS, useCustomColor:false, color:'#675cff' };
 const settings = { ...defaults };

@@ -54,7 +54,7 @@ class InfiniteCanvasUiBoundaryTests(unittest.TestCase):
         self.assertGreater(report["scannedFiles"], 30)
 
     def test_public_contract_is_project_owned_and_runtime_is_fully_local(self):
-        source = CORE_MODULE.read_text(encoding="utf-8")
+        source = "\n".join((ROOT / name).read_text(encoding="utf-8") for name in ("static/js/infinite-canvas-ui/registration.js", "static/js/infinite-canvas-ui/actions/button.js", "static/js/infinite-canvas-ui/text-entry/input.js", "static/js/infinite-canvas-ui/dialog/dialog.js"))
 
         for tag in ("ic-button", "ic-input", "ic-dialog"):
             self.assertIn(tag, source)
@@ -66,7 +66,7 @@ class InfiniteCanvasUiBoundaryTests(unittest.TestCase):
         self.assertIn("package/dist-cdn", source)
 
     def test_component_engine_does_not_restyle_page_native_controls(self):
-        core = CORE_MODULE.read_text(encoding="utf-8")
+        core = (CORE_MODULE.parent / "registration.js").read_text(encoding="utf-8")
         styles = ENGINE_STYLES.read_text(encoding="utf-8")
 
         self.assertIn("webawesome-engine.css", core)
@@ -88,7 +88,7 @@ class InfiniteCanvasUiBoundaryTests(unittest.TestCase):
             self.assertIn(tag, harness)
 
     def test_focus_policy_is_installed_once_at_the_shared_core_seam(self):
-        core = CORE_MODULE.read_text(encoding="utf-8")
+        core = (CORE_MODULE.parent / "registration.js").read_text(encoding="utf-8")
         policy = FOCUS_POLICY.read_text(encoding="utf-8")
 
         self.assertIn("import { installFocusPolicy }", core)
@@ -116,7 +116,7 @@ class InfiniteCanvasUiBoundaryTests(unittest.TestCase):
         self.assertIn('[data-preview-state="focus-visible"]', adapter)
 
     def test_overlay_scope_and_top_layer_policy_are_installed_at_the_shared_core_seam(self):
-        core = CORE_MODULE.read_text(encoding="utf-8")
+        core = (CORE_MODULE.parent / "registration.js").read_text(encoding="utf-8")
         policy = OVERLAY_LAYER.read_text(encoding="utf-8")
 
         self.assertIn("import { installOverlayScopePolicy }", core)

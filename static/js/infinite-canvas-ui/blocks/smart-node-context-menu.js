@@ -1,4 +1,7 @@
-import { IcMenu } from '../menu-popover.js?v=asset-292cea0cc771';
+import { ensureBlockStyles } from './styles.js?v=asset-f0ef5972c298';
+ensureBlockStyles();
+import { define } from '../registration.js?v=asset-8c35a8eca837';
+import { IcMenu } from '../menu-popover.js?v=asset-2eaa6dbb9b88';
 
 function normalizedSections(sections) {
   if (!Array.isArray(sections)) return [];
@@ -103,3 +106,5 @@ export class IcSmartNodeContextMenu extends IcMenu {
     });
   }
 }
+
+define('ic-smart-node-context-menu', IcSmartNodeContextMenu);

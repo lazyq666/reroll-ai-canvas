@@ -13,9 +13,10 @@ function harness(fetchSession, { login = false, initialize, componentsReady } = 
   const redirects = [], timers = [], elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
-      hidden: id === 'account-session-content', attrs: {}, handlers: {},
+      hidden: id === 'account-session-content', attrs: {}, handlers: {}, localName: 'ic-input', focused: false,
       setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
-      addEventListener(k, fn) { this.handlers[k] = fn; }, focus() {},
+      addEventListener(k, fn) { this.handlers[k] = fn; }, focus() { this.focused = true; },
+      closest() { return null; }, getClientRects() { return [{}]; },
     });
     return elements.get(id);
   }
@@ -98,6 +99,7 @@ for (const login of [false, true]) {
       await flush();
       assert.deepEqual(h.redirects, login ? [] : ['/login']);
       assert.equal(h.element('account-session-content').hidden, !login);
+      if (login) assert.equal(h.element('username').focused, true);
     });
   }
   test(`${page}: timeout offers retry`, async () => {
