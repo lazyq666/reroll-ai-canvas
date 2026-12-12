@@ -2764,7 +2764,10 @@ function openImageEditor(nodeId, imageIndex=0, options={}){
         refreshIcons();
     }
 }
+let imageStudioCanvasReveal = null;
 function closeImageEditor(options={}){
+    const reveal = options.reveal || (imageStudioCanvasReveal?.canvasId===canvasId ? imageStudioCanvasReveal.request : null);
+    imageStudioCanvasReveal = null;
     smartFrameCaptureOpenSequence += 1;
     if(smartFrameCapture?.fullscreen) smartFrameCapture.close(true);
     window.SmartCanvasModules.imageRepair?.reset();
@@ -2835,9 +2838,12 @@ function closeImageEditor(options={}){
     const textCanvas = editTextCanvas();
     if(textCanvas){ textCanvas.style.left = ''; textCanvas.style.top = ''; }
     updatePreviewNavButtons();
-    if(options.reveal){
+    if(reveal){
+        const sourceCanvasId = canvasId;
         return Promise.resolve(hidden).then(() => {
-            if(!imageStudioDialogPresented()) window.SmartCanvasModules.viewportSelection.viewport.revealNodes(options.reveal);
+            if(canvasId===sourceCanvasId && !imageStudioDialogPresented()){
+                window.SmartCanvasModules.viewportSelection.viewport.revealNodes(reveal);
+            }
         });
     }
 }
@@ -3231,5 +3237,10 @@ window.SmartCanvasModules.imageStudio = Object.freeze({
     },
     close(options){
         return closeImageEditor(options);
+    },
+    deferCanvasReveal(request){
+        if(!imageStudioDialogPresented()) return false;
+        imageStudioCanvasReveal = {canvasId,request};
+        return true;
     },
 });

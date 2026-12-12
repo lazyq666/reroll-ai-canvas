@@ -84,4 +84,15 @@ sandbox.nodes[1].x = 9000;
 assert.equal(camera.revealNodes({nodeIds:['result'],sourceNodeId:'source',smooth:false}),true);
 assert.equal(sandbox.viewport.scale,fittedScale,'keep the result readable when the source is far away');
 assert.ok(visible(sandbox.nodes[1]));
-console.log('PASS: zoom bounds, camera reset and revealing a new result with its source when they fit');
+
+sandbox.nodes = [
+    {id:'source',x:-5000,y:100,w:320,h:160},
+    {id:'first',x:400,y:100,w:280,h:180},
+    {id:'second',x:1200,y:100,w:360,h:180},
+    {id:'third',x:2000,y:100,w:260,h:180}
+];
+sandbox.viewport = {x:0,y:0,scale:1};
+assert.equal(camera.revealNodes({nodeIds:['first','second','third'],sourceNodeId:'source',smooth:false}),true);
+assert.ok(sandbox.nodes.slice(1).every(visible),'keep every result visible when the source is outside the fit');
+assert.ok(sandbox.viewport.scale > .5 && sandbox.viewport.scale < .65,'fit the batch with minimal zoom change');
+console.log('PASS: zoom bounds, camera reset, and revealing every result with its source when they fit');

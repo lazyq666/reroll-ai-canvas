@@ -77,30 +77,6 @@ function smartCascadeEdgeState(edgeKey){
     }
     return smartCascadeRunPath?.states?.[edgeKey] || '';
 }
-function smartCascadePathForCtx(ctx=null){
-    return ctx?.runState?.runPath || ctx?.runPath || smartCascadeRunPath;
-}
-function loopOutputSlotsForRoot(rootNode){
-    if(!rootNode?.id) return [];
-    return downstreamNodesForId(rootNode.id)
-        .filter(n => isSmartImageNode(n) && !isHistoryGroupNode(n))
-        .sort((a, b) => {
-            const ax = Number(a.x) || 0, bx = Number(b.x) || 0;
-            if(ax !== bx) return ax - bx;
-            return (Number(a.y) || 0) - (Number(b.y) || 0);
-        });
-}
-function loopOutputSlotForRound(rootNode, loopNode, roundIndex, slotIndex){
-    if(!rootNode?.id) return null;
-    const candidates = loopOutputSlotsForRoot(rootNode)
-        .filter(node => node.sourceNodeId === rootNode.id)
-        .filter(node => !loopNode?.id || !node.loopSourceId || node.loopSourceId === loopNode.id);
-    const untagged = candidates.filter(node => !Number.isFinite(Number(node.loopRoundIndex)) && !Number.isFinite(Number(node.loopSlotIndex)));
-    return candidates.find(node => Number(node.loopRoundIndex) === Number(roundIndex))
-        || candidates.find(node => Number(node.loopSlotIndex) === Number(slotIndex))
-        || untagged[Math.max(0, Number(slotIndex) || 0)]
-        || null;
-}
 function tagLoopOutputSlot(output, rootNode, loopNode, roundIndex, slotIndex){
     if(!output) return output;
     output.sourceNodeId = rootNode?.id || output.sourceNodeId || '';
@@ -110,8 +86,7 @@ function tagLoopOutputSlot(output, rootNode, loopNode, roundIndex, slotIndex){
     output.loopSlotIndex = Math.max(0, Number(slotIndex) || 0);
     return output;
 }
-function createLoopOutputSlot(rootNode, roundIndex, roundOffset=0, options={}){
-    const rootRect = nodeRect(rootNode);
+function loopOutputDraft(rootNode, loopNode, roundIndex, slotIndex, rootRect){
     const output = JSON.parse(JSON.stringify(rootNode));
     clearSmartNodeTransientRunState(output, {clearRunHistory:true});
     output.id = uid('smart');
@@ -120,18 +95,15 @@ function createLoopOutputSlot(rootNode, roundIndex, roundOffset=0, options={}){
     output.y = 0;
     output.title = `Image ${roundIndex}`;
     output.images = [];
-    output.pending = options.pending ? Math.max(1, Number(options.pending) || 1) : 0;
-    output.running = Boolean(options.pending);
-    output.queued = Boolean(options.queued);
-    if(options.pending){
-        output.runStartedAt = nowMs();
-        output.runTimerHidden = false;
-    }
+    output.pending = 0;
+    output.running = false;
+    output.queued = true;
     output.created_at = Date.now();
     output.w = Math.max(1,Number(rootRect.width) || 260);
     output.h = Math.max(1,Number(rootRect.height) || 180);
     output.generationMediaW = output.w;
     output.generationMediaH = output.h;
+    output.generationStableOuterSize = true;
     delete output.historyFor;
     delete output.isHistoryGroup;
     delete output.sourceNodeId;
@@ -146,30 +118,12 @@ function createLoopOutputSlot(rootNode, roundIndex, roundOffset=0, options={}){
     delete output.blockedInputRefs;
     delete output.inputRefOrder;
     delete output.manualInputRefs;
-    tagLoopOutputSlot(output, rootNode, options.loopNode || null, roundIndex, options.slotIndex ?? roundOffset);
-    generationCascadeMutationModule.create({
-        kind:'prepared',
-        data:{node:output},
-        options:{
-            skipUndo:true,
-            select:false,
-            render:false,
-            save:false,
-            placement:{
-                anchor:{kind:'source',sourceNodeId:rootNode.id},
-                relation:'downstream',
-                arrangement:'single'
-            }
-        }
-    });
-    generationCascadeMutationModule.connect({
-        fromId:rootNode.id,
-        toId:output.id,
-        kind:'flow'
-    });
-    const runPath = smartCascadePathForCtx(options.ctx || options.runState);
-    if(runPath?.states) runPath.states[`${rootNode.id}->${output.id}`] = 'wait';
-    return output;
+    delete output.generationBatchId;
+    delete output.generationBatchSourceNodeId;
+    delete output.generationBatchLayout;
+    delete output.generationSlotIndex;
+    delete output.generationSlotCount;
+    return tagLoopOutputSlot(output,rootNode,loopNode,roundIndex,slotIndex);
 }
 function finishLoopTargetPreviewState(node){
     if(!node) return;
@@ -179,8 +133,6 @@ function finishLoopTargetPreviewState(node){
         node.title = node.images.length > 1 ? 'Group' : 'Image';
         node.scale = node.images.length > 1 ? MEDIA_GROUP_DEFAULT_SCALE : MEDIA_NODE_DEFAULT_SCALE;
         node.outputKind = mediaKindForUrls(node.images || [], (node.images || []).some(isVideoMediaItem) ? 'video' : 'image');
-        delete node.w;
-        delete node.h;
     }
 }
 function refsForDirectLoopRound(loopNode, loopIndex, total){
@@ -197,6 +149,7 @@ function showDirectLoopRoundPreview(loopNode, target, refs, loopIndex, total){
     if(!loopNode?.imageInput || !isSmartImageNode(target)) return false;
     const cleanRefs = (refs || []).filter(ref => ref?.url);
     if(!cleanRefs.length) return false;
+    const box = nodeRect(target);
     const mediaDisplaySize = typeof generationOutputMediaDisplaySize === 'function'
         ? generationOutputMediaDisplaySize(target)
         : null;
@@ -220,8 +173,8 @@ function showDirectLoopRoundPreview(loopNode, target, refs, loopIndex, total){
     target.outputKind = mediaKindForUrls(preview, preview.some(isVideoMediaItem) ? 'video' : 'image');
     target.scale = preview.length > 1 ? MEDIA_GROUP_DEFAULT_SCALE : MEDIA_NODE_DEFAULT_SCALE;
     target.title = total > 1 ? `Image ${loopIndex}/${total}` : (target.title || 'Image');
-    delete target.w;
-    delete target.h;
+    target.w = box.width;
+    target.h = box.height;
     if(typeof preserveGenerationOutputMediaDisplaySize === 'function'){
         preserveGenerationOutputMediaDisplaySize(target,mediaDisplaySize);
     }
@@ -552,44 +505,34 @@ async function runSmartCascade(targetNode=null){
     const endIndex = startIndex + (totalRounds - 1) * batchSize;
     const loopMode = loop?.mode === 'parallel' ? 'parallel' : 'serial';
     const parallelLimit = loopMode === 'parallel' && totalRounds > 1 ? smartCascadeParallelLimit(chain) : 1;
-    const precreateSingleSlots = singleNodeLoopRun && loopMode === 'parallel' && totalRounds > 1 && parallelLimit > 1;
+    const roundIndexes = Array.from({length:totalRounds}, (_, round) => startIndex + round * batchSize);
     let singleLoopSlots = [];
-    if(singleNodeLoopRun){
-        runState.runPath = {states:{}};
-        smartCascadeRunPath = runState.runPath;
-        singleLoopSlots = Array.from({length:totalRounds}, (_, round) => {
-            const loopIndex = startIndex + round * batchSize;
-            const slot = loopOutputSlotForRound(tail, loop.node, loopIndex, round);
-            return slot ? tagLoopOutputSlot(slot, tail, loop.node, loopIndex, round) : null;
-        });
-        singleLoopSlots.filter(Boolean).forEach(slot => {
-            runState.runPath.states[`${tail.id}->${slot.id}`] = 'wait';
-        });
-        if(precreateSingleSlots){
-            for(let slotOffset = 0; slotOffset < totalRounds; slotOffset++){
-                if(singleLoopSlots[slotOffset]) continue;
-                const loopIndex = startIndex + slotOffset * batchSize;
-                singleLoopSlots[slotOffset] = createLoopOutputSlot(tail, loopIndex, slotOffset, {
-                    queued:true,
-                    loopNode:loop.node,
-                    slotIndex:slotOffset,
-                    runState
-                });
-            }
-        }
-        render();
-    }
-    if(!singleNodeLoopRun){
-        const runStates = {};
-        if(loop?.node?.id && graph.root?.id) runStates[`${loop.node.id}->${graph.root.id}`] = 'wait';
-        graph.edges.forEach(edge => { runStates[edge.key] = 'wait'; });
-        runState.runPath = {states:runStates};
-        smartCascadeRunPath = runState.runPath;
-        scheduleConnectionLayerRefresh();
-        updateComposer();
-    }
+    let previewedDirectInput = false;
     try {
-        const runRound = async (loopIndex=startIndex, options={}) => {
+        if(singleNodeLoopRun){
+            runState.runPath = {states:{}};
+            smartCascadeRunPath = runState.runPath;
+            const rootRect = nodeRect(tail);
+            const drafts = roundIndexes.map((index,slot)=>loopOutputDraft(tail,loop.node,index,slot,rootRect));
+            singleLoopSlots = generationCascadeMutationModule.createBatch({
+                drafts,
+                intent:{anchor:{kind:'source',sourceNodeId:tail.id},relation:'downstream',arrangement:'vertical-batch'},
+                connections:drafts.map(output=>({fromId:tail.id,toId:output.id,kind:'flow'})),
+                options:{skipUndo:true,select:false,save:false,reveal:true}
+            });
+            singleLoopSlots.forEach(slot => {
+                runState.runPath.states[`${tail.id}->${slot.id}`] = 'wait';
+            });
+        } else {
+            const runStates = {};
+            if(loop?.node?.id && graph.root?.id) runStates[`${loop.node.id}->${graph.root.id}`] = 'wait';
+            graph.edges.forEach(edge => { runStates[edge.key] = 'wait'; });
+            runState.runPath = {states:runStates};
+            smartCascadeRunPath = runState.runPath;
+            scheduleConnectionLayerRefresh();
+            updateComposer();
+        }
+        const runRound = async (loopIndex=startIndex) => {
             throwIfSmartCascadeStopRequested(runState);
             const ctx = loop
                 ? {
@@ -605,28 +548,14 @@ async function runSmartCascade(targetNode=null){
             if(singleNodeLoopRun){
                 const refs = refsForDirectLoopRound(loop.node, loopIndex, endIndex);
                 if(directLoopTargetRun && parallelLimit === 1){
-                    showDirectLoopRoundPreview(loop.node, tail, refs, loopIndex, endIndex);
+                    previewedDirectInput = showDirectLoopRoundPreview(loop.node, tail, refs, loopIndex, endIndex)
+                        || previewedDirectInput;
                 }
                 const slotIndex = Math.max(0, Math.floor((loopIndex - startIndex) / batchSize));
-                const outputTarget = tagLoopOutputSlot(
-                    options.outputTarget
-                        || singleLoopSlots[slotIndex]
-                        || loopOutputSlotForRound(tail, loop.node, loopIndex, slotIndex)
-                        || createLoopOutputSlot(tail, loopIndex, slotIndex, {
-                            loopNode:loop.node,
-                            slotIndex,
-                            runState
-                        }),
-                    tail,
-                    loop.node,
-                    loopIndex,
-                    slotIndex
-                );
-                singleLoopSlots[slotIndex] = outputTarget;
                 await cascadeRunAdapter.executeLoopRound({
                     loopNode:loop.node,
                     rootNode:tail,
-                    outputSlot:outputTarget,
+                    outputSlot:singleLoopSlots[slotIndex],
                     loopIndex,
                     context:ctx
                 });
@@ -725,14 +654,8 @@ async function runSmartCascade(targetNode=null){
             producedRefs.set(graph.root.id, rootRefs);
             await runBranch(graph.root, rootRefs);
         };
-        const roundIndexes = Array.from({length:totalRounds}, (_, round) => startIndex + round * batchSize);
         if(loopMode === 'parallel' && totalRounds > 1){
-            const parallelTargets = singleNodeLoopRun ? singleLoopSlots : [];
-            if(parallelTargets.length) render();
-            await runSmartCascadeRoundsWithLimit(roundIndexes, parallelLimit, (loopIndex, roundOffset) => {
-                const outputTarget = parallelTargets[roundOffset] || null;
-                return runRound(loopIndex, {outputTarget});
-            }, runState);
+            await runSmartCascadeRoundsWithLimit(roundIndexes, parallelLimit, runRound, runState);
         } else {
             for(const loopIndex of roundIndexes){
                 throwIfSmartCascadeStopRequested(runState);
@@ -767,11 +690,15 @@ async function runSmartCascade(targetNode=null){
             );
         }
     } finally {
+        const unstartedIds = singleLoopSlots.map(slot=>slot.id).filter(id=>nodes.some(node=>node.id===id && node.queued));
+        if(unstartedIds.length){
+            generationCascadeMutationModule.remove({nodeIds:unstartedIds,options:{skipUndo:true,render:false,save:false}});
+        }
         smartCascadeRuns.delete(runKey);
         syncSmartCascadeLegacyState();
         smartCascadeSilentSelection = false;
         syncRunButtonState();
-        if(directLoopTargetRun) finishLoopTargetPreviewState(tail);
+        if(previewedDirectInput) finishLoopTargetPreviewState(tail);
         generationCascadePersistenceModule.schedule();
         render();
     }

@@ -1107,7 +1107,9 @@ def _created_nodes_collide(
         if (placement.get("mode") == "exact" or str(node.get("id")) in owned
                 or str(node.get("type") or "smart-image") in _PLACEMENT_NON_OBSTACLE_TYPES):
             continue
-        if placement.get("intent", {}).get("arrangement") in ("horizontal-batch", "vertical-batch"):
+        intent = placement.get("intent", {})
+        if (intent.get("batchPlacement") != "down-right"
+                and intent.get("arrangement") in ("horizontal-batch", "vertical-batch")):
             # Wrapped batches can surround a fixed first result. The empty
             # corner of their bounding box is not an occupied Node footprint.
             if any(_placement_rects_overlap(_placement_rect(node), obstacle) for obstacle in obstacles):
