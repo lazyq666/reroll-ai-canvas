@@ -1,6 +1,6 @@
 ---
 name: reroll
-description: Connect to Reroll to generate and download images or video, inspect canvases, and move media. Use when the user asks to work with a Reroll service or Workspace.
+description: Connect to Reroll to search Canvas history, reuse prompts and media, and generate or download images and video. Use when the user asks to work with a Reroll service or Workspace.
 ---
 
 # Reroll
@@ -9,7 +9,8 @@ Claude Code, Codex, Antigravity and Cursor can all run `reroll` from a terminal 
 
 1. Run `reroll doctor --target <name|url|port> --json` (or `reroll status`) to check the address, Workspace and login. `reroll targets` lists saved and running instances. `reroll use <name|url|port>` saves the default. Add `--name <alias>` to name a new profile. Use `--target` to override the default for one invocation, or `REROLL_TARGET` for the current shell.
 2. If authorization is required, ask the user to open the exact Reroll URL, sign in, and choose **Agent access → Create pairing code**. The user runs `reroll login --target <name|url|port>` and pastes the code at the hidden terminal prompt. Return to `reroll doctor` after login. If the service is disabled, an administrator must turn on Agent access. Keep the code and the credential file out of chat, arguments and logs.
-3. Choose the exact provider/model from `reroll models --kind image` or `reroll models --kind video`. Use `--json` for capabilities and structured results. Keep the user's prompt verbatim.
+3. Before creating, search the team's Canvas history for the subject, style, or reference. Start with `reroll search "ceramic lantern" --kind solutions --succeeded-only --json`. Use `--kind prompts` for saved prompts and `--kind assets` for media. Narrow with `--media-kind image|video|text`, `--model`, or `--canvas-id`.
+4. Reuse a matching result's full `recipe.prompt`, provider/model IDs, `recipe.params`, and ordered `references` when they fit the request. Preserve any prompt the user supplied verbatim. Download references with a `download_url` using `reroll media <media_id> --canvas <canvas_id> --output ./references`. Pass the saved local files to `reroll generate` with `--image`, `--video`, `--audio`, or `--first-frame` / `--last-frame` as appropriate. Choose and verify the exact provider and model with `reroll models --kind image|video --json` before submitting.
 
 ```sh
 reroll generate "A ceramic lantern at dusk" --kind image --provider <provider> --model <model> --ratio 3:4

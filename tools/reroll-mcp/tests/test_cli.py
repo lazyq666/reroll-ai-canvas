@@ -20,6 +20,7 @@ from bridge import Bridge
 
 
 VIDEO = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42"
+SEARCH_PROMPT = "窑火陶瓷灯笼 " * 80 + "Full prompt ending"
 
 
 class CliTests(unittest.TestCase):
@@ -47,7 +48,7 @@ class CliTests(unittest.TestCase):
         self.client = httpx.Client(base_url='http://test/', transport=httpx.MockTransport(self.handle))
         self.addCleanup(self.client.close)
 
-    def run_cli(self, args, **kwargs):
+    def run_cli(self, args, *, as_json=True, **kwargs):
         from reroll_cli import main
         out, err = io.StringIO(), io.StringIO()
         def factory(url, **options):
@@ -55,7 +56,7 @@ class CliTests(unittest.TestCase):
             return Bridge(url, client=self.client, **options)
         with patch.dict(os.environ, {'REROLL_URL': 'http://test', 'REROLL_LANGUAGE': 'en', 'REROLL_AGENT_TOKEN': 'fixture-secret'}), patch('cli_access.probe', return_value=None), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = main(args, bridge_factory=factory, **kwargs)
-        return code, json.loads(out.getvalue()), err.getvalue()
+        return code, json.loads(out.getvalue()) if as_json else out.getvalue(), err.getvalue()
 
     def handle(self, request):
         self.calls.append(request)
@@ -65,6 +66,13 @@ class CliTests(unittest.TestCase):
                 {'provider_id': 'fixture', 'model': 'native', 'kind': 'image'},
                 {'provider_id': 'jimeng', 'model': 'video-native', 'kind': 'video'},
             ], 'media_upload': {'maximum_bytes': 1024 * 1024, 'extensions': ['.png', '.jpg', '.mp4', '.wav']}})
+        if path == '/api/agent/v1/corpus/search':
+            return httpx.Response(200, json={'items': [{
+                'kind': 'solution', 'title': 'Lantern study', 'node_title': 'Result',
+                'canvas_title': 'Team archive', 'canvas_id': 'archive', 'model': 'native',
+                'prompt': SEARCH_PROMPT, 'recipe': {'prompt': SEARCH_PROMPT, 'params': {'aspect_ratio': '3:4'}},
+                'references': [{'media_id': 'corpus_fixture', 'download_url': '/api/agent/v1/media/corpus_fixture/content?canvas=archive'}],
+            }], 'total': 8, 'next_offset': 7})
         if path.startswith('/api/agent/v1/models/'):
             return httpx.Response(200, json=self.capability)
         if path == '/api/agent/v1/media':
@@ -99,6 +107,30 @@ class CliTests(unittest.TestCase):
         if path == '/api/agent/v1/video-runs/run-video/outputs/0':
             return httpx.Response(200, content=VIDEO, headers={'Content-Type': 'video/mp4'})
         raise AssertionError(path)
+
+    def test_search_sends_filters_and_prints_full_json_or_a_summary(self):
+        code, result, error = self.run_cli([
+            'search', '窑火 陶瓷', '--kind', 'solutions', '--media-kind', 'image', '--model', 'native',
+            '--canvas-id', 'archive', '--succeeded-only', '--limit', '2', '--offset', '5', '--json',
+        ])
+        self.assertEqual((code, error), (0, ''))
+        self.assertEqual(len(self.calls), 1)
+        request, = self.calls
+        self.assertEqual(request.method, 'GET')
+        self.assertEqual(dict(request.url.params), {
+            'q': '窑火 陶瓷', 'kind': 'solutions', 'media_kind': 'image', 'model': 'native',
+            'canvas_id': 'archive', 'succeeded_only': 'true', 'limit': '2', 'offset': '5',
+        })
+        item, = result['items']
+        self.assertEqual(item['recipe']['prompt'], SEARCH_PROMPT)
+        self.assertIn(item['references'][0]['media_id'], item['references'][0]['download_url'])
+        code, output, error = self.run_cli(['search', 'lantern'], as_json=False)
+        self.assertEqual((code, error), (0, ''))
+        self.assertIn('Lantern study', output)
+        self.assertIn('Team archive', output)
+        self.assertIn('--offset 7', output)
+        self.assertNotIn('Full prompt ending', output)
+        self.assertEqual(self.submissions, [])
 
     def run_payload(self, body=None):
         body = body or {'request_id':'original','provider_id':'fixture','model':'native','images':[]}

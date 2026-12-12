@@ -1,5 +1,9 @@
 import io
 import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
 import zipfile
 import runpy
@@ -96,7 +100,17 @@ class CliInstallerTests(unittest.TestCase):
             self.assertIn('__main__.py', archive.namelist())
             self.assertIn('SKILL.md', archive.namelist())
             self.assertIn(b'reroll doctor', archive.read('SKILL.md'))
+            self.assertIn(b'reroll search', archive.read('SKILL.md'))
+            self.assertIn(b'recipe.params', archive.read('SKILL.md'))
             self.assertFalse(any(name.endswith(('.db', '.json')) for name in archive.namelist()))
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = Path(directory) / 'reroll.pyz'
+            archive_path.write_bytes(response.content)
+            result = subprocess.run([sys.executable, '-I', str(archive_path), 'search', '--help'],
+                                    env={**os.environ, 'REROLL_LANGUAGE': 'en'},
+                                    capture_output=True, text=True, check=True, timeout=15)
+            self.assertIn('Search accessible Canvas history', result.stdout)
+            self.assertIn('--succeeded-only', result.stdout)
 
     def test_script_rejects_shell_metacharacters_in_host(self):
         for host in ('localhost$(echo)', "localhost';echo", 'localhost%VAR%', 'fake@localhost', 'localhost:65536'):

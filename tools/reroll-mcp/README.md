@@ -356,3 +356,30 @@ uses a fresh ID. Never replace the ID automatically after an unknown response.
 使用 `result <run_id>` 取回原结果。提交结果未知时，使用返回的 `--request-id`，以及原提示词、
 参考素材和设置原样重试 `generate`。即使模型或默认值后来变化，同一身份与输入仍对账原任务；
 不同输入返回 `request_conflict`。普通的新 `generate` 自动创建新身份，不应在未知响应后自动换号。
+
+### Search Canvas history / 搜索画布历史
+
+Search the team's history before creating. Results come from active Canvases the
+signed-in account can access. Use `--json` for the full prompt, model parameters,
+ordered references, outputs, and source Canvas and node. Use each managed asset's
+`media_id` and `canvas_id` to download it, then pass the local file to `reroll generate`.
+
+创作前先查团队画布历史。`--json` 返回完整提示词、模型参数、有序参考素材、成品和
+来源节点。通过素材的 `media_id` 和 `canvas_id` 下载，再把本地文件用作生成参考。
+
+```sh
+reroll search 'ceramic lantern' --kind solutions --media-kind image --succeeded-only --json
+reroll search 'night market' --kind prompts --limit 10
+reroll search 'pattern' --kind assets --canvas-id '<canvas_id>' --offset 10 --limit 10
+reroll media '<media_id>' --canvas '<canvas_id>' --name lantern.png --output ./references
+reroll generate '<recipe.prompt>' --provider '<provider_id>' --model '<model_id>' \\
+  --image ./references/lantern.png --ratio 3:4 --resolution 2K
+```
+
+Use `--model` to match a model name and `next_offset` from JSON to read the next page.
+The Agent API serves the same search at `GET /api/agent/v1/corpus/search`.
+Signed-in browsers use `GET /api/corpus/search` with the same filters.
+`GET /api/agent/v1/corpus/search/{id}` returns one result. The `detail_path`
+includes its source Canvas ID. Managed media exposes a bearer-authorized
+`download_url` on the same service and checks access again at download time.
+External media keeps its original URL.

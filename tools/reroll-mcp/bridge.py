@@ -191,6 +191,14 @@ class Bridge:
             raise BridgeError(data.get("code", "api_error"), data.get("details", {"status": response.status_code}))
         return response.json()
 
+    def search_corpus(self, query, *, kind='all', media_kind='all', model='', canvas_id='',
+                      succeeded_only=False, limit=30, offset=0):
+        return self.request('GET', 'corpus/search', params={
+            'q': query, 'kind': kind, 'media_kind': media_kind, 'model': model,
+            'canvas_id': canvas_id, 'succeeded_only': str(succeeded_only).lower(),
+            'limit': limit, 'offset': offset,
+        })
+
     def direct_run(self, *, run_id=None, request_id=None, kind=None, **options):
         """Find a direct Run and the route that owns it."""
         suffix = quote(run_id, safe="") if run_id is not None else "by-request"

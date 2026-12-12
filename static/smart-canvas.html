@@ -27,7 +27,7 @@
     <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
     <script src="/static/vendor/js/lucide.js?v=2026.09.01.5.1788439320"></script>
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
-    <script src="/static/js/i18n.js?v=asset-38ef8bd8119f"></script>
+    <script src="/static/js/i18n.js?v=asset-bc9f888d67ff"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
     <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-73e2aee48e7e">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-6d956892f4a3">
@@ -47,7 +47,7 @@
     <script type="module" src="/static/js/infinite-canvas-ui/mention-picker.js?v=asset-149ae11b4c12"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/nodes.js?v=asset-e4b6a397ce5c"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/prompt-composer.js?v=asset-b11daa62a7d9"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/prompt-template-library.js?v=asset-ea5000686cbd"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/prompt-template-library.js?v=asset-11b1e53d1cf7"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/workspace-asset-library.js?v=asset-324f49b282a0"></script>
     <script type="module" src="/static/js/smart-canvas/image-edit-dock.js?v=asset-e27a99d43d17"></script>
     <link rel="stylesheet" href="/static/css/frontend-update.css?v=asset-c8b72e33c75a">
@@ -707,7 +707,9 @@
         <ic-button id="smartNodePackagePrimary" slot="footer" type="button" hierarchy="primary" data-i18n="common.continue" disabled>继续</ic-button>
     </ic-dialog>
     <ic-dialog content="panel" id="promptTemplateDialog" class="prompt-template-dialog" label="提示词库" data-i18n-label="smart.promptTemplateLibrary" size="x-large" dismiss-policy="explicit" without-visible-header>
-        <ic-prompt-template-library id="promptTemplatePanel" aria-label="提示词模板库" data-i18n-aria-label="smart.promptTemplateLibrary" can-manage></ic-prompt-template-library>
+        <ic-prompt-template-library id="promptTemplatePanel" aria-label="提示词模板库" data-i18n-aria-label="smart.promptTemplateLibrary" can-manage>
+            <ic-canvas-corpus-history id="canvasCorpusHistory" slot="history"></ic-canvas-corpus-history>
+        </ic-prompt-template-library>
     </ic-dialog>
     <ic-dialog content="panel" id="workspaceAssetDialog" class="workspace-asset-dialog" label="资产库" data-i18n-label="smart.workspaceAssetLibrary" size="x-large" dismiss-policy="explicit">
         <ic-workspace-asset-library id="workspaceAssetPanel" aria-label="资产库" data-i18n-aria-label="smart.workspaceAssetLibrary"></ic-workspace-asset-library>
@@ -764,7 +766,7 @@
     <script src="/static/js/smart-canvas/reference-instances.js?v=asset-ab9b4b9a10ca"></script>
     <script src="/static/js/smart-canvas/video-capabilities.js?v=asset-a05e774ca1b9"></script>
     <script src="/static/js/smart-canvas/generation-settings.js?v=asset-4b00db60ce29"></script>
-    <script src="/static/js/smart-canvas/prompt-authoring.js?v=asset-79e315620dcc"></script>
+    <script src="/static/js/smart-canvas/prompt-authoring.js?v=asset-94c34d10954a"></script>
     <script src="/static/js/smart-canvas/image-repair.js?v=asset-3acaeec58005"></script>
     <script src="/static/js/smart-canvas/local-generation-submissions.js?v=asset-956efdbe8e98"></script>
     <script src="/static/js/smart-canvas/generation-provider.js?v=asset-0407279b1fc3"></script>
@@ -785,7 +787,7 @@
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-7968741f0567" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-e7463927b469" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 </body>

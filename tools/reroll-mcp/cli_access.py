@@ -174,6 +174,13 @@ def workspace_command(args, bridge):
     elif args.command == 'canvas':
         canvas_id = bridge.canvas(args.canvas or '')
         print_payload(args, bridge.request('GET', 'canvases/' + quote(canvas_id, safe='')))
+    elif args.command == 'search':
+        payload = bridge.search_corpus(
+            args.query, kind=args.kind, media_kind=args.media_kind, model=args.model,
+            canvas_id=args.canvas_id, succeeded_only=args.succeeded_only,
+            limit=args.limit, offset=args.offset,
+        )
+        print_payload(args, payload, [] if args.json else corpus_summary(payload))
     elif args.command == 'upload':
         print_payload(args, bridge.import_media(args.file))
     elif args.command == 'media':
@@ -183,3 +190,23 @@ def workspace_command(args, bridge):
             url += '?' + urlencode({'canvas': canvas})
         print_payload(args, bridge.download([{'outputs': [{'name': args.name, 'download_url': url}]}]))
     return 0
+
+
+def corpus_summary(payload):
+    def compact(text):
+        return ''.join(char for char in ' '.join(text.split()) if char.isprintable())
+
+    lines = []
+    for item in payload['items']:
+        label = tr('search_result_' + item['kind'])
+        title = item['title'] or item['node_title'] or item['canvas_title']
+        location = ' · '.join(compact(value) for value in (item['model'], item['canvas_title']) if value)
+        lines.append(f"[{label}] {compact(title)}" + (f" — {location}" if location else ''))
+        prompt = compact(item['prompt'])
+        if prompt:
+            lines.append('  ' + prompt[:160] + ('…' if len(prompt) > 160 else ''))
+        if media := item.get('media'):
+            lines.append('  ' + compact(media['media_id']))
+    if payload.get('next_offset') is not None:
+        lines.append(tr('search_more', offset=payload['next_offset']))
+    return lines or [tr('search_empty')]

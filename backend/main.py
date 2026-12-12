@@ -11677,10 +11677,19 @@ def agent_available_models():
 def agent_media_path(url):
     from urllib.parse import unquote, urlsplit
     parsed = urlsplit(str(url))
-    if parsed.scheme or parsed.netloc or not parsed.path.startswith("/assets/"):
+    if parsed.scheme or parsed.netloc:
         return None
-    root = Path(managed_media_directory()).resolve()
-    candidate = (root / unquote(parsed.path[len("/assets/"):])).resolve()
+    if parsed.path.startswith("/assets/"):
+        root = Path(managed_media_directory()).resolve()
+        relative = parsed.path.removeprefix("/assets/")
+    elif parsed.path.startswith("/api/storage-files/"):
+        kind, _, relative = parsed.path.removeprefix("/api/storage-files/").partition("/")
+        if kind not in {"generated", "upload", "local"} or not relative:
+            return None
+        root = Path(storage_kind_dir(kind)).resolve()
+    else:
+        return None
+    candidate = (root / unquote(relative)).resolve()
     return candidate if candidate.is_relative_to(root) else None
 
 

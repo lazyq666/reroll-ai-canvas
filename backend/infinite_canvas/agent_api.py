@@ -19,13 +19,15 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import Request, UploadFile, File
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 
 from .canvas_realtime import NODE_GAP, apply_operation, CanvasRealtimeError
 from .canvas_sync import CanvasSyncError
+from .canvas_corpus import CORPUS_MEDIA_PREFIX, NO_STORE, CanvasCorpus, install_corpus_routes
 from . import agent_inputs
+from .agent_inputs import IMAGE_PARAMS, IMAGE_RATIOS, VIDEO_PARAMS, task_state
 from .media import finish_media_io, import_media_kind, plausible_audio, plausible_video
 from .node_references import parse_reference, NodeReferenceError
 from .workspace_storage import WorkspaceStorageError
@@ -43,27 +45,6 @@ def digest(value):
             value, sort_keys=True, ensure_ascii=False, separators=(",", ":")
         ).encode()
     ).hexdigest()
-
-
-def task_state(node):
-    if node.get("pending") or node.get("queued"):
-        return "pending"
-    if node.get("running"):
-        return "running"
-    if (
-        node.get("error")
-        or node.get("failed")
-        or node.get("generationFailed")
-        or node.get("generationError")
-        or (
-            node.get("generationRunFeedback", {}).get("failedCount", 0) > 0
-            and not node.get("generationRunFeedback", {}).get("successfulCount")
-        )
-    ):
-        return "failed"
-    if node.get("images") or node.get("runAt") or node.get("generationOutputNode"):
-        return "succeeded"
-    return "draft"
 
 
 def node_role(node):
@@ -184,46 +165,6 @@ def mention_html(prompt, refs):
     return "".join(chunks).replace("\n", "<br>"), warnings
 
 
-# Capability parameter names map to the existing Generation Settings contract.
-IMAGE_PARAMS = {
-    "aspect_ratio": "ratio",
-    "resolution_tier": "resolution",
-    "count": "count",
-    "quality": "quality",
-    "output_format": "outputFormat",
-    "output_compression": "outputCompression",
-    "frame_size": "frameSize",
-    "frame_count": "frameCount",
-    "frame_duration_ms": "frameDurationMs",
-    "svg_model": "svgModel",
-    "transparent_png": "transparentPng",
-    "custom_size": "customSize",
-}
-VIDEO_PARAMS = {
-    "duration_seconds": "videoDuration",
-    "aspect_ratio": "videoAspect",
-    "resolution": "videoResolution",
-    "generate_audio": "videoGenerateAudio",
-    "enhance_prompt": "videoEnhancePrompt",
-    "enable_upsample": "videoEnableUpsample",
-    "watermark": "videoWatermark",
-    "camera_fixed": "videoCameraFixed",
-    "reference_mode": "videoReferenceMode",
-    "fps": "videoFps",
-}
-IMAGE_RATIOS = {
-    "square": "1:1",
-    "portrait": "2:3",
-    "landscape": "3:2",
-    "portrait43": "3:4",
-    "landscape43": "4:3",
-    "story": "9:16",
-    "wide": "16:9",
-    "ultrawide": "21:9",
-    "ultratall": "9:21",
-}
-
-
 class AgentAPI:
     def __init__(
         self,
@@ -248,6 +189,7 @@ class AgentAPI:
         video_prompt_maximum=20000,
     ):
         self.auth, self.sync, self.catalog = auth, sync, catalog
+        self.corpus = CanvasCorpus(sync.read_corpus)
         self.resolve_model, self.models = resolve_model, list_models
         self.media, self.assets, self.database, self.media_path = (
             media,
@@ -1887,6 +1829,7 @@ class AgentAPI:
         self.pairing.install(app)
         from .agent_installer import install_routes, lan_addresses
         install_routes(app)
+        install_corpus_routes(app, self.corpus)
 
         @app.exception_handler(RequestValidationError)
         async def invalid_request(request, error):
@@ -2235,6 +2178,19 @@ class AgentAPI:
 
         @app.get(prefix + "/media/{media_id}/content")
         async def content(media_id: str, request: Request, canvas: str = ""):
+            if media_id.startswith(CORPUS_MEDIA_PREFIX):
+                found = await asyncio.to_thread(self.corpus.media, actor(request), media_id, canvas)
+                if not found:
+                    raise AgentError("forbidden", status=403)
+                headers = {**NO_STORE, "X-Content-Type-Options": "nosniff"}
+                if "text" in found:
+                    return PlainTextResponse(found["text"], headers={
+                        **headers, "Content-Disposition": 'attachment; filename="output.txt"',
+                    })
+                path = self.available_media_path(found["url"])
+                if not path:
+                    raise AgentError("media_unavailable", status=404)
+                return FileResponse(path, filename=Path(found["name"]).name, headers=headers)
             document = read_canvas(request, canvas) if canvas else {"nodes": []}
             refs = self.known_media(actor(request), document)
             found = next(

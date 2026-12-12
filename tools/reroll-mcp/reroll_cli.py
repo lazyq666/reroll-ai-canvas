@@ -29,7 +29,7 @@ from reroll_cli_i18n import tr
 
 
 PIL_ERRORS = (Image.DecompressionBombError, Image.DecompressionBombWarning) if Image else ()
-WORKSPACE_COMMANDS = {'canvases', 'canvas', 'upload', 'media'}
+WORKSPACE_COMMANDS = {'canvases', 'canvas', 'upload', 'media', 'search'}
 IMAGE_OPTIONS = ('quality', 'output_format', 'frame_size', 'frame_count', 'frame_duration_ms', 'output_compression', 'n')
 VIDEO_OPTIONS = ('duration', 'fps', 'seed', 'reference_mode', 'generate_audio', 'camera_fixed',
                  'enhance_prompt', 'enable_upsample', 'watermark')
@@ -66,7 +66,7 @@ def parser():
     result.add_argument('--target', help=tr('target_help'))
     result.add_argument('--json', action='store_true', help=tr('json_help'))
     commands = result.add_subparsers(dest='command', parser_class=Parser, title=tr('commands'))
-    for name in ('doctor', 'status', 'login', 'targets', 'profiles', 'use', 'models', 'generate', 'result', 'canvases', 'canvas', 'upload', 'media'):
+    for name in ('doctor', 'status', 'login', 'targets', 'profiles', 'use', 'models', 'generate', 'result', 'canvases', 'canvas', 'search', 'upload', 'media'):
         command = commands.add_parser(name, help=tr(name + '_help'), description=tr(name + '_help'), add_help=False, allow_abbrev=False)
         command.add_argument('-h', '--help', action='help', help=tr('help'))
         command.add_argument('--json', action='store_true', default=argparse.SUPPRESS, help=tr('json_help'))
@@ -86,6 +86,18 @@ def parser():
             command.add_argument('--name', help=tr('media_name_help'))
         if name == 'models':
             command.add_argument('--kind', choices=('all', 'image', 'video'), default='all', help=tr('models_kind_help'))
+        if name == 'search':
+            command.add_argument('query', help=tr('search_query_help'))
+            command.add_argument('--kind', choices=('all', 'solutions', 'prompts', 'assets', 'media'),
+                                 default='all', help=tr('search_kind_help'))
+            command.add_argument('--media-kind', choices=('all', 'image', 'video', 'text'),
+                                 default='all', help=tr('search_media_kind_help'))
+            command.add_argument('--model', default='', help=tr('search_model_help'))
+            command.add_argument('--canvas-id', '--canvas', default='', help=tr('search_canvas_help'))
+            command.add_argument('--succeeded-only', action='store_true', help=tr('search_succeeded_help'))
+            command.add_argument('--limit', type=int, choices=range(1, 101), metavar='1-100', default=30,
+                                 help=tr('search_limit_help'))
+            command.add_argument('--offset', type=int, default=0, help=tr('search_offset_help'))
         if name in ('generate', 'result', 'media'):
             command.add_argument('--output', default='./reroll-output', help=tr('output_help'))
         if name == 'generate':
@@ -501,6 +513,8 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
     try:
         args, unknown = parser().parse_known_args(argv)
         if unknown or not args.command:
+            raise UsageError()
+        if args.command == 'search' and args.offset < 0:
             raise UsageError()
         profiles = Profiles()
         if args.command in ACCESS_COMMANDS:
