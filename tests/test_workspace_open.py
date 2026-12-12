@@ -141,6 +141,7 @@ class WorkspaceOpenTests(unittest.TestCase):
                         )
                         self.assertEqual(200, login.status_code)
                         old_session = client.cookies.get("ic_session")
+                        self.assertTrue((current / "data" / "agent-runs.sqlite3").is_file())
 
                         response = client.post(
                             "/api/workspace-storage-settings/open",
@@ -152,6 +153,8 @@ class WorkspaceOpenTests(unittest.TestCase):
 
                         self.assertEqual(200, response.status_code)
                         self.assertEqual("stopping", response.json()["stage"])
+                        self.assertIsNone(main._AGENT_GENERATION_RUNS)
+                        self.assertFalse((target / "data" / "agent-runs.sqlite3").exists())
                         self.assertEqual(
                             [
                                 ("requested", False),
@@ -186,6 +189,9 @@ class WorkspaceOpenTests(unittest.TestCase):
             try:
                 with patch.dict(os.environ, environment):
                     switched = importlib.import_module("main")
+                    with TestClient(switched.app):
+                        self.assertTrue((target / "data" / "agent-runs.sqlite3").is_file())
+                        self.assertIsNotNone(switched._AGENT_GENERATION_RUNS)
                     self.assertIsNotNone(
                         switched.AUTH_SYSTEM.authenticate(
                             "current-owner", "current-password"

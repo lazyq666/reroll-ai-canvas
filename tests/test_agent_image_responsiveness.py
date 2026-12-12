@@ -12,6 +12,42 @@ from tests import test_agent_api as agent_fixture
 
 
 class AgentImageResponsivenessTests(unittest.TestCase):
+    def test_cancelled_upload_remains_admitted_until_its_media_write_finishes(self):
+        fixture = agent_fixture.AgentApiTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        entered, release = threading.Event(), threading.Event()
+        import_bytes = fixture.media.import_bytes
+
+        def slow_import(*args, **kwargs):
+            entered.set()
+            if not release.wait(2):
+                raise TimeoutError("test did not release upload")
+            return import_bytes(*args, **kwargs)
+
+        async def exercise():
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=fixture.client.app),
+                base_url="http://testserver",
+                headers={"Authorization": "Bearer " + fixture.token["token"], "Idempotency-Key": "upload"},
+            ) as client:
+                upload = asyncio.create_task(client.post(
+                    "/api/agent/v1/media", files={"file": ("photo.png", b"fixture", "image/png")},
+                ))
+                try:
+                    self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+                    upload.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(upload.done())
+                finally:
+                    release.set()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await upload
+            self.assertEqual(1, len(list(fixture.media.directory.iterdir())))
+
+        with patch.object(fixture.media, "import_bytes", side_effect=slow_import):
+            asyncio.run(exercise())
+
     def test_local_original_is_served_while_agent_reads_canvas(self):
         for endpoint in ('', '/tasks'):
             with self.subTest(endpoint=endpoint):

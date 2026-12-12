@@ -26,7 +26,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from .canvas_realtime import NODE_GAP, apply_operation, CanvasRealtimeError
 from .canvas_sync import CanvasSyncError
 from . import agent_inputs
-from .media import import_media_kind, plausible_audio, plausible_video
+from .media import finish_media_io, import_media_kind, plausible_audio, plausible_video
 from .node_references import parse_reference, NodeReferenceError
 from .workspace_storage import WorkspaceStorageError
 
@@ -2204,7 +2204,7 @@ class AgentAPI:
             content = await file.read(self.max_upload_bytes + 1)
             if not content or len(content) > self.max_upload_bytes:
                 raise AgentError("media_size_limit", status=413)
-            return await asyncio.to_thread(
+            return await finish_media_io(
                 self.import_media_bytes, actor(request)["id"], operation_id, name, mime, content,
             )
 

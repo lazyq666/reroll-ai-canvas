@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -74,6 +76,17 @@ _CONTENT_TYPE_EXTENSIONS = {
     "text/markdown": ".md",
     "text/csv": ".csv",
 }
+
+
+async def finish_media_io(function, *args):
+    """Keep Workspace shutdown waiting for admitted file I/O after cancellation."""
+    work = asyncio.create_task(asyncio.to_thread(function, *args))
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        with suppress(Exception):
+            await work
+        raise
 
 
 def plausible_audio(content: bytes, suffix: str) -> bool:

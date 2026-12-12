@@ -2,18 +2,30 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import json
 
 from .generation_effect_dispatcher import GenerationRunStoreExecutor
 from .generation_run_lifecycle import AsyncGenerationRunLifecycleStore, map_generation_run_lifecycle
-from .generation_run_store import SqliteGenerationRunStore
+from .generation_run_store import GenerationRunStoreError, SqliteGenerationRunStore
 from .generation_runs import GenerationRuns
 
 
 LEGACY_AGENT_SURFACE = "agent-image"
 
 
+def agent_request_key(surface: str, request_id: str) -> str:
+    # Keep trailing whitespace significant through GenerationRuns key normalization.
+    return f"{surface}:{json.dumps(request_id, ensure_ascii=False)}"
+
+
 class AgentGenerationRunStore(SqliteGenerationRunStore):
+    def _initialize(self):
+        if any(self.database_path.with_name(self.database_path.name + suffix).is_symlink()
+               for suffix in ("", "-wal", "-shm", "-journal")):
+            raise GenerationRunStoreError("invalid_path", "Agent Run database must stay in its Workspace")
+        super()._initialize()
+
     def import_legacy_images(self, *, json_path=None, sqlite_store=None):
         marker = "legacy_agent_images_imported"
         with self._connect() as connection:
@@ -32,6 +44,9 @@ class AgentGenerationRunStore(SqliteGenerationRunStore):
         for run in records:
             # An interrupted import can continue without overwriting newer Agent state.
             if self.load(run.run_id) is None:
+                request_id = run.public_metadata.get("request_id")
+                if isinstance(request_id, str) and request_id:
+                    run = replace(run, key=agent_request_key(LEGACY_AGENT_SURFACE, request_id))
                 self.save(run)
         with self._connect() as connection:
             connection.execute(

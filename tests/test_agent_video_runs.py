@@ -1,9 +1,12 @@
 """Direct video requests accept only Account-owned references and results."""
 import asyncio
 import io
+import json
 import time
 import unittest
 from unittest.mock import AsyncMock, patch
+
+import httpx
 
 from infinite_canvas.providers import http_impl
 import wave
@@ -176,3 +179,24 @@ class VideoRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("existing-video-ref", result["task_id"])
         self.assertEqual((provider, "existing-video-ref"), poll.await_args.args[1:])
         image_poll.assert_not_awaited()
+
+    async def test_generic_http_adapter_sends_fps_and_explicit_false_options(self):
+        provider = {"id": "http-fixture", "protocol": "openai", "base_url": "https://example.invalid"}
+        requests = []
+
+        def respond(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, json={"video_url": "https://example.invalid/cut.mp4"})
+
+        payload = main.CanvasVideoRequest(
+            prompt="Clouds", provider_id=provider["id"], model="any-video",
+            fps=24, camerafixed=False, generate_audio=False, reference_mode="image_to_video",
+        )
+        client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+        with (patch.object(main, "provider_env_key_value", return_value="fixture-token"),
+              patch.object(http_impl.httpx, "AsyncClient", return_value=client)):
+            result = await http_impl.generate_http_provider_video(payload, provider, on_remote=lambda _: None)
+        self.assertEqual(["https://example.invalid/cut.mp4"], result["videos"])
+        self.assertEqual(24, requests[0]["fps"])
+        self.assertIs(requests[0]["generate_audio"], False)
+        self.assertIs(requests[0]["camerafixed"], False)

@@ -75,7 +75,7 @@ class AgentGenerationRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 await agent.close()
 
     async def test_import_preserves_legacy_receipts_and_leaves_canvas_runs_in_place(self):
-        from infinite_canvas.agent_generation_runtime import AgentGenerationRuntime
+        from infinite_canvas.agent_generation_runtime import AgentGenerationRuntime, agent_request_key
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -93,23 +93,36 @@ class AgentGenerationRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     try:
                         original = await runs.start(
                             ImageRun(prompt="previous CLI image", settings={}), owner="owner",
-                            key="agent-image:previous", public_metadata={"surface": "agent-image"},
+                            key="agent-image:previous",
+                            public_metadata={"surface": "agent-image", "request_id": "previous "},
                         )
                         canvas_run = await runs.start(
                             ImageRun(prompt="canvas", settings={}), owner="owner", key="canvas",
                         )
                         await runs.wait_for_lifecycle_projection()
+                        if not sqlite:
+                            # Canvas must preserve old Agent receipts even if opening the new store fails.
+                            canvas = GenerationRuns(
+                                executor=provider, effects=None, store_path=lambda: legacy_path,
+                                excluded_surface="agent-image",
+                            )
+                            await canvas.start(ImageRun(prompt="next canvas", settings={}), owner="owner")
                         agent = await AgentGenerationRuntime.open(
                             root / str(sqlite) / "agent-runs.sqlite3", workspace_id="workspace-a",
                             executor=provider, effects=None, legacy_json=legacy_path, legacy_store=legacy_store,
                         )
                         try:
-                            receipt = await agent.runs.find_by_key(owner="owner", key="agent-image:previous")
+                            receipt = await agent.runs.find_by_key(
+                                owner="owner", key=agent_request_key("agent-image", "previous "),
+                            )
                             self.assertEqual(original.id, receipt.id)
                             self.assertEqual("succeeded", receipt.status)
                             self.assertIsNone(await agent.runs.find_by_key(owner="owner", key="canvas"))
                             self.assertEqual("succeeded", (await runs.query(canvas_run.id, owner="owner")).status)
-                            self.assertEqual(["previous CLI image", "canvas"], provider.calls)
+                            self.assertEqual(
+                                ["previous CLI image", "canvas"] + ([] if sqlite else ["next canvas"]),
+                                provider.calls,
+                            )
                         finally:
                             await agent.close()
                     finally:

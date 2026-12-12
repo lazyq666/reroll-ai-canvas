@@ -469,7 +469,10 @@ async def startup_event():
 async def shutdown_event(*, release=True):
     global MATTING_WORKER_TASKS, _CLI_UPDATE_TASK, _WORKSPACE_BACKGROUND_STOPPED
     try:
-        await _stop_agent_generation_runs()
+        try:
+            await _stop_agent_generation_runs()
+        except GenerationRunLifecycleProjectionError:
+            logging.exception("Could not flush Agent Generation Runs during shutdown")
         if _WORKSPACE_BACKGROUND_STOPPED:
             return
         await AUTO_MEDIA_CLEANUP_SCHEDULER.stop()
@@ -8704,8 +8707,9 @@ def validate_canvas_video_capability(payload: CanvasVideoRequest) -> dict:
         ("camera_fixed", payload.camerafixed),
         ("generate_audio", payload.generate_audio),
     ):
-        if value or (payload.reference_mode and field == "generate_audio"
-                     and "generate_audio" in payload.model_fields_set):
+        option = "camerafixed" if field == "camera_fixed" else field
+        if value or (payload.reference_mode and field in {"camera_fixed", "generate_audio"}
+                     and option in payload.model_fields_set):
             parameters[field] = value
     result = MODEL_CAPABILITY_CATALOG.validate(
         capability,
@@ -8747,7 +8751,8 @@ def validate_canvas_video_capability(payload: CanvasVideoRequest) -> dict:
 
 def _compile_agent_video_run(intent):
     options = dict(intent)
-    options["camerafixed"] = options.pop("camera_fixed", False)
+    if "camera_fixed" in options:
+        options["camerafixed"] = options.pop("camera_fixed")
     options["multimodal"] = options["reference_mode"] == "multimodal_all_around"
     payload = CanvasVideoRequest(**options)
     validate_canvas_video_capability(payload)
@@ -11378,17 +11383,21 @@ async def _start_agent_generation_runs():
         if not WORKSPACE_CONFIGURED or _AGENT_GENERATION_RUNTIME is not None:
             return
         content = current_workspace_content()
-        _AGENT_GENERATION_RUNTIME = await AgentGenerationRuntime.open(
-            content.agent_run_store,
-            workspace_id=current_workspace_id(),
-            executor=ProviderGenerationExecutor(_PROVIDER_RUNTIME),
-            effects=GenerationOutputMaterializer(_GENERATION_OUTPUT_PORTS),
-            legacy_json=content.generation_runs,
-            legacy_store=(
-                WORKSPACE_STORAGE_COMPOSITION.generation_run_store
-                if _GENERATION_SQLITE_RUNTIME is not None else None
-            ),
-        )
+        try:
+            _AGENT_GENERATION_RUNTIME = await AgentGenerationRuntime.open(
+                content.agent_run_store,
+                workspace_id=current_workspace_id(),
+                executor=ProviderGenerationExecutor(_PROVIDER_RUNTIME),
+                effects=GenerationOutputMaterializer(_GENERATION_OUTPUT_PORTS),
+                legacy_json=content.generation_runs,
+                legacy_store=(
+                    WORKSPACE_STORAGE_COMPOSITION.generation_run_store
+                    if _GENERATION_SQLITE_RUNTIME is not None else None
+                ),
+            )
+        except Exception:
+            logging.exception("Could not open the Agent Generation Run store")
+            return
         _AGENT_GENERATION_RUNS = _AGENT_GENERATION_RUNTIME.runs
         generation_run_control.install_agent_runs(_AGENT_GENERATION_RUNS)
 

@@ -7,10 +7,12 @@ from collections import defaultdict
 
 from fastapi.responses import FileResponse
 
+from .agent_generation_runtime import agent_request_key
 from .generation_effect_dispatcher import GenerationRunStoreExecutorClosed
 from .generation_runs import (
     ACTIVE_STATUSES, Background, GenerationRunError, GenerationRunLifecycleProjectionError,
 )
+from .media import finish_media_io
 
 
 class AgentMediaRuns:
@@ -83,7 +85,8 @@ class AgentMediaRuns:
             self.fail("confirmation_required", status=409)
         value = self.request(body)
         signature = digest(value)
-        owner, key = str(actor["id"]), self.surface + ":" + value["request_id"]
+        owner = str(actor["id"])
+        key = agent_request_key(self.surface, value["request_id"])
         runs = self.service()
         try:
             # Serialize receipt checks for idempotency while generation runs independently.
@@ -94,7 +97,7 @@ class AgentMediaRuns:
                         self.fail("request_conflict", status=409)
                     run = existing
                 else:
-                    request, metadata = await asyncio.to_thread(self.compile, actor, value)
+                    request, metadata = await finish_media_io(self.compile, actor, value)
                     run = await runs.start(request, owner=owner, key=key, delivery=Background(),
                         public_metadata={"surface": self.surface, "request_id": value["request_id"],
                                          "input_hash": signature, f"{self.kind}_request": metadata})
@@ -112,7 +115,9 @@ class AgentMediaRuns:
         if not request_id or len(request_id) > 160 or not request_id.isprintable():
             self.fail("invalid_request_id")
         try:
-            run = await self.service().find_by_key(owner=str(actor["id"]), key=self.surface + ":" + request_id)
+            run = await self.service().find_by_key(
+                owner=str(actor["id"]), key=agent_request_key(self.surface, request_id),
+            )
         except GenerationRunStoreExecutorClosed:
             self.fail(f"{self.kind}_runs_unavailable", status=503)
         if run is None or run.public_metadata.get("surface") != self.surface:
@@ -167,7 +172,7 @@ class AgentMediaRuns:
                   **metadata, "outputs": [], "error": None}
         if status == "succeeded":
             try:
-                result["outputs"] = await asyncio.to_thread(self._describe_outputs, run)
+                result["outputs"] = await finish_media_io(self._describe_outputs, run)
             except AgentError:
                 error = await asyncio.to_thread(self.public_error, "output_unavailable", language)
                 result.update(status="failed", error=error)
@@ -181,5 +186,5 @@ class AgentMediaRuns:
 
     async def download(self, actor, token, run_id, index):
         run = await self.query(actor, token, run_id)
-        path, metadata, headers = await asyncio.to_thread(self._output, run, index)
+        path, metadata, headers = await finish_media_io(self._output, run, index)
         return FileResponse(path, filename=path.name, media_type=metadata["mime"], headers=headers)

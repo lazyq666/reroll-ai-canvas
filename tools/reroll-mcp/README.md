@@ -322,6 +322,13 @@ including `--aspect-ratio`, `--resolution`, `--duration` in seconds, `--fps`,
 `--generate-audio` / `--no-generate-audio`, and `--camera-fixed`.
 Uploads contain the selected file bytes and filenames.
 
+HTTP clients can upload reference files to `POST /api/agent/v1/media` and pass
+the returned `media_id` in `images`, `videos`, `audios`, `first_frame`, or
+`last_frame`. Submit a video to `POST /api/agent/v1/video-runs` with a stable
+`request_id`. Use `GET /api/agent/v1/video-runs/by-request?request_id=...` to
+find the receipt, then poll `GET /api/agent/v1/video-runs/{run_id}` and download
+using the returned `download_url`.
+
 请使用 `models` 返回的 Provider 和模型 ID。`models --json` 会列出各操作的参数与输入限制。
 同一 Provider 把同一个模型 ID 配置为两种用途时，可在 `generate` 中用 `--kind image` 或
 `--kind video` 明确指定。生图的 `--ratio auto` 要求恰好一张参考图，多张参考图要指定比例。

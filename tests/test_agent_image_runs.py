@@ -242,12 +242,15 @@ class AgentImageRunApiTests(unittest.TestCase):
         self.assertEqual(403, response.status_code)
 
     def test_request_lookup_preserves_printable_ids_without_path_interpretation(self):
-        for request_id in ('.', '..', 'automation/run 1', 'job?one#two', 'percent%2Fvalue'):
+        seen = set()
+        for request_id in ('.', '..', 'automation/run 1', 'job?one#two', 'percent%2Fvalue', 'same', 'same ', '图片任务'):
             with self.subTest(request_id=request_id):
                 accepted = self.submit(request_id=request_id).json()
                 lookup = self.client.get('/api/agent/v1/image-runs/by-request', params={'request_id': request_id})
                 self.assertEqual(200, lookup.status_code, lookup.text)
                 self.assertEqual(accepted['run_id'], lookup.json()['run_id'])
+                self.assertNotIn(accepted['run_id'], seen)
+                seen.add(accepted['run_id'])
 
     def test_editor_and_cli_runs_do_not_consume_each_others_concurrency(self):
         from infinite_canvas.canvas_sync import RealtimeSession

@@ -66,6 +66,7 @@ from .ports import DynamicPorts, HttpPorts
 from .core import Pending
 from ..layer_decomposition import parse_apimart_layer_decomposition
 from ..image_capabilities import image_request_size
+from ..media import finish_media_io
 from .implementation import (
     codex_cli_executable,
     codex_decode_output,
@@ -4205,9 +4206,10 @@ async def generate_http_provider_video(
         except httpx.HTTPError as exc:
             log_net_error(f"视频(玉玉) 网络/TLS错误 model={requested_model}", exc)
             raise HTTPException(status_code=502, detail=f"请求上游视频接口失败：{exc}") from exc
-    audio_requested = payload.generate_audio or (
-        getattr(payload, "reference_mode", "") and "generate_audio" in getattr(payload, "model_fields_set", ())
-    )
+    direct_video = getattr(payload, "reference_mode", "")
+    explicit = getattr(payload, "model_fields_set", ()) if direct_video else ()
+    audio_requested = getattr(payload, "generate_audio", False) or "generate_audio" in explicit
+    camera_requested = getattr(payload, "camerafixed", False) or "camerafixed" in explicit
     try:
         async with httpx.AsyncClient(timeout=_ports.VIDEO_POLL_TIMEOUT) as client:
             # --- 构造图片载荷 ---
@@ -4363,8 +4365,8 @@ async def generate_http_provider_video(
                         body["watermark"] = True
                     if audio_requested:
                         body["generate_audio"] = payload.generate_audio
-                    if payload.camerafixed:
-                        body["camerafixed"] = True
+                    if camera_requested:
+                        body["camerafixed"] = payload.camerafixed
                     image_like_urls = set()
                     frame_roles_used = {"first_frame": False, "last_frame": False}
                     volc_video_count = 0
@@ -4502,13 +4504,13 @@ async def generate_http_provider_video(
                         body["resolution"] = payload.resolution
                     if image_payload:
                         body["images"] = image_payload
-                    if payload.videos and not getattr(payload, "reference_mode", ""):
+                    if payload.videos and not direct_video:
                         body["videos"] = [v for v in payload.videos if v]
-                    if getattr(payload, "reference_mode", ""):
+                    if direct_video:
                         for kind, urls in (("videos", payload.videos), ("audios", payload.audios)):
                             if urls:
                                 body[kind] = [
-                                    local_asset_public_url(url) or await asyncio.to_thread(
+                                    local_asset_public_url(url) or await finish_media_io(
                                         _ports.reference_to_data_url, {"url": url}
                                     )
                                     for url in urls if url
@@ -4521,8 +4523,8 @@ async def generate_http_provider_video(
                         body["enable_upsample"] = True
                     if payload.seed is not None:
                         body["seed"] = payload.seed
-                    if payload.camerafixed:
-                        body["camerafixed"] = True
+                    if camera_requested:
+                        body["camerafixed"] = payload.camerafixed
                     if payload.return_last_frame:
                         body["return_last_frame"] = True
                     if audio_requested:

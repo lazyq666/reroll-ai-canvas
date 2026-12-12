@@ -1386,7 +1386,7 @@ class GenerationRuns:
         self,
         *,
         executor: GenerationExecutor,
-        effects: GenerationEffects,
+        effects: GenerationEffects | GenerationOutputMaterializer | None,
         store_path: Callable[[], str | Path | None] | None = None,
         target_guard: GenerationTargetGuard | None = None,
         lifecycle_store: GenerationRunLifecycleStore | None = None,
@@ -1402,6 +1402,7 @@ class GenerationRuns:
         self._now = now
         self._lock = threading.RLock()
         self._loaded_path: Path | None = None
+        self._excluded_json_runs: list[Mapping[str, Any]] = []
         self._runs: dict[str, _Run] = {}
         self._keys: dict[tuple[str, str], str] = {}
         self._remote_runs: dict[tuple[str, str], list[str]] = {}
@@ -1471,6 +1472,7 @@ class GenerationRuns:
         if path == self._loaded_path:
             return
         self._loaded_path = path
+        self._excluded_json_runs = []
         self._runs = {}
         self._keys = {}
         self._remote_runs = {}
@@ -1490,7 +1492,10 @@ class GenerationRuns:
             if not isinstance(value, Mapping):
                 continue
             run = _Run.from_stored(value)
-            if not run.id or (self._excluded_surface and run.public_metadata.get("surface") == self._excluded_surface):
+            if not run.id:
+                continue
+            if self._excluded_surface and run.public_metadata.get("surface") == self._excluded_surface:
+                self._excluded_json_runs.append(value)
                 continue
             self._runs[run.id] = run
             if run.key:
@@ -1522,7 +1527,7 @@ class GenerationRuns:
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "version": _STORE_VERSION,
-            "runs": [
+            "runs": self._excluded_json_runs + [
                 run.stored()
                 for run in sorted(
                     self._runs.values(),
@@ -1743,6 +1748,7 @@ class GenerationRuns:
                 and run is not None
                 and run.status in ACTIVE_STATUSES
                 and run.recoverable
+                and not self._stopped
                 and run_id not in self._pausing
             ):
                 monitor = asyncio.create_task(
