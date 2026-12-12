@@ -347,6 +347,7 @@
                 ${technicalDetail(log)}
             </article>
             <footer class="generation-log-actions">
+                ${current.tone === 'failed' && options.onFeedback ? `<ic-button type="button" size="s" hierarchy="secondary" data-generation-log-feedback="${escapeHtml(log?.id || '')}">${escapeHtml(tr('feedback.reportIssue'))}</ic-button>` : ''}
                 <ic-button class="generation-log-copy" data-component-name="ic-button-primary" type="button" size="s" hierarchy="primary" data-generation-log-copy="${escapeHtml(log?.id || '')}"><ic-icon slot="start" name="duplicate"></ic-icon><span>${escapeHtml(tr('smart.copyDiagnostics'))}</span></ic-button>
             </footer>`;
         }
@@ -460,6 +461,13 @@
             const copyButton = event.target.closest('[data-generation-log-copy]');
             if(copyButton){
                 void copyDiagnostics(copyButton.dataset.generationLogCopy);
+                return;
+            }
+            const feedbackButton = event.target.closest('[data-generation-log-feedback]');
+            if(feedbackButton){
+                const id = feedbackButton.dataset.generationLogFeedback;
+                const log = logs().find(item => String(item?.id || '') === id);
+                if(log && status(log).tone === 'failed') options.onFeedback?.(log);
                 return;
             }
             const previewButton = event.target.closest('[data-generation-log-preview]');

@@ -28,12 +28,17 @@
     <script src="/static/vendor/js/lucide.js?v=2026.09.01.5.1788439320"></script>
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
     <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
+    <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-19bf100ad085"></script>
+    <script src="/static/js/feedback-diagnostics.js?v=asset-3e83d0b49070"></script>
+    <script src="/static/js/i18n/feedback.js?v=asset-516ef9549902"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
     <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-73e2aee48e7e">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-6d956892f4a3">
-    <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-cad18f23f645">
+    <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-f66376bab4a1">
+    <link rel="stylesheet" href="/static/css/feedback-dialog.css?v=asset-12719baa12dc">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-d5b901d1a592">
     <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb" onerror="window.__showSmartCanvasBootError()"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/checkbox.js?v=asset-2ec17659bb1d"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-3f986509f481"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/ai-processor-dialog.js?v=asset-e20d49d1665c"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/blocks/image-edit-mode-toolbar.js?v=asset-6ee9e5822858"></script>
@@ -258,6 +263,11 @@
                         <ic-icon name="keyboard" size="small" slot="start" aria-hidden="true"></ic-icon>
                         <span data-i18n="smart.shortcuts">快捷键</span>
                         <kbd slot="end" id="smartShortcutSettingsShortcut">⌘ /</kbd>
+                        <ic-icon name="forward" size="small" slot="end" aria-hidden="true"></ic-icon>
+                    </ic-button>
+                    <ic-button hierarchy="quiet" id="smartFeedbackAction" class="smart-canvas-settings-link" type="button">
+                        <ic-icon name="prompt" size="small" slot="start" aria-hidden="true"></ic-icon>
+                        <span data-i18n="feedback.entry">问题反馈</span>
                         <ic-icon name="forward" size="small" slot="end" aria-hidden="true"></ic-icon>
                     </ic-button>
                 </footer>
@@ -749,7 +759,7 @@
     <script src="/static/js/smart-canvas/canvas-persistence.js?v=asset-941ba2049040"></script>
     <script src="/static/js/smart-canvas/viewport-selection.js?v=asset-16a586eb16f8"></script>
     <script src="/static/js/smart-canvas/realtime-presence.js?v=asset-582e326a9e7f"></script>
-    <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-d6c95b230a90"></script>
+    <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-b923a6e58050"></script>
     <script src="/static/js/smart-canvas/smart-container.js?v=asset-5877cb2e6d5f"></script>
     <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-fcdd30412d5e"></script>
     <script src="/static/js/smart-canvas/layered-psd.js?v=asset-a58dda539415"></script>
@@ -768,8 +778,7 @@
     <script src="/static/js/smart-canvas/image-repair.js?v=asset-3acaeec58005"></script>
     <script src="/static/js/smart-canvas/local-generation-submissions.js?v=asset-956efdbe8e98"></script>
     <script src="/static/js/smart-canvas/generation-provider.js?v=asset-0407279b1fc3"></script>
-    <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-8226f395cbe3"></script>
-    <script src="/static/js/smart-canvas/generation-log-modal.js?v=asset-ad3879b87435"></script>
+    <script src="/static/js/smart-canvas/generation-log-modal.js?v=asset-6f9e2a7bb1f1"></script>
     <script src="/static/js/smart-canvas/task-modals.js?v=asset-8bc6ed0be4cd"></script>
     <script src="/static/js/smart-canvas/generation-pending.js?v=asset-f561b4324022"></script>
     <script src="/static/js/smart-canvas/generation-output.js?v=asset-dbef6a08ffdf"></script>
@@ -785,7 +794,9 @@
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-7968741f0567" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/feedback-report.js?v=asset-6ce6ec1d55f0"></script>
+    <script src="/static/js/feedback-dialog.js?v=asset-671a71f91777"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-32b295fa78ec" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>
