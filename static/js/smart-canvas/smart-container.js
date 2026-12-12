@@ -903,80 +903,29 @@ function smartContainerUngroup(nodeId){
     smartContainerInvalidateIndex();
     const group = nodes.find(node => node.id === nodeId);
     if(!smartContainerIsGroup(group)) return false;
-    smartContainerMutationModule.history({action:'push'});
-    const ordered = smartContainerOrderedEntries(group);
-    const selectedInOrder = [];
-    let mediaX = Math.round(Number(group.x) || 0);
-    let mediaY = Math.round(
-        (Number(group.y) || 0)
-        + smartContainerGroupLayout(group).height
-        + SMART_CONTAINER_ARRANGE_GAP
-    );
-    const rowStartX = mediaX;
-    const rowLimitX = rowStartX + Math.max(
-        SMART_GROUP_DEFAULT_WIDTH,
-        smartContainerGroupLayout(group).width
-    );
-    let rowHeight = 0;
-    ordered.forEach(entry => {
-        if(entry.kind === 'node'){
-            selectedInOrder.push(entry.id);
-            return;
-        }
-        const image = entry.image;
-        if(!image?.url) return;
-        const detachedImage = stripImageGenerationMeta({...image});
-        delete detachedImage.groupMemberId;
-        const size = singleImageLayout(
-            detachedImage,
-            {},
-            MEDIA_NODE_DEFAULT_SCALE
-        );
-        if(mediaX > rowStartX && mediaX + size.width > rowLimitX){
-            mediaX = rowStartX;
-            mediaY += rowHeight + SMART_CONTAINER_ARRANGE_GAP;
-            rowHeight = 0;
-        }
+    const drafts = smartContainerOrderedEntries(group).flatMap(entry => {
+        if(entry.kind === 'node') return [entry.node];
+        if(!entry.image?.url) return [];
+        const image = stripImageGenerationMeta({...entry.image});
+        delete image.groupMemberId;
         const node = {
-            id:uid('smart'),
-            type:'smart-image',
-            x:mediaX,
-            y:mediaY,
-            w:size.width,
-            h:size.height,
-            title:tr('smart.kindImage'),
-            images:[detachedImage],
-            scale:MEDIA_NODE_DEFAULT_SCALE,
-            created_at:Date.now()
+            id:uid('smart'),type:'smart-image',x:0,y:0,title:tr('smart.kindImage'),
+            images:[image],scale:MEDIA_NODE_DEFAULT_SCALE,created_at:Date.now()
         };
         inheritNodeMetaFromImage(node);
         clearDetachedRunInputRefs(node);
-        smartContainerMutationModule.create({
-            kind:'prepared',
-            data:{node},
-            options:{
-                skipUndo:true,
-                select:false,
-                render:false,
-                save:false,
-                positionMode:'exact'
-            }
+        return [node];
+    });
+    if(drafts.length){
+        smartContainerMutationModule.createBatch({
+            drafts,
+            intent:{anchor:{kind:'near-point',x:Number(group.x)||0,y:Number(group.y)||0,attachment:'top-left'},
+                relation:'free',arrangement:'vertical-batch'},
+            options:{replaceNodeId:group.id,reveal:true}
         });
-        selectedInOrder.push(node.id);
-        mediaX += size.width + SMART_CONTAINER_ARRANGE_GAP;
-        rowHeight = Math.max(rowHeight,size.height);
-    });
-    smartContainerMutationModule.remove({
-        nodeIds:[group.id],
-        options:{skipUndo:true,render:false,save:false}
-    });
-    selectedIds = selectedInOrder
-        .filter(id => nodes.some(node => node.id === id));
-    selectedId = selectedIds.length === 1 ? selectedIds[0] : '';
-    selectedImage = {nodeId:'',index:-1};
-    smartContainerReconcileFrames();
-    render();
-    smartContainerPersistenceModule.schedule();
+    } else {
+        smartContainerMutationModule.remove({nodeIds:[group.id]});
+    }
     return true;
 }
 function smartContainerRemove(nodeIds=[], options={}){

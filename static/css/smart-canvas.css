@@ -1481,7 +1481,7 @@ body.smart-frame-tool .shell, body.smart-frame-tool .world { cursor:crosshair; }
 .smart-canvas-settings-copy strong { color:var(--ui-color-text-primary); font:inherit; font-weight:var(--ui-font-weight-regular); line-height:var(--ui-line-height-tight); white-space:nowrap; }
 .smart-canvas-settings-copy > span { color:var(--ui-color-text-tertiary); font-size:var(--ui-font-size-2); font-weight:var(--ui-font-weight-regular); line-height:var(--ui-line-height-compact); white-space:nowrap; }
 .smart-canvas-setting-switch { flex:0 0 auto; }
-.smart-canvas-dock-position-control,.smart-canvas-generation-layout-control { flex:0 0 auto; }
+.smart-canvas-dock-position-control { flex:0 0 auto; }
 .smart-canvas-settings-select-row { cursor:pointer; }
 .smart-canvas-settings-select-row .engine-select { width:8.75rem; max-width:8.75rem; flex:0 0 8.75rem; }
 .smart-canvas-settings-speed-row { cursor:default; }

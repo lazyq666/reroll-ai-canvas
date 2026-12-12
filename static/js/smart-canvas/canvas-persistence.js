@@ -329,10 +329,9 @@ function canvasPersistenceSharedDocument(){
     const sharedSettings = settingsForStorage(
         canvasDefaultSmartSettings || initialSmartSettings
     );
-    sharedSettings.generationBatchLayout = (
-        typeof smartGenerationBatchLayout !== 'undefined'
-        && smartGenerationBatchLayout === 'vertical'
-    ) ? 'vertical' : 'horizontal';
+    if(Object.hasOwn(canvas?.settings || {},'generationBatchLayout')){
+        sharedSettings.generationBatchLayout = canvas.settings.generationBatchLayout;
+    }
     if(canvas) canvas.settings = sharedSettings;
     const confirmedNodes = new Map(
         (canvasPersistenceDiffBaseline()?.nodes || []).map(node => [String(node?.id || ''), node])
@@ -684,6 +683,9 @@ function canvasPersistenceReplanCreatedNodes(changes,confirmedDocument){
         Object.entries(box).forEach(([key,value])=>setField(id,key,value));
     });
     snapshot=canvasPersistenceApplyChanges(confirmedDocument,changes);
+    // Plan pending collections in operation order. An earlier column must not
+    // advance to the right of a later local collection that is also retrying.
+    const pendingIds = new Set([...groups.values()].flatMap(members=>members.map(entry=>String(entry.node.id))));
     for(const members of groups.values()){
         const drafts=members.map(entry=>entry.node);
         const ids=new Set(drafts.map(node=>String(node.id)));
@@ -696,18 +698,22 @@ function canvasPersistenceReplanCreatedNodes(changes,confirmedDocument){
             const boxes=drafts.map(node=>session.measure(node.id).footprint);
             const left=Math.min(...boxes.map(box=>box.x)), top=Math.min(...boxes.map(box=>box.y));
             const right=Math.max(...boxes.map(box=>box.x+box.width)), bottom=Math.max(...boxes.map(box=>box.y+box.height));
-            intent={anchor:parents.length ? {kind:'source',sourceNodeIds:parents}
+            const sourceId = drafts[0].placementSourceNodeId || drafts[0].generationBatchSourceNodeId;
+            const source = snapshot.nodes.some(node=>node.id===sourceId) ? sourceId : '';
+            intent={batchPlacement:'down-right',anchor:source ? {kind:'source',sourceNodeId:source}
+                : parents.length ? {kind:'source',sourceNodeIds:parents}
                 : {kind:'viewport',x:(left+right)/2,y:(top+bottom)/2},relation:'downstream',
                 arrangement:drafts.length>1 && drafts[0].generationBatchId
-                    ? `${drafts[0].generationBatchLayout || 'vertical'}-batch` : 'rigid'};
+                    ? 'vertical-batch' : 'rigid'};
         }
-        const plan=placement.plan({snapshot:{nodes:snapshot.nodes.filter(node=>!ids.has(String(node.id)))},drafts,intent});
+        const plan=placement.plan({snapshot:{nodes:snapshot.nodes.filter(node=>!pendingIds.has(String(node.id)))},drafts,intent});
         if(!plan.ok) throw new Error('Canvas placement retry failed');
         const positions=new Map(plan.placements.map(position=>[String(position.id),position]));
         drafts.forEach(node=>Object.assign(node,positions.get(String(node.id))));
         (plan.frameUpdates || []).forEach(update=>{
             ['x','y','w','h'].forEach(key=>setField(update.id,key,update[key]));
         });
+        ids.forEach(id=>pendingIds.delete(id));
         snapshot=canvasPersistenceApplyChanges(confirmedDocument,changes);
     }
     if(groups.size || frameIds.size) geometry.frameMembership(snapshot.nodes).forEach(frame=>setField(frame.id,'items',frame.items));
@@ -749,12 +755,6 @@ function canvasPersistenceAssignDocument(
     }).filter(Boolean);
     canvas.connections = shared.connections;
     canvas.settings = shared.settings;
-    if(typeof smartGenerationBatchLayout !== 'undefined'){
-        smartGenerationBatchLayout = shared.settings?.generationBatchLayout === 'vertical'
-            ? 'vertical'
-            : 'horizontal';
-        if(typeof refreshSmartCanvasSettings === 'function') refreshSmartCanvasSettings();
-    }
     // Generation History is independent of the shared Canvas document.
     // Realtime snapshots must never replace the page-local history cache.
     canvas.logs = Array.isArray(canvas.logs) ? canvas.logs : [];
@@ -1967,9 +1967,6 @@ async function canvasPersistenceLoad(){
             ? canvas.connections
             : [];
         if(canvas.settings) settings = {...settings,...canvas.settings};
-        smartGenerationBatchLayout = canvas.settings?.generationBatchLayout === 'vertical'
-            ? 'vertical'
-            : 'horizontal';
         const migratedGenerationOutputs = Boolean(
             window.SmartCanvasModules?.generationOutput?.migrateLegacyGroups?.()
         );

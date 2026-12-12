@@ -586,7 +586,13 @@
         try {
             await submitRepair(s,prompt,{
                 references:clone(authoringState.refs.slice(1)),
-                onPrepared:()=>{if(session===s)window.SmartCanvasModules.imageStudio.close();}
+                onPrepared:({nodes:outputs})=>{
+                    if(session!==s) return;
+                    void window.SmartCanvasModules.imageStudio.close({
+                        reason:'accepted',
+                        reveal:{sourceNodeId:s.nodeId,nodeIds:outputs.map(output=>output.id)}
+                    });
+                }
             });
             if(session===s)message('failed');
         } catch(error){if(session===s)message(error.message===text('sourceChanged')?'sourceChanged':'failed');}

@@ -297,8 +297,13 @@
             && node.type !== 'smart-layer-decomposition';
         const savedMediaWidth = Number(node.generationMediaW || (legacyPreview ? node.w : 0));
         const savedMediaHeight = Number(node.generationMediaH || (legacyPreview ? node.h : 0));
+        // Previously saved composites can still carry a crop-sized placeholder.
+        // A manual resize clears the placeholder fields and keeps explicit w/h.
+        const legacyRepairPlaceholder = legacyPreview && size && image?.local_repair
+            && node.generationStableOuterSize === true && node.generationMediaW && node.generationMediaH;
         if (
-            (node.type !== 'smart-layer-decomposition' || !(Number(node.w) > 24))
+            !legacyRepairPlaceholder
+            && (node.type !== 'smart-layer-decomposition' || !(Number(node.w) > 24))
             && Number.isFinite(savedMediaWidth)
             && savedMediaWidth > 24
             && Number.isFinite(savedMediaHeight)
@@ -323,7 +328,8 @@
         const explicitWidth = Number(node.w);
         const explicitHeight = Number(node.h);
         if (
-            Number.isFinite(explicitWidth)
+            !legacyRepairPlaceholder
+            && Number.isFinite(explicitWidth)
             && explicitWidth > 24
             && Number.isFinite(explicitHeight)
             && explicitHeight > 24

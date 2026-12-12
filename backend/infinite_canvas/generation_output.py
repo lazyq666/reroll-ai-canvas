@@ -133,6 +133,12 @@ def apply_generation_node_changes(
     if isinstance(incoming_images, list):
         if initialize_names:
             incoming_images = _initialize_generation_output_names(incoming_images)
+        if not updated.get("images") and any(
+            isinstance(item, Mapping) and item.get("local_repair") for item in incoming_images
+        ):
+            # The completed repair uses the composite's actual dimensions.
+            for key in ("w", "h", "generationMediaW", "generationMediaH", "generationStableOuterSize"):
+                updated.pop(key, None)
         updated["images"] = _merge_outputs(
             updated.get("images"),
             incoming_images,
