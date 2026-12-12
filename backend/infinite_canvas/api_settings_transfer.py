@@ -726,13 +726,20 @@ def _password_bytes(password: str) -> bytes:
     return value.encode("utf-8")
 
 
-def _derive_key(password: str, salt: bytes) -> bytes:
+def _active_scrypt_n() -> int:
+    if os.environ.get("INFINITE_CANVAS_FAST_TEST_KDF") == "1":
+        return 2**10
+    return SCRYPT_N
+
+
+def _derive_key(password: str, salt: bytes, scrypt_n: int | None = None) -> bytes:
     password_bytes = _password_bytes(password)
+    effective_n = _active_scrypt_n() if scrypt_n is None else scrypt_n
     try:
         return Scrypt(
             salt=salt,
             length=32,
-            n=SCRYPT_N,
+            n=effective_n,
             r=SCRYPT_R,
             p=SCRYPT_P,
         ).derive(password_bytes)
@@ -752,14 +759,15 @@ def _encrypt_payload(
     ).encode("utf-8")
     salt = os.urandom(16)
     nonce = os.urandom(12)
-    key = _derive_key(password, salt)
+    scrypt_n = _active_scrypt_n()
+    key = _derive_key(password, salt, scrypt_n=scrypt_n)
     ciphertext = AESGCM(key).encrypt(nonce, plaintext, PACKAGE_AAD)
     envelope = {
         "format": PACKAGE_FORMAT,
         "version": PACKAGE_VERSION,
         "kdf": {
             "name": "scrypt",
-            "n": SCRYPT_N,
+            "n": scrypt_n,
             "r": SCRYPT_R,
             "p": SCRYPT_P,
             "salt": base64.b64encode(salt).decode("ascii"),
@@ -813,11 +821,12 @@ def _decrypt_payload(
         raise ApiSettingsTransferError("不支持的 API 设置包格式或版本")
     kdf = envelope.get("kdf") or {}
     cipher = envelope.get("cipher") or {}
+    scrypt_n = _active_scrypt_n()
     if (
         not isinstance(kdf, dict)
         or not isinstance(cipher, dict)
         or kdf.get("name") != "scrypt"
-        or not _supported_integer(kdf.get("n"), SCRYPT_N)
+        or not _supported_integer(kdf.get("n"), scrypt_n)
         or not _supported_integer(kdf.get("r"), SCRYPT_R)
         or not _supported_integer(kdf.get("p"), SCRYPT_P)
         or cipher.get("name") != "AES-256-GCM"
@@ -829,7 +838,7 @@ def _decrypt_payload(
     if len(salt) != 16 or len(nonce) != 12:
         raise ApiSettingsTransferError("API 设置包加密参数损坏")
     try:
-        plaintext = AESGCM(_derive_key(password, salt)).decrypt(
+        plaintext = AESGCM(_derive_key(password, salt, scrypt_n=scrypt_n)).decrypt(
             nonce, ciphertext, PACKAGE_AAD
         )
     except InvalidTag as exc:

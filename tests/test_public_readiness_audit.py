@@ -55,15 +55,15 @@ class PublicReadinessAuditTests(unittest.TestCase):
         runner = (ROOT / 'scripts/readiness_tests.py').read_text()
         self.assertIn("os.environ['IC_BROWSER_NO_SANDBOX'] = '1'", runner)
 
-    def test_workflow_persists_the_download_directories_used_by_the_runner(self):
+    def test_workflow_caches_dependencies_and_keeps_required_gate_name(self):
         workflow = PUBLIC_READINESS_WORKFLOW.read_text(encoding='utf-8')
 
-        self.assertEqual(4, workflow.count('READINESS_DOWNLOAD_CACHE: ${{ runner.temp }}/readiness-downloads'))
-        self.assertIn('${{ runner.temp }}/readiness-downloads/uv', workflow)
-        self.assertIn('${{ runner.temp }}/readiness-downloads/pip', workflow)
-        self.assertIn('${{ runner.temp }}/readiness-downloads/npm', workflow)
+        self.assertIn('name: Public readiness gate', workflow)
+        self.assertIn('INFINITE_CANVAS_FAST_TEST_KDF: "1"', workflow)
+        self.assertIn('IC_SKIP_PERFORMANCE_TESTS: "1"', workflow)
         self.assertIn("hashFiles('requirements.lock.txt')", workflow)
-        self.assertIn("hashFiles('package-lock.json')", workflow)
+        self.assertIn('post-merge-verification:', workflow)
+        self.assertIn("github.event_name == 'push' || github.event_name == 'workflow_dispatch'", workflow)
 
     def test_core_browser_launcher_keeps_no_sandbox_opt_in(self):
         launcher = (ROOT / "tests" / "ic_core_browser_smoke.cjs").read_text(

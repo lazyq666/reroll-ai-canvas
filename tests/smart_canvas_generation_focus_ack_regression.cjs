@@ -7,6 +7,11 @@ const failures = [];
 const editor = {textContent:'Two cups', matches:()=>true, contains:element=>element===editor};
 const initial = {title:'Test', icon:'', nodes:[{id:'source',type:'smart-image',x:0,y:0,images:[]}], connections:[], settings:{}};
 const socket = {readyState:1,send:value=>sent.push(JSON.parse(value))};
+let virtualNow = Date.now();
+const VirtualDate = class extends Date {
+    static now() { return virtualNow; }
+};
+const syncedCalls = [];
 const sandbox = {
     window:{WebSocket:{OPEN:1},addEventListener(){},
         localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
@@ -22,7 +27,7 @@ const sandbox = {
     mediaItemForStorage:item=>({...item}),settingsForStorage:value=>({...value}),
     render(){},scheduleConnectionLayerRefresh(){},tr:key=>key,toast:message=>failures.push(message),
     setPromptAuthoringFocused(){},syncRunButtonState(){},
-    setTimeout,clearTimeout,setInterval,clearInterval,Date,JSON,Promise,
+    setTimeout,clearTimeout,setInterval,clearInterval,Date:VirtualDate,JSON,Promise,
 };
 sandbox.nodes=sandbox.canvas.nodes;
 sandbox.activeComposerNode=()=>sandbox.nodes.find(node=>node.id==='source');
@@ -58,12 +63,20 @@ vm.runInContext(runSource.slice(
 const batchStart=runSource.indexOf('async function submitAndSettleGenerationProviderBatch(');
 const batchEnd=runSource.indexOf('\nasync function ',batchStart+1);
 vm.runInContext(runSource.slice(batchStart,batchEnd),sandbox);
+sandbox.generationRunPersistenceModule = {
+    ...persistence,
+    synced: options => { syncedCalls.push(options || {}); return persistence.synced(options); },
+};
 let receiptDelay=0;
+let virtualElapsed=0;
 let revision=0;
 socket.send=value=>{
     const request=JSON.parse(value);sent.push(request);
-    setTimeout(()=>applier.apply({type:'canvas_mutation',operation_id:request.operation.operation_id,
-        revision:++revision,changes:request.operation.changes,undoable:true}),receiptDelay);
+    setTimeout(()=>{
+        virtualNow += virtualElapsed;
+        applier.apply({type:'canvas_mutation',operation_id:request.operation.operation_id,
+            revision:++revision,changes:request.operation.changes,undoable:true});
+    },receiptDelay);
 };
 sandbox.generationRun={run:async options=>{
     const slots=[0,1].map(index=>({id:'slot-'+providerSubmissions+'-'+index,type:'smart-image',x:300+index*220,y:0,images:[],pending:1}));
@@ -82,8 +95,10 @@ sandbox.generationRun={run:async options=>{
     assert.equal(persistence.status().pending,false);
     // Automatic queue resume has no host composerSubmission flag. A delayed
     // cloud acknowledgement beyond the former five-second deadline still admits once.
-    receiptDelay=5500;
+    receiptDelay=15;
+    virtualElapsed=5500;
     assert.equal(await sandbox.generationRun.run({}),true);
+    assert.ok(syncedCalls.some(call => Number(call.timeout) >= 30000 && call.forGeneration === true));
     assert.equal(providerSubmissions,2);
     assert.equal(persistence.status().pending,false);
     assert.equal(sandbox.document.activeElement,editor);
@@ -91,6 +106,7 @@ sandbox.generationRun={run:async options=>{
     // Already-buffered receipts drain as soon as generation starts waiting.
     sandbox.nodes[0].x=100;
     receiptDelay=0;
+    virtualElapsed=0;
     await persistence.save();
     await new Promise(resolve=>setTimeout(resolve,10));
     assert.equal(persistence.status().pending,true);

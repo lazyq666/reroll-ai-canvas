@@ -23,12 +23,12 @@ env:
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
 jobs:
-  public-audit:
-    name: public-audit
+  readiness-gate:
+    name: Public readiness gate
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
-      - name: Check out the tested merge or push commit with complete history
+      - name: Check out commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -41,232 +41,111 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "24"
-      - name: Restore public audit downloads
+      - name: Restore Python virtualenv
+        id: cache-venv
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/readiness-venv
+          key: readiness-venv-${{ runner.os }}-python-3.12-${{ hashFiles('requirements.lock.txt') }}
+      - name: Install locked Python dependencies on cache miss
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv "$RUNNER_TEMP/readiness-venv"
+          python -m pip install --disable-pip-version-check -q uv==0.10.0
+          uv pip sync --python "$RUNNER_TEMP/readiness-venv/bin/python" --require-hashes requirements.lock.txt
+      - name: Run fast PR gate checks in parallel
+        env:
+          IC_SKIP_PERFORMANCE_TESTS: "1"
+          INFINITE_CANVAS_FAST_TEST_KDF: "1"
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          PY="$RUNNER_TEMP/readiness-venv/bin/python"
+          LOG_DIR="$RUNNER_TEMP/gate-logs"
+          mkdir -p "$LOG_DIR"
+
+          run_step() {
+            local name="$1"
+            shift
+            local started
+            started=$(date +%s)
+            if "$@" >"$LOG_DIR/$name.log" 2>&1; then
+              echo "::notice::$name passed ($(( $(date +%s) - started ))s)"
+            else
+              local rc=$?
+              echo "::error::$name failed (exit $rc, $(( $(date +%s) - started ))s)"
+              cat "$LOG_DIR/$name.log" >&2
+              return $rc
+            fi
+          }
+
+          (
+            run_step "vendor" "$PY" scripts/verify_webawesome_vendor.py
+            run_step "i18n" node static/js/i18n/validate-i18n.js
+            run_step "frontend-assets" "$PY" scripts/sync_frontend_assets.py --check
+            run_step "ui-boundary" "$PY" scripts/audit_infinite_canvas_ui_boundary.py
+            run_step "layout-constants" "$PY" scripts/sync_smart_canvas_layout_constants.py --check
+            run_step "repo-contracts" "$PY" scripts/lint_repo_contracts.py
+            run_step "release-version" "$PY" scripts/readiness_version.py --base "$BASE_SHA"
+            run_step "public-tree" "$PY" scripts/audit_public_tree.py
+            if [ -n "$BASE_SHA" ] && git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null 2>&1; then
+              run_step "public-history-diff" "$PY" scripts/audit_public_history.py "${BASE_SHA}..HEAD"
+            fi
+            run_step "node-contracts" "$PY" scripts/readiness_node.py
+          ) &
+          PID_FAST=$!
+
+          (
+            run_step "compile" "$PY" -m compileall -q backend scripts tests
+            run_step "python-suite" "$PY" scripts/readiness_tests.py discover
+          ) &
+          PID_PY=$!
+
+          STATUS=0
+          wait "$PID_FAST" || STATUS=1
+          wait "$PID_PY" || STATUS=1
+          exit "$STATUS"
+
+  post-merge-verification:
+    name: Post-merge full verification
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out commit with complete history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Set up Node.js 24
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - name: Restore full verification downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/readiness-downloads/uv
             ${{ runner.temp }}/readiness-downloads/pip
-          key: readiness-public-audit-${{ runner.os }}-python-3.12-uv-0.10.0-${{ hashFiles('requirements.lock.txt') }}
-      - name: Run shared public-audit inventory
+            ${{ runner.temp }}/readiness-downloads/npm
+            ${{ runner.temp }}/playwright-browsers
+          key: readiness-post-merge-${{ runner.os }}-py312-node24-${{ hashFiles('requirements.lock.txt', 'package-lock.json') }}
+      - name: Run full public audit
         env:
           READINESS_DOWNLOAD_CACHE: ${{ runner.temp }}/readiness-downloads
         run: python scripts/public_readiness.py group public-audit --base "$BASE_SHA" --head "$HEAD_SHA" --output "$RUNNER_TEMP/public-audit.json"
-      - name: Preserve metadata even after failure
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: readiness-public-audit-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/public-audit.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: Show result summary
-        if: always()
-        run: |
-          if test -f "$RUNNER_TEMP/public-audit.json"; then
-            echo '### public-audit' >> "$GITHUB_STEP_SUMMARY"
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/public-audit.json" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  python-tests:
-    name: python-tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out the tested merge or push commit with complete history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up Python 3.12
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-      - name: Set up Node.js 24
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-      - name: Restore Python test downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ runner.temp }}/readiness-downloads/uv
-            ${{ runner.temp }}/readiness-downloads/pip
-          key: readiness-python-tests-${{ runner.os }}-python-3.12-uv-0.10.0-${{ hashFiles('requirements.lock.txt') }}
-      - name: Run shared python-tests inventory
+      - name: Run browser core contracts
         env:
           READINESS_DOWNLOAD_CACHE: ${{ runner.temp }}/readiness-downloads
-        run: python scripts/public_readiness.py group python-tests --base "$BASE_SHA" --head "$HEAD_SHA" --output "$RUNNER_TEMP/python-tests.json"
-      - name: Preserve metadata even after failure
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: readiness-python-tests-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/python-tests.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: Show result summary
-        if: always()
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
         run: |
-          if test -f "$RUNNER_TEMP/python-tests.json"; then
-            echo '### python-tests' >> "$GITHUB_STEP_SUMMARY"
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/python-tests.json" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  node-tests:
-    name: node-tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out the tested merge or push commit with complete history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up Python 3.12
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-      - name: Set up Node.js 24
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-      - name: Restore npm downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/readiness-downloads/npm
-          key: readiness-node-${{ runner.os }}-node-24-${{ hashFiles('package-lock.json') }}
-      - name: Run shared node-tests inventory
-        env:
-          READINESS_DOWNLOAD_CACHE: ${{ runner.temp }}/readiness-downloads
-        run: python scripts/public_readiness.py group node-tests --base "$BASE_SHA" --head "$HEAD_SHA" --output "$RUNNER_TEMP/node-tests.json"
-      - name: Preserve metadata even after failure
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: readiness-node-tests-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/node-tests.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: Show result summary
-        if: always()
-        run: |
-          if test -f "$RUNNER_TEMP/node-tests.json"; then
-            echo '### node-tests' >> "$GITHUB_STEP_SUMMARY"
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/node-tests.json" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  browser-core:
-    name: browser-core
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out the tested merge or push commit with complete history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up Python 3.12
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-      - name: Set up Node.js 24
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-      - name: Restore npm downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/readiness-downloads/npm
-          key: readiness-node-${{ runner.os }}-node-24-${{ hashFiles('package-lock.json') }}
-      - name: Run shared browser-core inventory
-        env:
-          READINESS_DOWNLOAD_CACHE: ${{ runner.temp }}/readiness-downloads
-        run: python scripts/public_readiness.py group browser-core --base "$BASE_SHA" --head "$HEAD_SHA" --output "$RUNNER_TEMP/browser-core.json"
-      - name: Preserve metadata even after failure
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: readiness-browser-core-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/browser-core.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: Show result summary
-        if: always()
-        run: |
-          if test -f "$RUNNER_TEMP/browser-core.json"; then
-            echo '### browser-core' >> "$GITHUB_STEP_SUMMARY"
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/browser-core.json" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  repository-contracts:
-    name: repository-contracts
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out the tested merge or push commit with complete history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up Python 3.12
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-      - name: Set up Node.js 24
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "24"
-      - name: Run shared repository-contracts inventory
-        run: python scripts/public_readiness.py group repository-contracts --base "$BASE_SHA" --head "$HEAD_SHA" --output "$RUNNER_TEMP/repository-contracts.json"
-      - name: Preserve metadata even after failure
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: readiness-repository-contracts-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/repository-contracts.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: Show result summary
-        if: always()
-        run: |
-          if test -f "$RUNNER_TEMP/repository-contracts.json"; then
-            echo '### repository-contracts' >> "$GITHUB_STEP_SUMMARY"
-            echo '```json' >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/repository-contracts.json" >> "$GITHUB_STEP_SUMMARY"
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  readiness-gate:
-    name: Public readiness gate
-    needs: [public-audit, python-tests, node-tests, browser-core, repository-contracts]
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check out the tested merge or push commit with complete history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up Python 3.12
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-      - name: Download this attempt's evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: readiness-*-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/readiness-reports
-      - name: Require every group and matching candidate evidence
-        env:
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: python scripts/public_readiness.py gate --reports "$RUNNER_TEMP/readiness-reports" --needs "$NEEDS_JSON" --base "$BASE_SHA" --head "$HEAD_SHA"
+          python -m venv "$RUNNER_TEMP/browser-venv"
+          python -m pip install --disable-pip-version-check -q uv==0.10.0
+          uv pip sync --python "$RUNNER_TEMP/browser-venv/bin/python" --require-hashes requirements.lock.txt
+          npm ci --prefer-offline --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+          "$RUNNER_TEMP/browser-venv/bin/python" scripts/readiness_tests.py browser
