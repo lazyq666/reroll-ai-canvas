@@ -80,6 +80,8 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("HIGH", config["thinkingConfig"]["thinkingLevel"])
         self.assertEqual("8K", config["imageConfig"]["imageSize"])
         self.assertEqual("TRANSPARENT", config["imageConfig"]["background"])
+        self.assertEqual({"mimeType": "image/png"}, config["imageConfig"]["imageOutputOptions"])
+        self.assertNotIn("responseFormat", config)
         self.assertTrue(result)
         await main.online_image(main.OnlineImageRequest(
             provider_id=provider_id, model="nano-banana-3", prompt="Change the flower",
@@ -122,7 +124,8 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("nano-banana-3", task["model"])
         config = json.loads(requests[0].content)["generationConfig"]
         self.assertEqual("HIGH", config["thinkingConfig"]["thinkingLevel"])
-        self.assertEqual("image/png", config["imageConfig"]["imageOutputOptions"]["mimeType"])
+        self.assertEqual({"imageSize": "2K"}, config["imageConfig"])
+        self.assertEqual({"image": {"mimeType": "IMAGE_PNG"}}, config["responseFormat"])
         result = task["result"]
         manifest = result["manifest"]
         self.assertEqual((32, 32), (manifest["canvas_width"], manifest["canvas_height"]))
@@ -251,7 +254,8 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
         def edit(request):
             body = json.loads(request.content)
             config = body["generationConfig"]
-            self.assertEqual({"imageOutputOptions": {"mimeType": "image/png"}}, config["imageConfig"])
+            self.assertNotIn("imageConfig", config)
+            self.assertEqual({"image": {"mimeType": "IMAGE_PNG"}}, config["responseFormat"])
             parts = [part for part in body["contents"][0]["parts"] if part.get("inlineData")]
             self.assertEqual(["BASE_IMAGE", "MASK"], [part["imageMetadata"]["referenceType"] for part in parts])
             images = [Image.open(BytesIO(base64.b64decode(part["inlineData"]["data"]))) for part in parts]

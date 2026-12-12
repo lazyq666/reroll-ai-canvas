@@ -3797,27 +3797,29 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
             image_config.pop(field, None)
         elif value != "":
             image_config[field] = value
+    output_format = ""
     if layering:
         if len(parts) != 2:
             raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
         level = (image_options or {}).get("thinking_level", "high")
         config["thinkingConfig"] = {"thinkingLevel": level.upper(), "includeThoughts": False}
-        config["imageConfig"] = {
-            "imageSize": resolution_tier or "2K",
-            "imageOutputOptions": {"mimeType": "image/png"},
-        }
+        config["imageConfig"] = {"imageSize": resolution_tier or "2K"}
+        output_format = "png"
     elif nano_banana:
         options = nano_banana_image_options(capability, image_options, transparent_png)
         config["thinkingConfig"] = {"thinkingLevel": options["thinking_level"].upper(), "includeThoughts": False}
         if masked:
-            config["imageConfig"] = {"imageOutputOptions": {"mimeType": "image/png"}}
+            del config["imageConfig"]
+            output_format = "png"
         else:
             image_config["background"] = options["background"].upper()
-            output_format = (image_format or {}).get("output_format")
-            if options["background"] == "transparent" or output_format == "png":
-                image_config["imageOutputOptions"] = {"mimeType": "image/png"}
-            elif output_format == "jpeg":
-                image_config["imageOutputOptions"] = {"mimeType": "image/jpeg"}
+            output_format = "png" if options["background"] == "transparent" else (image_format or {}).get("output_format")
+    if output_format in ("png", "jpeg"):
+        # Gemini Developer API and Google Cloud use different output format fields.
+        if urllib.parse.urlsplit(endpoint).hostname == "generativelanguage.googleapis.com":
+            config["responseFormat"] = {"image": {"mimeType": f"IMAGE_{output_format.upper()}"}}
+        else:
+            config.setdefault("imageConfig", {})["imageOutputOptions"] = {"mimeType": f"image/{output_format}"}
     headers = api_headers(provider=provider, model=model)
     if cloud:
         headers["Authorization"] = _ports.bearer_auth_value(headers.pop("x-goog-api-key"))
