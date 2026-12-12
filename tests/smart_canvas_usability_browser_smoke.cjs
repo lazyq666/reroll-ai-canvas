@@ -244,12 +244,18 @@ test('Retry original unlocks Apply when the same image loads', async t => {
     const retry = studio.getByRole('button',{name:'重试原图'});
     const apply = studio.locator('#imageEditApplyBtn button');
     await retry.waitFor({state:'visible'});
+    const modeBar = await studio.locator('#imageEditModeToolbar').boundingBox();
+    const errorNotice = await studio.locator('#imageStudioResolutionNotice').boundingBox();
+    assert.ok(errorNotice.y >= modeBar.y + modeBar.height);
     await studio.locator('[data-image-edit-mode="crop"]').click();
     assert.ok(await apply.isDisabled());
     await capture(page,'p1-retry-original-zh');
+    await studio.locator('[data-image-edit-mode="preview"]').click();
     available = true;
     await retry.click();
     await studio.and(page.locator('[data-source-state="original-ready"]')).waitFor({state:'attached'});
+    await page.waitForFunction(() => document.getElementById('previewCurrentImage').naturalWidth === 480);
+    await studio.locator('[data-image-edit-mode="crop"]').click();
     assert.ok(await apply.isEnabled());
     await retry.waitFor({state:'hidden'});
 });

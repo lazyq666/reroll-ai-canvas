@@ -2821,7 +2821,10 @@ function loadImageStudioOriginal(imageIndex,image,{previewSwitch=false}={}){
 }
 document.getElementById('imageStudioRetryOriginal')?.addEventListener('click', () => {
     const {index,image} = currentEditImage();
-    if(image?.url && imageStudioSourceState === 'failed') loadImageStudioOriginal(index,image);
+    if(!image?.url || imageStudioSourceState !== 'failed') return;
+    const preview = document.getElementById('previewCurrentImage');
+    if(preview instanceof HTMLImageElement && !preview.naturalWidth) preview.removeAttribute('src');
+    loadImageStudioOriginal(index,image);
 });
 function closeImageEditor(options={}){
     if(!options.confirmed && !options.dialogAlreadyHidden && options.reason !== 'accepted'

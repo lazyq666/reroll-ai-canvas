@@ -1468,7 +1468,7 @@ body.smart-frame-tool .shell, body.smart-frame-tool .world { cursor:crosshair; }
 .image-studio-loading-placeholder > ic-skeleton { width:100%; height:100%; }
 #imageEditModal[data-source-state="loading"] .image-edit-stage-inner,
 #imageEditModal[data-source-state="failed"]:not(.image-preview-mode) .image-edit-stage-inner { visibility:hidden; pointer-events:none; }
-.image-studio-resolution-notice { left:50%; top:var(--ui-space-3); z-index:var(--ui-z-sticky); display:flex; align-items:center; gap:var(--ui-space-2); width:max-content; max-width:calc(100% - 2 * var(--ui-space-3)); transform:translateX(-50%); padding:var(--ui-space-1) var(--ui-space-3); background:color-mix(in srgb,var(--ui-color-mask) 84%,transparent); box-shadow:var(--ui-shadow-overlay); }
+.image-studio-resolution-notice { left:50%; top:50%; z-index:var(--ui-z-sticky); display:flex; align-items:center; gap:var(--ui-space-2); width:max-content; max-width:calc(100% - 2 * var(--ui-space-3)); transform:translate(-50%,-50%); padding:var(--ui-space-1) var(--ui-space-3); background:color-mix(in srgb,var(--ui-color-mask) 84%,transparent); box-shadow:var(--ui-shadow-overlay); }
 .image-studio-resolution-notice[hidden] { display:none; }
 .image-studio-resolution-notice.is-failed { background:var(--ui-color-surface-danger); color:var(--ui-color-text-danger); }
 .video-frame-tools { margin:var(--ui-space-0) auto; display:flex; align-items:center; justify-content:center; gap:var(--ui-space-1); }
