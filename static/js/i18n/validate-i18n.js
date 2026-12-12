@@ -201,8 +201,7 @@ for(const abs of jsFilesUnder(path.join(root, 'static/js')).sort()){
         rel === 'static/js/i18n-core.js' ||
         rel.startsWith('static/js/ui-component-library/') ||
         rel.endsWith('-case.js') ||
-        rel === 'static/js/smart-canvas/lighting-intent.js' ||
-        rel === 'static/js/music-lab-prototype.js'
+        rel === 'static/js/smart-canvas/lighting-intent.js'
     ) continue;
     const stripped = fs.readFileSync(abs, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const withoutMatchers = stripped.replace(/\bsignals\s*:\s*\[[\s\S]*?\]/g, 'signals:[]');

@@ -147,7 +147,7 @@ class ComponentRegistrationTests(unittest.TestCase):
     def test_every_executable_entry_reaches_owners_for_its_markup(self):
         inventory = ComponentEntryInventory(ROOT)
         results = {name: inventory.inspect(name, html) for name, html in inventory.entries()}
-        self.assertGreater(len(results), 50)
+        self.assertEqual(69, len(results))
         unknown = {name: row["unknown"] for name, row in results.items() if row["unknown"]}
         self.assertEqual({}, unknown, json.dumps(unknown, indent=2))
         missing = {name: row["missing"] for name, row in results.items() if row["missing"]}

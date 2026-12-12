@@ -1,11 +1,5 @@
 (async function () {
     'use strict';
-    // Preserve the explicit, read-only prototype; normal Lab routes use the paid service.
-    if (['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) && new URLSearchParams(location.search).get('prototype') === 'music') {
-        const { mountMusicPrototype } = await import('/static/js/music-lab-prototype.js?v=asset-bcd41a3e49b9');
-        await mountMusicPrototype();
-        return;
-    }
     await Promise.all(['ic-button', 'ic-select', 'ic-radio-group', 'ic-checkbox', 'ic-textarea', 'ic-input', 'ic-slider', 'ic-number-input', 'ic-dialog', 'ic-icon-button', 'ic-alert', 'ic-toast', 'ic-segmented-control', 'ic-icon', 'ic-generation-pending', 'ic-menu', 'ic-menu-item'].map(name => customElements.whenDefined(name)));
     const { createStackedFeedbackQueue } = await import('/static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js?v=asset-b6a51c897f96');
     const $ = id => document.getElementById(id);

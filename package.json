@@ -16,9 +16,7 @@
     "test:e2e:live": "node tests/e2e/run_e2e_live.cjs",
     "test:e2e:live:dry-run": "node tests/e2e/run_e2e_live.cjs --dry-run",
     "build:motion": "node scripts/build_libraries_motion.mjs",
-    "test:gif": "node --test tests/sprite_components.test.mjs",
-    "prototype:music": "node scripts/music_ui_prototype_server.cjs",
-    "prototype:music-create": "node scripts/music_ui_prototype_server.cjs --create"
+    "test:gif": "node --test tests/sprite_components.test.mjs"
   },
   "devDependencies": {
     "@paper-design/shaders": "0.0.80",

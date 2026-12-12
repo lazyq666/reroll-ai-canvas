@@ -185,14 +185,6 @@
       "version": "asset-dd7d6aac8e20",
       "dependencies": []
     },
-    "static/css/music-create-prototype.css": {
-      "version": "asset-5065a563f618",
-      "dependencies": []
-    },
-    "static/css/music-lab-prototype.css": {
-      "version": "asset-afb6a7bee673",
-      "dependencies": []
-    },
     "static/css/music-lab.css": {
       "version": "asset-feac77d12dfe",
       "dependencies": []
@@ -1036,7 +1028,7 @@
       "dependencies": []
     },
     "static/index.html": {
-      "version": "asset-3618663026e8",
+      "version": "asset-fd6e435512da",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/cli-updates.css",
@@ -2326,21 +2318,10 @@
         "static/images/providers/volcengine-theme-light.svg"
       ]
     },
-    "static/js/music-create-prototype.js": {
-      "version": "asset-d7b324c413b5",
-      "dependencies": []
-    },
-    "static/js/music-lab-prototype.js": {
-      "version": "asset-bcd41a3e49b9",
-      "dependencies": [
-        "static/css/music-lab-prototype.css"
-      ]
-    },
     "static/js/music-lab.js": {
-      "version": "asset-9cc5d7aa2339",
+      "version": "asset-15ccc518920f",
       "dependencies": [
-        "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js",
-        "static/js/music-lab-prototype.js"
+        "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js"
       ]
     },
     "static/js/page-zoom-guard.js": {
@@ -2662,7 +2643,7 @@
       ]
     },
     "static/js/studio-shell.js": {
-      "version": "asset-bcc9c7095499",
+      "version": "asset-31153dab2ec4",
       "dependencies": []
     },
     "static/js/theme.js": {
@@ -2727,7 +2708,7 @@
       "dependencies": []
     },
     "static/lab.html": {
-      "version": "asset-de1244cafa61",
+      "version": "asset-a3934e93454d",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/music-lab.css",
@@ -2763,20 +2744,6 @@
         "static/js/infinite-canvas-ui/core.js",
         "static/js/infinite-canvas-ui/navigation-command/segmented-control.js",
         "static/js/infinite-canvas-ui/selection-adjustment/checkbox.js",
-        "static/js/page-zoom-guard.js",
-        "static/js/theme.js"
-      ]
-    },
-    "static/music-create-prototype.html": {
-      "version": "asset-4a064ab5f54b",
-      "dependencies": [
-        "static/css/design-tokens.css",
-        "static/css/music-create-prototype.css",
-        "static/js/i18n-core.js",
-        "static/js/i18n/music.js",
-        "static/js/infinite-canvas-ui/core.js",
-        "static/js/infinite-canvas-ui/selection-adjustment/select.js",
-        "static/js/music-create-prototype.js",
         "static/js/page-zoom-guard.js",
         "static/js/theme.js"
       ]

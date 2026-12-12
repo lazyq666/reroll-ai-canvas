@@ -185,16 +185,9 @@
   function restoreActivePage(user) {
     restoreCanvasFrameRoute();
     const query = new URLSearchParams(location.search);
-    if (query.get('page') === 'music') {
+    if (query.get('page') === 'music' || query.get('prototype') === 'music') {
       byId('frame-lab').dataset.src = '/static/lab.html#suno';
       switchUI(null, 'lab');
-      document.documentElement.classList.remove('studio-route-booting');
-      return;
-    }
-    if (['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname) && query.get('prototype') === 'music') {
-      const variant = ['A', 'B', 'C'].includes(query.get('variant')) ? query.get('variant') : 'A';
-      byId('frame-lab').dataset.src = '/static/lab.html?prototype=music&variant=' + variant;
-      switchUI(null, 'lab', { skipRemember: true });
       document.documentElement.classList.remove('studio-route-booting');
       return;
     }
