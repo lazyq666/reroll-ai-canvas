@@ -417,8 +417,10 @@ class SmartCanvasFloatingUiTests(unittest.TestCase):
         self.assertIn("/static/images/providers/gemini.svg", self.script)
         self.assertIn("/static/images/providers/midjourney.svg", self.script)
         self.assertIn("if (/mid[-_ ]?journey/.test(value)) return 'midjourney';", self.script)
-        self.assertIn("smartModelVendorOptionAttributes(entry.model, entry.provider_id, entry.provider_name)", self.script)
+        self.assertIn("smartModelPickerOptionAttributes(entry.model, entry.provider_id, entry.provider_name)", self.script)
         self.assertIn("smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)", self.script)
+        self.assertIn("data-model-picker-split", self.script)
+        self.assertIn("imageModelMetadataBadgeHtml", self.script)
         self.assertIn(".dynamic-params .model-vendor-icon { width:18px;", self.style)
         self.assertIn(".theme-dark .dynamic-params .model-vendor-icon img[data-monochrome=\"true\"]", self.style)
 

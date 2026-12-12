@@ -2965,6 +2965,47 @@ function smartModelVendorOptionAttributes(model='', providerId='', providerName=
         icon.brandMark ? 'data-start-icon-brand-mark' : '',
     ].filter(Boolean).join(' ');
 }
+function smartModelProviderIconMarkup(providerId='', providerName=''){
+    if(window.ModelProviderTaxonomy?.providerIconMarkup){
+        return window.ModelProviderTaxonomy.providerIconMarkup(providerId, providerName);
+    }
+    return smartModelVendorIconMarkup('', providerId, providerName);
+}
+function smartModelPickerOptionAttributes(model='', providerId='', providerName=''){
+    const taxonomy = window.ModelProviderTaxonomy;
+    const brand = taxonomy?.resolveBrand?.(model, providerId, providerName) || null;
+    const provider = taxonomy?.resolveProvider?.(providerId, providerName) || null;
+    const resolvedProviderName = String(provider?.label || providerName || providerId || '').trim();
+    const attrs = [
+        smartModelVendorOptionAttributes(model, providerId, providerName),
+        model ? `data-model-raw="${escapeAttr(model)}"` : '',
+        brand?.id ? `data-brand-id="${escapeAttr(brand.id)}"` : 'data-brand-id="other"',
+        brand?.label ? `data-brand-label="${escapeAttr(brand.label)}"` : '',
+        brand?.src ? `data-brand-icon-src="${escapeAttr(brand.src)}"` : '',
+        brand?.monochrome ? 'data-brand-icon-monochrome' : '',
+        brand?.brandMark ? 'data-brand-icon-brand-mark' : '',
+        providerId ? `data-provider-id="${escapeAttr(providerId)}"` : '',
+        resolvedProviderName ? `data-provider-name="${escapeAttr(resolvedProviderName)}"` : '',
+        provider?.src ? `data-provider-icon-src="${escapeAttr(provider.src)}"` : 'data-provider-generic="true"',
+        provider?.monochrome ? 'data-provider-icon-monochrome' : '',
+        provider?.brandMark ? 'data-provider-icon-brand-mark' : '',
+    ];
+    return attrs.filter(Boolean).join(' ');
+}
+function smartNodeRunModelMeta(node){
+    const runSettings = node?.runSettings || node?.generationInputSnapshot?.settings || null;
+    if(!runSettings) return null;
+    const isVideo = runSettings.apiKind === 'video' || smartRunInfoOutputKind(node) === 'video';
+    const rawModel = String(isVideo ? (runSettings.videoModel || runSettings.model || '') : (runSettings.model || runSettings.videoModel || '')).trim();
+    const providerId = String(isVideo ? (runSettings.videoProvider || runSettings.provider_id || '') : (runSettings.provider_id || runSettings.videoProvider || '')).trim();
+    if(!rawModel) return null;
+    const kind = runSettings.apiKind === 'text' ? 'text' : (isVideo ? 'video' : 'image');
+    const catalogEntry = smartCatalogEntry(kind, providerId, rawModel);
+    const providerRecord = (apiProviders || []).find(item => item.id === providerId);
+    const modelName = String(catalogEntry?.name || providerRecord?.model_names?.[rawModel] || rawModel).trim();
+    const providerName = String(catalogEntry?.provider_name || providerRecord?.name || runSettings.provider_name || providerId || '').trim();
+    return { model: rawModel, modelName, providerId, providerName };
+}
 function smartApiSelectionSnapshot(target=settings){
     return {
         provider_id:String(target?.provider_id || ''),
@@ -3033,8 +3074,8 @@ function renderCatalogModelControl(kind){
     const unavailable = !current && model
         ? `<option value="__unavailable_model__" selected disabled>${escapeHtml(trf('smart.modelUnavailableLabel', {model:smartModelSelectionLabel(providerId, model)}))}</option>`
         : '';
-    const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelVendorOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${entry.id === current?.id ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('');
-    return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-legal-combination="model-picker-vertical-manual-label" ${available ? '' : 'disabled'}>
+    const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${entry.id === current?.id ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('');
+    return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${available ? '' : 'disabled'}>
         ${options || `<option value="__no_model__" selected disabled>${escapeHtml(noModelLabel)}</option>`}
         <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)}</span>
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
@@ -3212,8 +3253,8 @@ function renderVideoProviderControl(providers){
 }
 function renderVideoModelControl(models){
     const provider = videoProviderById(settings.videoProvider);
-    return `<ic-select class="catalog-model-select" name="video-model" aria-label="${escapeAttr(tr('smart.videoModel'))}" hierarchy="quiet" placement="top" data-smart-select-param="videoModel" data-component-variant="model-picker" data-legal-combination="model-picker-vertical-manual-label" ${models.length ? '' : 'disabled'}>
-        ${models.map(model => `<option value="${escapeAttr(model)}" ${smartModelVendorOptionAttributes(model, settings.videoProvider, provider?.name)} ${model === settings.videoModel ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('') || `<option value="__no_model__" selected disabled>${escapeHtml(tr('smart.noVideoModel'))}</option>`}
+    return `<ic-select class="catalog-model-select" name="video-model" aria-label="${escapeAttr(tr('smart.videoModel'))}" hierarchy="quiet" placement="top" data-smart-select-param="videoModel" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${models.length ? '' : 'disabled'}>
+        ${models.map(model => `<option value="${escapeAttr(model)}" ${smartModelPickerOptionAttributes(model, settings.videoProvider, provider?.name)} ${model === settings.videoModel ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('') || `<option value="__no_model__" selected disabled>${escapeHtml(tr('smart.noVideoModel'))}</option>`}
         <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup(settings.videoModel, settings.videoProvider, provider?.name)}</span>
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select>`;
@@ -3577,8 +3618,8 @@ function renderProviderControl(providers){
 }
 function renderModelControl(models){
     const provider = apiProviderById(settings.provider_id);
-    return `<ic-select class="catalog-model-select" name="image-model" aria-label="${escapeAttr(tr('smart.imageModel'))}" hierarchy="quiet" placement="top" data-smart-select-param="model" data-component-variant="model-picker" data-legal-combination="model-picker-vertical-manual-label" ${models.length ? '' : 'disabled'}>
-        ${models.map(model => `<option value="${escapeAttr(model)}" ${smartModelVendorOptionAttributes(model, settings.provider_id, provider?.name)} ${model === settings.model ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('') || `<option value="__no_model__" selected disabled>${escapeHtml(tr('smart.noImageModel'))}</option>`}
+    return `<ic-select class="catalog-model-select" name="image-model" aria-label="${escapeAttr(tr('smart.imageModel'))}" hierarchy="quiet" placement="top" data-smart-select-param="model" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${models.length ? '' : 'disabled'}>
+        ${models.map(model => `<option value="${escapeAttr(model)}" ${smartModelPickerOptionAttributes(model, settings.provider_id, provider?.name)} ${model === settings.model ? 'selected' : ''}>${escapeHtml(model)}</option>`).join('') || `<option value="__no_model__" selected disabled>${escapeHtml(tr('smart.noImageModel'))}</option>`}
         <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup(settings.model, settings.provider_id, provider?.name)}</span>
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select>`;
@@ -5655,16 +5696,27 @@ function imageResolutionLabel(img){
     const h = Number(img?.natural_h || img?.height || img?.h || 0);
     return w > 0 && h > 0 ? `${Math.round(w)} x ${Math.round(h)}` : '';
 }
-function imageResolutionBadgeHtml(img){
+function imageModelMetadataBadgeHtml(node=null){
+    const meta = smartNodeRunModelMeta(node);
+    if(!meta?.modelName) return '';
+    const iconHtml = smartModelVendorIconMarkup(meta.model, meta.providerId, meta.providerName);
+    const providerTag = meta.providerName
+        ? `<span class="image-model-metadata-tag">${escapeHtml(meta.providerName)}</span>`
+        : '';
+    const aria = meta.providerName ? `${meta.modelName} (${meta.providerName})` : meta.modelName;
+    return `<span class="image-model-metadata-badge" role="img" aria-label="${escapeAttr(aria)}" title="${escapeAttr(aria)}">${iconHtml}<span class="image-model-metadata-name">${escapeHtml(meta.modelName)}</span>${providerTag}</span>`;
+}
+function imageResolutionBadgeHtml(img, node=null){
     const metadata = window.SmartCanvasModules.imageMetadata;
     const size = metadata.dimensions(img);
-    if(!size) return '';
-    const resolution = trf('smart.imageResolutionBadge', size);
-    const resolutionDescription = trf('smart.imageResolutionDescription', size);
-    const ratio = mediaKindForItem(img) === 'image' ? metadata.aspectRatio(size.width, size.height) : null;
+    const modelBadge = imageModelMetadataBadgeHtml(node);
+    if(!size && !modelBadge) return '';
+    const resolution = size ? trf('smart.imageResolutionBadge', size) : '';
+    const resolutionDescription = size ? trf('smart.imageResolutionDescription', size) : '';
+    const ratio = size && mediaKindForItem(img) === 'image' ? metadata.aspectRatio(size.width, size.height) : null;
     const ratioLabel = ratio ? trf(ratio.approximate ? 'smart.imageApproximateRatioBadge' : 'smart.imageRatioBadge', ratio) : '';
     const ratioDescription = ratio ? trf(ratio.approximate ? 'smart.imageApproximateRatioDescription' : 'smart.imageRatioDescription', ratio) : '';
-    return `<span class="image-metadata-badges"><span class="image-resolution-badge" role="img" aria-label="${escapeAttr(resolutionDescription)}">${escapeHtml(resolution)}</span>${ratio ? `<span class="image-aspect-ratio-badge" role="img" aria-label="${escapeAttr(ratioDescription)}"><ic-icon name="aspect-ratio" size="x-small" aria-hidden="true"></ic-icon>${escapeHtml(ratioLabel)}</span>` : ''}</span>`;
+    return `<span class="image-metadata-badges">${size ? `<span class="image-resolution-badge" role="img" aria-label="${escapeAttr(resolutionDescription)}">${escapeHtml(resolution)}</span>` : ''}${ratio ? `<span class="image-aspect-ratio-badge" role="img" aria-label="${escapeAttr(ratioDescription)}"><ic-icon name="aspect-ratio" size="x-small" aria-hidden="true"></ic-icon>${escapeHtml(ratioLabel)}</span>` : ''}${modelBadge}</span>`;
 }
 function imageNameLabel(img, fallback='image'){
     const raw = String(img?.name || fileNameFromUrl(img?.url || '') || fallback || 'image').trim();
@@ -5717,9 +5769,10 @@ function applyThumbDisplaySizeToElement(itemEl, img, maxSize=0){
     itemEl.style.setProperty('--thumb-w', `${size.width}px`);
     itemEl.style.setProperty('--thumb-h', `${size.height}px`);
 }
-function updateImageResolutionBadgeElement(itemEl, img){
+function updateImageResolutionBadgeElement(itemEl, img, node=null){
     if(!itemEl) return;
-    const html = imageResolutionBadgeHtml(img);
+    const resolvedNode = node || nodes.find(candidate => candidate.id === (itemEl.dataset?.refNodeId || itemEl.closest('.image-node')?.dataset?.id)) || null;
+    const html = imageResolutionBadgeHtml(img, resolvedNode);
     const badges = itemEl.querySelector('.image-metadata-badges');
     if(badges) badges.outerHTML = html;
     else if(html) (itemEl.querySelector('.thumb-media-frame') || itemEl).insertAdjacentHTML('beforeend', html);
@@ -7252,10 +7305,10 @@ function promptNodeModelSelectHtml(node){
     const entries = smartModelCatalog('text');
     const current = smartCatalogEntry('text', node?.llmProvider || '', node?.llmModel || '');
     let options = entries.length
-        ? entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelVendorOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${entry.id === current?.id ? 'selected' : ''}>${escapeHtml(entry.name || entry.model || tr('smart.model'))}</option>`).join('')
+        ? entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${entry.id === current?.id ? 'selected' : ''}>${escapeHtml(entry.name || entry.model || tr('smart.model'))}</option>`).join('')
         : `<option value="__no_model__" selected disabled>${escapeHtml(tr('smart.model'))}</option>`;
     if(!current && entries.length) options = `<option value="__unavailable__" selected disabled>${escapeHtml(node?.llmModel || tr('smart.textComposer.modelUnavailable'))}</option>` + options;
-    return `<ic-select class="prompt-node-control prompt-llm-model catalog-model-select" name="prompt-llm-model-${escapeAttr(node?.id || 'node')}" aria-label="${escapeAttr(tr('smart.model'))}" hierarchy="quiet" placement="top" data-component-variant="model-picker" data-legal-combination="model-picker-vertical-manual-label"${entries.length ? '' : ' disabled'}>
+    return `<ic-select class="prompt-node-control prompt-llm-model catalog-model-select" name="prompt-llm-model-${escapeAttr(node?.id || 'node')}" aria-label="${escapeAttr(tr('smart.model'))}" hierarchy="quiet" placement="top" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label"${entries.length ? '' : ' disabled'}>
         ${options}
         <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup(current?.model || '', current?.provider_id || '', current?.provider_name || '')}</span>
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
@@ -7486,9 +7539,10 @@ function smartGroupBodyHtml(node){
             const ref = refThumbs[0];
             const innerW = Math.max(24, Number(groupThumbLayout.innerW || groupThumbLayout.width || SMART_GROUP_DEFAULT_WIDTH));
             const innerH = Math.max(24, Number(groupThumbLayout.innerH || groupThumbLayout.height || SMART_GROUP_DEFAULT_HEIGHT));
+            const refNode = nodes.find(candidate => candidate.id === ref.nodeId) || null;
             return `<div class="smart-group-card has-thumbs">
                 <div class="smart-group-summary"><i data-lucide="group"></i><span>${escapeHtml(summary)}</span></div>
-                <div class="image-wrap smart-group-single-thumb ${selectedImage.nodeId === ref.nodeId && Number(selectedImage.index) === Number(ref.index) ? 'image-selected' : ''}" data-ref-node-id="${escapeAttr(ref.nodeId)}" data-ref-image-index="${ref.index}" tabindex="0" data-image-index="${ref.index}" data-media-signature="${escapeAttr(`${mediaKindForItem(ref.item)}:${ref.item?.url || ''}`)}" style="--node-img-w:${innerW}px;--node-img-h:${innerH}px">${singleMediaHtml(ref.item, innerW, innerH)}${imageNameBadgeHtml(ref.item, {node:nodes.find(candidate => candidate.id === ref.nodeId) || null})}${imageResolutionBadgeHtml(ref.item)}</div>
+                <div class="image-wrap smart-group-single-thumb ${selectedImage.nodeId === ref.nodeId && Number(selectedImage.index) === Number(ref.index) ? 'image-selected' : ''}" data-ref-node-id="${escapeAttr(ref.nodeId)}" data-ref-image-index="${ref.index}" tabindex="0" data-image-index="${ref.index}" data-media-signature="${escapeAttr(`${mediaKindForItem(ref.item)}:${ref.item?.url || ''}`)}" style="--node-img-w:${innerW}px;--node-img-h:${innerH}px">${singleMediaHtml(ref.item, innerW, innerH)}${imageNameBadgeHtml(ref.item, {node:refNode})}${imageResolutionBadgeHtml(ref.item, refNode)}</div>
             </div>`;
         }
         const groupMaxVisibleRows = (groupThumbLayout.compactMembers || []).length ? Number(groupThumbLayout.rows || 1) : SMART_GROUP_MAX_VISIBLE_ROWS;
@@ -7508,7 +7562,8 @@ function smartGroupBodyHtml(node){
                 const cols = Math.max(1,Number(groupThumbLayout.cols) || 1);
                 const column = slotIndex % cols + 1;
                 const row = Math.floor(slotIndex / cols) + 1;
-                return `<div class="thumb-item ${selectedImage.nodeId === ref.nodeId && Number(selectedImage.index) === Number(ref.index) ? 'image-selected' : ''}" data-ref-node-id="${escapeAttr(ref.nodeId)}" data-ref-image-index="${ref.index}" tabindex="0" data-image-index="${ref.index}" data-media-signature="${escapeAttr(`${mediaKindForItem(ref.item)}:${ref.item?.url || ''}`)}" style="--thumb-media-aspect:${mediaAspectRatio(ref.item)};grid-column:${column};grid-row:${row}"><div class="thumb-media-frame">${thumbMediaHtml(ref.item)}${imageResolutionBadgeHtml(ref.item)}</div>${imageNameBadgeHtml(ref.item, {node:nodes.find(candidate => candidate.id === ref.nodeId) || null})}</div>`;
+                const refNode = nodes.find(candidate => candidate.id === ref.nodeId) || null;
+                return `<div class="thumb-item ${selectedImage.nodeId === ref.nodeId && Number(selectedImage.index) === Number(ref.index) ? 'image-selected' : ''}" data-ref-node-id="${escapeAttr(ref.nodeId)}" data-ref-image-index="${ref.index}" tabindex="0" data-image-index="${ref.index}" data-media-signature="${escapeAttr(`${mediaKindForItem(ref.item)}:${ref.item?.url || ''}`)}" style="--thumb-media-aspect:${mediaAspectRatio(ref.item)};grid-column:${column};grid-row:${row}"><div class="thumb-media-frame">${thumbMediaHtml(ref.item)}${imageResolutionBadgeHtml(ref.item, refNode)}</div>${imageNameBadgeHtml(ref.item, {node:refNode})}</div>`;
             }).join('')}</div>
         </div>`;
     }
@@ -7663,9 +7718,9 @@ function nodeBodyHtml(node, layout){
     if(imgs.length > 1){
         const visibleRows = Math.max(1, Math.min(MEDIA_GROUP_MAX_VISIBLE_ROWS, Number(layout.visibleRows || layout.rows || 1)));
         const maxHeight = Number(layout.gridHeight || (visibleRows * Number(layout.thumb || 96) + Math.max(0, visibleRows - 1) * 8));
-        return `<div class="thumb-grid" data-thumb-scroll="1" style="--thumb-cols:${layout.cols}; --thumb-size:${layout.thumb}px; --thumb-max-height:${maxHeight}px">${imgs.map((img, i) => `<div class="thumb-item ${selectedImage.nodeId === node.id && selectedImage.index === i ? 'image-selected' : ''}" tabindex="0" data-image-index="${i}" data-media-signature="${escapeAttr(`${mediaKindForItem(img)}:${img?.url || ''}`)}" style="--thumb-media-aspect:${mediaAspectRatio(img)}"><div class="thumb-media-frame">${thumbMediaHtml(img)}${imageResolutionBadgeHtml(img)}</div>${imageNameBadgeHtml(img, {node})}</div>`).join('')}</div>`;
+        return `<div class="thumb-grid" data-thumb-scroll="1" style="--thumb-cols:${layout.cols}; --thumb-size:${layout.thumb}px; --thumb-max-height:${maxHeight}px">${imgs.map((img, i) => `<div class="thumb-item ${selectedImage.nodeId === node.id && selectedImage.index === i ? 'image-selected' : ''}" tabindex="0" data-image-index="${i}" data-media-signature="${escapeAttr(`${mediaKindForItem(img)}:${img?.url || ''}`)}" style="--thumb-media-aspect:${mediaAspectRatio(img)}"><div class="thumb-media-frame">${thumbMediaHtml(img)}${imageResolutionBadgeHtml(img, node)}</div>${imageNameBadgeHtml(img, {node})}</div>`).join('')}</div>`;
     }
-    if(imgs[0]) return `<div class="image-wrap has-outside-image-name ${selectedImage.nodeId === node.id && selectedImage.index === 0 ? 'image-selected' : ''}" tabindex="0" data-image-index="0" data-media-signature="${escapeAttr(`${mediaKindForItem(imgs[0])}:${imgs[0]?.url || ''}`)}" style="--node-img-w:${layout.width}px;--node-img-h:${layout.height}px">${singleMediaHtml(imgs[0], layout.width, layout.height)}${imageNameBadgeHtml(imgs[0], {outside:true,node})}${imageResolutionBadgeHtml(imgs[0])}</div>`;
+    if(imgs[0]) return `<div class="image-wrap has-outside-image-name ${selectedImage.nodeId === node.id && selectedImage.index === 0 ? 'image-selected' : ''}" tabindex="0" data-image-index="0" data-media-signature="${escapeAttr(`${mediaKindForItem(imgs[0])}:${imgs[0]?.url || ''}`)}" style="--node-img-w:${layout.width}px;--node-img-h:${layout.height}px">${singleMediaHtml(imgs[0], layout.width, layout.height)}${imageNameBadgeHtml(imgs[0], {outside:true,node})}${imageResolutionBadgeHtml(imgs[0], node)}</div>`;
     const generationTarget = referenceGenerationTargetHtml(node);
     if(generationTarget) return generationTarget;
     const uploadAccept = node.uploadMediaKind === 'video'
@@ -11655,11 +11710,16 @@ function smartRunInfoPrompt(node){
 function smartRunInfoText(node){
     const runSettings = node?.runSettings || {};
     const elapsedMs = smartRunInfoElapsedMs(node);
+    const meta = typeof smartNodeRunModelMeta === 'function' ? smartNodeRunModelMeta(node) : null;
+    const modelLabel = meta?.modelName
+        ? (meta.providerName ? `${meta.modelName} [${meta.providerName}]` : meta.modelName)
+        : (runSettings.model || runSettings.videoModel || tr('smart.unknown'));
     const lines = [
         trf('smart.runTime', {value: node?.runAt ? new Date(node.runAt).toLocaleString() : tr('smart.unknown')}),
         trf('smart.runElapsed', {value: elapsedMs == null ? tr('smart.unknown') : formatRunDuration(elapsedMs)}),
         trf('smart.engineInfo', {value: runSettings.engine || tr('smart.unknown')}),
-        trf('smart.modelInfo', {value: runSettings.model || runSettings.videoModel || tr('smart.unknown')}),
+        trf('smart.modelInfo', {value: modelLabel}),
+        ...(meta?.providerName ? [trf('smart.providerInfo', {value: meta.providerName})] : []),
         trf('smart.promptInfo', {value: smartRunInfoPrompt(node) || tr('smart.none')})
     ];
     const size = runSettings.customSize || runSettings.videoResolution || runSettings.resolution || runSettings.ratio || '';
@@ -11697,14 +11757,27 @@ function aiProcessorModelEntries(kind){
 }
 function aiProcessorDialogModels(entries){
     return entries.map(entry => {
+        const taxonomy = window.ModelProviderTaxonomy;
+        const brand = taxonomy?.resolveBrand?.(entry.model, entry.provider_id, entry.provider_name) || null;
+        const provider = taxonomy?.resolveProvider?.(entry.provider_id, entry.provider_name) || null;
         const icon = smartModelVendorIcon(entry.model, entry.provider_id, entry.provider_name);
         return {
             id:entry.id,
+            rawModel:entry.model || '',
             name:entry.name || entry.model || tr('smart.model'),
-            providerName:entry.resolutionTiers?.length ? (entry.provider_name || entry.provider_id) : '',
-            iconSrc:icon?.src || '',
-            iconMonochrome:Boolean(icon?.monochrome),
-            icon:icon ? '' : 'sparkles',
+            providerId:entry.provider_id || '',
+            providerName:provider?.label || entry.provider_name || entry.provider_id || '',
+            providerIconSrc:provider?.src || '',
+            providerIconMonochrome:Boolean(provider?.monochrome),
+            providerIconBrandMark:Boolean(provider?.brandMark),
+            brandId:brand?.id || 'other',
+            brandLabel:brand?.label || '',
+            brandIconSrc:brand?.src || '',
+            brandIconMonochrome:Boolean(brand?.monochrome),
+            brandIconBrandMark:Boolean(brand?.brandMark),
+            iconSrc:brand?.src || icon?.src || '',
+            iconMonochrome:brand ? Boolean(brand.monochrome) : Boolean(icon?.monochrome),
+            icon:brand?.src || icon ? '' : 'sparkles',
             resolutionTiers:entry.resolutionTiers || [],
             supportsLayerRegions:Boolean(entry.supportsLayerRegions),
             defaultResolution:entry.defaultResolution || ''
