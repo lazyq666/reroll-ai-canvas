@@ -305,10 +305,10 @@ function smartViewportSelectionCenter(){
 function smartViewportSelectionState(){
     return {x:viewport.x,y:viewport.y,scale:viewport.scale};
 }
-function smartViewportSelectionReveal(bounds,{padding=24,smooth=true,fit=false,context=null}={}){
+function smartViewportSelectionReveal(bounds,{padding=24,smooth=true,fit=false,context=null,insets}={}){
     const target = smartViewportReveal.target(viewport, {
         width:shell.clientWidth,height:shell.clientHeight
-    }, bounds, {padding,fit,context,minScale:SMART_VIEWPORT_MIN_SCALE});
+    }, bounds, {padding,fit,context,insets,minScale:SMART_VIEWPORT_MIN_SCALE});
     if(!target || ['x','y','scale'].every(key=>Math.abs(target[key]-viewport[key])<1e-6)) return false;
     smartViewportReveal.move(world, () => {
         Object.assign(viewport,target);

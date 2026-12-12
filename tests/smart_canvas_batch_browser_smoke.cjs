@@ -332,6 +332,50 @@ test('the single create action needs no wiring and sends first-screen settings f
     assert.equal(ids.length,3);
 });
 
+test('a wide batch image and its model label clear the left dock on a narrow canvas', {timeout:60000}, async t => {
+    const screen = {width:390,height:780};
+    const page = await openCanvas(t,{viewport:screen});
+    const mock = await mockGeneration(page);
+    await openGroupBatch(page);
+    await pickSecondModel(page);
+    await page.getByLabel('Aspect ratio',{exact:true}).selectOption('16:9');
+    await page.locator('[data-batch-resolution]').selectOption('2K');
+    await startBatch(page);
+    await status(page,'0/8 complete');
+    await page.waitForFunction(() => viewport.scale < 1
+        && !world.getAnimations().some(animation => animation.playState === 'running'));
+
+    const [{id}] = await resultNodes(page);
+    const first = page.locator(`.image-node[data-id="${id}"]`);
+    const dock = await page.locator('#smartCanvasDock[data-position="left"]').boundingBox();
+    const assertInView = async (locator,description) => {
+        const rect = await locator.boundingBox();
+        assert.ok(
+            rect && rect.x >= dock.x + dock.width + 7.5 && rect.x + rect.width <= screen.width + 0.5
+                && rect.y >= 0 && rect.y + rect.height <= screen.height,
+            `${description} must fit with room beside the dock: ${JSON.stringify({rect,dock})}`
+        );
+    };
+    await assertInView(first,'The first placeholder');
+    const automaticView = await page.evaluate(() => ({...viewport}));
+
+    mock.finish();
+    await status(page,'8/8 complete');
+    await assertInView(first.locator('.image-wrap'),'The first image');
+    await assertInView(first.locator('.canvas-batch-result-badges .image-model-metadata-name'),'The model label');
+    assert.deepEqual(await page.evaluate(() => ({...viewport})),automaticView);
+
+    await page.mouse.move(24,145);
+    await page.mouse.down({button:'middle'});
+    await page.mouse.move(44,164,{steps:3});
+    await page.mouse.up({button:'middle'});
+    await page.waitForFunction(previous => viewport.x > previous.x && viewport.y > previous.y,automaticView);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0,100);
+    await page.keyboard.up('Control');
+    await page.waitForFunction(previous => viewport.scale !== previous.scale,automaticView);
+});
+
 test('mixed selection keeps the merge command and opens the same batch panel', {timeout:60000}, async t => {
     const page = await openCanvas(t);
     const extra = page.locator('.image-node[data-id="batch-extra"]');

@@ -135,6 +135,16 @@
         return {state:'failed',error};
     }
 
+    function dockInsets() {
+        const dockBounds = smartCanvasDock?.getBoundingClientRect();
+        if(!dockBounds?.width || !dockBounds.height) return;
+        const canvasBounds = shell.getBoundingClientRect();
+        const gap = 8;
+        return smartCanvasDock.dataset.position === 'bottom'
+            ? {bottom:canvasBounds.bottom - dockBounds.top + gap}
+            : {left:dockBounds.right - canvasBounds.left + gap};
+    }
+
     function start(batch,draft,notify) {
         if(!canvasPersistence.online()) throw new Error(tr('smart.syncIncompleteGeneration'));
         const {targets,outputs} = planOutputs(batch,draft);
@@ -145,8 +155,7 @@
         });
         outputs.forEach(node => queuedIds.add(node.id));
         render();
-        // Revealing the first row leaves the canvas at a workable zoom, even for large batches.
-        modules.viewportSelection.viewport.reveal(nodeRect(outputs[0]),{fit:true,padding:40,smooth:true});
+        modules.viewportSelection.viewport.reveal(nodeRect(outputs[0]),{fit:true,padding:40,smooth:true,insets:dockInsets()});
 
         let groupId = '';
         const placedResults = new Set();

@@ -3,34 +3,37 @@
     const MIN_CONTEXT_SCALE = 0.35;
     const animations = new WeakMap();
 
-    function offsetForAxis(offset, start, length, size, inset, currentScale, scale){
+    function offsetForAxis(offset, start, length, size, [leadingInset,trailingInset], currentScale, scale){
         const center = size / 2;
         const projected = center + (offset - center) * scale / currentScale;
-        const min = inset - start * scale;
-        const max = size - inset - (start + length) * scale;
+        const min = leadingInset - start * scale;
+        const max = size - trailingInset - (start + length) * scale;
         return min <= max
             ? Math.min(max, Math.max(min, projected))
-            : center - (start + length / 2) * scale;
+            : center + (leadingInset - trailingInset) / 2 - (start + length / 2) * scale;
     }
 
     // In fit mode, context encloses the focus and any nodes worth keeping on screen.
-    function target(viewport, size, bounds, {padding=24,fit=false,context=null,minScale=0}={}){
+    function target(viewport, size, bounds, {padding=24,fit=false,context=null,minScale=0,insets={}}={}){
         if(!bounds || !(size.width > 0 && size.height > 0)) return null;
         const currentScale = Math.max(minScale, Number(viewport.scale) || 1);
         const inset = Math.max(0, Number(padding) || 0) * (fit ? 1 : currentScale);
         const horizontalInset = fit ? Math.min(inset, size.width / 4) : inset;
         const verticalInset = fit ? Math.min(inset, size.height / 4) : inset;
+        // Insets provide minimum screen-pixel margins where canvas controls cover the view.
+        const horizontal = [Math.max(horizontalInset,insets.left ?? 0),Math.max(horizontalInset,insets.right ?? 0)];
+        const vertical = [Math.max(verticalInset,insets.top ?? 0),Math.max(verticalInset,insets.bottom ?? 0)];
         const fitScale = rect => Math.min(
-            (size.width - horizontalInset * 2) / Math.max(1, rect.width),
-            (size.height - verticalInset * 2) / Math.max(1, rect.height)
+            (size.width - horizontal[0] - horizontal[1]) / Math.max(1, rect.width),
+            (size.height - vertical[0] - vertical[1]) / Math.max(1, rect.height)
         );
         const targetBounds = fit && context && fitScale(context) >= Math.min(currentScale, MIN_CONTEXT_SCALE)
             ? context : bounds;
         const scale = fit ? Math.max(minScale, Math.min(currentScale, fitScale(targetBounds))) : currentScale;
         const {x,y,width,height} = targetBounds;
         return {
-            x:offsetForAxis(viewport.x, x, Math.max(1,width), size.width, horizontalInset, currentScale, scale),
-            y:offsetForAxis(viewport.y, y, Math.max(1,height), size.height, verticalInset, currentScale, scale),
+            x:offsetForAxis(viewport.x, x, Math.max(1,width), size.width, horizontal, currentScale, scale),
+            y:offsetForAxis(viewport.y, y, Math.max(1,height), size.height, vertical, currentScale, scale),
             scale
         };
     }

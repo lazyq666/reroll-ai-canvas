@@ -2367,7 +2367,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch-host.js": {
-      "version": "asset-93d49599d5cb",
+      "version": "asset-534b93ecbdb0",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch-panel.js": {
@@ -2654,11 +2654,11 @@
       ]
     },
     "static/js/smart-canvas/viewport-reveal.js": {
-      "version": "asset-5a9d809abf88",
+      "version": "asset-40d42cb966f4",
       "dependencies": []
     },
     "static/js/smart-canvas/viewport-selection.js": {
-      "version": "asset-a3997aa7b631",
+      "version": "asset-ad0515c220db",
       "dependencies": []
     },
     "static/js/smart-image-resolution.js": {
@@ -2778,7 +2778,7 @@
       ]
     },
     "static/node-placement-demo.html": {
-      "version": "asset-03b691518551",
+      "version": "asset-6b863219739c",
       "dependencies": [
         "static/images/brand/favicon.png",
         "static/images/brand/logo.svg",
@@ -2878,7 +2878,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-604826285d06",
+      "version": "asset-0909757dfee5",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-batch.css",
