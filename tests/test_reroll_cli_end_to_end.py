@@ -150,6 +150,8 @@ class CliHttpAcceptanceTests(unittest.TestCase):
             local_image = root / 'fixture.png'
             local_image.write_bytes(fixture.png)
             uploaded = run('upload', str(local_image))
+            original = run('media', uploaded['media_id'])
+            self.assertEqual('fixture.png', Path(original['files'][0]).name)
             downloaded = run('media', uploaded['media_id'], '--name', 'saved.png')
             self.assertEqual(fixture.png, Path(downloaded['files'][0]).read_bytes())
 

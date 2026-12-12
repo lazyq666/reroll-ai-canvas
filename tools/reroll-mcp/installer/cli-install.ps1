@@ -7,7 +7,9 @@
         if (-not (Get-Command $Candidate -ErrorAction SilentlyContinue)) { continue }
         $Prefix = @()
         if ($Candidate -eq 'py.exe') { $Prefix = @('-3') }
-        & $Candidate @Prefix -c 'import sys; sys.exit(sys.version_info < (3, 11))'
+        try {
+            & $Candidate @Prefix -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>$null
+        } catch { continue }
         if ($LASTEXITCODE -eq 0) { $Launcher = $Candidate; $LauncherArgs = $Prefix; break }
     }
     if (-not $Launcher) { throw 'Reroll CLI requires Python 3.11 or newer on PATH.' }

@@ -116,5 +116,10 @@ class ProfileTests(unittest.TestCase):
             targets = self.run_cli('targets')['targets']
             self.assertEqual([(row['name'], row['health']) for row in targets], [('draw', 'changed')])
             self.assertEqual(self.run_cli('use', url, '--name', 'replacement')['target']['workspace_id'], 'replacement')
+            ambiguous = self.run_cli('status', '--target', url, expected=1)
+            self.assertEqual(ambiguous['error']['code'], 'target_ambiguous')
+            listed = self.run_cli('targets', REROLL_TARGET='missing-alias')
+            self.assertEqual(listed['selection_error'], 'target_not_found')
+            self.assertEqual({item['name'] for item in listed['targets']}, {'draw', 'replacement'})
             self.assertEqual(self.run_cli('status')['target']['workspace_id'], 'replacement')
         self.assertTrue(all(row['health'] == 'offline' for row in self.run_cli('targets')['targets']))

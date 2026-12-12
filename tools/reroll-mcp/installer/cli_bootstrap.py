@@ -1,5 +1,4 @@
 """Install the CLI zipapp and its Skill into the current user's directories."""
-import hashlib
 import os
 from pathlib import Path
 import shlex
@@ -8,7 +7,7 @@ import tempfile
 import zipfile
 
 from credentials import write_json
-from targets import Profiles, Target, TargetError, canonical_url, config_root, default_name, probe
+from targets import Profiles, Target, TargetError, canonical_url, config_root, probe
 
 
 PATH_MARKER = '# Reroll CLI PATH'
@@ -93,11 +92,7 @@ def install(base_url):
     matching = next((item for item in saved.values() if item.url == target.url and item.identity == target.identity), None)
     # Install from a second service without disturbing the current selection.
     if not matching:
-        name = default_name(target.url)
-        if name in saved:
-            suffix = hashlib.sha256(target.credential_scope.encode()).hexdigest()[:8]
-            name = f'{name[:70]}-{suffix}'
-        matching = profiles.save(target, name, default=False)
+        matching = profiles.save(target, default=False)
     if profiles.default() is None:
         write_json(profiles.selection, {'name': matching.name}, create=True)
     replace_file(filename, wrapper.encode(), 0o755)

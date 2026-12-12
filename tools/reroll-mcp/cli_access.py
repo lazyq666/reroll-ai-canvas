@@ -3,6 +3,7 @@ import getpass
 import json
 import os
 import sys
+from urllib.parse import quote, urlencode
 
 from bridge import BridgeError
 from cli_http import Client
@@ -113,6 +114,8 @@ def access_command(args, profiles, bridge_factory):
         return 0
 
     target, token = resolve_target(profiles, args)
+    if command == 'login' and not target.name:
+        target = profiles.save(target, default=False)
     health = {'service_id': target.service_id, 'workspace_id': target.workspace_id}
     target_row = row(target, profiles.default(), health)
     skill = str(profiles.root / 'skills/reroll/SKILL.md')
@@ -131,9 +134,6 @@ def access_command(args, profiles, bridge_factory):
             else:
                 raise
             info = bridge.login(code)
-        if not target.name:
-            selected = profiles.save(target, default=False)
-            target_row = row(selected, profiles.default(), health)
         print_payload(args, {'authorization': 'authorized', 'target': target_row},
                       [tr('login_success', account=info.get('account', {}).get('username', ''), url=target.url)])
         return 0
@@ -172,16 +172,14 @@ def workspace_command(args, bridge):
         lines = [f"{canvas['id']}\t{canvas['name']}" for canvas in payload['canvases']]
         print_payload(args, payload, lines)
     elif args.command == 'canvas':
-        from urllib.parse import quote
         canvas_id = bridge.canvas(args.canvas or '')
         print_payload(args, bridge.request('GET', 'canvases/' + quote(canvas_id, safe='')))
     elif args.command == 'upload':
         print_payload(args, bridge.import_media(args.file))
     elif args.command == 'media':
-        from urllib.parse import quote, urlencode
         canvas = bridge.canvas(args.canvas) if args.canvas else ''
         url = f'/api/agent/v1/media/{quote(args.media_id, safe="")}/content'
         if canvas:
             url += '?' + urlencode({'canvas': canvas})
-        print_payload(args, bridge.download([{'outputs': [{'name': args.name or args.media_id, 'download_url': url}]}]))
+        print_payload(args, bridge.download([{'outputs': [{'name': args.name, 'download_url': url}]}]))
     return 0

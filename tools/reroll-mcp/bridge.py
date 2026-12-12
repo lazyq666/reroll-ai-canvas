@@ -2,6 +2,7 @@
 
 import copy
 import difflib
+from email.message import EmailMessage
 import hashlib
 import fnmatch
 import json
@@ -384,29 +385,33 @@ class Bridge:
                 url = output.get("download_url", "")
                 if not self.valid_download_url(url):
                     raise BridgeError("invalid_download_url")
-                name = Path(output.get("name", "output").replace("\\", "/")).name
-                if name in ("", ".", ".."):
-                    name = "output"
-                path = self.download_directory / name
-                index = 1
-                while True:
+                with self.client.stream("GET", url) as response:
+                    if not response.is_success:
+                        raise BridgeError("download_failed")
+                    name = output.get("name")
+                    if not name:
+                        headers = EmailMessage()
+                        disposition = response.headers.get('content-disposition')
+                        if disposition:
+                            headers['Content-Disposition'] = disposition
+                        name = headers.get_filename() or 'output'
+                    basename = Path(name.replace('\\', '/')).name
+                    filename = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', basename).strip(' .') or 'output'
+                    path = self.download_directory / filename
+                    index = 1
+                    while True:
+                        try:
+                            stream = path.open("xb")
+                            break
+                        except FileExistsError:
+                            path = self.download_directory / f"{Path(filename).stem} ({index}){Path(filename).suffix}"
+                            index += 1
                     try:
-                        stream = path.open("xb")
-                        break
-                    except FileExistsError:
-                        path = (
-                            self.download_directory
-                            / f"{Path(name).stem} ({index}){Path(name).suffix}"
-                        )
-                        index += 1
-                try:
-                    with stream, self.client.stream("GET", url) as response:
-                        if not response.is_success:
-                            raise BridgeError("download_failed")
-                        for chunk in response.iter_bytes():
-                            stream.write(chunk)
-                except Exception:
-                    path.unlink(missing_ok=True)
-                    raise
+                        with stream:
+                            for chunk in response.iter_bytes():
+                                stream.write(chunk)
+                    except BaseException:
+                        path.unlink(missing_ok=True)
+                        raise
                 saved.append(str(path))
         return {"files": saved}

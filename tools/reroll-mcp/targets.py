@@ -1,6 +1,7 @@
 """Persistent Reroll profiles and credential-free discovery of local services."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+import hashlib
 import ipaddress
 import json
 import os
@@ -95,10 +96,15 @@ class Target:
 
 def probe(url):
     try:
-        response = Client(url, timeout=1.5).get(HEALTH_PATH)
-        if not response.is_success:
-            return None
-        value = response.json()
+        with Client(url, timeout=1.5).stream('GET', HEALTH_PATH) as response:
+            if not response.is_success or (response.length is not None and response.length > 8192):
+                return None
+            content = bytearray()
+            for chunk in response.iter_bytes():
+                content.extend(chunk)
+                if len(content) > 8192:
+                    return None
+        value = json.loads(content)
         if not isinstance(value, dict) or value.get('service') != 'reroll' or value.get('status') != 'ready':
             return None
         for field in ('service_id', 'workspace_id', 'boot_id'):
@@ -198,7 +204,14 @@ class Profiles:
         return next(iter(matches), Target(url))
 
     def save(self, target, name=None, *, default=True):
-        name = name.lower() if name else target.name or default_name(target.url)
+        saved = self.saved()
+        if not name and not target.name:
+            name = default_name(target.url)
+            current = saved.get(name)
+            if current and (current.url != target.url or current.identity != target.identity):
+                key = target.url + '\n' + target.credential_scope
+                name = f'{name[:70]}-{hashlib.sha256(key.encode()).hexdigest()[:8]}'
+        name = name.lower() if name else target.name
         if not ALIAS.fullmatch(name) or not target.service_id:
             raise TargetError('invalid_profile_name')
         target = Target(target.url, target.service_id, target.workspace_id, name)
