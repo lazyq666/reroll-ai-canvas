@@ -3,7 +3,6 @@
     const tr = key => window.StudioI18n?.t?.(key) || key;
     const trf = (key, values) => window.StudioI18n?.format?.(key, values) || tr(key);
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const shellPath = 'export PATH="$HOME/.local/bin:$PATH"';
     let dialog, state, user, mode, lanAddress = '', loading = false, loadError = false;
     let code = '', codeTimer, issuing = false, pairStatus = '', promptStatus = '', recovery = '';
     let pending = {}, saving = false, saveError = false, invalidNumber = false, revision = 0;
@@ -31,15 +30,18 @@
 
     const browserOrigin = () => origin(window.location?.origin);
     const target = () => mode === 'lan' ? lanAddress : browserOrigin();
-    const installerCommands = url => [
-        ['macOS / Linux', `curl -fsSL ${url}/api/agent/installer/install.sh | bash`],
-        ['Windows PowerShell', `irm ${url}/api/agent/installer/install.ps1 | iex`],
-        ['Windows CMD', `curl.exe -fsSLO ${url}/api/agent/installer/install.bat && install.bat`],
-    ];
+    function installerCommands(url) {
+        const script = `${url}/api/agent/installer/install`;
+        return [
+            ['macOS / Linux (Bash / Zsh)', `(set -o pipefail && curl -fsSL ${script}.sh | bash) && export PATH="$HOME/.local/bin:$PATH"`],
+            ['Windows PowerShell', `irm ${script}.ps1 | iex`],
+            ['Windows CMD', `curl.exe -fsSLO ${script}.bat && install.bat`],
+        ];
+    }
 
     function installPrompt(url) {
         const commands = installerCommands(url).map(([system, command]) => `${system}\n${command}`).join('\n\n');
-        return trf('agent.onboarding.prompt', {url, commands, shellPath});
+        return trf('agent.onboarding.prompt', {url, commands});
     }
 
     async function copyText(text) {
@@ -93,7 +95,6 @@
                 ${mode === 'lan' && addresses.length > 1 ? `<p>${esc(tr('agent.onboarding.alternate'))}</p><div class="agent-onboarding-actions">${addresses.filter(address => address !== url).map(address => `<ic-button data-action="lan-address" data-address="${esc(address)}">${esc(address)}</ic-button>`).join('')}</div>` : ''}
                 <p class="preferences-note">${esc(tr('agent.onboarding.python'))}</p>
                 ${installerCommands(url).map(([system, command]) => `<p>${esc(system)}</p><pre><code>${esc(command)}</code></pre>`).join('')}
-                <p class="preferences-note">${esc(tr('agent.onboarding.shellPath'))}</p><pre><code>${esc(shellPath)}</code></pre>
                 <p class="preferences-note">${esc(tr('agent.onboarding.verify'))}</p><pre><code>${esc(`reroll doctor --target ${url}\nreroll login --target ${url}`)}</code></pre>
             </details>` : ''}
         </section>`;

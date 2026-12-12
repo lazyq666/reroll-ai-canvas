@@ -119,8 +119,10 @@ class CliHttpAcceptanceTests(unittest.TestCase):
             environment = {key: value for key, value in os.environ.items() if not key.startswith('REROLL_')}
             environment.update(HOME=home, XDG_CONFIG_HOME=str(root / '.config'), SHELL='/bin/bash',
                                PATH=os.pathsep.join((str(installed_python), os.defpath)))
-            script = subprocess.check_output(['curl', '-fsSL', address + '/api/agent/installer/install.sh'], env=environment, timeout=10)
-            installed = subprocess.run(['bash'], input=script, env=environment, capture_output=True, timeout=20)
+            command = (f'(set -o pipefail && curl -fsSL {address}/api/agent/installer/install.sh | bash) '
+                       '&& export PATH="$HOME/.local/bin:$PATH" '
+                       '&& test "$(command -v reroll)" = "$HOME/.local/bin/reroll" && reroll --help')
+            installed = subprocess.run(['bash', '-c', command], env=environment, capture_output=True, timeout=20)
             self.assertEqual(0, installed.returncode, installed.stderr.decode())
             executable = root / '.local/bin/reroll'
             self.assertTrue(executable.is_file())

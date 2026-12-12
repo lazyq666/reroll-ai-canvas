@@ -202,11 +202,10 @@ same installer after updating the server to upgrade the CLI.
 将下面的 `http://HOST:PORT` 换成弹窗显示的地址。客户端需已有 Python 3.11 或更新版本。
 CLI 和 Skill 都从当前 Reroll 服务下载。服务端升级后，可重跑同一个安装命令更新 CLI。
 
-macOS and Linux
+macOS and Linux (Bash or Zsh)
 
 ```bash
-curl -fsSL http://HOST:PORT/api/agent/installer/install.sh | bash
-export PATH="$HOME/.local/bin:$PATH"
+(set -o pipefail && curl -fsSL http://HOST:PORT/api/agent/installer/install.sh | bash) && export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Windows PowerShell
@@ -221,11 +220,14 @@ Windows CMD
 curl.exe -fsSLO http://HOST:PORT/api/agent/installer/install.bat && install.bat
 ```
 
-The installer updates the user PATH for new terminals. Run the `export` command
-above in the current macOS/Linux shell. `reroll doctor --json` reports `skill_path`
-for Agents to read directly. The usual location is `~/.config/reroll/skills/reroll/SKILL.md`.
+The macOS/Linux command makes `reroll` available in the same Bash or Zsh session.
+The installer also updates the user PATH for new terminals. If you run just
+`curl -fsSL http://HOST:PORT/api/agent/installer/install.sh | bash`, open a new terminal
+to load the updated PATH. `reroll doctor --json` reports `skill_path` for Agents
+to read directly, usually at `~/.config/reroll/skills/reroll/SKILL.md`.
 
-安装器会为新终端配置用户 PATH。macOS 或 Linux 当前终端运行上面的 `export` 命令即可。
+在 macOS 或 Linux 的 Bash、Zsh 里运行上面整行命令，当前终端就能调用 `reroll`。安装器也会配置
+新终端的 PATH。如果只运行 `curl -fsSL http://HOST:PORT/api/agent/installer/install.sh | bash`，打开一个新终端即可。
 `reroll doctor --json` 的 `skill_path` 指向 Agent 可直接读取的 Skill，通常位于
 `~/.config/reroll/skills/reroll/SKILL.md`。
 
@@ -234,14 +236,16 @@ for Agents to read directly. The usual location is `~/.config/reroll/skills/rero
 1. Run `reroll doctor --target http://HOST:PORT` to check the service and Workspace.
 2. Sign into that address. In **Agent access**, choose **Create pairing code**. Run
    `reroll login --target http://HOST:PORT` and enter the one-time code at the prompt.
-   The code expires in five minutes and the grant belongs to the signed-in account
-   and Workspace. Ask an administrator to enable connections if they are disabled.
+   The first holder can redeem it within five minutes for the account and Workspace
+   that issued it. Enter it only in the terminal you want to authorize. Ask an
+   administrator to enable connections if they are disabled.
 3. Run `reroll use http://HOST:PORT --name studio` to select a named default if needed.
    Run `reroll models` and use an exact Provider ID and Model ID to generate.
 
 1. 用 `reroll doctor --target http://HOST:PORT` 核对服务和工作区。
 2. 登录同一地址，在「Agent 接入」创建配对码。运行 `reroll login --target http://HOST:PORT`
-   后输入配对码。配对码五分钟内有效，只能使用一次。授权归当前账号和工作区。功能关闭时由管理员开启。
+   后输入配对码。持有码的人可以在五分钟内兑换一次，授权归签发码的账号和工作区。请只在要授权的终端输入。
+   功能关闭时由管理员开启。
 3. 需要设置默认服务时运行 `reroll use http://HOST:PORT --name studio`。用 `reroll models`
    查到准确的 Provider ID 和 Model ID 后再生成。
 

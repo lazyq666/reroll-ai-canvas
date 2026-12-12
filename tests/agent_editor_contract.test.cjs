@@ -182,13 +182,15 @@ test('installation copies localized prompts for the selected local or LAN servic
     assert.doesNotMatch(h.html, /Private name/);
     await h.click('copy-prompt');
     assert.match(h.copied[0], /请.*安装.*Reroll/);
-    assert.match(h.copied[0], /curl -fsSL http:\/\/127\.0\.0\.1:4317\/api\/agent\/installer\/install\.sh/);
+    const posix = url => `(set -o pipefail && curl -fsSL ${url}/api/agent/installer/install.sh | bash) && export PATH="$HOME/.local/bin:$PATH"`;
+    assert.ok(h.copied[0].split('\n').includes(posix('http://127.0.0.1:4317')), 'the local command configures the calling shell');
     assert.match(h.copied[0], /reroll doctor --target http:\/\/127\.0\.0\.1:4317/);
     h.mode('lan');
     h.lang('en');
     assert.match(h.html, /LAN colleague/);
     await h.click('copy-prompt');
     assert.match(h.copied[1], /Install the Reroll CLI/);
+    assert.ok(h.copied[1].split('\n').includes(posix('http://192.168.1.25:4317')), 'the LAN command configures the calling shell');
     assert.match(h.copied[1], /irm http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.ps1 \| iex/);
     assert.match(h.copied[1], /curl\.exe -fsSLO http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.bat/);
     assert.match(h.copied[1], /SKILL\.md/);
