@@ -1,8 +1,9 @@
-"""Background image CLI using the same paired Agent connection as the MCP bridge."""
+"""Generate images and videos through the paired Reroll service."""
 import argparse
 import io
 import hashlib
 import json
+import mimetypes
 import os
 from pathlib import Path
 import re
@@ -13,11 +14,22 @@ from urllib.parse import quote
 import uuid
 import warnings
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 from PIL import Image, UnidentifiedImageError
 from bridge import Bridge, BridgeError
 from reroll_cli_i18n import tr
+
+
+IMAGE_OPTIONS = ('quality', 'output_format', 'frame_size', 'frame_count', 'frame_duration_ms', 'output_compression', 'n')
+VIDEO_OPTIONS = ('duration', 'fps', 'seed', 'reference_mode', 'generate_audio', 'camera_fixed',
+                 'enhance_prompt', 'enable_upsample', 'watermark')
+VIDEO_EXTENSIONS = frozenset(('.mp4', '.webm', '.mov', '.m4v', '.flv', '.avi', '.mkv'))
+AV_EXTENSIONS = {
+    'video': VIDEO_EXTENSIONS,
+    'audio': frozenset(('.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac')),
+}
 
 
 class UsageError(ValueError):
@@ -48,6 +60,8 @@ def parser():
         command = commands.add_parser(name, help=tr(name + '_help'), description=tr(name + '_help'), add_help=False, allow_abbrev=False)
         command.add_argument('-h', '--help', action='help', help=tr('help'))
         command.add_argument('--json', action='store_true', help=tr('json_help'))
+        if name == 'models':
+            command.add_argument('--kind', choices=('all', 'image', 'video'), default='all', help=tr('models_kind_help'))
         if name != 'models':
             command.add_argument('--output', default='./reroll-output', help=tr('output_help'))
         if name == 'generate':
@@ -55,13 +69,26 @@ def parser():
             command.add_argument('--provider', help=tr('provider_help'))
             command.add_argument('--model', help=tr('model_help'))
             command.add_argument('--image', action='append', default=[], help=tr('image_help'))
-            command.add_argument('--ratio', help=tr('ratio_help'))
+            command.add_argument('--kind', choices=('image', 'video'), help=tr('generate_kind_help'))
+            command.add_argument('--ratio', '--aspect-ratio', help=tr('ratio_help'))
             command.add_argument('--resolution', help=tr('resolution_help'))
             for flag in ('quality', 'output-format', 'frame-size', 'svg-model'):
                 command.add_argument('--' + flag, help=tr(flag.replace('-', '_') + '_help'))
             for flag in ('frame-count', 'frame-duration-ms', 'output-compression', 'n'):
                 command.add_argument('--' + flag, type=int, help=tr(flag.replace('-', '_') + '_help'))
             command.add_argument('--request-id', help=tr('request_help'))
+            command.add_argument('--async', dest='async_mode', action='store_true', help=tr('async_help'))
+            for flag in ('video', 'audio'):
+                command.add_argument('--' + flag, action='append', default=[], help=tr(flag + '_help'))
+            for flag in ('first-frame', 'last-frame'):
+                command.add_argument('--' + flag, help=tr(flag.replace('-', '_') + '_help'))
+            for flag in ('duration', 'fps', 'seed'):
+                command.add_argument('--' + flag, type=int, help=tr(flag + '_help'))
+            for flag in ('generate-audio', 'camera-fixed', 'enhance-prompt', 'enable-upsample', 'watermark'):
+                command.add_argument('--' + flag, action=argparse.BooleanOptionalAction, default=None,
+                                     help=tr(flag.replace('-', '_') + '_help'))
+            command.add_argument('--reference-mode', choices=('image_to_video', 'first_last_frames', 'multimodal_all_around'),
+                                 help=tr('reference_mode_help'))
         elif name == 'result':
             command.add_argument('run_id', nargs='?', help=tr('run_help'))
     return result
@@ -188,23 +215,32 @@ def validate_generate(args, cap, images):
     return validate_parameter(args.resolution, rules.get('resolution_tier'), 'invalid_resolution', 'resolution_required', normalize=True)
 
 
-def list_models(bridge):
-    result = bridge.request('GET','models')
-    models = []
-    for original in result.get('models',[]):
-        if original.get('kind') != 'image':
-            continue
-        item = dict(original)
-        operations = {}
-        for operation in ('image.generate','image.edit'):
-            try:
-                operations[operation] = capability(bridge,item['provider_id'],item['model'],operation)
-            except BridgeError as error:
-                if error.code not in ('model_unavailable','unsupported_operation','model_operation_unavailable','image_operation_unsupported'):
-                    raise
-        item['operations'] = operations
-        models.append(item)
-    return {'models':models, **{key:value for key,value in result.items() if key != 'models'}}
+def list_models(bridge, kind):
+    result = bridge.request('GET', 'models')
+    models = [
+        {**item, 'operations': {}}
+        for item in result.get('models', [])
+        if item.get('kind') in ('image', 'video') and kind in ('all', item['kind'])
+    ]
+    work = [(item, operation) for item in models for operation in (
+        ('image.generate', 'image.edit') if item['kind'] == 'image' else ('video.generate',)
+    )]
+
+    def fetch(entry):
+        item, operation = entry
+        try:
+            return capability(bridge, item['provider_id'], item['model'], operation)
+        except BridgeError as error:
+            if error.code not in ('model_unavailable', 'unsupported_operation',
+                                  'model_operation_unavailable', 'image_operation_unsupported'):
+                raise
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for (item, operation), details in zip(work, pool.map(fetch, work)):
+            if details is not None:
+                item['operations'][operation] = details
+    return {**result, 'models': models}
 
 
 def adopt_result(result, payload):
@@ -215,23 +251,129 @@ def adopt_result(result, payload):
             result[key] = payload[key]
 
 
-def download(bridge, result, directory, deadline, clock):
+def generation_kind(args):
+    video_requested = (args.video or args.audio or args.first_frame or args.last_frame
+                       or any(getattr(args, field) is not None for field in VIDEO_OPTIONS))
+    image_requested = args.svg_model or any(getattr(args, field) is not None for field in IMAGE_OPTIONS)
+    if video_requested and (image_requested or args.kind == 'image') or image_requested and args.kind == 'video':
+        raise UsageError()
+    return args.kind or ('video' if video_requested else 'image' if image_requested else None)
+
+
+def select_generation(bridge, args, kind):
+    if args.request_id:
+        try:
+            found_kind, receipt = bridge.direct_run(request_id=args.request_id, kind=kind)
+        except BridgeError as error:
+            if error.code != 'run_not_found':
+                raise
+        else:
+            if not isinstance(receipt, dict) or not receipt.get('run_id'):
+                raise BridgeError('invalid_response')
+            return found_kind, receipt, {}
+    catalog = bridge.request('GET', 'models')
+    matches = {item['kind'] for item in catalog.get('models', [])
+               if item.get('provider_id') == args.provider and item.get('model') == args.model}
+    kind = kind or ('image' if 'image' in matches else 'video')
+    if kind not in matches:
+        raise BridgeError('model_unavailable')
+    return kind, None, catalog
+
+
+def image_reference(bridge, image, replay):
+    if replay:
+        media_id = hashlib.sha256(image['data']).hexdigest()
+    else:
+        uploaded = bridge.direct_write('media', files={'file': (
+            image['name'], io.BytesIO(image['data']), Image.MIME.get(image['format'], 'application/octet-stream'),
+        )})
+        media_id = uploaded['media_id']
+    return {'media_id': media_id, 'name': image['name']}
+
+
+def image_inputs(bridge, args, result, catalog, replay):
+    if not replay:
+        cap = capability(bridge, args.provider, args.model, result['operation'])
+        validate_generate(args, cap, args.image)
+    images = read_images(args.image, catalog.get('media_upload', {}))
+    body = {'images': [image_reference(bridge, image, replay) for image in images]}
+    for field in ('ratio', 'resolution', *IMAGE_OPTIONS):
+        if getattr(args, field) is not None:
+            body[field] = getattr(args, field)
+    if args.svg_model:
+        body['svg'] = {'model': args.svg_model}
+    return body
+
+
+def media_file(value, kind, limits):
+    try:
+        path = Path(value).expanduser().resolve(strict=True)
+        if not path.is_file():
+            raise OSError()
+        maximum = limits.get('maximum_bytes')
+        extensions = limits.get('extensions')
+        if path.suffix.lower() not in AV_EXTENSIONS[kind] or (extensions and path.suffix.lower() not in extensions):
+            raise BridgeError('unsupported_media', {'kind': kind})
+        size = path.stat().st_size
+        if size == 0 or (maximum is not None and size > maximum):
+            raise BridgeError('media_size_limit', {'kind': kind, 'maximum_bytes': maximum})
+        return path
+    except OSError:
+        raise BridgeError('media_unavailable', {'kind': kind}) from None
+
+
+def file_reference(bridge, path, kind, replay):
+    with path.open('rb') as source:
+        if replay:
+            media_id = hashlib.file_digest(source, 'sha256').hexdigest()
+        else:
+            mime = mimetypes.guess_type(path.name)[0] or ''
+            media_id = bridge.direct_write('media', files={'file': (
+                path.name, source, mime if mime.startswith(kind + '/') else 'application/octet-stream',
+            )})['media_id']
+    return {'media_id': media_id, 'name': path.name}
+
+
+def video_inputs(bridge, args, catalog, replay):
+    settings = {field: getattr(args, field) for field in ('resolution', *VIDEO_OPTIONS)
+                if getattr(args, field) is not None}
+    if args.ratio is not None:
+        settings['aspect_ratio'] = args.ratio
+    maximum = catalog.get('video_prompt_maximum')
+    if maximum is not None and len(args.prompt) > maximum:
+        raise BridgeError('prompt_too_long', {'maximum': maximum})
+    limits = catalog.get('media_upload', {})
+    images = read_images(args.image, limits)
+    frames = {role: read_images([getattr(args, role)], limits)[0]
+              for role in ('first_frame', 'last_frame') if getattr(args, role)}
+    media = {kind: [media_file(path, kind, limits) for path in getattr(args, kind)]
+             for kind in AV_EXTENSIONS}
+    return {
+        **settings,
+        'images': [image_reference(bridge, image, replay) for image in images],
+        **{role: image_reference(bridge, image, replay) for role, image in frames.items()},
+        **{kind + 's': [file_reference(bridge, path, kind, replay) for path in paths]
+           for kind, paths in media.items()},
+    }
+
+
+def download(bridge, result, directory, deadline, clock, kind):
     outputs = result.get('outputs')
     if not isinstance(outputs, list) or not outputs:
         raise BridgeError('invalid_response')
     saved = []
     for index in range(len(outputs)):
-        saved.extend(download_output(bridge, result, directory, deadline, clock, index))
+        saved.append(download_output(bridge, result, directory, deadline, clock, kind, index))
     return saved
 
 
-def download_output(bridge, result, directory, deadline, clock, index):
+def download_output(bridge, result, directory, deadline, clock, media_kind, index):
     outputs = result.get('outputs')
     if not isinstance(outputs,list) or index >= len(outputs):
         raise BridgeError('invalid_response')
     output = outputs[index]
     run_id = str(result['run_id'])
-    expected = '/api/agent/v1/image-runs/' + quote(run_id,safe='') + '/outputs/' + str(index)
+    expected = f'/api/agent/v1/{media_kind}-runs/{quote(run_id, safe="")}/outputs/{index}'
     url = output.get('download_url','')
     if url != expected or not bridge.valid_download_url(url):
         raise BridgeError('invalid_download_url')
@@ -257,15 +399,23 @@ def download_output(bridge, result, directory, deadline, clock, index):
                 stream.write(chunk)
             stream.flush()
             os.fsync(stream.fileno())
-        with temporary.open('rb') as source:
-            width,height,kind = image_info(source)
-        suffix = {'JPEG':'.jpg','PNG':'.png','WEBP':'.webp','GIF':'.gif','SVG':'.svg','TIFF':'.tiff','BMP':'.bmp','AVIF':'.avif'}.get(kind)
-        if suffix is None:
-            suffix = next((ext for ext,fmt in Image.registered_extensions().items() if fmt == kind), None)
-        if suffix is None:
-            raise BridgeError('download_failed')
-        stem = Path(str(output.get('name') or 'image').replace('\\','/')).stem
-        stem = re.sub(r'[\x00-\x1f<>:"/\\|?*]','_',stem).strip(' .')[:120] or 'image'
+        name = Path(str(output.get('name') or media_kind).replace('\\', '/'))
+        metadata = {}
+        if media_kind == 'video':
+            suffix = name.suffix.lower()
+            if suffix not in VIDEO_EXTENSIONS or not temporary.stat().st_size:
+                raise BridgeError('download_failed')
+        else:
+            with temporary.open('rb') as source:
+                width, height, image_format = image_info(source)
+            metadata = {'width': width, 'height': height}
+            suffix = {'JPEG': '.jpg', 'PNG': '.png', 'WEBP': '.webp', 'GIF': '.gif', 'SVG': '.svg',
+                      'TIFF': '.tiff', 'BMP': '.bmp', 'AVIF': '.avif'}.get(image_format)
+            if suffix is None:
+                suffix = next((ext for ext, fmt in Image.registered_extensions().items() if fmt == image_format), None)
+            if suffix is None:
+                raise BridgeError('download_failed')
+        stem = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', name.stem).strip(' .')[:120] or media_kind
         for number in range(100000):
             target = directory / (stem + (f' ({number})' if number else '') + suffix)
             try:
@@ -285,7 +435,7 @@ def download_output(bridge, result, directory, deadline, clock, index):
             source.read(1)
         if clock() >= deadline:
             raise TimeoutError()
-        return [{'path':str(final),'width':width,'height':height}]
+        return {'path': str(final), **metadata}
     except (OSError,httpx.TransportError,BridgeError,TimeoutError,KeyboardInterrupt) as error:
         if final:
             final.unlink(missing_ok=True)
@@ -323,11 +473,14 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
         args, unknown = parser().parse_known_args(argv)
         if unknown or not args.command:
             raise UsageError()
+        kind = None
         if args.command == 'generate':
             if args.prompt is None or not args.provider or not args.model:
                 raise UsageError()
-            result.update(request_id=args.request_id or 'req_' + uuid.uuid4().hex, provider_id=args.provider, model=args.model, operation='image.edit' if args.image else 'image.generate')
-            result['settings'].update(requested_ratio=args.ratio,requested_resolution=args.resolution)
+            kind = generation_kind(args)
+            result.update(request_id=args.request_id or 'req_' + uuid.uuid4().hex,
+                          provider_id=args.provider, model=args.model)
+            result['settings'].update(requested_ratio=args.ratio, requested_resolution=args.resolution)
             if not args.prompt.strip():
                 raise BridgeError('invalid_prompt')
             if not 1 <= len(result['request_id']) <= 160 or not result['request_id'].isprintable():
@@ -336,73 +489,62 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
             if not args.run_id:
                 raise UsageError()
             result['run_id'] = args.run_id
-        directory = prepare_directory(args.output) if args.command != 'models' else None
-        bridge = bridge_factory(url,token=os.environ.get('REROLL_AGENT_TOKEN',''),client_name=os.environ.get('REROLL_CLIENT_NAME','Reroll CLI'),credential_directory=os.environ.get('REROLL_CREDENTIAL_DIR'))
+        async_mode = args.command == 'generate' and args.async_mode
+        directory = prepare_directory(args.output) if args.command != 'models' and not async_mode else None
+        bridge = bridge_factory(url, token=os.environ.get('REROLL_AGENT_TOKEN', ''),
+                                client_name=os.environ.get('REROLL_CLIENT_NAME', 'Reroll CLI'),
+                                credential_directory=os.environ.get('REROLL_CREDENTIAL_DIR'))
         if args.command == 'models':
-            payload = list_models(bridge)
-            print(json.dumps(payload,ensure_ascii=False))
+            payload = list_models(bridge, args.kind)
+            if json_mode:
+                print(json.dumps(payload, ensure_ascii=False))
+            else:
+                for item in payload['models']:
+                    print(item['kind'], item['provider_id'], item['model'], sep='\t')
             return 0
         bridge.authorize()
-        deadline = None
         if args.command == 'generate':
-            existing = None
-            if args.request_id:
-                try:
-                    existing = bridge.request('GET','image-runs/by-request',params={'request_id':args.request_id})
-                except BridgeError as error:
-                    if error.code != 'run_not_found':
-                        raise
-            references = []
+            kind, existing, catalog = select_generation(bridge, args, kind)
             if existing is not None:
-                if not isinstance(existing, dict) or not existing.get('run_id'):
-                    raise BridgeError('invalid_response')
                 result['run_id'] = existing['run_id']
-                # Agent uploads use content SHA-256 as their public media identity.
-                # Reconcile the exact original input before consulting today's
-                # capabilities: accepted Runs retain their frozen settings.
-                images = read_images(args.image,{})
-                references = [{'media_id':hashlib.sha256(image['data']).hexdigest(),'name':image['name']} for image in images]
+            if kind == 'image':
+                result['operation'] = 'image.edit' if args.image else 'image.generate'
+                inputs = image_inputs(bridge, args, result, catalog, existing is not None)
             else:
-                catalog = bridge.request('GET','models')
-                if not any(item.get('provider_id') == args.provider and item.get('model') == args.model and item.get('kind') == 'image' for item in catalog.get('models',[])):
-                    raise BridgeError('model_unavailable')
-                cap = capability(bridge,args.provider,args.model,result['operation'])
-                validate_generate(args,cap,args.image)
-                images = read_images(args.image,catalog.get('media_upload',{}))
-                for image in images:
-                    uploaded = bridge.request('POST','media',files={'file':(image['name'],io.BytesIO(image['data']),Image.MIME.get(image['format'],'application/octet-stream'))})
-                    references.append({'media_id':uploaded['media_id'],'name':image['name']})
-            body = {'request_id':result['request_id'],'prompt':args.prompt,'provider_id':args.provider,'model':args.model,'images':references}
-            if args.ratio is not None:
-                body['ratio'] = args.ratio
-            if args.resolution is not None:
-                body['resolution'] = args.resolution
-            for field in ('quality', 'output_format', 'frame_size', 'frame_count', 'frame_duration_ms', 'output_compression', 'n'):
-                if getattr(args, field, None) is not None:
-                    body[field] = getattr(args, field)
-            if args.svg_model:
-                body['svg'] = {'model': args.svg_model}
+                result['operation'] = 'video.generate'
+                inputs = video_inputs(bridge, args, catalog, existing is not None)
+            body = {'request_id': result['request_id'], 'prompt': args.prompt,
+                    'provider_id': args.provider, 'model': args.model, **inputs}
             deadline = clock() + wait_seconds
             submitting = True
-            payload = bridge.request('POST','image-runs',body=body,key=result['request_id'],deadline=deadline,clock=clock)
-            adopt_result(result,payload)
+            payload = bridge.direct_write(f'{kind}-runs', body=body, key=result['request_id'],
+                                          deadline=deadline, clock=clock, sleep=sleep)
+            adopt_result(result, payload)
             submitting = False
         else:
             deadline = clock() + wait_seconds
-            adopt_result(result,bridge.request('GET','image-runs/' + quote(args.run_id,safe=''),deadline=deadline,clock=clock))
-        announced = False
-        while result['status'] not in ('succeeded','failed','canceled','cancelled','discarded'):
-            if clock() >= deadline:
-                raise TimeoutError()
-            if not announced:
-                print(tr('waiting',run_id=result['run_id']),file=sys.stderr)
-                announced = True
-            sleep(min(1,max(0,deadline-clock())))
-            adopt_result(result,bridge.request('GET','image-runs/' + quote(str(result['run_id']),safe=''),deadline=deadline,clock=clock))
-        if result['status'] != 'succeeded':
-            raw = result.get('error') or {}
-            raise BridgeError(raw.get('code','generation_failed'),raw.get('details',{}))
-        result['outputs'] = download(bridge,result,directory,deadline,clock)
+            kind, payload = bridge.direct_run(run_id=args.run_id, deadline=deadline, clock=clock)
+            adopt_result(result, payload)
+        if async_mode:
+            if result['status'] in ('failed', 'canceled', 'cancelled', 'discarded'):
+                raw = result.get('error') or {}
+                raise BridgeError(raw.get('code', 'generation_failed'), raw.get('details', {}))
+            result['outputs'] = []
+        else:
+            announced = False
+            while result['status'] not in ('succeeded', 'failed', 'canceled', 'cancelled', 'discarded'):
+                if clock() >= deadline:
+                    raise TimeoutError()
+                if not announced:
+                    print(tr('waiting', run_id=result['run_id']), file=sys.stderr)
+                    announced = True
+                sleep(min(1, max(0, deadline - clock())))
+                _, payload = bridge.direct_run(run_id=result['run_id'], kind=kind, deadline=deadline, clock=clock)
+                adopt_result(result, payload)
+            if result['status'] != 'succeeded':
+                raw = result.get('error') or {}
+                raise BridgeError(raw.get('code', 'generation_failed'), raw.get('details', {}))
+            result['outputs'] = download(bridge, result, directory, deadline, clock, kind)
         result['error'] = None
         exit_code = 0
     except UsageError:
@@ -429,6 +571,8 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
             exit_code = 1
     if json_mode:
         print(json.dumps(result,ensure_ascii=False))
+    elif exit_code == 0 and async_mode:
+        print(result['run_id'])
     elif exit_code == 0:
         for output in result['outputs']:
             print(tr('saved',path=output['path']))

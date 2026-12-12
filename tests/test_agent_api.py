@@ -128,7 +128,7 @@ class AgentApiTests(unittest.TestCase):
             assets=lambda: SimpleNamespace(list=lambda *args, **kw: {"items": []}),
             database=lambda: root / "canvas.sqlite3",
             media_path=lambda u: self.media.resolve_reference(u),
-            upload_extensions={".png", ".mp3"},
+            upload_extensions={".png", ".jpg", ".mp3"},
             max_upload_bytes=1024,
         )
         app = FastAPI()
@@ -272,11 +272,11 @@ class AgentApiTests(unittest.TestCase):
 
     def test_ten_multimodal_tasks_share_two_imports(self):
         imported = []
-        for suffix, mime in [("png", "image/png"), ("mp3", "audio/mpeg")]:
+        for suffix, mime, content in [("png", "image/png", b"png"), ("mp3", "audio/mpeg", b"ID3\x04\0\0\0\0\0\0")]:
             response = self.client.post(
                 "/api/agent/v1/media",
                 headers={"Idempotency-Key": suffix},
-                files={"file": ("reference." + suffix, suffix.encode(), mime)},
+                files={"file": ("reference." + suffix, content, mime)},
             )
             self.assertEqual(200, response.status_code, response.text)
             imported.append(response.json()["media_id"])
@@ -627,9 +627,10 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(
             "operation_collision", upload("a.png", b"two", "upload-a").json()["code"]
         )
-        second = upload("b.mp3", b"one", "upload-b")
+        second = upload("b.jpg", b"one", "upload-b")
         self.assertEqual(200, second.status_code)
         self.assertEqual(first.json()["url"], second.json()["url"])
+        self.assertEqual(422, upload("b.mp3", b"one", "upload-audio").status_code)
 
     def test_renewal_and_report_replies_are_status_only_not_execution_grants(self):
         from infinite_canvas.canvas_sync import RealtimeSession

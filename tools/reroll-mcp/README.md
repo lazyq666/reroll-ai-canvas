@@ -244,17 +244,14 @@ python -m unittest discover -s tools/reroll-mcp/tests
 
 <a id="reroll-cli"></a>
 
-## Reroll image CLI / 图片命令行
+## Reroll CLI / 命令行
 
-The same Python package also installs `reroll`. It generates one image through the
-running Reroll service, using its configured Providers. It does not start the service
-or ask for a Provider API key. After initial browser pairing, no Canvas page or
-browser needs to remain open for CLI image generation. MCP `run_tasks` continues to
-use the browser editor; these are different execution entry points.
+The Python package installs `reroll`. It generates images and videos with the
+Providers configured in the running Reroll service. After browser pairing, CLI
+generation works with the browser closed. MCP `run_tasks` runs through the Canvas editor.
 
-同一个 Python 包也提供 `reroll` 命令。它复用后台服务已配置的 Provider，一次生成并下载一张图片；
-不负责启动服务，也不需要额外输入 Provider API Key。首次网页配对后，CLI 生图无需保持浏览器或
-画布页面打开。原有 MCP `run_tasks` 仍由画布编辑端执行。
+同一个 Python 包提供 `reroll`，用 Reroll 服务已配置的 Provider 生成图片和视频。首次网页配对后，
+关闭浏览器也能用 CLI 生成。MCP 的 `run_tasks` 由画布编辑器执行。
 
 From the repository root, install once with Python 3.12 in an isolated environment:
 在仓库根目录使用 Python 3.12 一次性安装：
@@ -296,6 +293,7 @@ Windows 可执行文件为 `%LOCALAPPDATA%\Reroll\cli\Scripts\reroll.exe`。将�
 ```sh
 export REROLL_URL=http://127.0.0.1:3000
 reroll models --json
+reroll models --kind video
 reroll generate 'A quiet mountain landscape' \
   --provider '<provider_id>' --model '<model_id>' \
   --ratio 3:4 --resolution 2K --output ./results --json
@@ -303,21 +301,32 @@ reroll generate 'Keep image 1’s character and use image 2’s palette' \
   --provider '<provider_id>' --model '<model_id>' \
   --image ./character.png --image ./palette.png \
   --ratio 3:4 --resolution 2K --output ./results --json
+reroll generate 'Clouds in motion' \
+  --provider jimeng --model seedance2.0fast \
+  --first-frame ./first.png --last-frame ./last.png \
+  --resolution 720p --duration 5 --async --json
 reroll result '<run_id>' --output ./results --json
 ```
 
-Use exact IDs and operation capabilities from `models`; `image.generate` and
-`image.edit` can differ. Omitted ratio/tier values use only declared defaults.
-`auto` needs exactly one reference input. Multiple images require an explicit ratio;
-repeating one file still counts as two inputs. Reference order is preserved. Only
-files explicitly passed with `--image` are read; uploads contain bytes and basenames.
-`--size`, `--width`, `--height`, arbitrary Provider parameters, video and multiple
-outputs are outside this version.
+Use the exact Provider and model IDs returned by `models`. With `--json`,
+`models` includes the parameters and input limits for each operation. Use
+`--kind image` or `--kind video` on `generate` if a Provider configures the same
+model ID for both. Image generation uses declared defaults for ratio and resolution.
+`--ratio auto` requires one reference. Multiple image references require an explicit
+ratio and retain their order, including repeated files.
 
-请使用 `models` 返回的准确身份与操作能力，文生图与图生图的能力可能不同。省略比例或档位时，
-只采用目录声明的默认值。`auto` 必须恰好一张参考输入；多图必须明确指定比例，重复同一文件也
-计为两张，顺序保持不变。CLI 只读取 `--image` 明确指定的文件，上传不包含本机完整路径。
-本版不接受精确像素、任意 Provider 参数、视频或多张输出。
+Video accepts repeatable `--image`, `--video`, and `--audio` references, or
+`--first-frame` and `--last-frame`. Use `--reference-mode multimodal_all_around`
+to select mixed references explicitly. The model determines which settings apply,
+including `--aspect-ratio`, `--resolution`, `--duration` in seconds, `--fps`,
+`--generate-audio` / `--no-generate-audio`, and `--camera-fixed`.
+Uploads contain the selected file bytes and filenames.
+
+请使用 `models` 返回的 Provider 和模型 ID。`models --json` 会列出各操作的参数与输入限制。
+同一 Provider 把同一个模型 ID 配置为两种用途时，可在 `generate` 中用 `--kind image` 或
+`--kind video` 明确指定。生图的 `--ratio auto` 要求恰好一张参考图，多张参考图要指定比例。
+视频支持重复传入 `--image`、`--video` 和 `--audio`，也可用 `--first-frame` 和
+`--last-frame` 指定首尾帧。按模型能力选择比例、分辨率、时长、帧率、音频和镜头设置。
 
 `REROLL_URL` defaults to `http://127.0.0.1:3000`; set it explicitly for another port
 or device. The first command returns `authorization_required`: sign in at that
@@ -334,28 +343,30 @@ Reroll yourself if you want unattended CLI runs. The CLI does not change it.
 客户端分别授权。每次操作仍检查授权、角色与接入设置。开启逐条确认的账号会收到
 `confirmation_required`，请自行在 Reroll 已有设置中调整，CLI 不会修改该偏好。
 
-CLI image generation has no application concurrency cap. **Canvas tasks at once**
-only controls Agent canvas task claims; CLI runs do not share those slots. Provider
-limits still apply. Updating and restarting the server activates this behavior for
-existing CLI installations; no CLI reinstall or preference change is needed.
+CLI runs use a separate queue and `data/agent-runs.sqlite3` in the selected
+Workspace. Canvas concurrency applies to Agent claims in the editor. CLI submissions
+and uploads still observe Account rate limits and Provider limits. Update both the
+server and the CLI to use video generation.
 
-CLI 图片生成不设应用层并发上限。“画布并发”只控制 Agent 画布任务领取，与 CLI 不共享额度。
-Provider 自身的限制仍适用。升级服务端并重启即可生效，已有 CLI 无需重装，也无需修改账号偏好。
-完整行为见 CLI 运行合同。
+CLI 任务在所选工作区使用独立队列和 `data/agent-runs.sqlite3`。账号提交频率限制和 Provider
+限制仍生效。使用 CLI 视频功能需要升级服务端和 CLI。
 
 Set `REROLL_LANGUAGE=zh` or `en` to select CLI copy; otherwise the shell locale is used.
 In `--json` mode stdout contains one result object; progress and diagnostics go to
-stderr. Success is returned only after a readable local image is saved. The default
-output is `./reroll-output`, relative to the command's current directory. Existing
-files are never overwritten; real format extensions and measured pixels are reported.
+stderr. By default, the command waits and saves the result in `./reroll-output`
+relative to the current directory. Use `--output` to select another folder.
+Existing filenames get numbered alternatives. Images report the detected format
+and dimensions. With `--async`, generation returns the Run ID after submission.
+Use `reroll result <run_id>` to wait and download either kind of result.
 
 设置 `REROLL_LANGUAGE=zh` 或 `en` 选择文案；未设置时使用 shell 语言。`--json` 的 stdout
-只有一个完整对象，进度写入 stderr。只有图片已下载且可读取才返回成功。输出目录默认为命令
-所在目录下的 `./reroll-output`，同名文件追加序号，保留真实格式并返回实测像素尺寸。
+只有一个完整对象，进度写入 stderr。默认等待生成并下载到当前目录下的 `./reroll-output`。
+同名文件追加序号，图片会返回实测像素尺寸。`--async` 在提交后立即返回 Run ID，图片和视频
+都可通过 `reroll result <run_id>` 等待和下载。
 
 | Exit / 退出码 | Meaning / 含义 |
 | --- | --- |
-| 0 | Image saved / 图片已保存 |
+| 0 | Output saved or asynchronous submission accepted / 已保存结果或已提交异步任务 |
 | 1 | Known input, authorization, generation or download failure / 已知失败 |
 | 2 | Missing or unsupported command arguments / 命令用法错误 |
 | 3 | Wait ended with a known Run ID; use `result` / 已知任务继续运行，使用 `result` 取回 |
@@ -365,12 +376,12 @@ files are never overwritten; real format extensions and measured pixels are repo
 Waiting, including download, is limited to 900 seconds per command. A timeout or
 Ctrl-C does not cancel the server task. Use `result <run_id>` after a known-run timeout
 or download failure. For an unconfirmed submission, repeat `generate` with the
-reported `--request-id` and the original prompt, images, ratio and resolution.
+reported `--request-id` and the original prompt, reference files and settings.
 The same ID and inputs reconcile the original Run, including after model/default
 changes; different inputs produce `request_conflict`. An ordinary new `generate`
 uses a fresh ID. Never replace the ID automatically after an unknown response.
 
 每次等待任务与下载最多 900 秒，超时或 Ctrl-C 不取消服务端任务。已知任务超时或下载失败后，
 使用 `result <run_id>` 取回原结果。提交结果未知时，使用返回的 `--request-id`，以及原提示词、
-图片、比例与档位原样重试 `generate`。即使模型或默认值后来变化，同一身份与输入仍对账原任务；
+参考素材和设置原样重试 `generate`。即使模型或默认值后来变化，同一身份与输入仍对账原任务；
 不同输入返回 `request_conflict`。普通的新 `generate` 自动创建新身份，不应在未知响应后自动换号。

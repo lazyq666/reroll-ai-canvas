@@ -1,4 +1,5 @@
 """Real CLI processes against the Agent HTTP boundary with no browser editor."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import uvicorn
 from PIL import Image
 
 from tests import test_agent_image_runs as fixtures
+from tests import test_agent_video_runs as video_fixtures
 from tests.runtime_env import ensure_test_workspace
 
 ensure_test_workspace()
@@ -33,31 +35,7 @@ class CliHttpAcceptanceTests(unittest.TestCase):
             patch.object(main, 'resolved_model_capability',
                          side_effect=lambda _p, _m, op: fixture.capabilities[op]),
         ):
-            listener = socket.socket()
-            listener.bind(('127.0.0.1', 0))
-            address = 'http://127.0.0.1:' + str(listener.getsockname()[1])
-            server = uvicorn.Server(uvicorn.Config(fixture.client.app, log_level='error', lifespan='off'))
-            worker = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
-            worker.start()
-            try:
-                for _ in range(100):
-                    if server.started:
-                        break
-                    time.sleep(.01)
-                self.assertTrue(server.started)
-                environment = {**os.environ, 'REROLL_URL': address,
-                    'REROLL_AGENT_TOKEN': fixture.fixture.token['token'], 'REROLL_LANGUAGE': 'en'}
-                command = [sys.executable, str(Path(__file__).resolve().parents[1] / 'tools/reroll-mcp/reroll_cli.py')]
-
-                def run(*arguments):
-                    completed = subprocess.run([*command, *arguments, '--json'], env=environment,
-                        text=True, capture_output=True, timeout=20, cwd=fixture.root)
-                    self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
-                    # json.loads rejects extra stdout progress or additional objects.
-                    result = json.loads(completed.stdout)
-                    self.assertNotIn(fixture.fixture.token['token'], completed.stdout + completed.stderr)
-                    return result
-
+            with self.serve_cli(fixture) as run:
                 listing = run('models')
                 self.assertEqual({'image.generate', 'image.edit'}, set(listing['models'][0]['operations']))
                 generated = run('generate', 'Original\ntext', '--provider', 'fixture', '--model', 'image',
@@ -81,8 +59,69 @@ class CliHttpAcceptanceTests(unittest.TestCase):
                 self.assertEqual(edited['run_id'], retrieved['run_id'])
                 self.assertNotEqual(edited['outputs'][0]['path'], retrieved['outputs'][0]['path'])
                 self.assertTrue(Path(retrieved['outputs'][0]['path']).is_file())
+
+    @contextmanager
+    def serve_cli(self, fixture):
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        address = 'http://127.0.0.1:' + str(listener.getsockname()[1])
+        server = uvicorn.Server(uvicorn.Config(fixture.client.app, log_level='error', lifespan='off'))
+        worker = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
+        worker.start()
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(.01)
+            self.assertTrue(server.started)
+            environment = {
+                **os.environ, 'REROLL_URL': address, 'REROLL_LANGUAGE': 'en',
+                'REROLL_AGENT_TOKEN': fixture.fixture.token['token'],
+            }
+            command = [sys.executable, str(Path(__file__).resolve().parents[1] / 'tools/reroll-mcp/reroll_cli.py')]
+
+            def run(*arguments, json_output=True):
+                flags = ['--json'] if json_output else []
+                completed = subprocess.run([*command, *arguments, *flags], env=environment,
+                    text=True, capture_output=True, timeout=20, cwd=fixture.root)
+                self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+                self.assertNotIn(fixture.fixture.token['token'], completed.stdout + completed.stderr)
+                return json.loads(completed.stdout) if json_output else completed.stdout.strip()
+
+            yield run
+        finally:
+            server.should_exit = True
+            worker.join(5)
+            listener.close()
+            self.assertFalse(worker.is_alive())
+
+    def test_jimeng_frames_submit_and_download_through_the_cli(self):
+        fixture = video_fixtures.AgentVideoRunApiTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        model = 'seedance2.0fast'
+        fixture.api.models = lambda: [{'provider_id': 'jimeng', 'model': model, 'kind': 'video'}]
+        capability = main.MODEL_CAPABILITY_CATALOG.resolve('jimeng', model, 'video.generate')
+        fixture.api.resolve_model = lambda *_: capability
+        fixture.resolved_capability.return_value = capability
+        first = fixture.fixture.root / 'first.png'
+        last = fixture.fixture.root / 'last.png'
+        first.write_bytes(fixture.fixture.png)
+        last.write_bytes(fixture.fixture.png)
+        with self.serve_cli(fixture.fixture) as run:
+            self.assertEqual('video\tjimeng\t' + model, run('models', '--kind', 'video', json_output=False))
+            listing = run('models', '--kind', 'video')
+            self.assertIn('video.generate', listing['models'][0]['operations'])
+            fixture.adapter.block = True
+            try:
+                accepted = run('generate', 'Clouds in motion', '--provider', 'jimeng', '--model', model,
+                               '--first-frame', str(first), '--last-frame', str(last),
+                               '--resolution', '720p', '--duration', '5', '--async', '--request-id', 'video-e2e')
+                self.assertEqual('pending', accepted['status'])
+                self.assertEqual([], accepted['outputs'])
             finally:
-                server.should_exit = True
-                worker.join(5)
-                listener.close()
-                self.assertFalse(worker.is_alive())
+                fixture.adapter.block = False
+            result = run('result', accepted['run_id'], '--output', './results')
+            self.assertEqual('succeeded', result['status'])
+            self.assertEqual(video_fixtures.VIDEO, Path(result['outputs'][0]['path']).read_bytes())
+            self.assertEqual(['first_frame', 'last_frame'], [image.role for image in fixture.adapter.calls[0].payload.images])

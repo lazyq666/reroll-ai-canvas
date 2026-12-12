@@ -2,17 +2,17 @@
 import os
 
 MESSAGES = {
-    'description': {'zh':'通过 Reroll 后台生成图片并保存到本机。','en':'Generate images with the running Reroll service and save them locally.'},
-    'models_help': {'zh':'查看模型与图片生成能力。','en':'List models and their image capabilities.'},
-    'generate_help': {'zh':'生成并下载一张图片。','en':'Generate and download one image.'},
-    'result_help': {'zh':'等待并下载已有任务的图片。','en':'Wait for and download an existing image run.'},
+    'description': {'zh': '通过 Reroll 生成图片和视频并保存到本机。', 'en': 'Generate images and videos with Reroll and save them locally.'},
+    'models_help': {'zh': '查看模型与生成能力。', 'en': 'List models and their capabilities.'},
+    'generate_help': {'zh': '生成并下载图片或视频。', 'en': 'Generate and download images or video.'},
+    'result_help': {'zh': '等待并下载已有任务的结果。', 'en': 'Wait for and download an existing run.'},
     'help': {'zh':'显示帮助。','en':'Show help.'},
     'json_help': {'zh':'向 stdout 输出一个 JSON 结果。','en':'Write one JSON result to stdout.'},
     'provider_help': {'zh':'models 返回的 Provider ID。','en':'Provider ID returned by models.'},
     'model_help': {'zh':'models 返回的 Model ID。','en':'Model ID returned by models.'},
     'image_help': {'zh':'本地参考图片；可重复指定，保持顺序。','en':'Local reference image; repeat in the required order.'},
-    'ratio_help': {'zh':'模型支持的画幅比例；auto 只接受单张参考图。','en':'Supported aspect ratio; auto requires exactly one reference image.'},
-    'resolution_help': {'zh':'模型支持的分辨率档位，例如 2K。','en':'Supported native resolution tier, for example 2K.'},
+    'ratio_help': {'zh': '模型支持的画幅比例。图片比例 auto 需要恰好一张参考图。', 'en': 'Supported aspect ratio. For images, auto requires exactly one reference image.'},
+    'resolution_help': {'zh': '模型支持的分辨率，例如图片 2K 或视频 720p。', 'en': 'Supported resolution, such as 2K for images or 720p for video.'},
     'output_help': {'zh':'输出目录，默认 ./reroll-output。','en':'Output directory; defaults to ./reroll-output.'},
     'request_help': {'zh':'重试时复用原请求身份，避免重复生成。','en':'Reuse the original request ID when retrying to avoid duplicate generation.'},
     'prompt_help': {'zh':'保留原文和换行的提示词。','en':'Prompt text; original whitespace and line breaks are preserved.'},
@@ -44,7 +44,7 @@ MESSAGES = {
     'confirmation_required': {'zh':'账号要求逐条确认。请在已有 Agent 设置中主动调整后重试。','en':'This account requires confirmation for each run. Adjust the existing Agent setting before retrying.'},
     'concurrency_limit': {'zh':'账号已达到并发上限。等待现有任务完成后重试。','en':'The account has reached its concurrency limit. Wait for an existing run to finish.'},
     'operation_collision': {'zh':'该请求身份已用于不同输入。原样重试或为新任务使用新身份。','en':'This request ID was used with different inputs. Retry the original input or use a new ID for a new run.'},
-    'download_failed': {'zh':'图片下载失败。运行 reroll result {run_id} 取回原任务。','en':'The image could not be downloaded. Run reroll result {run_id} to retrieve the original run.'},
+    'download_failed': {'zh': '下载失败。运行 reroll result {run_id} 取回原任务。', 'en': 'Download failed. Run reroll result {run_id} to retrieve the original run.'},
     'invalid_download_url': {'zh':'服务返回的下载地址无效。请升级或检查 Reroll 服务。','en':'The service returned an invalid download URL. Check or update the Reroll service.'},
     'invalid_response': {'zh':'服务响应格式无效。请检查客户端与服务版本。','en':'The service response is invalid. Check the client and service versions.'},
     'generation_failed': {'zh':'生成失败。检查模型连接或运行信息后重试。','en':'Generation failed. Check the model connection or run information before retrying.'},
@@ -72,7 +72,7 @@ MESSAGES.update({
     'prompt_required': {'zh': '提示词不能为空。', 'en': 'The prompt must contain text.'},
     'prompt_too_long': {'zh': '提示词超过模型限制。缩短后重试。', 'en': 'The prompt exceeds the model limit. Shorten it and retry.'},
     'capability_unknown': {'zh': '模型能力尚未确认。请在 Reroll 中审核该操作的能力。', 'en': 'This model capability is unconfirmed. Review the operation’s capabilities in Reroll.'},
-    'media_unavailable': {'zh': '参考图片不可用。请使用原文件重新上传。', 'en': 'A reference image is unavailable. Upload the original file again.'},
+    'media_unavailable': {'zh': '参考文件不可用。请检查文件或重新上传。', 'en': 'A reference file is unavailable. Check the file or upload it again.'},
     'parameter_not_applicable': {'zh': '该模型不接受此参数。请查看 reroll models。', 'en': 'This parameter does not apply to the model. Check reroll models.'},
     'parameter_required': {'zh': '模型没有该参数的默认值。请明确指定返回的合法选项。', 'en': 'The model has no default for this parameter. Set one of the returned options.'},
     'parameter_value': {'zh': '参数值不受支持。请选择返回的合法选项。', 'en': 'The parameter value is unsupported. Choose one of the returned options.'},
@@ -82,14 +82,14 @@ MESSAGES.update({
     'request_conflict': {'zh': '该请求身份已用于不同输入。原样重试或为新任务使用新身份。', 'en': 'This request ID was used with different inputs. Retry the original input or use a new ID for a new run.'},
     'image_run_submission_failed': {'zh': '生成提交失败。保留 request_id 并以原输入重试。', 'en': 'Image submission failed. Keep request_id and retry with the original input.'},
     'run_not_found': {'zh': '未找到当前账号可访问的任务。检查 Run ID 与授权账号。', 'en': 'No accessible run was found. Check the Run ID and authorized account.'},
-    'output_unavailable': {'zh': '原任务的图片暂不可用。稍后使用 reroll result 重试下载。', 'en': 'The original image is unavailable. Retry the download later with reroll result.'},
+    'output_unavailable': {'zh': '原任务的文件暂不可用。稍后使用 reroll result 重试下载。', 'en': 'The original output is unavailable. Retry later with reroll result.'},
 })
 
 MESSAGES.update({
     'run_scope_required': {'zh': '当前授权不包含运行权限。请重新配对并批准运行权限。', 'en': 'This grant does not include run permission. Pair again with run access.'},
     'invalid_request': {'zh': '请求参数无效。检查命令参数并更新客户端。', 'en': 'The request is invalid. Check the arguments and update the client.'},
-    'invalid_refs': {'zh': '参考图列表无效。检查文件与输入顺序。', 'en': 'The reference image list is invalid. Check the files and their order.'},
-    'media_size_limit': {'zh': '参考图超过服务的上传大小限制。请缩小后重试。', 'en': 'A reference image exceeds the service upload limit. Reduce its size and retry.'},
+    'invalid_refs': {'zh': '参考素材无效。检查文件与输入顺序。', 'en': 'The references are invalid. Check the files and their order.'},
+    'media_size_limit': {'zh': '参考文件为空或超过上传大小限制。', 'en': 'A reference file is empty or exceeds the upload limit.'},
     'resolution_transport_unsupported': {'zh': '该模型连接无法传递请求的分辨率档位。请检查 Provider 配置。', 'en': 'This model connection cannot send the requested resolution tier. Check the Provider configuration.'},
     'catalog_changed': {'zh': '模型能力目录已变化。查看 reroll models 后以明确设置重试。', 'en': 'The model capability catalog changed. Check reroll models and retry with explicit settings.'},
     'provider_unavailable': {'zh': 'Provider 不可用。检查 Reroll 中的连接配置。', 'en': 'The Provider is unavailable. Check its connection settings in Reroll.'},
@@ -97,6 +97,31 @@ MESSAGES.update({
     'options': {'zh': '选项', 'en': 'options'},
     'arguments': {'zh': '参数', 'en': 'arguments'},
     'usage_prefix': {'zh': '用法：', 'en': 'usage: '},
+})
+
+
+MESSAGES.update({
+    'models_kind_help': {'zh': '按图片或视频筛选。默认列出全部模型。', 'en': 'Filter by image or video. Lists all models by default.'},
+    'generate_kind_help': {'zh': '指定图片或视频。省略时按模型和参数识别。', 'en': 'Select image or video. Defaults to the kind inferred from the model and flags.'},
+    'async_help': {'zh': '提交后直接返回 Run ID。', 'en': 'Return the Run ID after submission.'},
+    'video_help': {'zh': '本地参考视频。可重复指定。', 'en': 'Local reference video. Repeat to add more.'},
+    'audio_help': {'zh': '本地参考音频。可重复指定。', 'en': 'Local reference audio. Repeat to add more.'},
+    'first_frame_help': {'zh': '用作首帧的本地图片。', 'en': 'Local image for the first frame.'},
+    'last_frame_help': {'zh': '用作尾帧的本地图片。', 'en': 'Local image for the last frame.'},
+    'duration_help': {'zh': '视频时长，单位为秒。', 'en': 'Video duration in seconds.'},
+    'fps_help': {'zh': '视频帧率。取值由模型决定。', 'en': 'Video frame rate, when supported by the model.'},
+    'seed_help': {'zh': '视频生成使用的随机种子。', 'en': 'Random seed for video generation.'},
+    'generate_audio_help': {'zh': '生成视频音频。可用 --no-generate-audio 关闭。', 'en': 'Generate video audio. Use --no-generate-audio to turn it off.'},
+    'camera_fixed_help': {'zh': '固定镜头。', 'en': 'Keep the camera fixed.'},
+    'enhance_prompt_help': {'zh': '启用视频提示词增强。', 'en': 'Enable video prompt enhancement.'},
+    'enable_upsample_help': {'zh': '启用视频上采样。', 'en': 'Enable video upsampling.'},
+    'watermark_help': {'zh': '在视频中加入水印。', 'en': 'Add a watermark to the video.'},
+    'reference_mode_help': {'zh': '选择对参考素材的使用方式。', 'en': 'Choose how the model uses reference media.'},
+    'video_runs_unavailable': {'zh': '当前服务无法运行后台视频任务。请检查服务版本和工作区。', 'en': 'Background video runs are unavailable. Check the service version and Workspace.'},
+    'video_run_submission_failed': {'zh': '视频提交失败。保留 request_id 并按原输入重试。', 'en': 'Video submission failed. Keep request_id and retry with the original input.'},
+    'unsupported_media': {'zh': '参考文件格式不受支持，或内容与扩展名不符。', 'en': 'The reference format is unsupported or the file does not match its extension.'},
+    'invalid_reference_role': {'zh': '首尾帧和其他参考素材须使用各自的参考模式。', 'en': 'Use the first and last frame mode for frame images and the appropriate mode for other references.'},
+    'mode_unsupported': {'zh': '此模型不支持所选参考模式。', 'en': 'This model does not support the selected reference mode.'},
 })
 
 

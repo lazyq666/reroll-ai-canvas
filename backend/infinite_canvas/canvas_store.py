@@ -2396,6 +2396,12 @@ class SqliteCanvasStore:
             },
         )
 
+    def read_agent_state(self):
+        """Read committed Agent metadata without acquiring the Canvas write lock."""
+        with self._connect() as connection:
+            row = connection.execute("SELECT value FROM store_metadata WHERE key='agent_v1'").fetchone()
+            return json.loads(row[0]) if row else {}
+
     @contextmanager
     def agent_state(self):
         """Private Workspace Agent intents, on the selected SQLite authority.

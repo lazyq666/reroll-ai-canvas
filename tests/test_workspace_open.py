@@ -117,7 +117,7 @@ class WorkspaceOpenTests(unittest.TestCase):
 
                     async def controlled_restart(*, cancel_active=False):
                         restart_events.append(("requested", cancel_active))
-                        main.prepare_controlled_restart()
+                        await main.prepare_controlled_restart()
                         restart_events.append(("prepared", False))
                         return {
                             "stage": "stopping",
@@ -292,7 +292,7 @@ class WorkspaceOpenTests(unittest.TestCase):
                             Path(storage.configured_parent_hint()).resolve(),
                         )
 
-                        main.prepare_controlled_restart()
+                        client.portal.call(main.prepare_controlled_restart)
                         self.assertEqual(
                             target.resolve(),
                             Path(storage.configured_parent_hint()).resolve(),
@@ -412,7 +412,7 @@ class WorkspaceOpenTests(unittest.TestCase):
                             *,
                             cancel_active=False,
                         ):
-                            main.prepare_controlled_restart()
+                            await main.prepare_controlled_restart()
                             return {"stage": "stopping"}
 
                         main.install_runtime_control(

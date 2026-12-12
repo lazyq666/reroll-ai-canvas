@@ -1885,7 +1885,7 @@ async def generate_agnes_video(
 ):
     model = selected_model(requested_model, "agnes-video-v2.0")
     width, height = agnes_video_dimensions(payload.aspect_ratio, payload.resolution)
-    num_frames, frame_rate = agnes_video_frame_count(payload.duration, 24)
+    num_frames, frame_rate = agnes_video_frame_count(payload.duration, getattr(payload, "fps", None) or 24)
     body = {
         "model": model,
         "prompt": str(payload.prompt or ""),
@@ -4205,6 +4205,9 @@ async def generate_http_provider_video(
         except httpx.HTTPError as exc:
             log_net_error(f"视频(玉玉) 网络/TLS错误 model={requested_model}", exc)
             raise HTTPException(status_code=502, detail=f"请求上游视频接口失败：{exc}") from exc
+    audio_requested = payload.generate_audio or (
+        getattr(payload, "reference_mode", "") and "generate_audio" in getattr(payload, "model_fields_set", ())
+    )
     try:
         async with httpx.AsyncClient(timeout=_ports.VIDEO_POLL_TIMEOUT) as client:
             # --- 构造图片载荷 ---
@@ -4332,8 +4335,8 @@ async def generate_http_provider_video(
                         body["seed"] = payload.seed
                     if payload.return_last_frame:
                         body["return_last_frame"] = True
-                    if payload.generate_audio:
-                        body["generate_audio"] = True
+                    if audio_requested:
+                        body["generate_audio"] = payload.generate_audio
             else:
                 # 非 APIMart：data URL 方式（OpenAI / ComflyAI 接口）
                 if is_volcengine and not volc_is_proxy:
@@ -4358,8 +4361,8 @@ async def generate_http_provider_video(
                         body["resolution"] = resolution
                     if payload.watermark:
                         body["watermark"] = True
-                    if payload.generate_audio:
-                        body["generate_audio"] = True
+                    if audio_requested:
+                        body["generate_audio"] = payload.generate_audio
                     if payload.camerafixed:
                         body["camerafixed"] = True
                     image_like_urls = set()
@@ -4499,8 +4502,19 @@ async def generate_http_provider_video(
                         body["resolution"] = payload.resolution
                     if image_payload:
                         body["images"] = image_payload
-                    if payload.videos:
+                    if payload.videos and not getattr(payload, "reference_mode", ""):
                         body["videos"] = [v for v in payload.videos if v]
+                    if getattr(payload, "reference_mode", ""):
+                        for kind, urls in (("videos", payload.videos), ("audios", payload.audios)):
+                            if urls:
+                                body[kind] = [
+                                    local_asset_public_url(url) or await asyncio.to_thread(
+                                        _ports.reference_to_data_url, {"url": url}
+                                    )
+                                    for url in urls if url
+                                ]
+                    if getattr(payload, "fps", None) is not None:
+                        body["fps"] = payload.fps
                     if payload.enhance_prompt:
                         body["enhance_prompt"] = True
                     if payload.enable_upsample:
@@ -4511,8 +4525,8 @@ async def generate_http_provider_video(
                         body["camerafixed"] = True
                     if payload.return_last_frame:
                         body["return_last_frame"] = True
-                    if payload.generate_audio:
-                        body["generate_audio"] = True
+                    if audio_requested:
+                        body["generate_audio"] = payload.generate_audio
             # --- 发起视频生成请求 ---
             raw = None
             html_response = None
@@ -4748,7 +4762,14 @@ async def execute_http_text_stream(provider, payload, messages):
 
 
 async def recover_http_image_task(provider, task_id, kind="image"):
-    """Recover an asynchronous HTTP image task as the legacy route payload."""
+    """Recover an asynchronous HTTP media task without a new submission."""
+    if kind == "video":
+        async with httpx.AsyncClient(timeout=_ports.VIDEO_POLL_TIMEOUT) as client:
+            raw = await wait_for_video_task(client, provider, task_id)
+        urls = video_output_urls(raw)
+        if not urls:
+            raise HTTPException(status_code=502, detail="上游视频任务没有返回视频")
+        return {"status": "succeeded", "videos": urls, "task_id": task_id, "raw": raw}
     timeout = httpx.Timeout(
         connect=20.0, read=300.0, write=60.0, pool=20.0
     )

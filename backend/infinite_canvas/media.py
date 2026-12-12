@@ -76,6 +76,33 @@ _CONTENT_TYPE_EXTENSIONS = {
 }
 
 
+def plausible_audio(content: bytes, suffix: str) -> bool:
+    return bool({
+        ".wav": content[:4] == b"RIFF" and content[8:12] == b"WAVE",
+        ".mp3": content[:3] == b"ID3" or (len(content) > 1 and content[0] == 255 and content[1] & 224 == 224),
+        ".aac": len(content) > 1 and content[0] == 255 and content[1] & 246 == 240,
+        ".m4a": content[4:8] == b"ftyp",
+        ".ogg": content[:4] == b"OggS",
+        ".flac": content[:4] == b"fLaC",
+    }.get(suffix, False))
+
+
+def plausible_video(content: bytes, suffix: str) -> bool:
+    return bool({
+        ".mp4": content[4:8] == b"ftyp",
+        ".mov": content[4:8] in (b"ftyp", b"moov", b"mdat", b"wide"),
+        ".m4v": content[4:8] == b"ftyp",
+        ".webm": content.startswith(b"\x1a\x45\xdf\xa3"),
+        ".mkv": content.startswith(b"\x1a\x45\xdf\xa3"),
+        ".flv": content.startswith(b"FLV"),
+        ".avi": content.startswith(b"RIFF") and content[8:12] == b"AVI ",
+    }.get(suffix, False))
+
+
+def import_media_kind(name: str) -> str:
+    return _MEDIA_EXTENSIONS.get(Path(name).suffix.lower(), "")
+
+
 @dataclass(frozen=True)
 class ManagedMediaImport:
     media_id: str

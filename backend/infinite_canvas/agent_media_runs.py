@@ -1,0 +1,185 @@
+"""Account-scoped submission, receipts and downloads for direct Agent Runs."""
+from __future__ import annotations
+
+import asyncio
+import copy
+from collections import defaultdict
+
+from fastapi.responses import FileResponse
+
+from .generation_effect_dispatcher import GenerationRunStoreExecutorClosed
+from .generation_runs import (
+    ACTIVE_STATUSES, Background, GenerationRunError, GenerationRunLifecycleProjectionError,
+)
+
+
+class AgentMediaRuns:
+    def __init__(self, api):
+        self.api = api
+        self._submission_locks = defaultdict(asyncio.Lock)
+
+    @staticmethod
+    def language(request):
+        return "zh" if request.headers.get("accept-language", "").lower().startswith("zh") else "en"
+
+    @staticmethod
+    def message(code, language):
+        from .agent_installer import catalog
+        messages = catalog(language, namespace="agent.cli.")
+        return messages.get("agent.cli." + code, messages.get("agent.cli.api_error", code))
+
+    @staticmethod
+    def fail(code, details=None, status=422):
+        from .agent_api import AgentError
+        raise AgentError(code, details, status)
+
+    @property
+    def surface(self):
+        return f"agent-{self.kind}"
+
+    def service(self):
+        resolve = self.api.generation_runs or self.api.image_runs
+        runs = resolve() if callable(resolve) else None
+        if runs is None or not callable(getattr(self.api, f"compile_{self.kind}")):
+            self.fail(f"{self.kind}_runs_unavailable", status=503)
+        return runs
+
+    def permission(self, actor, token):
+        if "run" not in token.get("scopes", []):
+            self.fail("run_scope_required", status=403)
+        if actor.get("role") not in ("admin", "designer"):
+            self.fail("forbidden", status=403)
+
+    def validate_identity(self, body):
+        for key in ("request_id", "provider_id", "model"):
+            if not isinstance(body.get(key), str) or not body[key].strip() or len(body[key]) > 160:
+                self.fail("invalid_request", {"field": key})
+        if not body["request_id"].isprintable():
+            self.fail("invalid_request_id")
+        if not isinstance(body.get("prompt"), str) or not body["prompt"].strip():
+            self.fail("prompt_required")
+
+    def input_reference(self, ref, index, *, allow_role=False):
+        fields = {"media_id", "name", "role"} if allow_role else {"media_id", "name"}
+        if (not isinstance(ref, dict) or set(ref) - fields
+                or not isinstance(ref.get("media_id"), str) or not ref["media_id"]
+                or not isinstance(ref.get("name", ""), str)):
+            self.fail("invalid_refs")
+        name = ref.get("name", "")
+        if len(name) > 512 or "/" in name or "\\" in name:
+            self.fail("invalid_refs")
+        return {"index": index, "media_id": ref["media_id"], "name": name}
+
+    def require_model(self, value):
+        if not any(row.get("provider_id") == value["provider_id"] and row.get("model") == value["model"]
+                   and row.get("kind") == self.kind for row in self.api.models()):
+            self.fail("model_unavailable", status=409)
+
+    async def submit(self, actor, token, body, language="en"):
+        from .agent_api import digest
+        self.permission(actor, token)
+        settings = await asyncio.to_thread(self.api.auth.agent_settings, actor["id"])
+        if settings["confirmation"]:
+            self.fail("confirmation_required", status=409)
+        value = self.request(body)
+        signature = digest(value)
+        owner, key = str(actor["id"]), self.surface + ":" + value["request_id"]
+        runs = self.service()
+        try:
+            # Serialize receipt checks for idempotency while generation runs independently.
+            async with self._submission_locks[owner]:
+                existing = await runs.find_by_key(owner=owner, key=key)
+                if existing is not None:
+                    if existing.public_metadata.get("input_hash") != signature:
+                        self.fail("request_conflict", status=409)
+                    run = existing
+                else:
+                    request, metadata = await asyncio.to_thread(self.compile, actor, value)
+                    run = await runs.start(request, owner=owner, key=key, delivery=Background(),
+                        public_metadata={"surface": self.surface, "request_id": value["request_id"],
+                                         "input_hash": signature, f"{self.kind}_request": metadata})
+                    await runs.wait_for_lifecycle_projection(through_current=True)
+        except GenerationRunStoreExecutorClosed:
+            self.fail(f"{self.kind}_runs_unavailable", status=503)
+        except GenerationRunLifecycleProjectionError:
+            self.fail("api_error", status=503)
+        except GenerationRunError:
+            self.fail(f"{self.kind}_run_submission_failed", status=409)
+        return await self.public(run, language)
+
+    async def lookup(self, actor, token, request_id):
+        self.permission(actor, token)
+        if not request_id or len(request_id) > 160 or not request_id.isprintable():
+            self.fail("invalid_request_id")
+        try:
+            run = await self.service().find_by_key(owner=str(actor["id"]), key=self.surface + ":" + request_id)
+        except GenerationRunStoreExecutorClosed:
+            self.fail(f"{self.kind}_runs_unavailable", status=503)
+        if run is None or run.public_metadata.get("surface") != self.surface:
+            self.fail("run_not_found", status=404)
+        return run
+
+    async def query(self, actor, token, run_id):
+        self.permission(actor, token)
+        runs = self.service()
+        owner = str(actor["id"])
+        try:
+            run = await runs.query(run_id, owner=owner)
+            if run.public_metadata.get("surface") != self.surface:
+                self.fail("run_not_found", status=404)
+            if run.status in ACTIVE_STATUSES and run.recoverable and run.error:
+                run = await runs.resume(run.id, owner=owner, delivery=Background())
+        except GenerationRunStoreExecutorClosed:
+            self.fail(f"{self.kind}_runs_unavailable", status=503)
+        except GenerationRunError:
+            self.fail("run_not_found", status=404)
+        return run
+
+    def _output(self, run, index):
+        outputs = self.outputs(run)
+        if index < 0 or index >= len(outputs):
+            self.fail("output_unavailable", status=404)
+        value = outputs[index]
+        path = self.api.available_media_path(value.get("url") if isinstance(value, dict) else value)
+        if path is None:
+            self.fail("output_unavailable", status=404)
+        metadata, headers = self.inspect_output(path)
+        return path, metadata, headers
+
+    def _describe_outputs(self, run):
+        outputs = []
+        for index in range(len(self.outputs(run))):
+            path, metadata, _ = self._output(run, index)
+            outputs.append({
+                "download_url": f"/api/agent/v1/{self.kind}-runs/{run.id}/outputs/{index}",
+                "name": path.name,
+                **metadata,
+            })
+        if not outputs:
+            self.fail("output_unavailable", status=404)
+        return outputs
+
+    async def public(self, run, language="en"):
+        from .agent_api import AgentError
+        metadata = copy.deepcopy(run.public_metadata.get(f"{self.kind}_request", {}))
+        status = "succeeded" if run.status == "succeeded" else "pending" if run.status in ACTIVE_STATUSES else "failed"
+        result = {"status": status, "request_id": run.public_metadata.get("request_id"), "run_id": run.id,
+                  **metadata, "outputs": [], "error": None}
+        if status == "succeeded":
+            try:
+                result["outputs"] = await asyncio.to_thread(self._describe_outputs, run)
+            except AgentError:
+                error = await asyncio.to_thread(self.public_error, "output_unavailable", language)
+                result.update(status="failed", error=error)
+        elif status == "failed":
+            # Provider errors can include credentials. Preserve diagnostics in the private Run.
+            result["error"] = await asyncio.to_thread(self.public_error, "generation_failed", language)
+        return result
+
+    def public_error(self, code, language):
+        return {"code": code, "message": self.message(code, language), "details": {}}
+
+    async def download(self, actor, token, run_id, index):
+        run = await self.query(actor, token, run_id)
+        path, metadata, headers = await asyncio.to_thread(self._output, run, index)
+        return FileResponse(path, filename=path.name, media_type=metadata["mime"], headers=headers)

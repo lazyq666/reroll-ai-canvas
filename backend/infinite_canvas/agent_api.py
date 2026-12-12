@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import html
@@ -13,7 +14,7 @@ import base64
 import io
 import heapq
 from collections import defaultdict, deque
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Callable
 
@@ -25,6 +26,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from .canvas_realtime import NODE_GAP, apply_operation, CanvasRealtimeError
 from .canvas_sync import CanvasSyncError
 from . import agent_inputs
+from .media import import_media_kind, plausible_audio, plausible_video
 from .node_references import parse_reference, NodeReferenceError
 from .workspace_storage import WorkspaceStorageError
 
@@ -238,9 +240,12 @@ class AgentAPI:
         upload_extensions,
         max_upload_bytes,
         version="",
+        generation_runs=None,
         image_runs=None,
         compile_image=None,
+        compile_video=None,
         image_prompt_maximum=20000,
+        video_prompt_maximum=20000,
     ):
         self.auth, self.sync, self.catalog = auth, sync, catalog
         self.resolve_model, self.models = resolve_model, list_models
@@ -256,9 +261,13 @@ class AgentAPI:
             version,
         )
         self.image_prompt_maximum = image_prompt_maximum
+        self.video_prompt_maximum = video_prompt_maximum
+        self.generation_runs, self.compile_video = generation_runs, compile_video
         self.image_runs, self.compile_image = image_runs, compile_image
         from .agent_image_runs import AgentImageRuns
         self.direct_images = AgentImageRuns(self)
+        from .agent_video_runs import AgentVideoRuns
+        self.direct_videos = AgentVideoRuns(self)
         from .agent_image_repairs import AgentImageRepairs
         self.image_repairs = AgentImageRepairs(self)
         self.contexts = {}
@@ -312,6 +321,50 @@ class AgentAPI:
                 "rate_limited", {"retry_after": math.ceil(60 - (now - queue[0]))}, 429
             )
         queue.append(now)
+
+    def uploaded_media(self, owner):
+        if self.sync._canvas_store is not None:
+            state = self.sync._canvas_store().read_agent_state()
+        else:
+            import sqlite3
+
+            path = Path(self.database())
+            if not path.is_file():
+                return {}
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
+                table = connection.execute("SELECT 1 FROM sqlite_master WHERE name='store_metadata'").fetchone()
+                row = connection.execute("SELECT value FROM store_metadata WHERE key='agent_v1'").fetchone() if table else None
+            state = json.loads(row[0]) if row else {}
+        return state.get("media", {}).get(owner, {})
+
+    def import_media_bytes(self, owner, operation_id, name, mime, content):
+        kind = import_media_kind(name)
+        if kind in {"video", "audio"}:
+            validator = plausible_video if kind == "video" else plausible_audio
+            if ((mime not in {"", "application/octet-stream"} and not mime.lower().startswith(f"{kind}/"))
+                    or not validator(content[:512], Path(name).suffix.lower())):
+                raise AgentError("unsupported_media", status=422)
+        media_id = hashlib.sha256(content).hexdigest()
+        request_hash = digest([media_id, name, mime])
+        with self.data() as state:
+            receipt = state["receipts"].get(operation_id)
+            if receipt:
+                if receipt["hash"] != request_hash:
+                    raise AgentError("operation_collision", status=409)
+                return receipt["result"]
+            existing = next(
+                (items[media_id] for items in state["media"].values()
+                 if media_id in items and items[media_id].get("kind") == kind),
+                None,
+            )
+            try:
+                result = ({**existing, "name": name} if existing else
+                          self.media().import_bytes(content, name=name, content_type=mime).public())
+            except WorkspaceStorageError as error:
+                raise AgentError("unsupported_media", status=422) from error
+            state["media"].setdefault(owner, {})[media_id] = result
+            state["receipts"][operation_id] = {"hash": request_hash, "result": result}
+        return result
 
     def operation(self, request, body):
         key = request.headers.get("idempotency-key") or body.get("idempotency_key")
@@ -1849,8 +1902,10 @@ class AgentAPI:
         @app.exception_handler(AgentError)
         async def error_handler(request, error):
             message = str(error)
-            if request.url.path.startswith("/api/agent/v1/image-runs"):
-                message = self.direct_images.message(error.code, self.direct_images.language(request))
+            if request.url.path.startswith(("/api/agent/v1/image-runs", "/api/agent/v1/video-runs")):
+                message = await asyncio.to_thread(
+                    self.direct_images.message, error.code, self.direct_images.language(request),
+                )
             return JSONResponse(
                 status_code=error.status,
                 content={"code": error.code, "message": message, "details": error.details},
@@ -2063,28 +2118,40 @@ class AgentAPI:
                 )
             }
 
-        @app.post(prefix + "/image-runs")
-        async def submit_image_run(request: Request):
-            self.rate_limit(actor(request))
-            return await self.direct_images.submit(actor(request), request.state.agent_token, await self.body(request), self.direct_images.language(request))
+        def install_direct_runs(service):
+            run_prefix = f"{prefix}/{service.kind}-runs"
 
-        @app.get(prefix + "/image-runs/by-request")
-        async def lookup_image_run(request_id: str, request: Request):
-            run = await self.direct_images.lookup(actor(request), request.state.agent_token, request_id)
-            return self.direct_images.public(run, self.direct_images.language(request))
+            @app.post(run_prefix, name=f"submit_{service.kind}_run")
+            async def submit_run(request: Request):
+                self.rate_limit(actor(request))
+                return await service.submit(actor(request), request.state.agent_token,
+                                            await self.body(request), service.language(request))
 
-        @app.get(prefix + "/image-runs/{run_id}")
-        async def get_image_run(run_id: str, request: Request):
-            return self.direct_images.public(await self.direct_images.query(actor(request), request.state.agent_token, run_id), self.direct_images.language(request))
+            @app.get(run_prefix + "/by-request", name=f"lookup_{service.kind}_run")
+            async def lookup_run(request_id: str, request: Request):
+                run = await service.lookup(actor(request), request.state.agent_token, request_id)
+                return await service.public(run, service.language(request))
 
-        @app.get(prefix + "/image-runs/{run_id}/outputs/{index}")
-        async def download_image_run(run_id: str, index: int, request: Request):
-            return await self.direct_images.download(actor(request), request.state.agent_token, run_id, index)
+            @app.get(run_prefix + "/{run_id}", name=f"get_{service.kind}_run")
+            async def get_run(run_id: str, request: Request):
+                run = await service.query(actor(request), request.state.agent_token, run_id)
+                return await service.public(run, service.language(request))
+
+            @app.get(run_prefix + "/{run_id}/outputs/{index}", name=f"download_{service.kind}_run")
+            async def download_run(run_id: str, index: int, request: Request):
+                return await service.download(actor(request), request.state.agent_token, run_id, index)
+
+        install_direct_runs(self.direct_images)
+        install_direct_runs(self.direct_videos)
 
         @app.get(prefix + "/models")
         async def models():
-            return {"models": self.models(), "image_prompt_maximum": self.image_prompt_maximum, "media_upload": {"maximum_bytes": self.max_upload_bytes,
-                    "extensions": sorted(self.upload_extensions)}}
+            return {
+                "models": await asyncio.to_thread(self.models),
+                "image_prompt_maximum": self.image_prompt_maximum,
+                "video_prompt_maximum": self.video_prompt_maximum,
+                "media_upload": {"maximum_bytes": self.max_upload_bytes, "extensions": sorted(self.upload_extensions)},
+            }
 
         @app.get(prefix + "/models/{provider}/{model:path}")
         async def capability(
@@ -2092,7 +2159,7 @@ class AgentAPI:
         ):
             if operation not in ("image.generate", "image.edit", "video.generate"):
                 raise AgentError("invalid_operation")
-            return self.capability(provider, model, operation)
+            return await asyncio.to_thread(self.capability, provider, model, operation)
 
         @app.get(prefix + "/media/search")
         async def search_media(request: Request, canvas: str, query: str = ""):
@@ -2137,35 +2204,9 @@ class AgentAPI:
             content = await file.read(self.max_upload_bytes + 1)
             if not content or len(content) > self.max_upload_bytes:
                 raise AgentError("media_size_limit", status=413)
-            media_id = hashlib.sha256(content).hexdigest()
-            request_hash = digest([media_id, name, mime])
-            with self.data() as state:
-                receipt = state["receipts"].get(operation_id)
-                if receipt:
-                    if receipt["hash"] != request_hash:
-                        raise AgentError("operation_collision", status=409)
-                    return receipt["result"]
-                existing = next(
-                    (
-                        items[media_id]
-                        for items in state["media"].values()
-                        if media_id in items
-                    ),
-                    None,
-                )
-                result = (
-                    {**existing, "name": name}
-                    if existing
-                    else self.media()
-                    .import_bytes(content, name=name, content_type=mime)
-                    .public()
-                )
-                state["media"].setdefault(actor(request)["id"], {})[media_id] = result
-                state["receipts"][operation_id] = {
-                    "hash": request_hash,
-                    "result": result,
-                }
-            return result
+            return await asyncio.to_thread(
+                self.import_media_bytes, actor(request)["id"], operation_id, name, mime, content,
+            )
 
         @app.get(prefix + "/media/{media_id}/content")
         async def content(media_id: str, request: Request, canvas: str = ""):

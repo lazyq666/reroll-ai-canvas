@@ -286,7 +286,8 @@ async def generate_jimeng_video(
             image_path, created = await jimeng_prepare_local_media(jimeng_video_ref_url(image_refs[0]), "image")
             temp_paths.extend(created)
             ratio = jimeng_video_ratio_arg(payload.aspect_ratio)
-            if ratio and jimeng_model_supports_multimodal(payload.model):
+            if (ratio and getattr(payload, "reference_mode", "") != "image_to_video"
+                    and jimeng_model_supports_multimodal(payload.model)):
                 args = [
                     "multimodal2video",
                     f"--image={jimeng_cli_path_arg(image_path)}",

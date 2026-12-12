@@ -145,8 +145,41 @@ class Bridge:
                 self.token = self.credentials.data['token']
                 self.client.headers['Authorization'] = 'Bearer ' + self.token
                 raise BridgeError('authorization_revoked', {'instruction': 'Access was revoked. Retry the tool to request fresh browser approval.'})
-            raise BridgeError(data.get("code", "api_error"), data.get("details", {}))
+            raise BridgeError(data.get("code", "api_error"), data.get("details", {"status": response.status_code}))
         return response.json()
+
+    def direct_run(self, *, run_id=None, request_id=None, kind=None, **options):
+        """Find a direct Run and the route that owns it."""
+        suffix = quote(run_id, safe="") if run_id is not None else "by-request"
+        if request_id is not None:
+            options["params"] = {"request_id": request_id}
+        for candidate in (kind,) if kind else ("image", "video"):
+            try:
+                return candidate, self.request("GET", f"{candidate}-runs/{suffix}", **options)
+            except BridgeError as error:
+                if error.code == "run_not_found" or (
+                    error.code == "api_error" and error.details.get("status") == 404
+                ) or (kind is None and error.code == f"{candidate}_runs_unavailable"):
+                    continue
+                raise
+        raise BridgeError("run_not_found")
+
+    def direct_write(self, path, *, key=None, deadline=None, clock=time.monotonic, sleep=time.sleep, **options):
+        """Retry explicit rate-limit rejections with the original write identity."""
+        key = key or uuid.uuid4().hex
+        if not key.isascii() or key != key.strip():
+            key = hashlib.sha256(key.encode()).hexdigest()
+        for attempt in range(3):
+            try:
+                return self.request("POST", path, key=key, deadline=deadline, clock=clock, **options)
+            except BridgeError as error:
+                retry_after = error.details.get("retry_after")
+                if (error.code != "rate_limited" or type(retry_after) is not int
+                        or not 1 <= retry_after <= 60 or attempt == 2):
+                    raise
+                if deadline is not None and clock() + retry_after >= deadline:
+                    raise
+                sleep(retry_after)
 
     def local_path(self, value):
         raw = Path(value).expanduser()
@@ -289,8 +322,8 @@ class Bridge:
         if parsed.scheme or parsed.netloc or parsed.fragment:
             return False
         media = re.fullmatch(r'/api/agent/v1/media/[A-Za-z0-9_-]+/content', parsed.path)
-        image_run = re.fullmatch(r'/api/agent/v1/image-runs/[A-Za-z0-9_-]+/outputs/[0-9]+', parsed.path)
-        return bool(media or image_run and not parsed.query)
+        run = re.fullmatch(r'/api/agent/v1/(?:image|video)-runs/[A-Za-z0-9_-]+/outputs/[0-9]+', parsed.path)
+        return bool(media or run and not parsed.query)
 
     def download(self, tasks):
         self.download_directory.mkdir(parents=True, exist_ok=True)
