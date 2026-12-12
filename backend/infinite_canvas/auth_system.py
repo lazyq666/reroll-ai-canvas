@@ -2370,7 +2370,10 @@ def install_access_control(
                         content={"detail": "请先完成首次运行设置"},
                     )
                 return RedirectResponse(url="/setup", status_code=303)
-        pairing_write = path in {'/api/agent/pairing/start', '/api/agent/pairing/status'} and method == 'POST'
+        pairing_write = method == 'POST' and path in {
+            '/api/agent/pairing/start', '/api/agent/pairing/request',
+            '/api/agent/pairing/status', '/api/agent/pairing/complete',
+        }
         if pairing_write or path.startswith('/api/agent/v1/'):
             agent_identity = getattr(request.app.state, 'agent_identity', None)
             identity = agent_identity() if agent_identity else {}

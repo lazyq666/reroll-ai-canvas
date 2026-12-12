@@ -3,6 +3,8 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import re
+import select
 import socket
 import subprocess
 import shutil
@@ -118,7 +120,7 @@ class CliHttpAcceptanceTests(unittest.TestCase):
             (installed_python / 'python3.12').symlink_to(sys.executable)
             environment = {key: value for key, value in os.environ.items() if not key.startswith('REROLL_')}
             environment.update(HOME=home, XDG_CONFIG_HOME=str(root / '.config'), SHELL='/bin/bash',
-                               PATH=os.pathsep.join((str(installed_python), os.defpath)))
+                               PATH=os.pathsep.join((str(installed_python), os.defpath)), REROLL_LANGUAGE='en')
             command = (f'(set -o pipefail && curl -fsSL {address}/api/agent/installer/install.sh | bash) '
                        '&& export PATH="$HOME/.local/bin:$PATH" '
                        '&& test "$(command -v reroll)" = "$HOME/.local/bin/reroll" && reroll --help')
@@ -130,9 +132,9 @@ class CliHttpAcceptanceTests(unittest.TestCase):
             self.assertEqual(0, subprocess.run(['bash', '-lc', 'command -v reroll'], env=environment,
                                               capture_output=True, timeout=10).returncode)
 
-            def run(*args, text=None):
+            def run(*args):
                 result = subprocess.run([str(executable), *args, '--json'], env=environment, cwd=home,
-                                        input=text, text=True, capture_output=True, timeout=10)
+                                        text=True, capture_output=True, timeout=10)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 return json.loads(result.stdout)
 
@@ -144,7 +146,29 @@ class CliHttpAcceptanceTests(unittest.TestCase):
             with httpx.Client(base_url=address, cookies={SESSION_COOKIE: auth.create_session(owner['id'])}) as browser:
                 response = browser.post('/api/account/agent-pairings/code')
                 self.assertEqual(200, response.status_code)
-                self.assertEqual('authorized', run('login', '--code-stdin', text=response.json()['code'] + '\n')['authorization'])
+                login = subprocess.Popen([str(executable), 'login', '--code-stdin', '--json'], env=environment,
+                                         cwd=home, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, text=True)
+                try:
+                    login.stdin.write(response.json()['code'] + '\n')
+                    login.stdin.close()
+                    login.stdin = None
+                    readable, _, _ = select.select([login.stderr], [], [], 10)
+                    self.assertTrue(readable, 'CLI did not display a device confirmation code')
+                    seen = re.fullmatch(r'Device code ([A-F0-9]{4}(?:-[A-F0-9]{4}){3})', login.stderr.readline().strip())
+                    self.assertTrue(seen, 'CLI confirmation prompt was missing')
+                    self.assertEqual(auth.list_agent_tokens(owner), [])
+                    approved = browser.post('/api/account/agent-pairings/decision', json={
+                        'device_code': seen[1], 'approve': True,
+                    })
+                    self.assertEqual(approved.status_code, 200)
+                    stdout, _ = login.communicate(timeout=10)
+                    self.assertEqual(login.returncode, 0)
+                    self.assertEqual(json.loads(stdout)['authorization'], 'authorized')
+                finally:
+                    if login.poll() is None:
+                        login.kill()
+                    login.communicate(timeout=5)
             self.assertEqual(owner['username'], run('status')['account'])
             self.assertEqual('canvas-test', run('canvases')['canvases'][0]['id'])
             canvas = run('canvas', 'canvas-test')

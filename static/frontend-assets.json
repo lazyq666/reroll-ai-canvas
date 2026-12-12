@@ -2,7 +2,7 @@
   "schema_version": 1,
   "assets": {
     "static/account-management.html": {
-      "version": "asset-3e647d83afc5",
+      "version": "asset-724a467a4eb7",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/account-management.css",
@@ -19,7 +19,7 @@
       ]
     },
     "static/api-settings.html": {
-      "version": "asset-f8e2f14acdad",
+      "version": "asset-96519c5ed998",
       "dependencies": [
         "static/css/api-settings.css",
         "static/css/available-model-management.css",
@@ -51,7 +51,7 @@
       ]
     },
     "static/available-model-management.html": {
-      "version": "asset-5268e728e76f",
+      "version": "asset-acd9715b64d4",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/i18n.js",
@@ -60,7 +60,7 @@
       ]
     },
     "static/canvas-list.html": {
-      "version": "asset-0b0b3fbd4e53",
+      "version": "asset-b285def37d20",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-list.css",
@@ -84,7 +84,7 @@
       ]
     },
     "static/canvas.html": {
-      "version": "asset-3308266aa5a3",
+      "version": "asset-7a62533b1b86",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/images/brand/favicon.png",
@@ -720,7 +720,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/smart-node-toolbar.html": {
-      "version": "asset-4ef13cc95a18",
+      "version": "asset-e67f11c62fe1",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/i18n.js",
@@ -1026,7 +1026,7 @@
       "dependencies": []
     },
     "static/index.html": {
-      "version": "asset-a1f8c3820a69",
+      "version": "asset-74fab84bad58",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/cli-updates.css",
@@ -1127,7 +1127,7 @@
       "dependencies": []
     },
     "static/js/agent-access.js": {
-      "version": "asset-4c9562deb0f5",
+      "version": "asset-243319c6cb16",
       "dependencies": []
     },
     "static/js/angle-3d.js": {
@@ -1190,7 +1190,7 @@
       "dependencies": []
     },
     "static/js/i18n.js": {
-      "version": "asset-c138d3edef27",
+      "version": "asset-7554329edea4",
       "dependencies": [
         "static/js/cloud-records.js",
         "static/js/i18n-core.js",
@@ -1247,7 +1247,7 @@
       "dependencies": []
     },
     "static/js/i18n/preferences.js": {
-      "version": "asset-7ee2d57c09e6",
+      "version": "asset-3456eb055631",
       "dependencies": []
     },
     "static/js/i18n/runtime.js": {
@@ -2706,7 +2706,7 @@
       "dependencies": []
     },
     "static/lab.html": {
-      "version": "asset-061ee1cca083",
+      "version": "asset-0a0270cff461",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/music-lab.css",
@@ -2728,7 +2728,7 @@
       ]
     },
     "static/login.html": {
-      "version": "asset-42a5007a31bf",
+      "version": "asset-9480e65d538d",
       "dependencies": [
         "static/css/account-login.css",
         "static/css/design-tokens.css",
@@ -2747,7 +2747,7 @@
       ]
     },
     "static/online.html": {
-      "version": "asset-e83a1d59b774",
+      "version": "asset-82d3cae4caa0",
       "dependencies": [
         "static/css/batch-generation.css",
         "static/css/design-tokens.css",
@@ -2773,7 +2773,7 @@
       ]
     },
     "static/prompt-optimization-settings.html": {
-      "version": "asset-a1a5d5a166f7",
+      "version": "asset-f88bb0f645d9",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/prompt-optimization-settings.css",
@@ -2790,7 +2790,7 @@
       ]
     },
     "static/setup.html": {
-      "version": "asset-5e998279caf0",
+      "version": "asset-eb7206dec38c",
       "dependencies": [
         "static/css/account-login.css",
         "static/css/account-setup.css",
@@ -2808,7 +2808,7 @@
       ]
     },
     "static/share.html": {
-      "version": "asset-35b6cf5c84ac",
+      "version": "asset-3e11586e9915",
       "dependencies": [
         "static/css/canvas-share.css",
         "static/css/design-tokens.css",
@@ -2836,7 +2836,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-a2eb3f6b71e0",
+      "version": "asset-da26143dd155",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",
@@ -3029,7 +3029,7 @@
       "dependencies": []
     },
     "static/workspace-handoff.html": {
-      "version": "asset-ae59f67ad8c9",
+      "version": "asset-1bc2ecdbd086",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/runtime-recovery.css",

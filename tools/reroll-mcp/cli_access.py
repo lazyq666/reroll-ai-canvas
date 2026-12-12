@@ -133,7 +133,10 @@ def access_command(args, profiles, bridge_factory):
                 code = getpass.getpass(tr('pairing_code_prompt')).strip()
             else:
                 raise
-            info = bridge.login(code)
+            def show_device_code(value):
+                print(tr('pairing_show_device', code=value, url=target.url), file=sys.stderr, flush=True)
+
+            info = bridge.login(code, on_device_code=show_device_code)
         print_payload(args, {'authorization': 'authorized', 'target': target_row},
                       [tr('login_success', account=info.get('account', {}).get('username', ''), url=target.url)])
         return 0

@@ -235,17 +235,18 @@ to read directly, usually at `~/.config/reroll/skills/reroll/SKILL.md`.
 
 1. Run `reroll doctor --target http://HOST:PORT` to check the service and Workspace.
 2. Sign into that address. In **Agent access**, choose **Create pairing code**. Run
-   `reroll login --target http://HOST:PORT` and enter the one-time code at the prompt.
-   The first holder can redeem it within five minutes for the account and Workspace
-   that issued it. Enter it only in the terminal you want to authorize. Ask an
-   administrator to enable connections if they are disabled.
+   `reroll login --target http://HOST:PORT` and enter the pairing code at the hidden prompt.
+   Copy the device code displayed by that terminal into **Agent access** using the
+   same Reroll account. Choose **Allow device** to let the matching terminal finish
+   signing in. The request expires five minutes after the pairing code is issued.
+   If connections are disabled, ask an administrator to turn them on.
 3. Run `reroll use http://HOST:PORT --name studio` to select a named default if needed.
    Run `reroll models` and use an exact Provider ID and Model ID to generate.
 
 1. 用 `reroll doctor --target http://HOST:PORT` 核对服务和工作区。
 2. 登录同一地址，在「Agent 接入」创建配对码。运行 `reroll login --target http://HOST:PORT`
-   后输入配对码。持有码的人可以在五分钟内兑换一次，授权归签发码的账号和工作区。请只在要授权的终端输入。
-   功能关闭时由管理员开启。
+   后在隐藏提示中输入配对码。用签发配对码的账号回到「Agent 接入」，核对并输入该终端显示的设备确认码，
+   点击「授权设备」。对应的终端会完成登录。配对请求在签发后五分钟失效。功能关闭时由管理员开启。
 3. 需要设置默认服务时运行 `reroll use http://HOST:PORT --name studio`。用 `reroll models`
    查到准确的 Provider ID 和 Model ID 后再生成。
 

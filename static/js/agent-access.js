@@ -5,6 +5,7 @@
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     let dialog, state, user, mode, lanAddress = '', loading = false, loadError = false;
     let code = '', codeTimer, issuing = false, pairStatus = '', promptStatus = '', recovery = '';
+    let invitationExpires = 0, deviceCode = '', deciding = false;
     let pending = {}, saving = false, saveError = false, invalidNumber = false, revision = 0;
 
     async function api(path, method = 'GET', body) {
@@ -83,10 +84,16 @@
             ${mode === 'lan' && !url ? `<ic-alert tone="warning">${esc(tr('agent.onboarding.noLan'))}</ic-alert>` : ''}
             <div class="agent-onboarding-actions">
                 <ic-button hierarchy="primary" data-action="copy-prompt" ${url ? '' : 'disabled'}>${esc(tr('agent.onboarding.copy'))}</ic-button>
-                <ic-button data-action="pair-code" ${state.enabled && !issuing ? '' : 'disabled'}>${esc(tr('agent.onboarding.pairCode'))}</ic-button>
+                <ic-button data-action="pair-code" ${state.enabled && !loading && !issuing && !deciding ? '' : 'disabled'}>${esc(tr('agent.onboarding.pairCode'))}</ic-button>
             </div>
             ${!state.enabled ? `<p class="preferences-note">${esc(tr(user?.role === 'admin' ? 'agent.onboarding.adminEnable' : 'agent.disabled'))}</p>` : ''}
             ${code ? `<div class="agent-settings-row"><code class="agent-address">${esc(code)}</code><ic-button data-action="copy-code">${esc(tr('agent.onboarding.copyCode'))}</ic-button></div><p class="preferences-note">${esc(tr('agent.onboarding.codeHint'))}</p>` : ''}
+            ${state.enabled && invitationExpires ? `
+                <ic-input id="agent-device-code" name="agent-device-code" label="${esc(tr('agent.onboarding.deviceCode'))}" autocomplete="off" spellcheck="false" ${deciding ? 'disabled' : ''}></ic-input>
+                <div class="agent-onboarding-actions">
+                    <ic-button hierarchy="primary" data-action="approve-device" ${deciding || issuing || loading ? 'disabled' : ''}>${esc(tr('agent.onboarding.approveDevice'))}</ic-button>
+                    <ic-button data-action="deny-device" ${deciding || issuing || loading ? 'disabled' : ''}>${esc(tr('agent.onboarding.denyDevice'))}</ic-button>
+                </div>` : ''}
             <span id="agent-pair-status" role="status">${pairStatus ? esc(tr(pairStatus)) : ''}</span>
             <span id="agent-prompt-status" role="status">${promptStatus ? esc(tr(promptStatus)) : ''}</span>
             ${recovery && url ? `<ic-textarea id="agent-prompt-recovery" name="agent-prompt-recovery" readonly rows="5" label="${esc(tr('agent.onboarding.copy'))}"></ic-textarea>` : ''}
@@ -118,23 +125,64 @@
         </div>`;
         const textarea = dialog.querySelector('#agent-prompt-recovery');
         if (textarea) textarea.value = installPrompt(target());
+        const device = dialog.querySelector('#agent-device-code');
+        if (device) device.value = deviceCode;
         renderSaveStatus();
     }
 
-    async function issueCode() {
-        if (issuing || !state?.enabled) return;
-        issuing = true;
-        code = ''; pairStatus = '';
+    function watchInvitation(expiresAt = 0) {
         clearTimeout(codeTimer);
+        invitationExpires = expiresAt;
+        if (!expiresAt) {
+            code = ''; deviceCode = '';
+            return;
+        }
+        codeTimer = setTimeout(() => {
+            watchInvitation();
+            render();
+        }, Math.max(0, expiresAt * 1000 - Date.now()));
+    }
+
+    async function issueCode() {
+        if (loading || issuing || deciding || !state?.enabled) return;
+        issuing = true;
+        watchInvitation(); pairStatus = '';
         render();
         try {
             const issued = await api('/api/account/agent-pairings/code', 'POST');
             if (!dialog.open) return;
             code = issued.code;
-            codeTimer = setTimeout(() => { code = ''; pairStatus = ''; render(); }, Math.max(0, issued.expires_at * 1000 - Date.now()));
+            watchInvitation(issued.expires_at);
         } catch (error) {
             pairStatus = error.message === 'agent_access_disabled' ? 'agent.disabled' : 'agent.error';
         } finally { issuing = false; render(); }
+    }
+
+    async function decideDevice(approve) {
+        if (loading || deciding || issuing || !invitationExpires || !state?.enabled) return;
+        deviceCode = dialog.querySelector('#agent-device-code')?.value?.trim() || '';
+        if (!deviceCode) {
+            pairStatus = 'agent.onboarding.deviceUnavailable';
+            render();
+            return;
+        }
+        deciding = true; pairStatus = '';
+        render();
+        try {
+            await api('/api/account/agent-pairings/decision', 'POST', {device_code: deviceCode, approve});
+            deviceCode = '';
+            if (approve) watchInvitation();
+            pairStatus = approve ? 'agent.onboarding.deviceApproved' : 'agent.onboarding.deviceDenied';
+        } catch (error) {
+            const messages = {
+                pairing_device_invalid: 'agent.onboarding.deviceUnavailable',
+                pairing_device_unavailable: 'agent.onboarding.deviceUnavailable',
+                pairing_closed: 'agent.onboarding.deviceUnavailable',
+                agent_access_disabled: 'agent.disabled',
+                token_limit: 'agent.cli.token_limit',
+            };
+            pairStatus = messages[error.message] || 'agent.error';
+        } finally { deciding = false; render(); }
     }
     function renderSaveStatus() {
         const status = dialog?.querySelector('#agent-save-status');
@@ -170,7 +218,7 @@
         if(state[key]===value) return;
         state[key] = value; pending[key] = value; revision++;
         if (key === 'enabled') {
-            code = '';
+            watchInvitation();
             render();
         }
         return flushSettings();
@@ -180,9 +228,12 @@
         const startedAt = revision;
         loading = true; loadError = false; render();
         try {
-            const [me, result] = await Promise.all([api('/api/auth/me'), api('/api/account/agent-access')]);
+            const [me, result, pairings] = await Promise.all([
+                api('/api/auth/me'), api('/api/account/agent-access'), api('/api/account/agent-pairings'),
+            ]);
             user = me.user;
             if (startedAt === revision && !saving && !Object.keys(pending).length) state = result;
+            watchInvitation(pairings.requests?.[0]?.expires_at);
             const addresses = lanAddresses();
             if (!addresses.includes(lanAddress)) lanAddress = addresses.find(value => value === browserOrigin()) || addresses[0] || '';
             mode ??= (addresses.includes(browserOrigin()) ? 'lan' : 'local');
@@ -214,6 +265,7 @@
                     lanAddress = element.dataset.address; resetCopy(); render();
                 }
                 if (action === 'pair-code') return issueCode();
+                if (action === 'approve-device' || action === 'deny-device') return decideDevice(action === 'approve-device');
                 if (action === 'copy-code' && code) {
                     const copied = await copyText(code);
                     pairStatus = copied ? 'agent.onboarding.codeCopied' : 'agent.onboarding.copyFailed';
@@ -221,6 +273,9 @@
                 }
                 if (action === 'retry') return reload();
                 if (action === 'retry-save') return flushSettings();
+            });
+            dialog.addEventListener('input', event => {
+                if (event.target.id === 'agent-device-code') deviceCode = event.target.value;
             });
             dialog.addEventListener('input', changeSetting);
             dialog.addEventListener('change', changeSetting);
@@ -232,7 +287,7 @@
                 }
             });
             dialog.addEventListener('ic-after-hide', () => {
-                code = ''; pairStatus = ''; resetCopy(); clearTimeout(codeTimer); render();
+                watchInvitation(); pairStatus = ''; resetCopy(); render();
             });
             document.body.appendChild(dialog);
         }
