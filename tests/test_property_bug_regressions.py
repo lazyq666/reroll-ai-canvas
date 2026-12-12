@@ -489,17 +489,21 @@ class TestPropertyBackendBugRegressions(unittest.TestCase):
             code = pairing.issue(admin)["code"]
             for bad in ["short", "G" * 64, "a" * 63, "a" * 65, "", "raw-secret-token"]:
                 with self.assertRaisesRegex(ValueError, "invalid_pairing"):
-                    pairing.start(bad, "Codex", code)
+                    pairing.request(bad, "Codex", code)
             for bad in ["short", "rp_" + "A" * 32, "rp_" + "B" * 33, None]:
                 with self.assertRaisesRegex(ValueError, "pairing_code_(invalid|required)"):
-                    pairing.start("a" * 64, "Codex", bad)
+                    pairing.request("a" * 64, "Codex", bad)
             with self.assertRaises(PermissionError):
                 pairing.pending(viewer)
             with self.assertRaises(PermissionError):
                 pairing.issue(viewer)
-            self.assertEqual(pairing.start("a" * 64, "Codex", code), {"state": "approved"})
-            with self.assertRaisesRegex(ValueError, "pairing_code_invalid"):
-                pairing.start("b" * 64, "Another agent", code)
+            attempt = pairing.request("a" * 64, "Codex", code)
+            self.assertEqual(attempt["state"], "pending")
+            with self.assertRaises(PermissionError):
+                pairing.decide(viewer, attempt["device_code"], True)
+            self.assertEqual(pairing.decide(admin, attempt["device_code"], True), {"state": "approved"})
+            with self.assertRaisesRegex(ValueError, "pairing_closed"):
+                pairing.request("b" * 64, "Another agent", code)
 
     def test_p12_cli_updates_version_total_preorder(self) -> None:
         rng = random.Random(763094)

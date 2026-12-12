@@ -143,8 +143,10 @@ test('validation failure is reported once and stale replies cannot automatically
 });
 
 function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], enabled = true} = {}) {
-    const copied = [], reads = [], events = {}, fields = {'#agent-save-status': {innerHTML: ''}};
+    const copied = [], reads = [], decisions = [], events = {};
+    const fields = {'#agent-save-status': {innerHTML: ''}, '#agent-device-code': {value: ''}};
     let dictionary, language = 'zh', dialog;
+    let expiresAt = 0;
     const window = {
         location: {origin},
         StudioI18n: {register(bundle) { dictionary = bundle; }, t(key) { return dictionary[key]?.[language] || key; },
@@ -160,16 +162,27 @@ function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], enable
         customElements: {get() {}, whenDefined: async () => {}}, setTimeout() {}, clearTimeout() {},
         fetch: async (path, options) => {
             reads.push([path, options.method]);
+            if (path.endsWith('/code')) {
+                expiresAt = Date.now() / 1000 + 300;
+                return {ok: true, json: async () => ({code: 'rp_0123456789abcdABCDEFGHIJKLMNOPQR', expires_at: expiresAt})};
+            }
+            if (path.endsWith('/decision')) {
+                const decision = JSON.parse(options.body);
+                decisions.push(decision);
+                if (decision.approve) expiresAt = 0;
+                return {ok: true, json: async () => ({state: decision.approve ? 'approved' : 'denied'})};
+            }
             return {ok: true, json: async () => path.endsWith('/me') ? {user: {role: 'designer'}}
-                : path.endsWith('/code') ? {code: 'rp_0123456789abcdABCDEFGHIJKLMNOPQR', expires_at: Date.now() / 1000 + 300}
+                : path.endsWith('/agent-pairings') ? {requests: expiresAt ? [{expires_at: expiresAt}] : []}
                 : {enabled, concurrency: 3, confirmation: false, lan_addresses: addresses, tokens: [{name: 'Private name'}]}};
         },
     };
     vm.createContext(context);
     for (const file of ['i18n/preferences.js', 'agent-access.js']) vm.runInContext(fs.readFileSync('static/js/' + file, 'utf8'), context);
-    return {copied, reads, fields, show: window.openAgentAccess,
+    return {copied, reads, decisions, fields, show: window.openAgentAccess,
         get html() { return dialog.innerHTML; },
         lang(value) { language = value; events['studio-lang-change'](); },
+        hide() { dialog.open = false; dialog.listeners['ic-after-hide'](); },
         mode(value) { return dialog.listeners['ic-change']({target: {id: 'agent-install-mode'}, detail: {value}}); },
         click(action) { return dialog.listeners.click({target: {closest: () => ({dataset: {action}})}}); },
     };
@@ -182,13 +195,15 @@ test('installation copies localized prompts for the selected local or LAN servic
     assert.doesNotMatch(h.html, /Private name/);
     await h.click('copy-prompt');
     assert.match(h.copied[0], /请.*安装.*Reroll/);
-    assert.match(h.copied[0], /curl -fsSL http:\/\/127\.0\.0\.1:4317\/api\/agent\/installer\/install\.sh/);
+    const posix = url => `(set -o pipefail && curl -fsSL ${url}/api/agent/installer/install.sh | bash) && export PATH="$HOME/.local/bin:$PATH"`;
+    assert.ok(h.copied[0].split('\n').includes(posix('http://127.0.0.1:4317')), 'the local command configures the calling shell');
     assert.match(h.copied[0], /reroll doctor --target http:\/\/127\.0\.0\.1:4317/);
     h.mode('lan');
     h.lang('en');
     assert.match(h.html, /LAN colleague/);
     await h.click('copy-prompt');
     assert.match(h.copied[1], /Install the Reroll CLI/);
+    assert.ok(h.copied[1].split('\n').includes(posix('http://192.168.1.25:4317')), 'the LAN command configures the calling shell');
     assert.match(h.copied[1], /irm http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.ps1 \| iex/);
     assert.match(h.copied[1], /curl\.exe -fsSLO http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.bat/);
     assert.match(h.copied[1], /SKILL\.md/);
@@ -210,6 +225,30 @@ test('LAN mode refuses loopback fallbacks and only issues pairing codes on reque
     assert.equal(unavailable.reads.filter(([path, method]) => path.endsWith('/code') && method === 'POST').length, 1);
     await unavailable.click('copy-prompt');
     assert.doesNotMatch(unavailable.copied[0], /rp_0123456789/);
+});
+
+test('the initiating account can reopen the dialog and explicitly approve a device code', async () => {
+    const h = accessHarness();
+    await h.show();
+    assert.doesNotMatch(h.html, /data-action="approve-device"/);
+    await h.click('pair-code');
+    assert.match(h.html, /终端显示的设备确认码/);
+    assert.equal(h.decisions.length, 0);
+    h.hide();
+    await h.show();
+    assert.match(h.html, /data-action="approve-device"/);
+    assert.doesNotMatch(h.html, /rp_0123456789/);
+    await h.click('approve-device');
+    assert.equal(h.decisions.length, 0);
+    h.fields['#agent-device-code'].value = '1111-2222-3333-4444';
+    await h.click('deny-device');
+    assert.deepEqual(h.decisions[0], {device_code: '1111-2222-3333-4444', approve: false});
+    assert.match(h.html, /data-action="approve-device"/);
+    h.fields['#agent-device-code'].value = 'AAAA-BBBB-CCCC-DDDD';
+    await h.click('approve-device');
+    assert.deepEqual(h.decisions[1], {device_code: 'AAAA-BBBB-CCCC-DDDD', approve: true});
+    assert.match(h.html, /设备已确认/);
+    assert.doesNotMatch(h.html, /data-action="approve-device"/);
 });
 
 test('autosave serializes edits, retains failed changes across closing, and retries the latest values', async () => {
