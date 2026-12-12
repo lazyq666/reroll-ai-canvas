@@ -216,7 +216,15 @@ from infinite_canvas.generation_runs import (
 )
 from infinite_canvas.media import WorkspaceMediaService
 from infinite_canvas.media_cleanup import (
-    MediaCleanupError, MediaCleanupGate, MediaCleanupTraffic, WorkspaceMediaCleanup,
+    AutomaticMediaCleanupScheduler,
+    AutomaticMediaCleanupStore,
+    DEFAULT_AUTO_CLEANUP_DAYS,
+    MAX_AUTO_CLEANUP_DAYS,
+    MIN_AUTO_CLEANUP_DAYS,
+    MediaCleanupError,
+    MediaCleanupGate,
+    MediaCleanupTraffic,
+    WorkspaceMediaCleanup,
 )
 from infinite_canvas.asset_library import (
     ASSET_LIBRARY_PAGE_LIMIT,
@@ -450,6 +458,8 @@ async def startup_event():
         # Discovery must never hold the application startup gate.  The manager
         # keeps the completed snapshot for administrators who sign in later.
         _CLI_UPDATE_TASK = asyncio.create_task(cli_update_manager.check_all())
+    if WORKSPACE_CONFIGURED and CLOUD_WORKSPACE_RUNTIME is None:
+        AUTO_MEDIA_CLEANUP_SCHEDULER.start()
 
 
 @app.on_event("shutdown")
@@ -460,6 +470,7 @@ async def shutdown_event(*, release=True):
             release_workspace_occupation()
         return
     try:
+        await AUTO_MEDIA_CLEANUP_SCHEDULER.stop()
         local_submissions = globals().get("_LOCAL_GENERATION_SUBMISSIONS")
         if local_submissions is not None:
             await local_submissions.close(drain=True)
@@ -688,6 +699,9 @@ WORKSPACE_CONFIGURED = _CONFIGURED_WORKSPACE is not None
 WORKSPACE_SELECTION_PRESENT = WORKSPACE_STORAGE.has_configuration()
 DEVICE_STATE = DeviceState(DEVICE_STATE_DIR)
 DEVICE_CACHE = DeviceCache(DEVICE_CACHE_DIR)
+AUTO_MEDIA_CLEANUP_STORE = AutomaticMediaCleanupStore(
+    DEVICE_STATE.media_cleanup_automation
+)
 MODEL_CAPABILITY_DISCOVERY = ModelCapabilityDiscovery(
     workbench=MODEL_CAPABILITY_WORKBENCH,
     catalog=MODEL_CAPABILITY_CATALOG,
@@ -4808,6 +4822,7 @@ async def get_workspace_storage_settings(request: Request):
         restart_required=False,
         cloud_records=cloud,
         automatic_handoff=automatic_handoff,
+        auto_cleanup=AUTO_MEDIA_CLEANUP_STORE.public_status(current_workspace_id()),
     )
 
 
@@ -4823,6 +4838,7 @@ async def prepare_cloud_storage_switch():
         async with MEDIA_CLEANUP_GATE.exclusive():
             if active_generation_run_count():
                 raise TursoError('cloud_storage_tasks_pending')
+            await AUTO_MEDIA_CLEANUP_SCHEDULER.stop()
             if batch:
                 await batch.stop_scheduler()
             if generation:
@@ -4856,6 +4872,8 @@ async def prepare_cloud_storage_switch():
                 await generation.start()
             if batch:
                 await batch.start_scheduler()
+            if WORKSPACE_CONFIGURED and CLOUD_WORKSPACE_RUNTIME is None:
+                AUTO_MEDIA_CLEANUP_SCHEDULER.start()
         raise
 
 
@@ -4896,6 +4914,78 @@ class MediaCleanupConfirmation(BaseModel):
     scan_id: str = Field(min_length=32, max_length=32)
 
 
+class AutoMediaCleanupSettingsPayload(BaseModel):
+    enabled: bool
+    retention_days: int = Field(ge=MIN_AUTO_CLEANUP_DAYS, le=MAX_AUTO_CLEANUP_DAYS)
+
+
+async def run_automatic_media_cleanup_once() -> str:
+    if (
+        not WORKSPACE_CONFIGURED
+        or CLOUD_TRANSITION_PUBLISHED
+        or CLOUD_WORKSPACE_RUNTIME is not None
+        or PENDING_WORKSPACE_OPEN is not None
+        or PENDING_WORKSPACE_MOVE is not None
+        or PENDING_CLOUD_SWITCH is not None
+    ):
+        return "skipped"
+    workspace_id = current_workspace_id()
+    if not workspace_id:
+        return "skipped"
+    entry = AUTO_MEDIA_CLEANUP_STORE.get_entry(workspace_id)
+    if not entry.get("enabled"):
+        return "skipped"
+    if active_generation_run_count() or any(
+        job.get("status") in {"queued", "running"} for job in MATTING_JOBS.values()
+    ):
+        return "busy"
+    try:
+        async with MEDIA_CLEANUP_GATE.exclusive(timeout=1.0, skip_if_active=True):
+            if (
+                CLOUD_TRANSITION_PUBLISHED
+                or CLOUD_WORKSPACE_RUNTIME is not None
+                or PENDING_WORKSPACE_OPEN is not None
+                or PENDING_WORKSPACE_MOVE is not None
+                or PENDING_CLOUD_SWITCH is not None
+            ):
+                return "skipped"
+            if active_generation_run_count() or any(
+                job.get("status") in {"queued", "running"} for job in MATTING_JOBS.values()
+            ):
+                return "busy"
+            entry = AUTO_MEDIA_CLEANUP_STORE.get_entry(workspace_id)
+            if not entry.get("enabled"):
+                return "skipped"
+            root = WORKSPACE_SERVICE.current().managed_media.parent
+            sqlite_authority = WORKSPACE_STORAGE_COMPOSITION.mode == "sqlite"
+            work = asyncio.create_task(asyncio.to_thread(
+                MEDIA_CLEANUP.collect_expired,
+                root,
+                sqlite_authority=sqlite_authority,
+                tracked=entry.get("tracked") or {},
+                retention_days=entry.get("retention_days", DEFAULT_AUTO_CLEANUP_DAYS),
+            ))
+            try:
+                result = await asyncio.shield(work)
+            except asyncio.CancelledError:
+                await work
+                raise
+            AUTO_MEDIA_CLEANUP_STORE.record_check_result(workspace_id, result)
+            return "ok"
+    except MediaCleanupError as exc:
+        if exc.code == "busy":
+            return "busy"
+        AUTO_MEDIA_CLEANUP_STORE.record_check_error(workspace_id, exc.code)
+        return "error"
+
+
+AUTO_MEDIA_CLEANUP_SCHEDULER = AutomaticMediaCleanupScheduler(
+    store=AUTO_MEDIA_CLEANUP_STORE,
+    workspace_id=current_workspace_id,
+    run_once=run_automatic_media_cleanup_once,
+)
+
+
 async def _workspace_media_cleanup(scan_id: str = ""):
     actor = require_current_user("admin")
     if CLOUD_TRANSITION_PUBLISHED:
@@ -4909,20 +4999,26 @@ async def _workspace_media_cleanup(scan_id: str = ""):
             root = WORKSPACE_SERVICE.current().managed_media.parent
             sqlite_authority = WORKSPACE_STORAGE_COMPOSITION.mode == "sqlite"
             arguments = (root, str(actor["id"]))
+            kwargs = {"sqlite_authority": sqlite_authority}
             operation = MEDIA_CLEANUP.scan
             if scan_id:
                 operation = MEDIA_CLEANUP.confirm
                 arguments += (scan_id,)
+                workspace_id = current_workspace_id()
+                kwargs["on_removed"] = lambda paths: AUTO_MEDIA_CLEANUP_STORE.prune_paths(workspace_id, paths)
             work = asyncio.create_task(asyncio.to_thread(
-                operation, *arguments, sqlite_authority=sqlite_authority,
+                operation, *arguments, **kwargs,
             ))
             try:
-                return await asyncio.shield(work)
+                result = await asyncio.shield(work)
             except asyncio.CancelledError:
                 # Never reopen admission while a disconnected client's worker
                 # is still reading references or removing approved files.
                 await work
                 raise
+            if scan_id:
+                result["auto_cleanup"] = AUTO_MEDIA_CLEANUP_STORE.public_status(current_workspace_id())
+            return result
     except MediaCleanupError as exc:
         raise HTTPException(status_code=409, detail={
             "code": f"media_cleanup_{exc.code}",
@@ -4937,6 +5033,25 @@ async def scan_unused_workspace_media():
 @app.post("/api/workspace-storage-settings/cleanup/confirm")
 async def clean_unused_workspace_media(req: MediaCleanupConfirmation):
     return await _workspace_media_cleanup(req.scan_id)
+
+
+@app.post("/api/workspace-storage-settings/cleanup/auto")
+async def update_auto_workspace_media_cleanup(req: AutoMediaCleanupSettingsPayload):
+    require_current_user("admin")
+    if CLOUD_TRANSITION_PUBLISHED:
+        raise TursoError('cloud_storage_restart_required')
+    if CLOUD_WORKSPACE_RUNTIME is not None:
+        raise HTTPException(status_code=409, detail={"code": "media_cleanup_cloud_unsupported"})
+    try:
+        status = AUTO_MEDIA_CLEANUP_STORE.update_settings(
+            current_workspace_id(),
+            enabled=req.enabled,
+            retention_days=req.retention_days,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "media_cleanup_invalid_days"}) from exc
+    AUTO_MEDIA_CLEANUP_SCHEDULER.notify()
+    return {"auto_cleanup": status}
 
 
 @app.post("/api/workspace-storage-settings/select-directory")

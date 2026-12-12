@@ -160,11 +160,22 @@ def check_architecture_boundaries(root: Path = ROOT) -> list[str]:
         for legacy in (
             'app.mount("/output"',
             '"/api/storage-settings"',
+            '"/api/asset-library',
+            '"/api/local-assets',
+            '"/api/shared-folders',
             "STORAGE_SETTINGS_FILE",
+            "ASSET_LIBRARY_PATH",
             "_retarget_storage_dirs_for_assets",
         ):
             if legacy in server:
                 failures.append(f"retired legacy storage surface reintroduced in backend/main.py: {legacy}")
+    for retired_static in (
+        "static/asset-manager.html",
+        "static/js/asset-manager.js",
+        "static/css/asset-manager.css",
+    ):
+        if (root / retired_static).exists():
+            failures.append(f"retired asset-manager file reintroduced: {retired_static}")
     index_html = root / "static/index.html"
     if index_html.is_file() and "ui-component-library-entry" in index_html.read_text(encoding="utf-8"):
         failures.append("ui-component-library must stay a direct admin route, not linked from static/index.html")

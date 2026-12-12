@@ -98,6 +98,12 @@ class DeviceState:
 
         return self.directory / "workspace-recovery-create.json"
 
+    @property
+    def media_cleanup_automation(self) -> Path:
+        """Device-local automatic media cleanup policy and unreferenced ledger."""
+
+        return self.directory / "media-cleanup-automation.json"
+
     def workspace_identity(self) -> str:
         try:
             raw = json.loads(
