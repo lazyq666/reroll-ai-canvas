@@ -501,7 +501,7 @@ def _workspace_move_page() -> str:
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/account-login.css?v=asset-7753fd2c400d">
-  <link rel="stylesheet" href="/static/css/workspace-move.css?v=asset-4cd4c4e78504">
+  <link rel="stylesheet" href="/static/css/workspace-move.css?v=asset-df5e1bb6e331">
 </head>
 <body>
   <main class="workspace-move-shell ui-page-shell ui-page-shell--framed">

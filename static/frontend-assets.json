@@ -257,7 +257,7 @@
       "dependencies": []
     },
     "static/css/workspace-move.css": {
-      "version": "asset-4cd4c4e78504",
+      "version": "asset-df5e1bb6e331",
       "dependencies": [
         "static/vendor/css/fonts.css"
       ]

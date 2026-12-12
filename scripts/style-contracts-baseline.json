@@ -392,7 +392,6 @@
     {"file":"static/css/ui-component-library.css","selector":"[data-surface-panel][hidden]","property":"display","value":"none !important","rule":"important","detail":"!important","count":1},
     {"file":"static/css/ui-component-library.css","selector":"[hidden]","property":"display","value":"none !important","rule":"important","detail":"!important","count":1},
     {"file":"static/css/ui-component-library.css","selector":"body[data-active-surface=\"target\"] .catalog-header","property":"z-index","value":"30","rule":"raw-z-index","detail":"30","count":1},
-    {"file":"static/css/workspace-move.css","selector":"[hidden]","property":"display","value":"none !important","rule":"important","detail":"!important","count":1},
     {"file":"static/design-system/infinite-canvas-ui/click-spark-reference.html","selector":".theme-card[data-preview-theme=\"dark\"]","property":"--preview-bg","value":"#202225","rule":"hardcoded-color","detail":"#202225","count":1},
     {"file":"static/design-system/infinite-canvas-ui/click-spark-reference.html","selector":".theme-card[data-preview-theme=\"dark\"]","property":"--preview-border","value":"#3b3f46","rule":"hardcoded-color","detail":"#3b3f46","count":1},
     {"file":"static/design-system/infinite-canvas-ui/click-spark-reference.html","selector":".theme-card[data-preview-theme=\"dark\"]","property":"--preview-grid","value":"rgba(232,235,241,.13)","rule":"hardcoded-color","detail":"rgba(","count":1},
