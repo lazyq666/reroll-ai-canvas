@@ -724,8 +724,6 @@ body.smart-frame-tool .shell, body.smart-frame-tool .world { cursor:crosshair; }
 .image-repair-fields { display:flex; flex-direction:column; gap:var(--ui-space-4); }
 .image-repair-row { display:flex; align-items:center; gap:var(--ui-space-2); }
 .image-repair-row ic-select,.image-repair-row ic-number-input { flex:1; min-width:0; }
-#imageRepairCropPreview { width:100%; max-height:8rem; object-fit:contain; background:var(--ui-color-surface-subtle); }
-#imageRepairCropSize { color:var(--ui-color-text-secondary); font:var(--ui-text-caption); }
 #imageEditModal.local-repair-mode {
     & #imageEditModeToolbar,
     & #imageEditWorkbench,
@@ -1798,7 +1796,6 @@ ic-canvas-node.image-node[kind].selected:has(.thumb-grid .image-selected,.far-no
 .image-repair-controls,.image-repair-presets { display:flex; flex-wrap:wrap; align-items:center; gap:var(--ui-space-2); min-width:0; }
 .image-repair-controls .catalog-model-select { max-width:100%; min-width:0; }
 .image-repair-fields small { color:var(--ui-color-text-secondary); font:var(--ui-text-caption); }
-#imageRepairTransparent[hidden],#imageRepairScope[hidden] { display:none; }
 .image-repair-panel { min-height:0; overscroll-behavior:contain; }
 .image-repair-composer.composer-card { min-width:0; backdrop-filter:none; }
 .image-repair-composer .prompt-row { height:10rem; max-height:16rem; }

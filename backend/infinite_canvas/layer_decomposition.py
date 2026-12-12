@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 import re
+import tempfile
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
@@ -265,6 +267,100 @@ def parse_apimart_layer_decomposition(
     }
 
 
+def parse_aligned_layer_decomposition(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize ordered full-canvas outputs before checking the actual PNGs."""
+    if not isinstance(raw, Mapping):
+        raise LayerDecompositionError("response_shape", "Provider response must be an object")
+    data = raw.get("data", raw)
+    if "candidates" in raw:
+        candidates = raw.get("candidates")
+        if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], Mapping):
+            raise LayerDecompositionError("response_shape", "Layer decomposition response has no candidate")
+        candidate = candidates[0]
+        if candidate.get("finishReason", "STOP") != "STOP":
+            raise LayerDecompositionError("response_incomplete", "Layer decomposition did not complete")
+        content = candidate.get("content")
+        parts = content.get("parts") if isinstance(content, Mapping) else None
+        if not isinstance(parts, list):
+            raise LayerDecompositionError("response_shape", "Layer decomposition response has no parts")
+        records = [
+            {"b64_json": inline.get("data")}
+            for part in parts if isinstance(part, Mapping) and not part.get("thought")
+            if isinstance(inline := part.get("inlineData") or part.get("inline_data"), Mapping)
+        ]
+    elif isinstance(data, Mapping):
+        result = data.get("result", data)
+        records = result.get("images") if isinstance(result, Mapping) else None
+    else:
+        records = data
+    if not isinstance(records, list):
+        raise LayerDecompositionError("response_shape", "Layer decomposition response has no image list")
+
+    images = []
+    for record in records:
+        if isinstance(record, Mapping) and isinstance(record.get("b64_json"), str) and record["b64_json"]:
+            images.append({"type": "b64", "value": record["b64_json"]})
+            continue
+        urls = record.get("url") if isinstance(record, Mapping) else record
+        for url in urls if isinstance(urls, list) else [urls]:
+            if isinstance(url, str) and url.startswith("data:image/png;base64,"):
+                images.append({"type": "b64", "value": url.split(",", 1)[1]})
+            elif isinstance(url, str) and url.startswith(("https://", "http://")):
+                images.append({"type": "url", "value": url})
+            else:
+                raise LayerDecompositionError("media_url", "Provider returned an invalid layer image")
+    if not 2 <= len(images) <= MAX_LAYERS + 1:
+        raise LayerDecompositionError("layer_count", f"Layer count must be between 1 and {MAX_LAYERS}")
+    if len({(image["type"], image["value"]) for image in images}) != len(images):
+        raise LayerDecompositionError("duplicate_media", "Provider returned duplicate media")
+    return {
+        "kind": "image_layer_decomposition",
+        "upstream_task_id": _task_id(raw),
+        "layout": "full_canvas",
+        "base": {"image": images[0]},
+        "layers": [
+            {"image": image, "z_index": index, "source_index": index}
+            for index, image in enumerate(images[1:], start=1)
+        ],
+    }
+
+
+def layer_output_image(layer: Mapping[str, Any]) -> dict[str, Any]:
+    image = layer.get("image")
+    return dict(image) if isinstance(image, Mapping) else {"type": "url", "value": str(layer.get("url") or "")}
+
+
+def prepare_aligned_layer(path: str | Path, *, canvas_size: tuple[int, int] | None = None) -> LayerImageInspection:
+    """Validate full-canvas geometry and normalize losslessly to RGBA PNG."""
+    path = Path(path)
+    try:
+        with Image.open(path) as source:
+            if source.format != "PNG" or getattr(source, "is_animated", False):
+                raise LayerDecompositionError("layer_mime", "Layer content is not a single PNG")
+            if canvas_size is not None and source.size != canvas_size:
+                raise LayerDecompositionError("layer_dimensions", "Layer must match the full canvas dimensions")
+            rgba = source.convert("RGBA")
+            needs_conversion = source.mode != "RGBA"
+        minimum, maximum = rgba.getchannel("A").getextrema()
+        if canvas_size is None and minimum != 255:
+            raise LayerDecompositionError("base_transparency", "Background layer must be opaque")
+        if canvas_size is not None and (minimum == 255 or maximum == 0):
+            raise LayerDecompositionError("alpha_transparency_required", "Foreground must contain visible and transparent pixels")
+        if needs_conversion:
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
+                try:
+                    rgba.save(temporary, "PNG")
+                    temporary.close()
+                    os.replace(temporary.name, path)
+                finally:
+                    Path(temporary.name).unlink(missing_ok=True)
+        return LayerImageInspection(rgba.width, rgba.height, "png", True, hashlib.sha256(path.read_bytes()).hexdigest())
+    except LayerDecompositionError:
+        raise
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise LayerDecompositionError("corrupt_image", "Layer image is corrupt") from exc
+
+
 def inspect_layer_image(
     path: str | Path,
     *,
@@ -393,6 +489,9 @@ __all__ = [
     "MAX_LAYERS",
     "inspect_layer_image",
     "inspect_base_image",
+    "layer_output_image",
+    "prepare_aligned_layer",
+    "parse_aligned_layer_decomposition",
     "parse_apimart_layer_decomposition",
     "sanitize_provider_metadata",
 ]

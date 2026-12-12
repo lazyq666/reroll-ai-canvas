@@ -16,7 +16,7 @@ def recommended_models(discovered, *, service=""):
     for model in models['image_models']:
         name = model.lower().replace('_', '-')
         if (re.search(r'(?:^|[/ -])gpt-image(?:[-/.]|$)', name)
-                or re.search(r'(?:^|[/ -])nano-?banana(?:[-/.]|$)', name)
+                or re.search(r'(?:^|[/ -])nano-?banana(?:[-/.]|3$|$)', name)
                 or re.search(r'(?:^|/)gemini-(?:2\.5-flash|3-pro|3\.1-flash)-image(?:-|$)', name)):
             selected['image_models'].append(model)
     for model in models['video_models']:

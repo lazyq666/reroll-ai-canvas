@@ -84,6 +84,11 @@ function smartModelCapabilityOutputCountMaximum(capability={}, fallback=4){
         ? Math.floor(maximum)
         : Math.max(1, Math.floor(Number(fallback) || 1));
 }
+function smartImageParameterOptions(capability){
+    const options = capability?.parameters || {};
+    const names = capability?.media_contract?.generation_parameter_names;
+    return ['thinking_level','background'].filter(key => names?.includes(key) && options[key]?.visible && options[key].values?.length);
+}
 function smartModelCapabilityValidate(capability={}, {inputs={},inputRoles={},parameters={},catalogRevision=''}={}){
     const errors = [];
     if(!catalogRevision || !capability.catalog_revision || catalogRevision !== capability.catalog_revision){
@@ -265,6 +270,11 @@ function smartModelCapabilityErrorMessage(error={}, fallback=''){
         repair_media_missing:'smart.repair.mediaMissing',
         repair_source_changed:'smart.repair.sourceChanged',
         repair_too_large:'smart.repair.tooLarge',
+        repair_mask_dimensions:'smart.repair.maskDimensions',
+        repair_result_dimensions:'smart.repair.resultDimensions',
+        repair_mask_binary:'smart.repair.binaryMask',
+        repair_mask_empty:'smart.repair.selectRegion',
+        repair_base_opaque:'smart.repair.opaqueRequired',
         catalog_changed:'smart.capabilityCatalogChanged',
         input_invalid:'smart.capabilityInputInvalid',
         input_minimum:'smart.capabilityInputMinimum',
@@ -294,6 +304,7 @@ window.SmartCanvasModules.modelCapabilities = Object.freeze({
     fallback:smartModelCapabilityFallback,
     current:smartModelCapabilityCurrent,
     outputCountMaximum:smartModelCapabilityOutputCountMaximum,
+    imageParameterOptions:smartImageParameterOptions,
     load:smartModelCapabilityLoad,
     validate:smartModelCapabilityValidate,
     errorMessage:smartModelCapabilityErrorMessage,

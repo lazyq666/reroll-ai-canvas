@@ -127,62 +127,45 @@ class ImageRepairHttpTests(unittest.TestCase):
                     response = self.client.post(self.base + suffix, json=body)
                     self.assertEqual(status, response.status_code, response.text)
 
-    def test_generation_freezes_repair_and_respects_count_and_reference_limits(self):
-        provider = dict(id='apimart', name='APIMart', base_url='https://api.apimart.ai',
-                        protocol='apimart', image_request_mode='openai', image_models=['gpt-image-2'])
-        payload = self.main.OnlineImageRequest(
-            prompt='repair', provider_id='apimart', model='gpt-image-2',
-            target_aspect_ratio='1:1', resolution_tier='1K', canvas_id=self.canvas_id,
-            reference_images=[{'url': '/assets/output/patch.png', 'kind': 'image'}],
-            catalog_revision=self.main.MODEL_CAPABILITY_CATALOG.revision, local_repair=self.recipe,
-        )
+
+    def test_generation_requires_native_mask_and_freezes_request(self):
+        provider = dict(id='relay', name='Relay', base_url='https://relay.example',
+                        protocol='openai', image_request_mode='openai', image_models=['nano-banana-3'])
+        mask = Image.new('L', (100, 80))
+        mask.paste(255, (20, 20, 40, 40))
+        mask.save(self.main.output_path_for('native-mask.png', 'output'), 'PNG')
+        recipe = dict(version=3, width=100, height=80, source=self.recipe['source'],
+                      mask={'url': self.main.output_url_for('native-mask.png', 'output')})
+        body = dict(prompt='Replace the marked object', provider_id='relay', model='nano-banana-3',
+                    reference_images=[{**self.recipe['source'], 'kind': 'image'}],
+                    canvas_id=self.canvas_id, catalog_revision=self.main.MODEL_CAPABILITY_CATALOG.revision,
+                    local_repair=recipe, n=2)
         with (patch.object(self.main, 'get_api_provider', return_value=provider),
               patch.object(self.main, 'load_api_providers', return_value=[provider]),
-              patch.object(self.main, 'require_current_user', return_value={'id': 'designer', 'role': 'designer'}),
-              patch.object(self.main, 'load_canvas', return_value={'id': self.canvas_id})):
-            run = self.main._online_image_run(payload)
+              patch.object(self.main._GENERATION_RUNS, 'start') as start):
+            start.return_value.id = 'mask-run'
+            start.return_value.status = 'queued'
+            start.return_value.deduplicated = False
+            start.return_value.owner = 'designer'
+            response = self.client.post('/api/canvas-image-tasks', json=body)
+            self.assertEqual(200, response.status_code, response.text)
+            run = start.call_args.args[0]
             self.assertEqual('image.edit', run.settings['operation'])
-            self.assertEqual(1, run.count)
-            self.assertEqual(self.recipe['source'], run.settings['local_repair']['source'])
-            self.assertNotIn('patch', run.settings['local_repair'])
-            self.assertTrue(run.settings['local_repair']['preserve_geometry'])
-            for ratio in ('1:3', '3:1', '21:9', '9:21', '16:9'):
-                # Last case is supported but does not match the square crop.
-                payload.target_aspect_ratio = ratio
-                with self.assertRaises(HTTPException):
-                    self.main._online_image_run(payload)
-            import copy
-            original = copy.deepcopy(payload.local_repair)
-            for ratio in ('1:1', '2:3', '3:2', '16:9', '9:16'):
-                payload.target_aspect_ratio = ratio
-                payload.local_repair['feather'] = 0
-                a, b = map(int, ratio.split(':'))
-                for key in ('crop', 'transform'):
-                    payload.local_repair[key].update(width=a*2, height=b*2)
-                output = self.main._online_image_run(payload)
-                w, h = map(int, output.settings['size'].split('x'))
-                self.assertEqual(w*b, h*a)
-                self.assertEqual((0, 0), (w % 16, h % 16))
-            payload.local_repair = original
-            payload.target_aspect_ratio = '1:1'
-            payload.local_repair['crop']['x'] = 99
-            self.assertEqual(20, run.settings['local_repair']['crop']['x'])
-            payload.n = 2
-            self.assertEqual(2, self.main._online_image_run(payload).count)
-            payload.n = 9
-            with self.assertRaises(HTTPException) as rejected:
-                self.main._online_image_run(payload)
-            self.assertEqual(422, rejected.exception.status_code)
-            payload.n = 1
-            payload.reference_images = payload.reference_images * 2
-            run = self.main._online_image_run(payload)
-            self.assertEqual(2, len(run.references))
-            self.assertEqual('/assets/output/patch.png', run.references[0]['url'])
-            payload.reference_images = payload.reference_images * 20
-            with self.assertRaises(HTTPException) as rejected:
-                self.main._online_image_run(payload)
-            self.assertEqual(422, rejected.exception.status_code)
+            self.assertEqual(2, run.count)
+            self.assertEqual(recipe, run.settings['local_repair'])
+            self.assertEqual(['base_image', 'mask'], [item['role'] for item in run.references])
+            self.assertFalse({'target_aspect_ratio', 'resolution_tier', 'background'} & run.settings.keys())
 
-    def test_generation_accepts_current_soft_brush_recipe(self):
-        self.recipe['version'] = 2
-        self.test_generation_freezes_repair_and_respects_count_and_reference_limits()
+            for changes in (
+                {'local_repair': self.recipe}, {'local_repair': {**self.recipe, 'version': 2}},
+                {'model': 'gpt-image-2'}, {'n': 9}, {'size': '1024x1024'},
+                {'resolution_tier': '1K'}, {'background': 'auto'}, {'markup': {}},
+                {'reference_images': body['reference_images'] * 14},
+                {'local_repair': {**recipe, 'width': 99}},
+            ):
+                with self.subTest(changes=changes):
+                    rejected = self.client.post('/api/canvas-image-tasks', json={**body, **changes})
+                    self.assertEqual(422, rejected.status_code, rejected.text)
+            start.assert_awaited_once()
+            self.login('visitor')
+            self.assertEqual(403, self.client.post('/api/canvas-image-tasks', json=body).status_code)

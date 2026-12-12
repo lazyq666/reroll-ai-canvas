@@ -314,7 +314,7 @@ def get_image_repair(node_id: str, canvas: str = "", image_index: int = 0) -> di
     """Read the existing Local repair draft for an exact image node and 0-based index.
 
     Returns original width/height, revision, strokes, full repair prompt, model,
-    crop (null until the editor computes it), and repair run requests/output IDs.
+    and repair run requests/output IDs.
     Use preview_media with preview_source to inspect the original before drawing.
     Coordinates are ORIGINAL image pixels, never thumbnail or Canvas coordinates.
     """
@@ -329,19 +329,19 @@ def update_image_repair(node_id: str, changes: dict, expected_revision: str,
     """Prepare the SAME Local repair panel used by the app; never generates.
 
     First get_image_repair and preview_media. changes can contain prompt (the
-    Repair requirements field), strokes, model:{provider_id,model}, aspect_ratio,
-    resolution_tier, count, transparent_png. Omitted fields remain unchanged.
+    Repair requirements field), strokes, model:{provider_id,model}, and count.
+    Choose a configured Nano Banana 3 model.
     strokes REPLACES the selection (up to 64), e.g.
     [{tool:"brush",size:42,points:[{x:100,y:120},{x:180,y:150}]},
      {tool:"rectangle",points:[{x:200,y:200},{x:300,y:280}]}].
-    Points/brush size use original image pixels. A closed brush path only selects
-    its bounding region; it is NOT a pixel mask. The existing green crop frame,
-    crop editing and rectangular feathered composite remain unchanged.
+    Points and brush size use original image pixels. The editor turns the brush
+    strokes and filled rectangles into the white area of a binary PNG mask. Include
+    shadows in the selection when the edit needs to change them.
     Preview with dry_run=true, then save with dry_run=false, the same revision and
     a stable idempotency_key; independently get_image_repair again. Saved strokes
     and prompt appear when opening Local repair and remain manually editable.
-    An empty strokes list clears the selection. Empty aspect_ratio/resolution_tier
-    selects automatic sizing. Model defaults like the existing panel.
+    An empty strokes list clears the selection. Describe the content to draw inside
+    the selection. The source image controls sizing.
     """
     def update():
         if not idempotency_key and not dry_run:
@@ -449,7 +449,7 @@ def cancel_run_requests(request_ids: list[str], canvas: str = "") -> dict:
 @mcp.prompt()
 def author_canvas() -> str:
     """Guide for reference-aware, safe Canvas authoring."""
-    return """If the user supplies a copied Reroll node reference, call read_node_reference with the complete line first. On any failure, report it and wait for the user; never edit a valid subset or substitute another object. After whole-reference success, use its explicit canvas_id and node versions for the requested work. The read preserves the existing Canvas lock. Otherwise resolve get_current_canvas and get_selection. For Local repair, use get_image_repair and preview_media, update_image_repair with original-pixel brush/rectangle strokes and prompt (dry_run first, then versioned save), and independently read back. Only when generation is requested, use run_image_repair with the saved revision and a stable key; inspect its output_node_ids via get_image_repair. This is the existing crop-and-paste repair, not a pixel mask. Read get_model_capability before authoring. Use 1–50 recipes: {kind: image|video, prompt, title?, model: {provider_id, model}?, params: {}, refs: {label: source}}. Source is node, node_name, selection (1-based), asset, media, search or local file; node index is 0-based, output_id pins an exact generation output. Declare @labels explicitly; longest label wins and Chinese needs no spaces. Duplicate sources merge; task-scoped input identities preserve separate existing instances. Ask the user when references are ambiguous. First/last-frame video uses ordered first_frame / last_frame roles, never mixed with audio/video. All-around video must meet the catalog's combined limits. Always dry_run before submitting; dry_run does not upload local files. To edit an existing task: get_generation_task, search_media and preview_media, update_generation_task with expected_node_revision and dry_run=true, save with the same version and a stable idempotency_key, then independently get_generation_task again. Refs replace all media inputs; retain desired inputs from recipe.refs. No browser is required for these reads or edits. Keep the session target locked during batches. Authoring never runs or incurs generation costs. Only call run_tasks when requested; execution requires this Account's browser editor. Report the Canvas name and submission ID."""
+    return """If the user supplies a copied Reroll node reference, call read_node_reference with the complete line first. On any failure, report it and wait for the user; never edit a valid subset or substitute another object. After whole-reference success, use its explicit canvas_id and node versions for the requested work. The read preserves the existing Canvas lock. Otherwise resolve get_current_canvas and get_selection. For Local repair, use get_image_repair and preview_media, update_image_repair with original-pixel brush/rectangle strokes and prompt (dry_run first, then versioned save), and independently read back. Only when generation is requested, use run_image_repair with the saved revision and a stable key; inspect its output_node_ids via get_image_repair. The editor exports the painted area as a binary PNG mask for a configured Nano Banana 3 model. Read get_model_capability before authoring. Use 1–50 recipes: {kind: image|video, prompt, title?, model: {provider_id, model}?, params: {}, refs: {label: source}}. Source is node, node_name, selection (1-based), asset, media, search or local file; node index is 0-based, output_id pins an exact generation output. Declare @labels explicitly; longest label wins and Chinese needs no spaces. Duplicate sources merge; task-scoped input identities preserve separate existing instances. Ask the user when references are ambiguous. First/last-frame video uses ordered first_frame / last_frame roles, never mixed with audio/video. All-around video must meet the catalog's combined limits. Always dry_run before submitting; dry_run does not upload local files. To edit an existing task: get_generation_task, search_media and preview_media, update_generation_task with expected_node_revision and dry_run=true, save with the same version and a stable idempotency_key, then independently get_generation_task again. Refs replace all media inputs; retain desired inputs from recipe.refs. No browser is required for these reads or edits. Keep the session target locked during batches. Authoring never runs or incurs generation costs. Only call run_tasks when requested; execution requires this Account's browser editor. Report the Canvas name and submission ID."""
 
 
 def main():
