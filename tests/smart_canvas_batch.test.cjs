@@ -127,3 +127,22 @@ test('individual and all-failed retries submit only the missing output slots', a
     assert.deepEqual(requests.slice(3), [[1,[1]],[0,[1]]]);
     assert.equal(queue.snapshot().succeeded,6);
 });
+
+test('restored queues only retry stored failures and leave cancelled and recoverable slots alone', async () => {
+    const batch = plan({prompts:['Restored'],models:[models[0]],count:4});
+    const stored = [{state:'succeeded'},{state:'cancelled'},{state:'recoverable'},{state:'failed',error:'Try again'}];
+    const requests = [];
+    const queue = createQueue(batch,{
+        initial:(_,index) => stored[index],
+        async execute(item,indexes){
+            requests.push([item.id,indexes]);
+            return indexes.map(() => ({state:'succeeded'}));
+        }
+    });
+    await queue.start();
+    assert.deepEqual(requests,[]);
+    await queue.retry();
+    const {succeeded,failed,cancelled,recoverable} = queue.snapshot();
+    assert.deepEqual([succeeded,failed,cancelled,recoverable],[2,0,1,1]);
+    assert.deepEqual(requests,[[0,[3]]]);
+});

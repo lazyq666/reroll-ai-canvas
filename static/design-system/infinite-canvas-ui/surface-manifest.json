@@ -153,7 +153,7 @@
         ]
       },
       "selectionAdjustment": {
-        "contract": "/static/design-system/infinite-canvas-ui/ic-selection-adjustment-v1.json?v=asset-358d6680f966",
+        "contract": "/static/design-system/infinite-canvas-ui/ic-selection-adjustment-v1.json?v=asset-b70c49945914",
         "fixture": "/static/design-system/infinite-canvas-ui/selection-adjustment.html",
         "caseFixture": "/static/design-system/infinite-canvas-ui/selection-adjustment-case.html",
         "contractReview": "/static/design-system/infinite-canvas-ui/selection-adjustment-contract.html",
@@ -197,7 +197,7 @@
         ]
       },
       "nodes": {
-        "contract": "/static/design-system/infinite-canvas-ui/ic-nodes-v1.json?v=asset-7abcd220bcd8",
+        "contract": "/static/design-system/infinite-canvas-ui/ic-nodes-v1.json?v=asset-3127bf19d81f",
         "fixture": "/static/smart-canvas.html?componentReview=nodes",
         "contractReviewStatus": "confirmed",
         "implementationStatus": "implemented",

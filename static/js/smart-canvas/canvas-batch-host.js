@@ -1,117 +1,134 @@
-/* Smart Canvas adapter for the image batch panel and queue. */
+/* Smart Canvas image batch graph and execution. */
 (function installCanvasBatchHost(modules) {
     'use strict';
 
-    let panel;
-    const queuedIds = new Set();
+    const runs = new Map();
+    const queued = new Set();
     const capability = modules.imageCapabilities;
+    const text = key => tr(`smart.batch.${key}`);
+    const format = (key, values) => trf(`smart.batch.${key}`, values);
+    const byId = id => nodes.find(node => node.id === id);
+    const modelKey = model => encodeURIComponent(JSON.stringify([model.provider_id,model.model]));
 
-    function inputs(ids) {
-        const candidates = ids ? smartContainer.expand(ids).map(id => nodes.find(node => node.id === id)).filter(Boolean) : nodes;
-        const images = new Map();
-        const prompts = [];
-        for(const node of candidates) {
-            if(ids && node.type === 'smart-prompt' && !node.textGenerationPending) {
-                const prompt = smartNodeToolbarText(node).trim();
-                if(prompt) prompts.push(prompt);
-            }
-            for(const image of imageRefsOnly(imagesForNode(node),null)) {
-                const key = JSON.stringify([image.nodeId || node.id,image.imageIndex ?? '',image.url]);
-                if(!images.has(key)) images.set(key,{
-                    ...image, key, name:image.name || node.title || tr('smart.kindImage')
-                });
+    function accepts(source,target) {
+        return Boolean(source && (isSmartImageNode(source) || ['smart-prompt','smart-group'].includes(source.type))
+            && (!target || source.id !== target.id && source.generationBatchSourceNodeId !== target.id));
+    }
+
+    function catalog() {
+        return [...new Map(smartModelCatalog('image').map(entry => {
+            const id = modelKey(entry);
+            return [id,{...entry,id,name:entry.name || entry.model,provider_name:entry.provider_name || entry.provider_id}];
+        })).values()];
+    }
+
+    function create({ids=[],point=null}={}) {
+        if(!canvasPersistence.editable()) return null;
+        const selected = new Set(ids);
+        const sources = nodes.filter(node => selected.has(node.id) && accepts(node)
+            && !selected.has(smartContainer.groupFor(node.id)?.id));
+        const sourceNodeIds = sources.map(node => node.id);
+        const entries = catalog();
+        const preferred = entries.find(model => model.provider_id === settings.provider_id && model.model === settings.model) || entries[0];
+        const node = {
+            id:uid('batch'),type:'smart-batch',title:text('title'),x:0,y:0,w:316,h:180,created_at:Date.now(),
+            batchConfig:{models:preferred ? [modelKey(preferred)] : [],prompt:'',references:[],mode:'each',ratio:'adaptive',resolution:'1K',count:1}
+        };
+        const anchor = point ? {kind:'point',attachment:'top-left',x:point.x,y:point.y}
+            : sources.length ? {kind:'source',sourceNodeIds} : {kind:'near-point',...modules.viewportSelection.viewport.center()};
+        const [created] = canvasMutation.createBatch({
+            drafts:[node],intent:{anchor,relation:point ? 'free' : 'downstream',arrangement:'single'},
+            connections:sources.map(from => ({fromId:from.id,toId:node.id,input:true})),
+            options:{reveal:false}
+        });
+        if(created && !point) reveal(created,[created]);
+        return created;
+    }
+
+    function config(node) {
+        return {models:[],prompt:'',references:[],mode:'each',ratio:'adaptive',resolution:'1K',count:1,...node.batchConfig};
+    }
+
+    function configure(node,changes) {
+        if(!node || !canvasPersistence.editable()) return;
+        node.batchConfig = {...config(node),...changes};
+        canvasPersistence.schedule();
+        render({nodeIds:[node.id],syncVirtualization:false});
+    }
+
+    function selection(node) {
+        const saved = config(node);
+        const images = new Map(saved.references.filter(ref => ref?.url).map(ref => [ref.key,ref]));
+        const prompts = new Map();
+        for(const connection of upstreamConnectionsForKinds(node,['input'])){
+            const source = byId(connection.from);
+            if(!accepts(source,node)) continue;
+            const members = smartContainer.isGroup(source)
+                ? smartContainer.expand([source.id]).slice(1).map(byId) : [source];
+            for(const member of members){
+                if(!accepts(member,node)) continue;
+                if(member.type === 'smart-prompt' && !member.textGenerationPending){
+                    const prompt = smartNodeToolbarText(member).trim();
+                    if(prompt) prompts.set(member.id,prompt);
+                }
+                if(!isSmartImageNode(member)) continue;
+                const refs = member === source ? outputImagesForConnection(connection) : outputImagesForNode(member);
+                for(const ref of imageRefsOnly(refs,null)){
+                    const key = JSON.stringify([member.id,ref.imageIndex ?? '',ref.url]);
+                    images.set(key,{...ref,key,name:ref.name || member.title || tr('smart.kindImage')});
+                }
             }
         }
-        return {images:[...images.values()],prompts};
+        const models = catalog().filter(model => saved.models.includes(model.id));
+        return {
+            images:[...images.values()],
+            prompts:[...prompts.values(),...String(saved.prompt).split(/\r\n?|\n/)],
+            models,
+            count:saved.count,
+            mode:images.size > 1 ? saved.mode : 'each'
+        };
     }
 
-    function models() {
-        const catalog = smartModelCatalog('image');
-        return catalog.map(entry => {
-            const name = entry.name || entry.model;
-            const distinct = catalog.some(other => other !== entry && (other.name || other.model) === name);
-            return {...entry,name:distinct ? smartModelSelectionLabel(entry.provider_name || entry.provider_id,name) : name};
-        });
-    }
-
-    async function capabilities(entries, mode) {
-        const operation = mode === 'none' ? 'image.generate' : 'image.edit';
+    async function capabilities(entries, hasReferences) {
+        const operation = hasReferences ? 'image.edit' : 'image.generate';
         const values = await Promise.all(entries.map(entry => capability.load(entry.provider_id,entry.model,operation)));
         const common = capability.intersect(values);
+        const limits = values.map(value => Number(value.model_capability?.inputs?.image?.maximum))
+            .filter(value => Number.isFinite(value));
         return {
             byId:new Map(entries.map((entry,index) => [entry.id,values[index]])),
-            ratios:common.aspect_ratios,
-            resolutions:common.resolution_tiers,
+            ratios:common.aspect_ratios,resolutions:common.resolution_tiers,
+            referenceLimit:limits.length ? Math.min(...limits) : Infinity,
             maxCount:Math.min(8,...values.map(value => modules.modelCapabilities.outputCountMaximum(value,4)))
         };
     }
 
-    function runSettings(item, draft, count=item.count) {
-        const model = draft.capabilities.byId.get(item.model.id);
+    function runSettings(item, options, caps) {
+        const model = caps.byId.get(item.model.id);
         const ratios = model.aspect_ratios;
         const defaultRatio = model.model_capability?.parameters?.aspect_ratio?.default;
-        const compatibleRatio = capability.automatic(item.refs,model).ratio
-            || (ratios.includes(defaultRatio) ? defaultRatio : ratios.includes('1:1') ? '1:1' : ratios[0]);
-        const standard = ratios.includes(draft.ratio) ? draft.ratio : compatibleRatio;
-        const resolution = model.resolution_tiers.includes(draft.resolution) ? draft.resolution
-            : capability.preferredResolution(model);
+        const compatible = [defaultRatio,'1:1'].find(ratio => ratios.includes(ratio)) || ratios[0];
+        const ratio = ratios.includes(options.ratio) ? options.ratio : capability.automatic(item.refs,model).ratio || compatible;
+        const resolution = model.resolution_tiers.includes(options.resolution) ? options.resolution : capability.preferredResolution(model);
         return {
-            engine:'api', apiKind:'image',
-            provider_id:item.model.provider_id, model:item.model.model,
-            ratio:capability.standardToRatioKey(standard) || standard,
-            resolution:resolution.toLowerCase(), count
+            engine:'api',apiKind:'image',provider_id:item.model.provider_id,provider_name:item.model.provider_name,
+            model:item.model.model,ratio:capability.standardToRatioKey(ratio) || ratio,
+            resolution:String(resolution || '').toLowerCase(),count:item.count
         };
     }
 
-    function anchorFor(batch,draft) {
-        const sourceIds = new Set();
-        const selected = [...draft.ids,...batch.items.flatMap(item => item.refs.map(ref => ref.nodeId))];
-        for(const id of selected) {
-            const node = nodes.find(candidate => candidate.id === id);
-            if(node) sourceIds.add(smartContainer.groupFor(id)?.id || id);
-        }
-        if(sourceIds.size) return {kind:'source',sourceNodeIds:[...sourceIds]};
-        const point = draft.point || modules.viewportSelection.viewport.center();
-        return {kind:'near-point',attachment:'top-left',x:point.x,y:point.y};
+    function formula(summary) {
+        const {mode,imageFactor,promptFactor,modelFactor,count,total} = summary;
+        const factor = (key,value) => format(value === 1 ? key + 'Number' : key + 'Numbers',{count:value});
+        const images = mode === 'group' ? text('groupInput') : mode === 'each' ? factor('image',imageFactor) : '';
+        return format('formula',{factors:[images,factor('prompt',promptFactor),factor('model',modelFactor),count > 1 ? count : '']
+            .filter(Boolean).join(' × '),total});
     }
 
-    function planOutputs(batch,draft) {
-        const sectionBy = draft.layout === 'input' ? 'inputIndex' : 'modelIndex';
-        const sections = new Map();
-        const targets = new Map();
-        for(const item of batch.items) {
-            const settings = runSettings(item,draft);
-            const size = pendingBoxSize(1,{settings});
-            const batchId = uid('canvas-batch');
-            const outputs = Array.from({length:item.count}, (_,index) => ({
-                id:uid('smart'), type:'smart-image', title:tr('smart.kindImage'), outputKind:'image',
-                referenceGenerationKind:'image', generationOutputNode:true, generationBatchId:batchId,
-                generationSlotIndex:index, generationSlotCount:item.count,
-                batchImage:true, images:[], runPrompt:item.prompt, runSettings:settings,
-                x:0, y:0, w:size.w, h:size.h,
-                generationMediaW:size.w, generationMediaH:size.h, generationStableOuterSize:true,
-                scale:MEDIA_NODE_DEFAULT_SCALE, created_at:Date.now()
-            }));
-            targets.set(item.id,outputs.map(node => node.id));
-            const section = draft.layout === 'group' ? 0 : item[sectionBy];
-            if(!sections.has(section)) sections.set(section,[]);
-            sections.get(section).push(...outputs);
-        }
-        const gap = modules.nodeGeometry.nodeGap;
-        const collections = [...sections.values()];
-        const outputs = collections.flat();
-        const cellWidth = Math.max(...outputs.map(node => node.w)) + gap;
-        const cellHeight = Math.max(...outputs.map(node => node.h)) + gap;
-        const columns = Math.min(5,Math.max(1,Math.ceil(Math.sqrt(outputs.length))));
-        let row = 0;
-        for(const section of collections) {
-            section.forEach((node,index) => {
-                node.x = (index % columns) * cellWidth;
-                node.y = (row + Math.floor(index / columns)) * cellHeight;
-            });
-            row += Math.ceil(section.length / columns);
-        }
-        return {targets,outputs};
+    function lastOutputs(source) {
+        const runId = source.batchLastRun?.id;
+        return runId ? nodes.filter(node => node.batchImage && node.generationBatchId === runId
+            && node.generationBatchSourceNodeId === source.id) : [];
     }
 
     function hasImage(node) {
@@ -119,99 +136,139 @@
     }
 
     function hasUnsettledTask(node) {
-        return node.jimengPending || node.pendingTasks?.length;
+        return node.pendingTasks?.length || node.jimengPending || modules.localGenerationSubmissions?.forNode(node);
     }
 
-    function completeOutput(node, result, reason, operationId) {
-        if(!node) return {state:'cancelled'};
+    function storedOutput(node) {
         if(hasImage(node)) return {state:'succeeded'};
-        if(node.generationOperationId !== operationId || hasUnsettledTask(node)) return {state:'recoverable'};
-        const error = result?.error || reason || tr('smart.errNoOutImages');
-        node.pending = 0;
-        node.running = false;
-        // The run history remains available through the standard Node surface.
-        node.generationFailed = true;
-        node.generationFailureReason = error;
-        return {state:'failed',error};
+        if(hasUnsettledTask(node)) return {state:'recoverable'};
+        if(node.generationFailed) return {state:'failed',error:node.generationFailureReason};
+        return {state:'cancelled'};
     }
 
-    function dockInsets() {
-        const dockBounds = smartCanvasDock?.getBoundingClientRect();
-        if(!dockBounds?.width || !dockBounds.height) return;
-        const canvasBounds = shell.getBoundingClientRect();
-        const gap = 8;
-        return smartCanvasDock.dataset.position === 'bottom'
-            ? {bottom:canvasBounds.bottom - dockBounds.top + gap}
-            : {left:dockBounds.right - canvasBounds.left + gap};
+    function restoredItems(source) {
+        const items = new Map();
+        for(const output of lastOutputs(source)){
+            const id = output.batchCombination;
+            if(!items.has(id)){
+                const settings = output.runSettings || {};
+                const model = smartCatalogEntry('image',settings.provider_id,settings.model);
+                items.set(id,{
+                    id,refs:output.runPromptRefs || [],prompt:output.runModelPrompt || output.runPrompt || '',
+                    model:{...model,name:model?.name || settings.model,provider_id:settings.provider_id,
+                        provider_name:model?.provider_name || settings.provider_name || settings.provider_id},
+                    settings,outputs:[],initial:[]
+                });
+            }
+            const item = items.get(id);
+            item.outputs.push(output.id);
+            item.initial.push(storedOutput(output));
+        }
+        return [...items.values()].map(item => ({...item,count:item.outputs.length}));
     }
 
-    function start(batch,draft,notify) {
-        if(!canvasPersistence.online()) throw new Error(tr('smart.syncIncompleteGeneration'));
-        const {targets,outputs} = planOutputs(batch,draft);
-        canvasMutation.createBatch({
-            drafts:outputs,
-            intent:{anchor:anchorFor(batch,draft), relation:'downstream', arrangement:'rigid'},
-            options:{select:false,render:false,save:false}
-        });
-        outputs.forEach(node => queuedIds.add(node.id));
-        render();
-        modules.viewportSelection.viewport.reveal(nodeRect(outputs[0]),{fit:true,padding:40,smooth:true,insets:dockInsets()});
-
-        let groupId = '';
-        const placedResults = new Set();
-        function groupResults(){
-            if(draft.layout !== 'group') return;
-            const results = [];
-            for(const output of outputs) {
-                const node = nodes.find(candidate => candidate.id === output.id);
-                if(!hasImage(node) || placedResults.has(node.id)) continue;
-                placedResults.add(node.id);
-                if(!smartContainer.groupFor(node.id)) results.push(node.id);
-            }
-            if(!results.length) return;
-            if(groupId && nodes.some(node => node.id === groupId)) {
-                smartContainer.add(groupId,results,{skipUndo:true,reconcileFrames:true});
-            } else {
-                const selection = {selectedId,selectedIds,selectedImage};
-                const group = smartContainer.group(results,{skipUndo:true,arrange:false,render:false,save:false});
-                ({selectedId,selectedIds,selectedImage} = selection);
-                if(group) {
-                    group.title = tr('smart.batch.results');
-                    groupId = group.id;
-                }
-            }
-            render();
-            canvasPersistence.schedule();
+    function state(source) {
+        const last = source.batchLastRun;
+        if(!last) return null;
+        const run = runs.get(source.id);
+        if(run?.id === last.id){
+            const progress = run.snapshot();
+            if(progress.active || !progress.recoverable) return progress;
         }
+        const outputs = lastOutputs(source);
+        const statuses = outputs.map(storedOutput);
+        const failed = statuses.filter(item => item.state === 'failed').length;
+        const failures = failed ? restoredItems(source).flatMap(item => {
+            const outputs = item.initial.filter(output => output.state === 'failed');
+            return outputs.length ? [{item,outputs,error:outputs[0].error}] : [];
+        }) : [];
+        return {
+            total:last.total,succeeded:statuses.filter(item => item.state === 'succeeded').length,
+            cancelled:last.total - outputs.length + statuses.filter(item => item.state === 'cancelled').length,
+            failed,recoverable:statuses.filter(item => item.state === 'recoverable').length,failures
+        };
+    }
 
-        function targetNode(item,index) {
-            return nodes.find(node => node.id === targets.get(item.id)[index]);
+    function progressText(progress) {
+        return [format('complete',{done:progress.succeeded,total:progress.total}),
+            progress.cancelled ? format('cancelled',{count:progress.cancelled}) : '',
+            progress.recoverable ? format('recoverable',{count:progress.recoverable}) : ''].filter(Boolean).join(' · ');
+    }
+
+    function modelMarkup(model) {
+        const provider = model.provider_name || model.provider_id;
+        return '<span class="canvas-batch-model" title="' + escapeAttr(smartModelSelectionLabel(provider,model.name)) + '">'
+            + smartModelProviderIconMarkup(model.provider_id,provider)
+            + '<span>' + escapeHtml(model.name) + '</span><small>' + escapeHtml(provider) + '</small></span>';
+    }
+
+    function body(node) {
+        const input = selection(node);
+        const summary = modules.canvasBatch.summarize(input);
+        const progress = state(node);
+        return '<div class="canvas-batch-node"><div class="canvas-batch-heading"><ic-icon name="layout-grid" size="small" aria-hidden="true"></ic-icon><strong>'
+            + escapeHtml(text('title')) + '</strong></div><div class="canvas-batch-node-inputs">'
+            + input.images.slice(0,4).map(image => smartPreviewImgHtml(image,128,'alt="" loading="lazy"')).join('')
+            + '<span>' + escapeHtml(format('inputSummary',{images:input.images.length,prompts:summary.promptFactor})) + '</span></div>'
+            + '<div class="canvas-batch-node-models">' + input.models.map(modelMarkup).join('') + '</div>'
+            + '<div class="canvas-batch-node-state">' + escapeHtml(progress ? progressText(progress) : formula(summary))
+            + (progress?.failed ? ' · ' + escapeHtml(format('failed',{count:progress.failed})) : '')
+            + (progress ? '<progress max="' + progress.total + '" value="' + progress.succeeded + '" aria-label="' + escapeAttr(text('progress')) + '"></progress>' : '')
+            + '</div></div>';
+    }
+
+    function signature(node) {
+        const source = selection(node);
+        const progress = state(node);
+        return JSON.stringify([
+            source.images.map(image => image.key),source.prompts,source.models.map(model => [model.id,model.name,model.provider_name]),
+            progress && [progress.succeeded,progress.failed,progress.cancelled,progress.recoverable]
+        ]);
+    }
+
+    function reveal(source,outputs) {
+        const bounds = shell.getBoundingClientRect();
+        const dock = smartCanvasDock?.getBoundingClientRect();
+        const back = shell.querySelector('.smart-back')?.getBoundingClientRect();
+        const insets = {};
+        if(back?.height) insets.top = back.bottom - bounds.top + 8;
+        if(dock?.width && dock.height){
+            if(smartCanvasDock.dataset.position === 'bottom') insets.bottom = bounds.bottom - dock.top + 8;
+            else if(smartCanvasDock.dataset.position === 'right') insets.right = bounds.right - dock.left + 8;
+            else insets.left = dock.right - bounds.left + 8;
         }
-        const queue = modules.canvasBatch.createQueue(batch,{
-            concurrency:3,
-            onChange(progress) {
-                if(!progress.active) groupResults();
-                notify();
-            },
+        if(composer.dataset.batchNode === source.id && composer.classList.contains('open')){
+            insets.bottom = Math.max(insets.bottom || 0,bounds.bottom - composer.getBoundingClientRect().top + 8);
+        }
+        modules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:outputs.map(node => node.id),insets});
+    }
+
+    function createRun(source,id,items,total) {
+        const completed = items.reduce((sum,item) => sum + item.outputs.length,0);
+        function snapshot(){
+            const progress = queue.snapshot();
+            return {...progress,cancelled:progress.cancelled + total - completed};
+        }
+        const queue = modules.canvasBatch.createQueue({items,total},{
+            initial:(item,index) => item.initial?.[index],
+            onChange() { render({nodeIds:[source.id],syncVirtualization:false}); },
             async execute(item,indexes) {
-                const ids = targets.get(item.id);
-                const toSubmit = new Map();
+                const submitting = new Map();
                 const outcomes = indexes.map(index => {
-                    queuedIds.delete(ids[index]);
-                    const node = targetNode(item,index);
+                    const id = item.outputs[index];
+                    queued.delete(id);
+                    const node = byId(id);
                     if(!node) return {state:'cancelled'};
                     if(hasImage(node)) return {state:'succeeded'};
                     if(hasUnsettledTask(node) || node.pending || node.running) return {state:'recoverable'};
-                    toSubmit.set(index,node);
+                    submitting.set(index,node);
                     return null;
                 });
-                if(!toSubmit.size) return outcomes;
-                const targetNodes = [...toSubmit.values()];
-                const settings = runSettings(item,draft,targetNodes.length);
-                const refs = item.refs;
+                if(!submitting.size) return outcomes;
+                const settings = {...item.settings,count:submitting.size};
+                const targets = [...submitting.values()];
                 const startedAt = nowMs();
-                const promptRefs = refs.map(inputReferenceSnapshot);
-                targetNodes.forEach((node,index) => {
+                targets.forEach((node,index) => {
                     node.pending = 1;
                     node.runStartedAt = startedAt;
                     node.runTimerHidden = false;
@@ -223,64 +280,115 @@
                     delete node.runFinishedAt;
                     delete node.runElapsedMs;
                     attachRunMeta(node,{
-                        prompt:item.prompt, promptText:item.prompt, promptHtml:escapeHtml(item.prompt),
-                        promptRefs, settings, createdAt:startedAt
+                        prompt:item.prompt,promptText:item.prompt,promptHtml:escapeHtml(item.prompt),
+                        promptRefs:item.refs.map(inputReferenceSnapshot),settings,createdAt:startedAt
                     });
                 });
                 render();
+                const operationId = uid('canvas-batch-run');
                 let result;
                 let reason = '';
-                const operationId = uid('canvas-batch-run');
                 try {
                     result = await modules.generationRun.submitImageSlots({
-                        targets:targetNodes, prompt:item.prompt, refs, settings, operationId
+                        targets,prompt:item.prompt,refs:item.refs,settings,operationId
                     });
                 } catch(error) {
                     reason = error?.message || tr('smart.errRunFailed');
                 }
-                const settled = new Map([...toSubmit.keys()].map((index,position) => [
-                    index, completeOutput(targetNode(item,index),result?.slotResults?.[position] || result,reason,operationId)
-                ]));
+                [...submitting.keys()].forEach((index,position) => {
+                    const node = byId(item.outputs[index]);
+                    let outcome = storedOutput(node || {});
+                    if(!node) outcome = {state:'cancelled'};
+                    else if(!hasImage(node) && (hasUnsettledTask(node) || node.generationOperationId !== operationId && !reason)){
+                        outcome = {state:'recoverable'};
+                    } else if(!hasImage(node)){
+                        const error = result?.slotResults?.[position]?.error || result?.error || reason || tr('smart.errNoOutImages');
+                        Object.assign(node,{pending:0,running:false,generationFailed:true,generationFailureReason:error});
+                        outcome = {state:'failed',error};
+                    }
+                    outcomes[indexes.indexOf(index)] = outcome;
+                });
                 render();
                 canvasPersistence.schedule();
-                return outcomes.map((outcome,position) => outcome || settled.get(indexes[position]));
+                return outcomes;
             }
         });
         return {
-            ...queue,
-            cancel() {
-                const ids = queue.cancel().map(({item,index}) => targets.get(item.id)[index]);
-                ids.forEach(id => queuedIds.delete(id));
+            id,snapshot,start:queue.start,retry:queue.retry,
+            cancel(){
+                const ids = queue.cancel().map(({item,index}) => item.outputs[index]);
+                ids.forEach(id => queued.delete(id));
                 if(ids.length) canvasMutation.remove({nodeIds:ids,options:{skipUndo:true}});
             }
         };
     }
 
-    function open(context) {
-        if(!canvasPersistence.editable()) return;
-        panel ||= modules.canvasBatchPanel.create(document.getElementById('smartCanvasBatch'),{
-            inputs, models, capabilities, start,
-            preferredModel:() => settings,
-            preview:image => smartPreviewImgHtml(image,128,'alt="" loading="lazy"'),
-            focusCanvas:() => shell.focus({preventScroll:true}),
-            reportError:error => toast(error?.message || tr('smart.errRunFailed'),{tone:'danger'}),
-            async upload(files) {
-                const images = files.filter(file => mediaKindForFile(file) === 'image' && isSupportedUploadFile(file));
-                if(!images.length) throw new Error(tr('smart.noCanvasAsset'));
-                const uploads = [];
-                for(let index = 0; index < images.length; index += SMART_UPLOAD_MAX) {
-                    uploads.push(...await uploadFiles(images.slice(index,index + SMART_UPLOAD_MAX)));
-                }
-                return uploads.map(image => ({...image,key:uid('batch-reference'),checked:true}));
-            }
+    function start(source,input,caps,options) {
+        if(!canvasPersistence.online()) throw new Error(tr('smart.syncIncompleteGeneration'));
+        if(state(source)?.active) return;
+        const batch = modules.canvasBatch.plan(input);
+        if(!batch.total) return;
+        const runId = uid('canvas-batch');
+        const drafts = [];
+        const items = batch.items.map(item => {
+            const settings = runSettings(item,options,caps);
+            const size = pendingBoxSize(1,{settings});
+            const refs = item.refs.map(inputReferenceSnapshot);
+            const outputs = Array.from({length:item.count}, (_,index) => {
+                const id = uid('smart');
+                drafts.push({
+                    id,type:'smart-image',title:tr('smart.kindImage'),outputKind:'image',referenceGenerationKind:'image',
+                    generationOutputNode:true,generationBatchId:runId,generationBatchSourceNodeId:source.id,
+                    generationSlotIndex:index,generationSlotCount:item.count,batchCombination:item.id,
+                    batchImage:true,images:[],runPrompt:item.prompt,runModelPrompt:item.prompt,runPromptRefs:refs,runSettings:settings,
+                    x:0,y:0,w:size.w,h:size.h,generationMediaW:size.w,generationMediaH:size.h,
+                    generationStableOuterSize:true,scale:MEDIA_NODE_DEFAULT_SCALE,created_at:Date.now()
+                });
+                return id;
+            });
+            return {...item,settings,outputs};
         });
-        panel.open(context);
+        canvasMutation.createBatch({
+            drafts,
+            intent:{anchor:{kind:'source',sourceNodeId:source.id},relation:'downstream',arrangement:'vertical-batch'},
+            connections:drafts.map(output => ({fromId:source.id,toId:output.id,kind:'flow',exact:true})),
+            options:{select:false,render:false,save:false}
+        });
+        source.batchLastRun = {id:runId,total:batch.total};
+        drafts.forEach(node => queued.add(node.id));
+        const run = createRun(source,runId,items,batch.total);
+        runs.set(source.id,run);
+        render();
+        canvasPersistence.schedule();
+        reveal(source,drafts);
+        return run.start();
+    }
+
+    function retry(source,itemId) {
+        if(!canvasPersistence.online() || !source.batchLastRun) return;
+        const {id,total} = source.batchLastRun;
+        let run = runs.get(source.id);
+        const progress = run?.snapshot();
+        if(run?.id !== id || (progress.recoverable && !progress.active)){
+            run = createRun(source,id,restoredItems(source),total);
+            runs.set(source.id,run);
+        }
+        return run.retry(itemId);
+    }
+
+    function refreshSources(source) {
+        const affected = new Set([source.id,smartContainer.groupFor(source.id)?.id]);
+        const targets = (canvas?.connections || []).filter(connection => affected.has(connection.from)
+            && byId(connection.to)?.type === 'smart-batch').map(connection => connection.to);
+        if(targets.length) render({nodeIds:targets,syncVirtualization:false});
     }
 
     modules.canvasBatchHost = Object.freeze({
-        open,
-        queued:nodeId => queuedIds.has(nodeId),
-        running:() => Boolean(panel?.running()),
-        refreshModels:() => panel?.refreshModels()
+        accepts,create,config,configure,catalog,selection,capabilities,formula,state,progressText,
+        body,signature,modelMarkup,start,retry,refreshSources,
+        outputs:source => lastOutputs(source).filter(hasImage).flatMap(imagesForNode),
+        queued:id => queued.has(id),
+        cancel:source => runs.get(source.id)?.cancel(),
+        running:() => [...runs.values()].some(run => run.snapshot().active)
     });
 })(window.SmartCanvasModules);

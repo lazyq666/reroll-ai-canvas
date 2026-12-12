@@ -1032,6 +1032,7 @@ _PLACEMENT_DEFAULT_SIZES = {
     "smart-prompt": (316.0, 180.0),
     "smart-splitter": (316.0, 240.0),
     "smart-loop": (340.0, 168.0),
+    "smart-batch": (316.0, 180.0),
     "smart-group": (340.0, 286.0),
 }
 

@@ -316,13 +316,13 @@ function smartViewportSelectionReveal(bounds,{padding=24,smooth=true,fit=false,c
     }, {smooth});
     return true;
 }
-function smartViewportSelectionRevealNodes({nodeIds=[],sourceNodeId='',smooth=true}={}){
+function smartViewportSelectionRevealNodes({nodeIds=[],sourceNodeId='',smooth=true,insets}={}){
     const bounds = smartViewportSelectionBounds(nodeIds);
     if(!bounds) return false;
     if(window.SmartCanvasModules?.imageStudio?.deferCanvasReveal?.({nodeIds,sourceNodeId,smooth})) return true;
     return smartViewportSelectionReveal(bounds, {
         context:smartViewportSelectionBounds([sourceNodeId,...nodeIds]),
-        fit:true,padding:40,smooth
+        fit:true,padding:40,smooth,insets
     });
 }
 function smartViewportSelectionMinimapViewport(){

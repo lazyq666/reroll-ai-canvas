@@ -1,6 +1,6 @@
 import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
 import './selection-adjustment/slider.js?v=asset-71e89d1ebd3f';
-import './selection-adjustment/select.js?v=asset-5e340297ea80';
+import './selection-adjustment/select.js?v=asset-c54699ae2145';
 import './selection-adjustment/radio.js?v=asset-7a69a8d855b3';
 import './selection-adjustment/radio-group.js?v=asset-32524a7970f2';
 import './selection-adjustment/number-input.js?v=asset-e6e148ae8cea';

@@ -1,5 +1,5 @@
 import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
-import './selection-adjustment/select.js?v=asset-5e340297ea80';
+import './selection-adjustment/select.js?v=asset-c54699ae2145';
 import './selection-adjustment/slider.js?v=asset-71e89d1ebd3f';
 import './selection-adjustment/color-field.js?v=asset-f59ce4f65784';
 import './generation-pending.js?v=asset-9748152697ad';

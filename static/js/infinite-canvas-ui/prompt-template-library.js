@@ -1,6 +1,6 @@
 import './text-entry/textarea.js?v=asset-f9f584b86582';
 import './navigation-command/tabs.js?v=asset-75bf09e6f8c5';
-import './selection-adjustment/select.js?v=asset-5e340297ea80';
+import './selection-adjustment/select.js?v=asset-c54699ae2145';
 import './containers-data.js?v=asset-aa797404de2a';
 import './text-entry/input.js?v=asset-6cf5d62d6003';
 import './actions/icon-button.js?v=asset-249d39e8cfd9';

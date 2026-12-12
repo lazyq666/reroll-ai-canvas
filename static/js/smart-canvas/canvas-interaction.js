@@ -255,6 +255,12 @@ function smartCanvasInteractionCanConnect(sourceNode, targetNode){
     ){
         return false;
     }
+    if(targetNode.type === 'smart-batch'){
+        return window.SmartCanvasModules.canvasBatchHost?.accepts(sourceNode,targetNode) === true;
+    }
+    if(sourceNode.type === 'smart-batch'){
+        return isSmartImageNode(targetNode) || targetNode.type === 'smart-prompt';
+    }
     if(isSmartImageNode(sourceNode)){
         return isSmartImageNode(targetNode)
             || targetNode.type === 'smart-loop'

@@ -57,17 +57,22 @@ Shell navigation is covered by the T30 server/test pair below and the full-stack
 ## Browser tests
 
 `node --test tests/smart_canvas_batch_browser_smoke.cjs` opens Smart Canvas
-with two mock image models and an editable canvas. It needs Python 3.12
-(`PYTHON` overrides it) and Chromium (`SMART_CANVAS_BROWSER` overrides it).
-For manual testing, start `SMART_CANVAS_BATCH_FIXTURE=1 python3.12 tests/smart_canvas_manual_server.py`
-and open the printed URL. Select **Reference set** and click **Image batch**.
-The panel puts the model picker, aspect ratio and resolution next to each
-other. The settings button contains copies per combination and result layout.
-With **Mock Image 2**, the first Graphite request fails and the first
-Watercolor request returns one fewer image when asked for multiple images.
-The fixture sends every generation request to the loopback server. Acknowledged
-results survive refresh in that tab until the fixture restarts. For a saved
-splitter and loop, open the same URL with `id=canvas-batch-legacy-mock`.
+with two mock image models and an editable canvas. For manual testing, run
+`SMART_CANVAS_PORT=0 SMART_CANVAS_BATCH_FIXTURE=1 python3.12 tests/smart_canvas_manual_server.py`
+and open the printed URL. Select **Reference set** and click **Image batch**,
+or right-click an empty part of the canvas and choose **Image batch**.
+The selected node uses the regular Composer for models and size. Its wires,
+configuration and results survive refresh until the fixture restarts.
+Use `id=canvas-batch-wiring-mock` to connect four separate source nodes, or
+`id=canvas-batch-legacy-mock` to run a saved splitter and loop.
+
+`node --test tests/smart_canvas_batch_live_browser_smoke.cjs` uses the real
+local application, a temporary SQLite workspace, and two loopback providers.
+It checks manual connections, duplicate model names across providers,
+generation parameters, column placement, persistence and node editing.
+Both suites support `PYTHON`, `SMART_CANVAS_BROWSER` and a
+`SMART_BATCH_SCREENSHOTS` output directory. The live suite needs the locked
+Python dependencies. Neither suite needs provider credentials.
 
 `node tests/image_group_interaction_browser_smoke.cjs` serves the production
 Smart Canvas through isolated Playwright routes and uses its transient review

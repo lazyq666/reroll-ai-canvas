@@ -557,6 +557,7 @@ function canvasMutationCloneNode(node){
     copy.x = Number(node.x) || 0;
     copy.y = Number(node.y) || 0;
     clearSmartNodeTransientRunState(copy, {clearRunHistory:true});
+    if(copy.type === 'smart-batch') delete copy.batchLastRun;
     delete copy.placementSourceNodeId;
     const generationOutputModule = window.SmartCanvasModules?.generationOutput;
     if(isSmartImageNode(node) && node.generationOutputNode && generationOutputModule?.prepareDuplicate){

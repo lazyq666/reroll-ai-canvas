@@ -97,6 +97,18 @@ const PANEL_STYLE_TEXT = `
     display: none;
   }
 
+  .ic-mp-row-provider-icon {
+    display: inline-block;
+    inline-size: 1em;
+    block-size: 1em;
+    margin-inline-end: var(--ui-space-1);
+    object-fit: contain;
+    vertical-align: text-bottom;
+  }
+  .ic-mp-row-provider-icon[data-monochrome="true"] {
+    filter: var(--ic-monochrome-icon-filter, none);
+  }
+
   .ic-mp-body {
     display: grid;
     grid-template-columns: 3rem minmax(0, 1fr);
@@ -359,7 +371,6 @@ function parseModelOptions(select) {
       providerName: option.dataset.providerName?.trim() || '',
       providerIconSrc: option.dataset.providerIconSrc?.trim() || '',
       providerIconMonochrome: option.hasAttribute('data-provider-icon-monochrome'),
-      providerIconBrandMark: option.hasAttribute('data-provider-icon-brand-mark'),
     });
   }
   return items;
@@ -576,21 +587,29 @@ export class ModelPickerPanel {
   chooseItem(item) {
     const adapter = this.select.optionAdapters?.get(item.option);
     if (!adapter || adapter.disabled) return;
+    const multiple = this.select.multiple;
+    const selected = new Set(multiple && Array.isArray(this.select.value) ? this.select.value : []);
+    if (selected.has(item.value)) selected.delete(item.value);
+    else selected.add(item.value);
     for (const authored of this.select.authoredOptions) {
-      authored.selected = authored === item.option;
+      authored.selected = selected.has(authored.value);
+      if (multiple) authored.toggleAttribute('selected', authored.selected);
     }
     this.activeBrandId = item.brandId;
     this.select.hasInteracted = true;
     this.select.valueHasChanged = true;
-    this.select.setSelectedOptions(adapter);
+    this.select.setSelectedOptions(multiple ? this.select.getAllOptions().filter(option => selected.has(option.value)) : adapter);
     this.select.syncModelPickerTrigger();
     this.select.requestUpdate('value');
     this.select.updateComplete.then(() => {
       this.select.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
       this.select.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-      this.select.displayInput?.focus({ preventScroll: true });
+      if (multiple) {
+        this.renderLists();
+        this.searchInput?.focus({ preventScroll: true });
+      } else this.select.displayInput?.focus({ preventScroll: true });
     });
-    this.select.hide();
+    if (!multiple) this.select.hide();
   }
 
   renderLists() {
@@ -672,10 +691,16 @@ export class ModelPickerPanel {
       return;
     }
 
+    const selected = new Set(Array.isArray(this.select.value) ? this.select.value : [currentValue]);
     this.listEl.innerHTML = rows.map((item, index) => {
-      const isCurrent = item.value === currentValue;
+      const isCurrent = selected.has(item.value);
+      const providerIcon = this.select.multiple
+        ? item.providerIconSrc
+          ? `<img class="ic-mp-row-provider-icon" src="${escapeHtml(item.providerIconSrc)}" alt=""${item.providerIconMonochrome ? ' data-monochrome="true"' : ''}>`
+          : `<span class="ic-mp-row-provider-icon">${GENERIC_PROVIDER_SVG}</span>`
+        : '';
       const providerTagHtml = item.providerName
-        ? `<span class="ic-mp-provider-tag" title="${escapeHtml(item.providerName)}">${highlightMatch(item.providerName, query)}</span>`
+        ? `<span class="ic-mp-provider-tag" title="${escapeHtml(item.providerName)}">${providerIcon}${highlightMatch(item.providerName, query)}</span>`
         : '';
       return `<button type="button" class="ic-mp-row${isCurrent ? ' is-current' : ''}${index === this.highlightedIndex ? ' is-active' : ''}" role="option" aria-selected="${isCurrent ? 'true' : 'false'}" data-row-index="${index}"${item.disabled ? ' disabled' : ''}>
         <span class="ic-mp-row-main">

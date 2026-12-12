@@ -2260,6 +2260,9 @@ function imageLayout(images, scale=1, node=null){
     }
     if(node?.type === 'smart-prompt') return {cols:1, rows:1, ...promptNodeLayoutSize(node), thumb:96, single:true};
     if(node?.type === 'smart-splitter') return {cols:1, rows:1, ...splitterNodeLayoutSize(node), thumb:96, single:true};
+    if(nodeKinds.isBatch(node)){
+        return {cols:1,rows:1,width:Number(node.w) || 316,height:Number(node.h) || 180,thumb:96,single:true};
+    }
     if(node?.type === 'smart-loop'){
         const explicitW = Number(node.w);
         const explicitH = Number(node.h);
@@ -3067,21 +3070,22 @@ function notifySmartApiSelectionFallback(before, target=settings, {notify=false}
     }
     return modelChanged || before.resolution !== after.resolution;
 }
-function renderCatalogModelControl(kind){
+function renderCatalogModelControl(kind,batch=null){
     const video = kind === 'video';
     const providerId = video ? settings.videoProvider : settings.provider_id;
     const model = video ? settings.videoModel : settings.model;
-    const current = smartCatalogEntry(kind, providerId, model);
-    const entries = smartModelCatalog(kind);
-    const param = video ? 'videoModelChoice' : 'modelChoice';
-    const title = video ? tr('smart.videoModel') : tr('smart.imageModel');
+    const entries = batch?.entries || smartModelCatalog(kind);
+    const current = batch ? entries.find(entry => batch.selected.includes(entry.id)) : smartCatalogEntry(kind,providerId,model);
+    const selected = new Set(batch?.selected || [current?.id]);
+    const param = batch ? 'batchModels' : video ? 'videoModelChoice' : 'modelChoice';
+    const title = batch ? tr('smart.batch.models') : video ? tr('smart.videoModel') : tr('smart.imageModel');
     const noModelLabel = video ? tr('smart.noVideoModel') : tr('smart.noImageModel');
     const available = entries.length;
-    const unavailable = !current && model
+    const unavailable = !batch && !current && model
         ? `<option value="__unavailable_model__" selected disabled>${escapeHtml(trf('smart.modelUnavailableLabel', {model:smartModelSelectionLabel(providerId, model)}))}</option>`
         : '';
-    const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${entry.id === current?.id ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('');
-    return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${available ? '' : 'disabled'}>
+    const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${selected.has(entry.id) ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('');
+    return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${batch ? 'multiple value="' + escapeAttr(batch.selected.join(' ')) + '"' : ''} ${available ? '' : 'disabled'}>
         ${options || `<option value="__no_model__" selected disabled>${escapeHtml(noModelLabel)}</option>`}
         <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)}</span>
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
@@ -3502,6 +3506,8 @@ function restoreDynamicParamsScroll(snapshot){
 function renderDynamicParams({force=false}={}){
     if(!dynamicParams) return;
     if(!smartComposerSelectionValidationActive()) return;
+    const selected = window.SmartCanvasModules.viewportSelection?.selection?.node?.();
+    if(selected?.type === 'smart-batch') return renderApiParams(selected);
     if(
         !force && typeof smartComposerOwnedOverlayOpen === 'function'
         && smartComposerOwnedOverlayOpen()
@@ -3534,7 +3540,8 @@ function renderDynamicParams({force=false}={}){
     syncRunButtonState();
     if(window.lucide) lucide.createIcons();
 }
-function renderApiParams(){
+function renderApiParams(node=null){
+    if(node?.type === 'smart-batch') return window.SmartCanvasModules.canvasBatchComposer.renderParams(node);
     sanitizeSmartApiSelection(settings, {notify:true});
     // 切换平台/模型时保留用户已选的分辨率（记忆），normalizeApiSizeSettings 只会修正非法的 auto。
     normalizeApiSizeSettings('');
@@ -3840,19 +3847,19 @@ function renderImageFormatControls(){
     }
     return html;
 }
-function renderCountVisualControl(){
-    const value = Number(settings.count || 1);
-    const unit = count => tr(settings.outputFormat === 'gif'
+function renderCountVisualControl(batch=null){
+    const source = batch || settings;
+    const value = Number(source.count || 1);
+    const unit = count => tr(source.outputFormat === 'gif'
         ? count === 1 ? 'smart.animationUnitOne' : 'smart.animationUnit'
         : count === 1 ? 'smart.countUnitOne' : 'smart.countUnit');
-    const capability = smartCurrentImageCapability('');
-    const maximum = settings.outputFormat === 'svg' ? 1 : window.SmartCanvasModules.modelCapabilities
-        ?.outputCountMaximum?.(capability, 4) || 4;
+    const maximum = batch?.maximum ?? (source.outputFormat === 'svg' ? 1 : window.SmartCanvasModules.modelCapabilities
+        ?.outputCountMaximum?.(smartCurrentImageCapability(''), 4) || 4);
     const values = Array.from({length:maximum}, (_item,index) => index + 1);
     const unsupportedCurrent = value >= 1 && !values.includes(value)
         ? `<option value="${escapeAttr(value)}" selected disabled>${escapeHtml(trf('smart.countUnsupported', {count:value}))}</option>`
         : '';
-    return `<ic-select class="generation-count-select" name="generation-count" aria-label="${escapeAttr(tr('smart.count'))}" hierarchy="quiet" size="small" placement="top" data-component-variant="generation-count" data-smart-select-param="count">
+    return `<ic-select class="generation-count-select" name="generation-count" aria-label="${escapeAttr(tr(batch ? 'smart.batch.count' : 'smart.count'))}" hierarchy="quiet" size="small" placement="top" data-component-variant="generation-count" data-smart-select-param="count">
         ${unsupportedCurrent}
         ${values.map(n => `<option value="${n}" ${n === value ? 'selected' : ''}>${n} ${escapeHtml(unit(n))}</option>`).join('')}
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
@@ -4224,7 +4231,7 @@ async function loadConfig(){
         apiProviders = Array.isArray(cfg.api_providers) ? cfg.api_providers : [];
         availableModels = cfg.available_models && typeof cfg.available_models === 'object' ? cfg.available_models : availableModels;
         sanitizeSmartApiSelection(settings, {notify:true});
-        window.SmartCanvasModules.canvasBatchHost?.refreshModels();
+        window.SmartCanvasModules.canvasBatchComposer?.refreshModels();
         await Promise.all([
             loadSmartImageCapabilityForCurrentSettings(),
             window.SmartCanvasModules.videoCapabilities.load('jimeng', '')
@@ -7224,6 +7231,7 @@ function syncPromptNodeEditor(node, editor){
     node.textHtml = /^(?:<br>|<div><br><\/div>)$/i.test(rawHtml.trim()) ? '' : rawHtml;
     node.text = promptAuthoring.plainText(editor);
     refreshAllSplitterNodePreviews();
+    window.SmartCanvasModules.canvasBatchHost?.refreshSources(node);
     canvasPersistence.schedule();
 }
 let promptCharacterCountId = 0;
@@ -7654,6 +7662,7 @@ function nodeBodyHtml(node, layout){
     if(node.type === 'smart-prompt') return promptNodeBodyHtml(node);
     if(node.type === 'smart-splitter') return splitterNodeBodyHtml(node);
     if(node.type === 'smart-loop') return smartLoopBodyHtml(node);
+    if(nodeKinds.isBatch(node)) return window.SmartCanvasModules.canvasBatchHost.body(node);
     const imgs = (node.images || []).map(imageForDisplay);
     const localSubmissions = window.SmartCanvasModules?.localGenerationSubmissions;
     const localSubmission = localSubmissions?.forNode(node);
@@ -8534,7 +8543,7 @@ function bindSmartNodeFloatingPortal(){
         } else if(multiAction?.dataset.smartMultiAction === 'generate'){
             smartMultiInputFromToolbar(window.SmartCanvasModules.viewportSelection.selection.ids());
         } else if(multiAction?.dataset.smartMultiAction === 'batch'){
-            window.SmartCanvasModules.canvasBatchHost.open({
+            window.SmartCanvasModules.canvasBatchHost.create({
                 ids:window.SmartCanvasModules.viewportSelection.selection.ids(),trigger:button
             });
         } else if(multiAction?.dataset.smartMultiAction === 'download'){
@@ -8643,7 +8652,7 @@ function runSmartGroupToolbarAction(nodeId, action){
     const group = nodes.find(n => n.id === nodeId);
     if(!smartContainer.isGroup(group)) return;
     if(action === 'batch'){
-        window.SmartCanvasModules.canvasBatchHost.open({ids:[nodeId]});
+        window.SmartCanvasModules.canvasBatchHost.create({ids:[nodeId]});
         return;
     }
     selectedId = nodeId;
@@ -8842,7 +8851,8 @@ function smartCanvasNodeRenderSignature(node){
     const submission = window.SmartCanvasModules?.localGenerationSubmissions?.forNode(node);
     const presentation = smartCanvasNodeUsesFarPresentation(node.id) ? 'far' : 'detail';
     const lang = window.StudioI18n?.lang?.() || 'zh';
-    return `${nodeJson}|${submission === undefined ? '' : JSON.stringify(submission)}|${presentation}|${lang}`;
+    const batch = node?.type === 'smart-batch' ? window.SmartCanvasModules.canvasBatchHost.signature(node) : '';
+    return `${nodeJson}|${submission === undefined ? '' : JSON.stringify(submission)}|${presentation}|${lang}|${batch}`;
 }
 function smartCanvasActiveEditorWithin(nodeElement){
     const activeElement = document.activeElement;
@@ -9140,7 +9150,9 @@ function render(options={}){
         const isPending = ((node.pending || isQueued || isJimengPending || hasLocalSubmission || smartMatting.isActive({job:node.mattingJob})) && imgs.length === 0);
         const nodeFarMode = smartCanvasNodeUsesFarPresentation(node.id);
         const nodeRole = nodeKinds.roleOf(node);
-        const body = nodeFarMode ? farNodeBodyHtml(node, layout) : nodeBodyHtml(node, layout);
+        const farBatchBadge = nodeFarMode && node.batchImage && imgs[0]?.url
+            ? `<span class="canvas-batch-far-label">${imageResolutionBadgeHtml(imageForDisplay(imgs[0]),node)}</span>` : '';
+        const body = nodeFarMode && !nodeKinds.isBatch(node) ? farNodeBodyHtml(node, layout) + farBatchBadge : nodeBodyHtml(node, layout);
         const feedbackReason = node.generationRunFeedback?.reasonCategories?.[0]
             ? tr(`smart.error.${node.generationRunFeedback.reasonCategories[0]}.title`)
             : node.generationRunFeedback?.reasons?.[0] || '';
@@ -9152,7 +9164,7 @@ function render(options={}){
         const html = smartCanvasNodeComponentFamily().render({
             id:node.id,
             kind:nodeRole,
-            title,
+            title:nodeKinds.isBatch(node) ? escapeHtml(tr('smart.batch.title')) : title,
             body,
             layout,
             position,
@@ -9180,7 +9192,7 @@ function render(options={}){
             compactGrab:isCompactMember && (isPrompt || isSplitter || isLoop)
                 ? `<div class="smart-group-member-grab" title="${escapeAttr(tr('smart.dragOutOfGroup'))}"></div>`
                 : '',
-            hint,
+            hint:nodeKinds.isBatch(node) ? '' : hint,
             controls:{
                 resizable:(!nodeFarMode || isFrame) && !isCompactMember && Boolean(imgs.length || generationKind || node.pending || isQueued || isJimengPending || isMattingJob || isPrompt || isSplitter || isLoop || isSmartGroup || isFrame),
                 quickAdd:showQuickAdd ? {
@@ -12986,7 +12998,10 @@ function positionCanvasFloatingOverlays(){
     window.SmartCanvasModules.promptGenerationComposer?.position();
     const ids = window.SmartCanvasModules.viewportSelection.selection.ids();
     const node = window.SmartCanvasModules.viewportSelection.selection.node();
-    if(node && composer?.classList.contains('open')) positionComposerForNode(node);
+    if(node && composer?.classList.contains('open')){
+        if(nodeKinds.isBatch(node)) window.SmartCanvasModules.canvasBatchComposer.position();
+        else positionComposerForNode(node);
+    }
     const bounds = ids.length > 1
         ? window.SmartCanvasModules.viewportSelection.selection.bounds(ids)
         : null;
@@ -13217,6 +13232,19 @@ function updateComposer({skipDynamicParamsRefresh=false}={}){
     composerUpdateSeq++;
     const node = window.SmartCanvasModules.viewportSelection.selection.node();
     window.SmartCanvasModules.promptGenerationComposer?.update(node);
+    const batchComposer = window.SmartCanvasModules.canvasBatchComposer;
+    if(nodeKinds.isBatch(node)){
+        savePromptDraftForCurrent();
+        if(composer.classList.contains('focused')) setPromptAuthoringFocused(false);
+        activeComposerSubject = null;
+        lastComposerNodeId = '';
+        lastComposerModeConstraint = '';
+        composer.inert = !canvasPersistence.editable();
+        composer.classList.add('open');
+        batchComposer.update(node);
+        return;
+    }
+    batchComposer?.update(null);
     composer.inert = !isSmartRunnableNode(node);
     composerPromptOptimizer?.refresh();
     syncRunButtonState(node);
@@ -14584,6 +14612,7 @@ function smartLoopPreviewImages(node){
     }).filter(img => img?.url);
 }
 function outputImagesForNode(node, consume=false, ctx=smartLoopContext){
+    if(node?.type === 'smart-batch') return window.SmartCanvasModules.canvasBatchHost.outputs(node);
     if(node?.type === 'smart-group') return imagesForNode(node).filter(img => img?.url);
     if(node?.type === 'smart-loop') return smartLoopInputImages(node, ctx);
     const roundOutputs = ctx?.roundOutputs;
@@ -14601,6 +14630,8 @@ function outputImagesForNode(node, consume=false, ctx=smartLoopContext){
 function outputImagesForConnection(connection, consume=false, ctx=smartLoopContext){
     const source = nodes.find(candidate => candidate.id === connection?.from);
     if(!source) return [];
+    if(source.type === 'smart-batch' && connection.kind === 'flow'
+        && nodes.some(node => node.id === connection.to && node.generationBatchSourceNodeId === source.id)) return [];
     const pinnedOutputId = String(connection?.sourceOutputId || '');
     if(pinnedOutputId && isSmartImageNode(source) && source.generationOutputNode){
         window.SmartCanvasModules?.generationOutput?.ensureNodeState?.({node:source});
@@ -15987,8 +16018,8 @@ function createNodeFromMenu(type){
     }
     closeCreateMenu();
     if(type === 'canvas-batch'){
-        window.SmartCanvasModules.canvasBatchHost.open({
-            ids:groupId ? [groupId] : window.SmartCanvasModules.viewportSelection.selection.ids(),
+        window.SmartCanvasModules.canvasBatchHost.create({
+            ids:groupId ? [groupId] : [],
             point:p
         });
         return true;
@@ -16058,7 +16089,7 @@ function createNodeFromMenu(type){
 function smartCanvasChromeTarget(target){
     return canvasInteraction.ownsTarget(target);
 }
-clickSparkFeedback?.install({root:shell,shouldIgnore:target => Boolean(target?.closest?.('#smartCanvasBatch'))});
+clickSparkFeedback?.install({root:shell,shouldIgnore:target => Boolean(target?.closest?.('#composer[data-batch-node]'))});
 function beginSmartTemporaryPanPointer(event){
     reconcileSmartTemporaryPanButtons(event);
     if(panState){

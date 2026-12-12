@@ -20,8 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("SMART_CANVAS_PORT", "8794"))
 BATCH_FIXTURE = os.environ.get("SMART_CANVAS_BATCH_FIXTURE") == "1"
-BATCH_IDS = ("canvas-batch-mock", "canvas-batch-legacy-mock")
+BATCH_IDS = ("canvas-batch-mock", "canvas-batch-legacy-mock", "canvas-batch-wiring-mock")
 BATCH_SESSION = uuid4().hex
+BATCH_MEDIA_PREFIX = "/api/storage-files/batch-mock/"
 MOCK_GENERATED_IMAGE = "data:image/svg+xml;base64," + base64.b64encode(
     b'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6d5dfc"/><stop offset="1" stop-color="#17b897"/></linearGradient></defs>
@@ -34,17 +35,24 @@ MOCK_GENERATED_IMAGE = "data:image/svg+xml;base64," + base64.b64encode(
 ).decode("ascii")
 
 
-def batch_output_image(size: str) -> dict[str, object]:
+def batch_image_size(size: str) -> tuple[int, int]:
     match = re.fullmatch(r"([1-9]\d{1,3})x([1-9]\d{1,3})", size)
-    width, height = map(int, match.groups()) if match else (1024, 1024)
-    artwork = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 480 360" preserveAspectRatio="xMidYMid slice">
+    return (int(match[1]), int(match[2])) if match else (1024, 1024)
+
+
+def batch_output_svg(width: int, height: int) -> bytes:
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 480 360" preserveAspectRatio="xMidYMid slice">
     <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#3b5793"/><stop offset="1" stop-color="#e4ad99"/></linearGradient></defs>
     <rect width="480" height="360" fill="url(#sky)"/>
     <circle cx="340" cy="125" r="47" fill="#fff1ca"/>
     <path d="M0 262 120 154 243 240 374 153 480 232V360H0Z" fill="#544878"/>
     <path d="M0 281 90 243 200 295 342 223 480 286V360H0Z" fill="#263652"/>
-    </svg>'''
-    return {"url": "data:image/svg+xml;base64," + base64.b64encode(artwork.encode()).decode("ascii"),
+    </svg>'''.encode("utf-8")
+
+
+def batch_output_image(size: str, name: str) -> dict[str, object]:
+    width, height = batch_image_size(size)
+    return {"url": f"{BATCH_MEDIA_PREFIX}{width}x{height}/{name}.svg",
             "natural_w": width, "natural_h": height}
 
 MANUAL_BOOTSTRAP = r"""
@@ -242,18 +250,23 @@ MANUAL_BOOTSTRAP = r"""
 """
 
 
-def batch_fixture_nodes(*, legacy: bool = False) -> list[dict[str, object]]:
-    def image(node_id: str, title: str, x: int) -> dict[str, object]:
-        picture = batch_output_image("1280x720") if node_id == "batch-b" else {
+def batch_fixture_nodes(*, legacy: bool = False, wiring: bool = False) -> list[dict[str, object]]:
+    def image(node_id: str, title: str, x: int, y: int = 190) -> dict[str, object]:
+        picture = batch_output_image("1280x720", node_id) if node_id == "batch-b" else {
             "url": f"/static/images/test/fixture.svg#{node_id}", "natural_w": 1076, "natural_h": 704
         }
-        return {"id": node_id, "title": title, "type": "smart-image", "x": x, "y": 190, "scale": 1,
+        return {"id": node_id, "title": title, "type": "smart-image", "x": x, "y": y, "scale": 1,
                 "images": [{**picture, "name": title, "kind": "image"}]}
 
     def prompt(node_id: str, text: str, x: int, y: int) -> dict[str, object]:
         return {"id": node_id, "title": text, "text": text, "type": "smart-prompt",
                 "x": x, "y": y, "w": 200, "h": 160, "llmEnabled": False}
 
+    if wiring:
+        return [
+            image("batch-a", "Reference A", 80, 142), image("batch-b", "Reference B", 80, 400),
+            prompt("batch-prompt-a", "Watercolor", 395, 142), prompt("batch-prompt-b", "Graphite", 395, 400),
+        ]
     if not legacy:
         return [
             image("batch-a", "Reference A", 110), image("batch-b", "Reference B", 330),
@@ -271,7 +284,7 @@ def batch_fixture_nodes(*, legacy: bool = False) -> list[dict[str, object]]:
          "count": 2, "mode": "serial", "showPrompt": True, "imageInput": False},
         {"id": "legacy-target", "title": "Legacy target", "type": "smart-image", "x": 1240, "y": 690,
          "w": 220, "h": 156, "images": [], "referenceGenerationKind": "image",
-         "runSettings": {"engine": "api", "apiKind": "image", "provider_id": "manual-mock", "model": "mock-image-1",
+         "runSettings": {"engine": "api", "apiKind": "image", "provider_id": "google-mock", "model": "mock-image-1",
                          "ratio": "square", "resolution": "1k", "count": 1}},
     ]
 
@@ -353,7 +366,8 @@ class ManualHandler(SimpleHTTPRequestHandler):
         }
         if canvas_id in BATCH_IDS and BATCH_FIXTURE:
             legacy = canvas_id == BATCH_IDS[1]
-            document.update(title="Legacy canvas" if legacy else "Canvas batch", nodes=batch_fixture_nodes(legacy=legacy))
+            document.update(title="Legacy canvas" if legacy else "Canvas batch",
+                            nodes=batch_fixture_nodes(legacy=legacy, wiring=canvas_id == BATCH_IDS[2]))
             if legacy:
                 document["connections"] = [
                     {"from": "legacy-input", "to": "legacy-splitter", "kind": "input"},
@@ -385,6 +399,16 @@ class ManualHandler(SimpleHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
+        media_path = urlparse((query.get("url") or [""])[0]).path if parsed.path == "/api/media-preview" else parsed.path
+        if BATCH_FIXTURE and media_path.startswith(BATCH_MEDIA_PREFIX):
+            size, _, _ = media_path.removeprefix(BATCH_MEDIA_PREFIX).partition("/")
+            payload = batch_output_svg(*batch_image_size(size))
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         if parsed.path == "/static/smart-canvas.html" and query.get("manual") == ["1"]:
             html = (ROOT / "static" / "smart-canvas.html").read_text(encoding="utf-8")
             canvas_id = query.get("id", [""])[0]
@@ -404,26 +428,28 @@ class ManualHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/config":
             model_ids = ["mock-image-1", "mock-image-2"] if BATCH_FIXTURE else ["mock-image-1"]
+            identities = [("google-mock", "Google"), ("openai-mock", "OpenAI")] if BATCH_FIXTURE else [("manual-mock", "手动测试生成")]
+            providers = [
+                {"id": provider_id, "name": name, "enabled": True, "image_models": [model],
+                 "chat_models": ["mock-text-1", "mock-text-2"] if index == 0 else []}
+                for index, (model, (provider_id, name)) in enumerate(zip(model_ids, identities))
+            ]
             self.send_json({
                 "image_models": model_ids,
-                "api_providers": [{
-                    "id": "manual-mock",
-                    "name": "手动测试生成",
-                    "enabled": True,
-                    "image_models": model_ids,
-                    "chat_models": ["mock-text-1", "mock-text-2"],
-                }],
+                "api_providers": providers,
                 "available_models": {
                     "image": [{
                         "id": f"manual-{model}",
-                        "provider_id": "manual-mock",
-                        "provider_name": "手动测试生成",
+                        "provider_id": provider["id"],
+                        "provider_name": provider["name"],
                         "model": model,
                         "name": f"Mock Image {index + 1}",
-                    } for index, model in enumerate(model_ids)],
+                    } for index, (model, provider) in enumerate(zip(model_ids, providers))],
                     "video": [],
-                    "text": [{"id": "manual-text-1", "provider_id": "manual-mock", "provider_name": "Manual", "model": "mock-text-1", "name": "Mock Text 1"},
-                             {"id": "manual-text-2", "provider_id": "manual-mock", "provider_name": "Manual", "model": "mock-text-2", "name": "Mock Text 2"}],
+                    "text": [{"id": f"manual-text-{index}", "provider_id": providers[0]["id"],
+                              "provider_name": providers[0]["name"] if BATCH_FIXTURE else "Manual",
+                              "model": f"mock-text-{index}", "name": f"Mock Text {index}"}
+                             for index in (1, 2)],
                 },
                 "comfy_instances": [],
             })
@@ -573,7 +599,7 @@ class ManualHandler(SimpleHTTPRequestHandler):
                     return
                 if first and prompt == "Watercolor" and output_count > 1:
                     output_count -= 1
-            image = batch_output_image(str(payload.get("size") or "")) if BATCH_FIXTURE else {"url": MOCK_GENERATED_IMAGE}
+            image = batch_output_image(str(payload.get("size") or ""), task_id) if BATCH_FIXTURE else {"url": MOCK_GENERATED_IMAGE}
             type(self).image_tasks[task_id] = {
                 "task_id": task_id,
                 "status": "succeeded",

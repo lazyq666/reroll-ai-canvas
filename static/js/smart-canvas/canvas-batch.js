@@ -35,10 +35,10 @@
         return {...dimensions(selection),items};
     }
 
-    function createQueue(batch, {execute, onChange=()=>{}, concurrency=3}={}) {
+    function createQueue(batch, {execute, onChange=()=>{}, concurrency=3, initial=()=>null}={}) {
         const entries = batch.items.map(item => ({
             item,
-            outputs:Array.from({length:item.count}, () => ({state:'queued',error:''}))
+            outputs:Array.from({length:item.count}, (_,index) => initial(item,index) || {state:'queued',error:''})
         }));
         const limit = Math.max(1, Math.floor(concurrency) || 1);
         let active = null;

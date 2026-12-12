@@ -39,6 +39,7 @@
         'smart-prompt':{width:PROMPT_WIDTH,height:PROMPT_COLLAPSED_HEIGHT},
         'smart-splitter':{width:316,height:240},
         'smart-loop':{width:360,height:406},
+        'smart-batch':{width:316,height:180},
         'smart-group':{width:340,height:286},
         'smart-frame':{width:680,height:420},
         'smart-text':{width:240,height:120},

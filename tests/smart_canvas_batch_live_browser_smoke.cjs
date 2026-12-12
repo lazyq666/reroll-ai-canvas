@@ -1,0 +1,322 @@
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const {startLiveApp,stopLiveApp,loginViaUi,makeTestPngBuffer} = require('./e2e/helpers.cjs');
+const h = require('./smart_canvas_batch_browser_helpers.cjs');
+
+const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+const wait = (page,predicate,args) => page.waitForFunction(predicate,args,{timeout:15000});
+
+async function workspace(t,title) {
+    const app = await startLiveApp({extraEnv:{E2E_CANVAS_BATCH:'1'}});
+    t.after(() => stopLiveApp(app));
+    const page = await h.launch(t);
+    page.setDefaultTimeout(18000);
+    page.on('websocket',socket => socket.on('framereceived',({payload}) => {
+        try {
+            const message = JSON.parse(payload);
+            if(message.type === 'mutation_rejected') t.diagnostic(JSON.stringify({code:message.code,message:message.message}));
+        } catch {}
+    }));
+    await page.route('**/*',route => new URL(route.request().url()).origin === app.baseUrl ? route.continue() : route.abort());
+    await loginViaUi(page,app.baseUrl,app.admin_username,app.admin_password);
+    return {page,app,...await openDocument(page,app,title)};
+}
+
+async function openDocument(page,app,title) {
+    const response = await page.request.post(app.baseUrl+'/api/canvases',{
+        data:{title,kind:'smart',project:'default'}
+    });
+    assert.ok(response.ok());
+    const data = await response.json();
+    const id = data.canvas?.id || data.id;
+    const url = app.baseUrl+'/static/smart-canvas.html?id='+encodeURIComponent(id);
+    await page.goto(url);
+    await h.ready(page);
+    await wait(page,()=>window.SmartCanvasModules.canvasBatchHost.catalog().length===2);
+    return {id,url};
+}
+
+async function prompt(page,value,point) {
+    const id = await h.create(page,'prompt',point);
+    const editor = h.node(page,id).locator('.prompt-node-text');
+    await editor.dblclick();
+    await editor.fill(value);
+    await page.mouse.click(730,90);
+    return id;
+}
+async function image(page,name,rgb,point) {
+    await page.mouse.click(point.x,point.y,{button:'right'});
+    const picker = page.waitForEvent('filechooser');
+    await page.locator('#createMenu [value="upload"]').click();
+    await (await picker).setFiles({
+        name,mimeType:'image/png',buffer:makeTestPngBuffer(160,90,rgb)
+    });
+    return page.evaluate(async filename => {
+        for(let attempt=0;attempt<100;attempt++){
+            const node = nodes.find(node=>node.images?.some(image=>image.name===filename));
+            if(node) return node.id;
+            await new Promise(resolve=>setTimeout(resolve,40));
+        }
+        throw new Error('The actual upload did not create an image node');
+    },name);
+}
+
+async function toggleGoogle(page) {
+    await h.toggleModel(page,'Google');
+    await h.closeModel(page);
+}
+async function comparePickers(page,prefix='live-desktop') {
+    const ordinary = page.locator('#dynamicParams ic-select[data-smart-select-param="modelChoice"]');
+    const ordinarySize = page.locator('#dynamicParams ic-generation-settings-picker');
+    await ordinary.locator('[part~="display-input"]').click();
+    await ordinary.locator('.ic-mp-search-input').fill('OpenAI');
+    await ordinary.locator('.ic-mp-row').filter({hasText:'OpenAI'}).waitFor();
+    await h.shot(page,prefix+'-ordinary-models');
+    await ordinary.locator('.ic-mp-search-input').press('Escape');
+    await ordinary.locator('.ic-mp-search-input').press('Escape');
+    await ordinarySize.locator('[part="trigger"]').click();
+    await ordinarySize.locator('ic-aspect-ratio-picker').waitFor();
+    const constructors = await page.evaluate(()=>{
+        const model = document.querySelector('#dynamicParams [data-smart-select-param="modelChoice"]');
+        const size = document.querySelector('#dynamicParams ic-generation-settings-picker');
+        const ratio = size.shadowRoot.querySelector('ic-aspect-ratio-picker');
+        return [model,size,ratio].map(element=>[element.localName,element.constructor===customElements.get(element.localName)]);
+    });
+    await h.shot(page,prefix+'-ordinary-size');
+    await ordinarySize.locator('[part="trigger"]').click();
+    return constructors;
+}
+
+test('real SQLite canvas persists mouse-wired batch inputs, identical model names across providers, and two columns', {timeout:160000}, async t => {
+    const {page,app} = await workspace(t,'Ordinary Composer comparison');
+    const normal = await h.create(page,'generate',{x:505,y:200});
+    assert.equal(await h.node(page,normal).getAttribute('kind'),'generation');
+    const standard = await comparePickers(page);
+    const {id} = await openDocument(page,app,'Batch graph acceptance');
+    const batch = await h.create(page,'canvas-batch',{x:1030,y:185});
+    const promptA = await prompt(page,'Sculptural light',{x:640,y:145});
+    const promptB = await prompt(page,'Batch retry test',{x:640,y:420});
+    const imageA = await image(page,'reference-ocean.png',[57,113,151],{x:85,y:145});
+    const imageB = await image(page,'reference-clay.png',[182,114,96],{x:85,y:420});
+    await h.checkpoint(page);
+    await page.locator('#smartResetView').click();
+    await wait(page,()=>!world.getAnimations().some(animation=>animation.playState==='running'));
+    await h.node(page,batch).click({position:{x:16,y:16}});
+    for(const from of [imageA,imageB,promptA,promptB]) await h.connect(page,from,batch);
+    assert.equal(await h.action(page,'start').innerText(),'Generate 4');
+    await h.toggleModel(page,'Google');
+    assert.ok(await h.model(page).locator('.ic-mp-row-provider-icon[src]').count());
+    await h.shot(page,'live-desktop-batch-models');
+    await h.closeModel(page);
+    assert.equal(await h.action(page,'start').innerText(),'Generate 8');
+    const selected = h.node(page,batch).locator('.canvas-batch-model');
+    assert.deepEqual((await selected.locator('small').allTextContents()).sort(),['Google','OpenAI']);
+    assert.equal(new Set(await selected.locator(':scope > span:not(.model-vendor-icon)').allTextContents()).size,1,'Both providers expose the same raw model');
+    assert.equal(await selected.locator('.model-vendor-icon img[src]').count(),2);
+    const collapsed = h.model(page).locator('[part~="display-input"]');
+    assert.match(await collapsed.inputValue(),/OpenAI/);
+    assert.match(await collapsed.inputValue(),/Google/);
+    await h.size(page).locator('[part="trigger"]').click();
+    const shared = await page.evaluate(()=>{
+        const model = document.querySelector('#dynamicParams [data-smart-select-param="batchModels"]');
+        const size = document.querySelector('#dynamicParams ic-generation-settings-picker');
+        return [model,size,size.shadowRoot.querySelector('ic-aspect-ratio-picker')]
+            .map(element=>[element.localName,element.constructor===customElements.get(element.localName)]);
+    });
+    assert.deepEqual(shared,standard);
+    assert.ok(shared.every(([,same])=>same));
+    await h.shot(page,'live-desktop-batch-size');
+    await h.size(page).locator('[part="trigger"]').click();
+    await h.parameters(page);
+    await h.disconnect(page,promptA,batch);
+    assert.equal(await h.action(page,'start').innerText(),'Generate 4');
+    await h.connect(page,promptA,batch);
+    assert.equal(await h.action(page,'start').innerText(),'Generate 8');
+    await h.shot(page,'live-desktop-four-wires');
+    await h.checkpoint(page);
+    const requests = [];
+    page.on('request',request=>{
+        if(request.method()==='POST' && request.url()===app.baseUrl+'/api/canvas-image-tasks'){
+            requests.push(request.postDataJSON());
+        }
+    });
+    await h.start(page);
+    try {
+        await wait(page,id => !window.SmartCanvasModules.canvasBatchHost.state(nodes.find(node=>node.id===id))?.active,batch);
+        await h.progress(page,'4/8 complete');
+    } catch(error) {
+        const stub = await (await page.request.get(app.stubUrl+'/__requests')).json();
+        t.diagnostic(JSON.stringify({requests:requests.map(({provider_id,prompt})=>[provider_id,prompt]),
+            provider:stub.requests.map(({path,body})=>[path,body.prompt])}));
+        await h.shot(page,'live-desktop-progress-failed');
+        throw error;
+    }
+    assert.equal(requests.length,8);
+    await h.checkpoint(page);
+    await page.reload();
+    await h.ready(page);
+    await h.node(page,batch).click({position:{x:14,y:14}});
+    await h.progress(page,'4/8 complete');
+    assert.equal(requests.length,8);
+    assert.ok((await page.request.post(app.stubUrl+'/__allow_batch_retry')).ok());
+    await h.action(page,'failures').click();
+    assert.equal(await h.part(page,'failure-list').locator('[data-batch-retry]').count(),4);
+    await h.shot(page,'live-desktop-failures');
+    await h.part(page,'failure-list').locator('[data-batch-retry]').first().click();
+    await h.progress(page,'5/8 complete');
+    assert.equal(requests.length,9);
+    await h.action(page,'retry-all').click();
+    await h.progress(page,'8/8 complete');
+    assert.equal(requests.length,12);
+    assert.ok(requests.slice(8).every(request=>request.prompt==='Batch retry test' && request.n===1));
+    assert.ok(requests.every(request=>request.target_aspect_ratio==='16:9' && request.resolution_tier==='2K' && request.reference_images.length===1));
+    assert.deepEqual([...new Set(requests.map(request=>request.provider_id))].sort(),['e2e-google','e2e-openai']);
+    const one = (await h.snapshot(page)).nodes.filter(node=>node.source===batch);
+    h.column(one);
+    await h.start(page);
+    await wait(page,source=>nodes.filter(node=>node.generationBatchSourceNodeId===source && node.images?.length).length===16,batch);
+    const complete = await h.snapshot(page);
+    const two = complete.nodes.filter(node=>node.source===batch && node.batch!==one[0].batch);
+    h.column(two);
+    assert.ok(two[0].box.x >= Math.max(...one.map(node=>node.box.x+node.box.width))+63.5);
+    await h.shot(page,'live-desktop-second-column');
+
+    await h.checkpoint(page);
+    const saved = await (await page.request.get(app.baseUrl+'/api/canvases/'+id)).json();
+    assert.ok((saved.canvas || saved).nodes.some(node=>node.id===batch && node.batchConfig.models.length===2));
+    assert.equal((saved.canvas || saved).connections.filter(edge=>edge.to===batch&&edge.kind==='input').length,4);
+    await page.reload();
+    await h.ready(page);
+    const restored = await h.snapshot(page);
+    assert.deepEqual(restored.nodes,complete.nodes);
+    assert.deepEqual(restored.connections,complete.connections);
+    assert.equal(requests.length,20);
+    await h.shot(page,'live-desktop-refresh');
+    const result = await h.node(page,two[0].id).boundingBox();
+    assert.ok(result);
+    await page.mouse.move(result.x + result.width/2,result.y + result.height/2);
+    await page.keyboard.down(modifier);
+    try {
+        await page.mouse.wheel(0,-520);
+        await wait(page,scale=>viewport.scale>scale,restored.view.scale);
+    } finally {
+        await page.keyboard.up(modifier);
+    }
+    await h.shot(page,'live-desktop-output-detail');
+
+    const stub = await (await page.request.get(app.stubUrl+'/__requests')).json();
+    const edits = stub.requests.filter(request=>request.path.endsWith('/images/edits'));
+    assert.ok(edits.length>=20);
+    assert.ok(edits.every(({body})=>body.has_image_field));
+});
+
+test('real backend saves batch drag, frame, copy, delete and undo on a canvas usable at 390px', {timeout:115000}, async t => {
+    const {page,app,id:canvasId} = await workspace(t,'Batch node authoring');
+    const id = await h.create(page,'canvas-batch',{x:290,y:186});
+    const batch = h.node(page,id);
+    await h.part(page,'prompt').fill('First draft\nSecond draft');
+    await toggleGoogle(page);
+    await h.parameters(page,{ratio:'16:9',resolution:null});
+    const bounds = await batch.boundingBox();
+    await page.mouse.move(bounds.x+26,bounds.y+23);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x+95,bounds.y+69,{steps:10});
+    await page.mouse.up();
+    await h.checkpoint(page);
+    const moved = (await h.snapshot(page)).nodes.find(node=>node.id===id);
+    assert.notEqual(moved.box.x,bounds.x);
+    await page.reload();
+    await h.ready(page);
+    assert.deepEqual((await h.snapshot(page)).nodes.find(node=>node.id===id),moved);
+    await page.mouse.click(320,195);
+    await page.mouse.down();
+    await page.mouse.move(710,440,{steps:14});
+    await page.mouse.up();
+    assert.ok(await batch.evaluate(node=>node.classList.contains('selected')));
+    await page.locator('#shell').focus();
+    await page.keyboard.press(modifier+'+c');
+    await page.mouse.move(830,275);
+    await page.keyboard.press(modifier+'+v');
+    await wait(page,()=>nodes.filter(node=>node.type==='smart-batch').length===2);
+    const copy = (await h.snapshot(page)).nodes.find(node=>node.type==='smart-batch' && node.id!==id);
+    assert.deepEqual(copy.config,moved.config);
+    await h.checkpoint(page);
+    await page.locator('#shell').focus();
+    await page.keyboard.press('Delete');
+    await wait(page,copyId=>!nodes.some(node=>node.id===copyId),copy.id);
+    await h.checkpoint(page);
+    await page.keyboard.press(modifier+'+z');
+    await wait(page,copyId=>nodes.some(node=>node.id===copyId),copy.id);
+    await h.checkpoint(page);
+    await page.keyboard.press(modifier+'+Shift+z');
+    await wait(page,copyId=>!nodes.some(node=>node.id===copyId),copy.id);
+    await h.checkpoint(page);
+
+    const batchView = await batch.boundingBox();
+    await page.locator('#smartFrameTool').click();
+    await page.mouse.move(batchView.x-22,batchView.y-18);
+    await page.mouse.down();
+    await page.mouse.move(batchView.x+batchView.width+28,batchView.y+batchView.height+23,{steps:12});
+    await page.mouse.up();
+    const frameTitle = page.locator('.smart-frame-node .node-title[contenteditable="true"]');
+    await frameTitle.press('Enter');
+    await wait(page,member=>nodes.some(node=>node.type==='smart-frame' && node.items.includes(member)),id);
+    await h.checkpoint(page);
+    await page.setViewportSize({width:390,height:780});
+    await page.locator('#smartResetView').click();
+    await batch.click({position:{x:16,y:16}});
+    assert.equal(await h.part(page,'prompt').inputValue(),'First draft\nSecond draft');
+    await h.part(page,'prompt').fill('Batch queued dawn\nBatch queued dusk\nBatch queued rain');
+    assert.equal(await h.action(page,'start').innerText(),'Generate 6');
+    await page.locator('ic-toast').filter({hasText:'Nodes copied:'}).waitFor({state:'hidden'});
+    await h.model(page).locator('[part~="display-input"]').click();
+    await h.model(page).locator('.ic-mp-search-input').fill('Google');
+    await h.model(page).locator('.ic-mp-row').filter({hasText:'Google'}).waitFor();
+    await h.shot(page,'live-mobile-batch-models');
+    await h.closeModel(page);
+    await h.size(page).locator('[part="trigger"]').click();
+    await h.shot(page,'live-mobile-batch-size');
+    await h.size(page).locator('[part="trigger"]').click();
+    await h.shot(page,'live-mobile-frame');
+    await h.start(page);
+    await h.action(page,'cancel').click();
+    await h.progress(page,'3/6 complete · 3 cancelled');
+    await h.shot(page,'live-mobile-results');
+    await h.checkpoint(page);
+    const after = await (await page.request.get(app.baseUrl+'/api/canvases/'+canvasId)).json();
+    const saved = after.canvas || after;
+    assert.equal(saved.nodes.filter(node=>node.generationBatchSourceNodeId===id && node.images?.length).length,3);
+    assert.ok(saved.nodes.some(node=>node.type==='smart-frame' && node.items.includes(id)));
+    await page.reload();
+    await h.ready(page);
+    assert.equal((await h.snapshot(page)).nodes.filter(node=>node.source===id && node.output).length,3);
+    await h.shot(page,'live-mobile-refresh');
+
+    await openDocument(page,app,'Narrow batch from the menu');
+    const newBatch = await h.create(page,'canvas-batch',{x:74,y:112,menuShot:'live-mobile-menu'});
+    assert.equal(await h.node(page,newBatch).getAttribute('kind'),'batch');
+    await h.part(page,'prompt').fill('海边晨光\n\n');
+    await toggleGoogle(page);
+    await h.parameters(page);
+    await h.ready(page,'zh');
+    assert.equal(await h.action(page,'start').innerText(),'生成 2 张');
+    await h.part(page,'prompt').fill('海边晨光');
+    await h.shot(page,'live-mobile-new-batch-zh');
+    await h.ready(page);
+    const generated = [];
+    page.on('request',request=>{
+        if(request.method()==='POST' && request.url()===app.baseUrl+'/api/canvas-image-tasks') generated.push(request.postDataJSON());
+    });
+    await h.start(page);
+    await h.progress(page,'2/2 complete');
+    assert.equal(generated.length,2);
+    assert.ok(generated.every(item=>item.prompt==='海边晨光' && item.target_aspect_ratio==='16:9'
+        && item.resolution_tier==='2K' && item.reference_images.length===0));
+
+    await openDocument(page,app,'Narrow ordinary Composer comparison');
+    const ordinary = await h.create(page,'generate',{x:83,y:150});
+    assert.equal(await h.node(page,ordinary).getAttribute('kind'),'generation');
+    await page.locator('#composerFocusToggle').click();
+    await page.locator('#composer.focused').waitFor();
+    assert.ok((await comparePickers(page,'live-mobile')).every(([,same])=>same));
+});
