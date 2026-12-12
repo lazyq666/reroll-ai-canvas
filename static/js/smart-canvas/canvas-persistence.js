@@ -959,6 +959,7 @@ function canvasPersistenceSetStatus(status,message=''){
         element.hidden = true;
         canvasPersistenceConnectionIssueStartedAt = 0;
     }
+    if(status !== previousStatus) window.dispatchEvent?.(new Event('smart-canvas-sync-status'));
     return status;
 }
 function canvasPersistenceSocketOpen(){

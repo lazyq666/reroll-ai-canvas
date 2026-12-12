@@ -52,7 +52,7 @@ async function run({ browser, registerPage, milestone, addCleanup }) {
   await clickIcButton(page, '#smartHandTool');
   await page.locator('#smartHandTool[pressed]').waitFor({ state: 'attached', timeout: 5000 });
 
-  const cx = shellBox.x + shellBox.width * 0.5;
+  const cx = shellBox.x + shellBox.width * 0.7;
   const cy = shellBox.y + shellBox.height * 0.5;
   await page.mouse.move(cx, cy);
   await page.mouse.down();
@@ -62,9 +62,12 @@ async function run({ browser, registerPage, milestone, addCleanup }) {
   const pannedWorldTransform = await page.locator('#world').evaluate((el) => getComputedStyle(el).transform);
   assert.notEqual(pannedWorldTransform, initialWorldTransform, 'Hand tool drag should pan #world transform');
 
-  // Wheel zoom with Ctrl/Meta (trackpad pinch / browser zoom gesture) or direct wheel
+  // Zoom the canvas with a modified wheel gesture.
   await page.mouse.move(cx, cy);
+  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await page.keyboard.down(modifier);
   await page.mouse.wheel(0, -240);
+  await page.keyboard.up(modifier);
   await page.waitForTimeout(200);
   await clickIcButton(page, '#smartResetView');
   await page.waitForFunction(
@@ -152,7 +155,6 @@ async function run({ browser, registerPage, milestone, addCleanup }) {
   await waitForCanvasSynced(page);
 
   // Duplicate via Cmd/Ctrl+D
-  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
   const countBeforeDup = await page.locator('#world .image-node.prompt-smart-node').count();
   await page.keyboard.press(`${modifier}+d`);
   await page.waitForFunction(

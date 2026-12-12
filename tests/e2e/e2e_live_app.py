@@ -258,7 +258,7 @@ def main() -> int:
             )
 
         sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
+        sock.bind(("127.0.0.1", int(os.environ.get("E2E_PORT") or "0")))
         sock.listen(128)
         port = sock.getsockname()[1]
 
@@ -288,6 +288,8 @@ def main() -> int:
                     ws_ping_timeout=None,
                 )
             ).run(sockets=[sock])
+        except KeyboardInterrupt:
+            pass
         finally:
             try:
                 application.release_workspace_occupation()

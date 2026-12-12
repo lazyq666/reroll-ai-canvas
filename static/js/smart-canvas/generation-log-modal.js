@@ -64,8 +64,12 @@
             return options.getNodes?.() || [];
         }
 
+        function nodeIdFor(log){
+            return String(log?.nodeId || log?.node_id || '').trim();
+        }
+
         function nodeFor(log){
-            const nodeId = String(log?.nodeId || log?.node_id || '');
+            const nodeId = nodeIdFor(log);
             return nodes().find(node => String(node?.id || '') === nodeId) || null;
         }
 
@@ -115,7 +119,7 @@
 
         function nodeLabel(log){
             const node = nodeFor(log);
-            const id = String(log?.nodeId || log?.node_id || node?.id || '').trim();
+            const id = nodeIdFor(log);
             const shortId = id ? `…${id.slice(-4).toUpperCase()}` : tr('smart.generationLog.unknownNode');
             return `${nodeTypeLabel(log, node)} · ${shortId}`;
         }
@@ -223,7 +227,7 @@
             if(tier && !parts.some(part => part.toLowerCase() === tier.toLowerCase())) parts.push(tier);
             const duration = String(request.duration || request.videoDuration || '').trim();
             if(duration) parts.push(/秒|s$/i.test(duration) ? duration : `${duration}s`);
-            return parts.join(' · ') || tr('smart.generationLog.noOutputSettings');
+            return parts.join(' · ');
         }
 
         function primaryTask(log){
@@ -259,11 +263,9 @@
         function indexTaskTitle(log, current=status(log)){
             const prefix = current.value === 'partial'
                 ? tr('smart.generationLog.taskPartial')
-                : current.value === 'failed'
-                    ? tr('smart.generationLog.taskFailed')
-                    : tr('smart.generationLog.taskSucceeded');
+                : current.value === 'success' ? tr('smart.generationLog.taskSucceeded') : '';
             const promptTitle = firstSentence(log?.prompt || '') || taskName(log, nodeFor(log));
-            return `${prefix} · ${promptTitle}`;
+            return prefix ? `${prefix} · ${promptTitle}` : promptTitle;
         }
 
         function indexVisual(log){
@@ -278,12 +280,13 @@
             const selected = String(log?.id || '') === selectedId;
             const visual = indexVisual(log);
             const title = indexTaskTitle(log, current);
+            const meta = [log?.model, outputSettings(log)].filter(Boolean).join(' · ');
             return `<button class="generation-log-index-item ${current.tone}${visual ? ' has-visual' : ''}${selected ? ' is-selected' : ''}" type="button" role="option" aria-selected="${selected}" data-generation-log-select="${escapeHtml(log?.id || '')}" data-log-id="${escapeHtml(log?.id || '')}" data-generation-run-id="${escapeHtml(log?.generationRunId || log?.runId || '')}">
                 ${visual}
                 <span class="generation-log-index-copy">
                     <span class="generation-log-index-heading"><strong title="${escapeHtml(title)}">${escapeHtml(title)}</strong><time datetime="${escapeHtml(logDate(log).toISOString())}">${escapeHtml(indexTime(log))}</time></span>
-                    <span class="generation-log-index-meta" title="${escapeHtml(`${log?.model || '-'} · ${outputSettings(log)}`)}">${escapeHtml(log?.model || '-')} · ${escapeHtml(outputSettings(log))}</span>
-                    ${current.tone === 'failed' && detail ? `<span class="generation-log-index-reason" title="${escapeHtml(detail.title || '')}">${failureIcon()}<span>${escapeHtml(detail.title || tr('smart.runStatus.failed'))}</span></span>` : ''}
+                    ${meta ? `<span class="generation-log-index-meta" title="${escapeHtml(meta)}">${escapeHtml(meta)}</span>` : ''}
+                    ${current.tone === 'failed' ? `<span class="generation-log-index-reason" title="${escapeHtml(detail?.title || current.label)}">${failureIcon()}<span>${escapeHtml(detail?.title || current.label)}</span></span>` : ''}
                 </span>
             </button>`;
         }
@@ -330,24 +333,37 @@
             if(!log) return `<div class="generation-log-empty">${escapeHtml(tr('canvas.noLogs'))}</div>`;
             const current = status(log);
             const failure = errorDetail(log);
+            const node = nodeFor(log);
+            const recovery = current.tone === 'failed' && options.getRecoveryAction?.(log,node,failure);
+            const explanation = failure?.category === 'canvas_sync_incomplete'
+                ? failure.description
+                : recovery ? '' : (failure?.action || failure?.description);
+            let locateAction = '';
+            if(options.onLocateNode && node){
+                locateAction = `<ic-button type="button" size="s" hierarchy="secondary" data-generation-log-locate="${escapeHtml(log.id)}"><ic-icon slot="start" name="fit" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.generationLog.locateNode'))}</span></ic-button>`;
+            }
+            const nodeContext = !node && nodeIdFor(log) ? tr('smart.generationLog.nodeMissing') : nodeLabel(log);
+            const duration = log?.runMs ?? log?.durationMs ?? log?.duration_ms;
             const facts = [
                 outputSettings(log),
-                log?.model || '-',
-                log?.platform || '-',
-                formatDuration(log?.runMs ?? log?.durationMs ?? log?.duration_ms ?? 0),
-            ];
+                log?.model,
+                log?.platform,
+                Number(duration) > 0 ? formatDuration(duration) : '',
+            ].filter(Boolean);
             return `<article class="generation-log-detail-view" data-generation-log-selected-detail data-log-id="${escapeHtml(log?.id || '')}" data-generation-run-id="${escapeHtml(log?.generationRunId || log?.runId || '')}">
                 <header class="generation-log-detail-heading">
-                    <div><h2>${escapeHtml(taskTitle(log))}</h2><p><span>${escapeHtml(current.label)}</span> · ${escapeHtml(nodeLabel(log))} · <time datetime="${escapeHtml(logDate(log).toISOString())}">${escapeHtml(fullTime(log))}</time></p></div>
+                    <div><h2>${escapeHtml(taskTitle(log))}</h2><p><span>${escapeHtml(current.label)}</span> · ${escapeHtml(nodeContext)} · <time datetime="${escapeHtml(logDate(log).toISOString())}">${escapeHtml(fullTime(log))}</time></p></div>
                 </header>
-                <div class="generation-log-detail-facts">${facts.map(fact => `<span>${escapeHtml(fact)}</span>`).join('')}</div>
-                ${current.tone === 'failed' ? `<section class="generation-log-failure-summary">${failureIcon(true)}<div class="generation-log-failure-copy"><strong>${escapeHtml(failure?.title || current.label)}</strong>${failure ? `<span>${escapeHtml([failure.description, failure.action].filter(Boolean).join(' '))}</span>` : ''}</div></section>` : ''}
+                ${facts.length ? `<div class="generation-log-detail-facts">${facts.map(fact => `<span>${escapeHtml(fact)}</span>`).join('')}</div>` : ''}
+                ${current.tone === 'failed' ? `<section class="generation-log-failure-summary">${failureIcon(true)}<div class="generation-log-failure-copy"><strong>${escapeHtml(failure?.title || current.label)}</strong>${explanation ? `<span>${escapeHtml(explanation)}</span>` : ''}</div></section>` : ''}
                 ${referenceSection(log)}
                 <section class="generation-log-detail-section"><h3>${escapeHtml(tr('smart.generationLog.prompt'))}</h3><p class="generation-log-prompt">${escapeHtml(log?.prompt || '-')}</p></section>
                 ${technicalDetail(log)}
             </article>
             <footer class="generation-log-actions">
-                <ic-button class="generation-log-copy" data-component-name="ic-button-primary" type="button" size="s" hierarchy="primary" data-generation-log-copy="${escapeHtml(log?.id || '')}"><ic-icon slot="start" name="duplicate"></ic-icon><span>${escapeHtml(tr('smart.copyDiagnostics'))}</span></ic-button>
+                ${recovery ? `<ic-button type="button" size="s" hierarchy="primary" data-generation-log-recovery="${escapeHtml(log.id || '')}">${escapeHtml(tr(`smart.failureRecovery.${recovery}`))}</ic-button>` : ''}
+                ${locateAction}
+                <ic-button class="generation-log-copy" type="button" size="s" hierarchy="secondary" data-generation-log-copy="${escapeHtml(log?.id || '')}"><ic-icon slot="start" name="duplicate" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.copyDiagnostics'))}</span></ic-button>
             </footer>`;
         }
 
@@ -436,7 +452,7 @@
                 language:options.language?.() || '',
                 task:taskTitle(log),
                 node:nodeLabel(log),
-                outputSettings:outputSettings(log),
+                outputSettings:outputSettings(log) || tr('smart.generationLog.noOutputSettings'),
             }) || '';
             const copied = await options.copyText?.(report);
             options.toast?.(
@@ -460,6 +476,26 @@
             const copyButton = event.target.closest('[data-generation-log-copy]');
             if(copyButton){
                 void copyDiagnostics(copyButton.dataset.generationLogCopy);
+                return;
+            }
+            const recoveryButton = event.target.closest('[data-generation-log-recovery]');
+            if(recoveryButton){
+                const log = logs().find(item => String(item.id || '') === recoveryButton.dataset.generationLogRecovery);
+                const node = nodeFor(log);
+                const action = log && options.getRecoveryAction?.(log,node,errorDetail(log));
+                if(action) options.onRecovery?.(action,node,log);
+                else render();
+                return;
+            }
+            const locateButton = event.target.closest('[data-generation-log-locate]');
+            if(locateButton){
+                const log = logs().find(item => String(item.id || '') === locateButton.dataset.generationLogLocate);
+                const node = nodeFor(log);
+                if(node) options.onLocateNode(node.id);
+                else {
+                    render();
+                    detailRoot.querySelector('[data-generation-log-copy]')?.focus();
+                }
                 return;
             }
             const previewButton = event.target.closest('[data-generation-log-preview]');
