@@ -87,6 +87,37 @@ test('Smart Canvas keeps repeated keyboard pastes and media copies clear of exis
     assert.equal(overlaps(media[2],media[3]),false,'repeat media copy should clear the previous copy');
 });
 
+test('Smart Canvas reveals an entire pasted selection from a zoomed-in canvas',async t=>{
+    const page = await openCanvas(t,{width:860,height:660});
+    await page.evaluate(startScene);
+    await page.evaluate(()=>{
+        nodes[1].x = 640;
+        selectedId = '';
+        selectedIds = ['a','b'];
+        viewport = {x:-140,y:0,scale:1.25};
+        window.SmartCanvasModules.viewportSelection.viewport.apply({persist:false});
+        render();
+    });
+    await page.mouse.move(710,450);
+    await page.keyboard.press('ControlOrMeta+c');
+    for(const count of [4,6]){
+        await page.keyboard.press('ControlOrMeta+v');
+        await page.waitForFunction(expected=>nodes.length===expected,count);
+        await page.waitForFunction(()=>!world.getAnimations().length);
+        const pasted = await page.evaluate(()=>{
+            const camera = window.SmartCanvasModules.viewportSelection.viewport;
+            return {box:camera.bounds(),scale:viewport.scale,copies:nodes.slice(-2).map(nodeRect)};
+        });
+        assert.ok(pasted.scale<1.25);
+        for(const copy of pasted.copies){
+            assert.ok(copy.x>=pasted.box.x && copy.x+copy.width<=pasted.box.x+pasted.box.width);
+            assert.ok(copy.y>=pasted.box.y && copy.y+copy.height<=pasted.box.y+pasted.box.height);
+        }
+    }
+    const [first,second] = await page.evaluate(()=>[nodes.slice(2,4).map(nodeRect),nodes.slice(4).map(nodeRect)]);
+    assert.ok(first.every(node=>second.every(copy=>!overlaps(node,copy))));
+});
+
 test('panorama exports use the source anchor and avoid earlier exports',async t=>{
     const page = await openCanvas(t,{respond(route,url){
         if(url.pathname === '/api/ai/upload'){

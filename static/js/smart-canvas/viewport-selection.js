@@ -317,7 +317,7 @@ function smartViewportSelectionReveal(bounds,{padding=24,smooth=true,fit=false,c
     return true;
 }
 function smartViewportSelectionRevealNodes({nodeIds=[],sourceNodeId='',smooth=true}={}){
-    return smartViewportSelectionReveal(smartViewportSelectionBounds(nodeIds.slice(-1)), {
+    return smartViewportSelectionReveal(smartViewportSelectionBounds(nodeIds), {
         context:smartViewportSelectionBounds([sourceNodeId,...nodeIds]),
         fit:true,padding:40,smooth
     });

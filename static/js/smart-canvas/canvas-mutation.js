@@ -262,7 +262,7 @@ function canvasMutationReveal(nodeList=[], options={}){
     return Boolean(
         window.SmartCanvasModules?.viewportSelection?.viewport?.reveal?.(
             canvasMutationBounds(nodeList),
-            {smooth:options.smoothReveal !== false}
+            {smooth:options.smoothReveal !== false,fit:nodeList.length > 1}
         )
     );
 }

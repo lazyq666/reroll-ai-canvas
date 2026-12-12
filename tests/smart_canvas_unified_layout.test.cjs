@@ -82,6 +82,24 @@ test('explicit comparison directions extend the row or column without jumping ab
     assert.deepEqual(plan(nodes,[source('next')],{...intent,collisionDirection:'down'}).placements,
         [{id:'next',x:164,y:214}]);
 });
+test('an explicit batch direction keeps the entire batch on one axis past occupied slots',()=>{
+    const nodes = [source('p',0,100),source('blocker',164,100)];
+    const drafts = [source('one'),source('two'),source('three')];
+    const viewport = {x:0,y:0,width:455,height:370};
+    const right = plan(nodes,drafts,{...downstream,arrangement:'horizontal-batch',collisionDirection:'right',viewport});
+    const down = plan(nodes,drafts,{...downstream,arrangement:'vertical-batch',collisionDirection:'down',viewport});
+    assert.deepEqual(right.placements.map(({x,y})=>[x,y]),[[328,100],[492,100],[656,100]]);
+    assert.deepEqual(down.placements.map(({x,y})=>[x,y]),[[164,264],[164,428],[164,592]]);
+});
+test('a repeated paste clears the same pointer in its chosen direction and keeps its shape',()=>{
+    const originals = [source('one'),source('two',164)];
+    const drafts = [source('copy-1'),source('copy-2',164)];
+    const intent = {anchor:{kind:'near-point',x:132,y:50},arrangement:'rigid'};
+    const right = plan(originals,drafts,{...intent,collisionDirection:'right'});
+    const down = plan(originals,drafts,{...intent,collisionDirection:'down'});
+    assert.deepEqual(right.placements.map(({x,y})=>[x,y]),[[328,0],[492,0]]);
+    assert.deepEqual(down.placements.map(({x,y})=>[x,y]),[[0,164],[164,164]]);
+});
 test('input order does not alter multi-parent bounds or deterministic placement',()=>{
     const nodes=[source('p',0),source('q',300,50)];
     const intent={...downstream,anchor:{kind:'source',sourceNodeIds:['p','q']}};

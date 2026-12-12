@@ -236,7 +236,7 @@
                 ? candidate.x+visible.width<=preferred.sourceRect.x-GAP
                 : candidate.x>=right(preferred.sourceRect)+GAP))
             && !obstacles.some(obstacle=>overlaps(translated(local,candidate.x,candidate.y),obstacle));
-        if (preferred.sourceRect && !preferred.upstream && ['right','down'].includes(collisionDirection)) {
+        if (collisionDirection) {
             const horizontal = collisionDirection === 'right';
             const start = horizontal ? preferred.x : preferred.y;
             // Advance on the preferred row or column. Earlier coordinates
@@ -301,7 +301,7 @@
             || Math.abs(a.y-preferred.y)-Math.abs(b.y-preferred.y) || a.x-b.x || a.y-b.y)[0];
     }
 
-    function wrappedBatch(measuredDrafts, arrangement, origin, viewport, obstacles, preferred, fixed) {
+    function wrappedBatch(measuredDrafts, arrangement, origin, viewport, obstacles, preferred, fixed, collisionDirection) {
         const horizontal = arrangement==='horizontal-batch';
         const sizes = measuredDrafts.map(item=>rect(item.measurement.footprint));
         if(fixed) sizes.push(rect(fixed.measurement.footprint));
@@ -327,7 +327,7 @@
                 // placed it away from its inputs. It remains a real obstacle.
                 ...(fixed ? {sourceRect:{x:origin.x-GAP,y:origin.y,width:0,height},upstream:false} : {})
             };
-            const chosen = search(value,occupied,target,viewport,null);
+            const chosen = search(value,occupied,target,viewport,null,collisionDirection);
             if(!chosen) return null;
             placements.push({id:String(item.node.id),x:chosen.x,y:chosen.y});
             footprints.push(translated(value.visibleBounds,chosen.x,chosen.y));
@@ -383,20 +383,25 @@
             .map(item=>rect(item.measurement.interactionFootprint));
         const viewport=intent.viewport && Number(intent.viewport.width)>0 && Number(intent.viewport.height)>0
             ? rect(intent.viewport) : null;
+        const collisionDirection = !preferred.upstream && ['right','down'].includes(intent.collisionDirection)
+            ? intent.collisionDirection : null;
+        // An explicit row or column can extend beyond the current view. The
+        // viewport follows the collection without changing its direction.
+        const wrapViewport = collisionDirection ? null : viewport;
         const batch = ['horizontal-batch','vertical-batch'].includes(arrangement);
         const origin = fixed ? rect(fixed.measurement.footprint) : preferred;
-        const needsWrap = viewport && (arrangement==='horizontal-batch'
-            ? origin.x+value.visibleBounds.width>right(viewport)
-            : origin.y+value.visibleBounds.height>bottom(viewport));
+        const needsWrap = wrapViewport && (arrangement==='horizontal-batch'
+            ? origin.x+value.visibleBounds.width>right(wrapViewport)
+            : origin.y+value.visibleBounds.height>bottom(wrapViewport));
         if(batch && intent.anchor?.kind!=='point' && (fixed || needsWrap)) {
-            const result=wrappedBatch(outerDrafts,arrangement,origin,viewport,obstacles,preferred,fixed);
+            const result=wrappedBatch(outerDrafts,arrangement,origin,wrapViewport,obstacles,preferred,fixed,collisionDirection);
             if(!result) return Object.freeze({ok:false,placements:[],bounds:null,diagnostics:[{code:'invalid-node-dimensions'}]});
             const frameUpdates=frame ? [{id:String(frame.node.id),...geometry.expandFrame(rect(frame.measurement.footprint),[result.bounds])}] : [];
             return Object.freeze({ok:true,...result,frameUpdates,frameId:String(frame?.node.id || ''),diagnostics:[]});
         }
         const chosen=intent.anchor?.kind==='point' ? preferred
             : search(value,obstacles,preferred,viewport,previousGenerationBatch(measuredSnapshot,measuredDrafts,intent),
-                intent.collisionDirection);
+                collisionDirection);
         if(!chosen) return Object.freeze({ok:false,placements:[],bounds:null,diagnostics:[{code:'invalid-node-dimensions'}]});
         // Do not round away the clearance or the user's exact attachment point.
         const placements=value.members.map(member=>({id:member.id,x:chosen.x+member.x,y:chosen.y+member.y}));

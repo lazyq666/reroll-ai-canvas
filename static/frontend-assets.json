@@ -2371,7 +2371,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-mutation.js": {
-      "version": "asset-a45fee7c6843",
+      "version": "asset-ee76c829a86d",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-opening.js": {
@@ -2550,8 +2550,12 @@
       "version": "asset-f9656454e490",
       "dependencies": []
     },
+    "static/js/smart-canvas/node-placement-demo.js": {
+      "version": "asset-582ef195cd0c",
+      "dependencies": []
+    },
     "static/js/smart-canvas/node-placement.js": {
-      "version": "asset-c4d824f44611",
+      "version": "asset-524d24dc77e5",
       "dependencies": []
     },
     "static/js/smart-canvas/node-reference.js": {
@@ -2638,7 +2642,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/viewport-selection.js": {
-      "version": "asset-a3997aa7b631",
+      "version": "asset-3a96eebebcf7",
       "dependencies": []
     },
     "static/js/smart-image-resolution.js": {
@@ -2758,12 +2762,18 @@
       ]
     },
     "static/node-placement-demo.html": {
-      "version": "asset-03b691518551",
+      "version": "asset-838c6f18178a",
       "dependencies": [
+        "static/images/avatars/bear.png",
+        "static/images/avatars/fox.png",
+        "static/images/avatars/frog.png",
+        "static/images/avatars/otter.png",
+        "static/images/avatars/owl.png",
         "static/images/brand/favicon.png",
         "static/images/brand/logo.svg",
         "static/images/test/fixture.svg",
         "static/js/smart-canvas/node-geometry.js",
+        "static/js/smart-canvas/node-placement-demo.js",
         "static/js/smart-canvas/node-placement.js",
         "static/js/smart-canvas/viewport-reveal.js"
       ]
@@ -2858,7 +2868,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-16ff1abc4edf",
+      "version": "asset-17de105811c8",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",
