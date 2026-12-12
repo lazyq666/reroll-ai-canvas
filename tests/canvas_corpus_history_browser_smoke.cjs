@@ -152,15 +152,28 @@ async function main() {
         await input.click();
         await input.fill('需要');
         await input.press('End');
+        await page.evaluate(() => {
+            const viewportApi = window.SmartCanvasModules.viewportSelection.viewport;
+            const anchor = promptInput.closest('.composer-card').getBoundingClientRect();
+            const center = viewportApi.center();
+            viewportApi.centerOn({x:center.x, y:center.y + (anchor.top - 24) / viewport.scale});
+        });
         await page.keyboard.insertText('／');
         try {
             await picker.locator('[part="surface"]').waitFor({state:'visible',timeout:6000});
+            await page.waitForFunction(() => {
+                const anchor = promptInput.closest('.composer-card').getBoundingClientRect();
+                const menu = mentionPicker.surface.getBoundingClientRect();
+                return anchor.top < 50 && menu.top >= anchor.bottom && menu.bottom <= innerHeight && menu.height >= 60;
+            }, null, {timeout:6000});
         } catch (error) {
             const state = await page.evaluate(() => ({
                 text:promptInput.innerText, before:textBeforeCaret(promptInput), input:window.corpusLastInput,
                 trigger:promptQuickTriggerAtCaret(promptInput), active:document.activeElement?.id,
                 open:mentionPicker.hasAttribute('open'), libraryCount:promptLibraries.length,
-                editable:promptInput.isContentEditable
+                editable:promptInput.isContentEditable,
+                menu:mentionPicker.surface.getBoundingClientRect().toJSON(),
+                anchor:promptInput.closest('.composer-card').getBoundingClientRect().toJSON(),
             }));
             throw new Error(JSON.stringify({state,errors}), {cause:error});
         }

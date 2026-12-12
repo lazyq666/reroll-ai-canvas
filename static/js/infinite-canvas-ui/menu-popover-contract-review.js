@@ -1,4 +1,4 @@
-const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-menu-popover-v1.json?v=asset-63a8b03ebdc5';
+const CONTRACT_URL = '/static/design-system/infinite-canvas-ui/ic-menu-popover-v1.json?v=asset-8e2eb9d8a8d8';
 const host = document.querySelector('[data-menu-popover-contract]');
 const status = document.querySelector('[data-menu-popover-review-status]');
 const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');

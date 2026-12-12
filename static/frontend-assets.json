@@ -514,7 +514,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/ic-menu-popover-v1.json": {
-      "version": "asset-63a8b03ebdc5",
+      "version": "asset-8e2eb9d8a8d8",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
         "static/js/infinite-canvas-ui/core.js",
@@ -578,7 +578,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/menu-popover-case.html": {
-      "version": "asset-f74d71165f4e",
+      "version": "asset-48b03421d904",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/i18n-core.js",
@@ -587,7 +587,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/menu-popover-contract.html": {
-      "version": "asset-72e5805b77a2",
+      "version": "asset-9b3d0bf4dce2",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/infinite-canvas-ui-component-surfaces.css",
@@ -730,7 +730,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/surface-manifest.json": {
-      "version": "asset-750401bf1986",
+      "version": "asset-f4248cc4a54e",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-actions-v1.json",
         "static/design-system/infinite-canvas-ui/ic-containers-data-v1.json",
@@ -1859,7 +1859,7 @@
       "dependencies": []
     },
     "static/js/infinite-canvas-ui/mention-picker.js": {
-      "version": "asset-149ae11b4c12",
+      "version": "asset-6dc23dcd1544",
       "dependencies": [
         "static/js/infinite-canvas-ui/icon.js",
         "static/js/infinite-canvas-ui/navigation-command/segmented-control.js",
@@ -1869,7 +1869,7 @@
       ]
     },
     "static/js/infinite-canvas-ui/menu-popover-case.js": {
-      "version": "asset-bc399ff70960",
+      "version": "asset-b42b9173542c",
       "dependencies": [
         "static/js/infinite-canvas-ui/component-name-tag.js",
         "static/js/infinite-canvas-ui/confirm-popover.js",
@@ -1880,7 +1880,7 @@
       ]
     },
     "static/js/infinite-canvas-ui/menu-popover-contract-review.js": {
-      "version": "asset-901bdfe18885",
+      "version": "asset-e44cb78d9dc7",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-menu-popover-v1.json"
       ]
@@ -2695,7 +2695,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/surface-app.js": {
-      "version": "asset-ba260097c311",
+      "version": "asset-4860eb778656",
       "dependencies": [
         "static/css/ui-component-library-preview.css",
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
@@ -2846,7 +2846,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-24500a3b755c",
+      "version": "asset-3450b456f7f3",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",
@@ -2942,7 +2942,7 @@
       ]
     },
     "static/ui-component-library.html": {
-      "version": "asset-8cd75fe1ea90",
+      "version": "asset-8336c5748907",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/ui-component-library.css",
