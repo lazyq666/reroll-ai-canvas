@@ -195,7 +195,7 @@ class VideoRecoveryTests(unittest.IsolatedAsyncioTestCase):
         client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
         with (patch.object(main, "provider_env_key_value", return_value="fixture-token"),
               patch.object(http_impl.httpx, "AsyncClient", return_value=client)):
-            result = await http_impl.generate_http_provider_video(payload, provider, on_remote=lambda _: None)
+            result = await main.generate_http_provider_video(payload, provider, on_remote=lambda _: None)
         self.assertEqual(["https://example.invalid/cut.mp4"], result["videos"])
         self.assertEqual(24, requests[0]["fps"])
         self.assertIs(requests[0]["generate_audio"], False)
