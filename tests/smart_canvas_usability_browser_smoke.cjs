@@ -6,6 +6,13 @@ const {launchBrowser, makeTestPngBuffer} = require('./e2e/helpers.cjs');
 
 const root = path.resolve(__dirname, '..');
 const origin = 'http://canvas-usability.local';
+// The pinned stylesheet also requests these omitted files on the real app at 12fde05.
+const missingVendorStyles = new Set([
+    'utilities/fouce.css','utilities/visually-hidden.css','utilities/scroll-lock.css',
+    'utilities/placeholder.css','utilities/align-items.css','utilities/justify-content.css',
+    'utilities/flex-wrap.css','utilities/border-radius.css','utilities/gap.css','utilities/text.css',
+    'utilities/layout.css','utilities/prose.css','utilities/size.css','utilities/variants.css','color/palettes/base.css',
+].map(file => `/static/vendor/webawesome/3.10.0/package/dist-cdn/styles/${file}`));
 const canvasId = 'canvas-usability';
 const sampleImage = makeTestPngBuffer(480, 320);
 const sampleImageUrl = '/assets/studio-fixture.png';
@@ -18,21 +25,45 @@ let browser;
 before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser?.close(); });
 
-async function openCanvas(t, {nodes=[], connections=[], logs=[], dock='left', width=1440, language='zh'}={}) {
+async function openCanvas(t, {nodes=[], connections=[], logs=[], dock='left', width=1440, language='zh', config={}, onSocket=()=>{}, mock=()=>null, expectedFailure=()=>false}={}) {
     const context = await browser.newContext({viewport:{width, height:900}});
     t.after(() => context.close());
     await context.addInitScript(value => localStorage.setItem('smartCanvasDockPosition', value), dock);
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     const errors = [];
+    const consoleErrors = [];
+    const failedResponses = [];
     page.on('pageerror', error => errors.push(error.message));
-    t.after(() => assert.deepEqual(errors, []));
+    page.on('console', message => {
+        if(message.type() === 'error') consoleErrors.push({text:message.text(),url:message.location().url});
+    });
+    page.on('response', response => {
+        if(response.status() >= 400) failedResponses.push({url:response.url(),status:response.status()});
+    });
+    t.after(() => {
+        if(process.env.SMART_CANVAS_USABILITY_SCREENSHOTS){
+            const directory = process.env.SMART_CANVAS_USABILITY_SCREENSHOTS;
+            fs.mkdirSync(directory,{recursive:true});
+            fs.appendFileSync(path.join(directory,'diagnostics.ndjson'),JSON.stringify({scenario:t.name,language,dock,width,errors,consoleErrors,failedResponses})+'\n');
+        }
+        assert.deepEqual(errors, []);
+        const expectedUrls = new Set(failedResponses.filter(item => {
+            const url = new URL(item.url);
+            return (item.status === 404 && url.origin === origin && missingVendorStyles.has(url.pathname))
+                || expectedFailure(url,item.status);
+        }).map(item => item.url));
+        assert.deepEqual(failedResponses.filter(item => !expectedUrls.has(item.url)), []);
+        assert.deepEqual(consoleErrors.filter(error => !expectedUrls.has(error.url) || !error.text.startsWith('Failed to load resource:')), []);
+    });
     const document = {id:canvasId, title:'Usability test', project:'default', revision:1,
         nodes, connections, settings:{}, viewport:{x:0, y:0, scale:1}};
-    await page.routeWebSocket('**/*', () => {});
-    await page.route('**/*', route => {
+    await page.routeWebSocket('**/*', onSocket);
+    await context.route('**/*', async route => {
         const url = new URL(route.request().url());
         if(url.origin !== origin) return route.abort();
+        const mocked = await mock(url, route.request());
+        if(mocked) return route.fulfill(mocked);
         const pathname = url.pathname;
         if(pathname === `/api/canvases/${canvasId}/open`){
             return route.fulfill({contentType:'application/x-ndjson', body:[
@@ -41,6 +72,7 @@ async function openCanvas(t, {nodes=[], connections=[], logs=[], dock='left', wi
             ].map(value => JSON.stringify(value)).join('\n')});
         }
         if(pathname === '/api/auth/me') return route.fulfill({json:{user:{id:'test-user', role:'admin'}}});
+        if(pathname === '/api/config') return route.fulfill({json:config});
         if(pathname === `/api/canvases/${canvasId}/logs`) return route.fulfill({json:{logs}});
         if(pathname === '/api/ai/upload'){
             return route.fulfill({json:{files:[{url:sampleImageUrl, kind:'image', natural_w:480, natural_h:320}]}});
@@ -99,6 +131,126 @@ test('The + button opens the create menu from either dock position', async t => 
         await page.mouse.click(150, 140, {button:'right'});
         await menu.locator('[value="batch-import"]').waitFor({state:'visible'});
     }
+});
+
+test('Arrangement previews are read-only, and removing a group or frame keeps both nodes', async t => {
+    const page = await openCanvas(t, {language:'en',nodes:[promptNodes[0],{...promptNodes[1],y:430}]});
+    const portal = page.locator('#smartNodeFloatingPortal');
+    const preview = page.locator('#world .smart-selection-preview');
+    const cards = page.locator('#world [data-id="first"], #world [data-id="second"]');
+    const positions = () => cards.evaluateAll(elements => elements.map(({style}) => [style.left,style.top]));
+    await page.locator('#shell').focus();
+    await page.keyboard.press('Control+a');
+    const initialPositions = await positions();
+    const horizontal = portal.locator('[data-smart-multi-layout="horizontal"]');
+    await horizontal.hover();
+    await preview.locator('rect').last().waitFor({state:'visible'});
+    assert.equal(await preview.getAttribute('data-preview'), 'horizontal');
+    assert.equal(await preview.locator('rect').count(), 2);
+    assert.deepEqual(await positions(), initialPositions);
+    assert.deepEqual(await page.locator('#shell').evaluate(shell => [shell.scrollLeft,shell.scrollTop]),[0,0]);
+    await capture(page,'p1-layout-preview');
+    const vertical = portal.locator('[data-smart-multi-layout="vertical"] button');
+    await page.mouse.move(1250,300);
+    await preview.waitFor({state:'detached'});
+    await vertical.focus();
+    assert.equal(await preview.getAttribute('data-preview'), 'vertical');
+    assert.deepEqual(await positions(), initialPositions);
+    await horizontal.click();
+    await preview.waitFor({state:'detached'});
+    const arranged = await positions();
+    assert.notDeepEqual(arranged, initialPositions);
+    assert.equal(arranged[0][1], arranged[1][1]);
+
+    for(const [action,remove,icon,rectCount] of [['group','group','group',3],['frame','frame','frame',1]]){
+        const make = portal.locator(`[data-smart-multi-action="${action}"]`);
+        assert.equal(await make.getAttribute('icon'), icon);
+        const before = await positions();
+        await make.hover();
+        await preview.waitFor({state:'visible'});
+        assert.equal(await preview.getAttribute('data-preview'), action);
+        assert.equal(await preview.locator('rect').count(), rectCount);
+        assert.deepEqual(await positions(), before);
+        await capture(page,`p1-${action}-preview`);
+        await make.click();
+        await preview.waitFor({state:'detached'});
+        await capture(page,`p1-${action}`);
+        await portal.locator(`[data-smart-${remove}-action="ungroup"]`).click();
+        assert.equal(await cards.count(), 2);
+        await page.locator('#shell').focus();
+        await page.keyboard.press('Control+a');
+        if(action === 'group') assert.equal(await cards.filter({visible:true}).count(), 2);
+    }
+});
+
+test('Image Studio retries a failed original without accepting an older image response', async t => {
+    const brokenUrl = '/assets/first-original.png';
+    const secondUrl = '/assets/second-original.png';
+    let failure = true;
+    let releaseOld;
+    let markOldStarted;
+    const oldStarted = new Promise(resolve => { markOldStarted = resolve; });
+    const oldResponse = new Promise(resolve => { releaseOld = resolve; });
+    t.after(() => releaseOld());
+    const imageResponse = {contentType:'image/png',body:sampleImage};
+    const secondResponse = {contentType:'image/png',body:makeTestPngBuffer(520,360)};
+    const page = await openCanvas(t, {language:'en',nodes:[{
+        id:'broken-original',type:'smart-image',x:200,y:150,images:[brokenUrl,secondUrl].map(url => ({url,kind:'image',natural_w:480,natural_h:320})),
+    }],expectedFailure:(url,status) => url.pathname === brokenUrl && status === 503,mock:async url => {
+        if(url.pathname === secondUrl) return secondResponse;
+        if(url.pathname !== brokenUrl) return null;
+        if(failure) return {status:503,headers:{'Cache-Control':'no-store'}};
+        markOldStarted();
+        await oldResponse;
+        return imageResponse;
+    }});
+    await page.locator('#world [data-id="broken-original"] img').first().dblclick();
+    const studio = page.locator('#imageEditModal[open]');
+    const source = () => studio.locator('#cropImage').evaluate(img => [new URL(img.src).pathname,img.naturalWidth]);
+    const retry = studio.getByRole('button',{name:'Retry original'});
+    const apply = studio.locator('#imageEditApplyBtn button');
+    await retry.waitFor({state:'visible'});
+    await studio.locator('[data-image-edit-mode="crop"]').click();
+    assert.ok(await apply.isDisabled());
+    await capture(page,'p1-retry-original');
+    failure = false;
+    await retry.click();
+    await oldStarted;
+    await studio.locator('#previewGroupNextBtn').click();
+    await studio.and(page.locator('[data-source-state="original-ready"]')).waitFor({state:'attached'});
+    assert.deepEqual(await source(),[secondUrl,520]);
+    releaseOld();
+    await studio.locator('[data-image-edit-mode="crop"]').click();
+    assert.ok(await apply.isEnabled());
+    assert.deepEqual(await source(),[secondUrl,520]);
+    await studio.locator('#previewGroupPrevBtn').click();
+    await studio.and(page.locator('[data-source-state="original-ready"]')).waitFor({state:'attached'});
+    assert.deepEqual(await source(),[brokenUrl,480]);
+    await studio.locator('[data-image-edit-mode="crop"]').click();
+    assert.ok(await apply.isEnabled());
+    await capture(page,'p1-original-restored');
+});
+
+test('Retry original unlocks Apply when the same image loads', async t => {
+    let available = false;
+    const page = await openCanvas(t,{language:'zh',nodes:[{
+        id:'retry',type:'smart-image',x:210,y:165,images:[{url:sampleImageUrl,kind:'image',natural_w:480,natural_h:320}],
+    }],expectedFailure:(url,status) => url.pathname === sampleImageUrl && status === 503,mock:url => {
+        return url.pathname === sampleImageUrl && !available ? {status:503,headers:{'Cache-Control':'no-store'}} : null;
+    }});
+    await page.locator('#world [data-id="retry"] img').first().dblclick();
+    const studio = page.locator('#imageEditModal[open]');
+    const retry = studio.getByRole('button',{name:'重试原图'});
+    const apply = studio.locator('#imageEditApplyBtn button');
+    await retry.waitFor({state:'visible'});
+    await studio.locator('[data-image-edit-mode="crop"]').click();
+    assert.ok(await apply.isDisabled());
+    await capture(page,'p1-retry-original-zh');
+    available = true;
+    await retry.click();
+    await studio.and(page.locator('[data-source-state="original-ready"]')).waitFor({state:'attached'});
+    assert.ok(await apply.isEnabled());
+    await retry.waitFor({state:'hidden'});
 });
 
 test('An empty canvas offers uploads, prompts and generation until the first node is added', async t => {
@@ -269,6 +421,110 @@ test('Command-drag and Control-drag can connect nodes and insert a Batch Run int
     }
 });
 
+test('Command+D and Control+D duplicate a selection and Shift-drag cuts a wire', async t => {
+    const page = await openCanvas(t,{nodes:promptNodes,connections:[{from:'first',to:'second',kind:'flow'}]});
+    const wire = page.locator('svg.connection-layer .conn-line');
+    const point = await wire.evaluate(line => {
+        const midpoint = line.getPointAtLength(line.getTotalLength()/2).matrixTransform(line.getScreenCTM());
+        return {x:midpoint.x,y:midpoint.y};
+    });
+    await page.mouse.move(point.x,point.y-64);
+    await page.keyboard.down('Shift');
+    await page.mouse.down();
+    await page.mouse.move(point.x,point.y+64,{steps:12});
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await wire.waitFor({state:'detached'});
+    const first = await page.locator('#world [data-id="first"]').boundingBox();
+    await page.mouse.click(first.x+20,first.y+12);
+    await page.locator('#world [data-id="first"].selected').waitFor({state:'attached'});
+    const cards = page.locator('#world .prompt-smart-node');
+    for(const [count,modifier] of [[3,'Meta'],[4,'Control']]){
+        await page.locator('#shell').focus();
+        await page.keyboard.press(`${modifier}+d`);
+        await cards.nth(count-1).waitFor({state:'visible'});
+        assert.equal(await cards.count(),count);
+    }
+});
+
+test('Dragging a wire names its input and opens the destination Composer with the new reference', async t => {
+    const page = await openCanvas(t, {language:'en',nodes:[
+        {id:'input-image',type:'smart-image',x:170,y:150,images:[{url:sampleImageUrl,kind:'image',natural_w:480,natural_h:320}]},
+        {...promptNodes[0],x:170,y:565},
+        {id:'generate',type:'smart-image',x:790,y:285,referenceGenerationKind:'image',images:[]},
+    ]});
+    const target = page.locator('#world [data-id="generate"]');
+    const generation = target.locator('[data-reference-generation-target="image"]');
+    await generation.waitFor({state:'visible'});
+    assert.equal(await generation.locator('ic-icon[name="generate"]').count(), 1);
+    const targetBox = await target.boundingBox();
+    await capture(page, 'p1-generation-node');
+    for(const [id,kind,label] of [['input-image','image','Image reference'], ['first','text','Prompt']]){
+        const source = page.locator(`#world [data-id="${id}"]`);
+        const port = source.locator('ic-icon-button[data-port="out"]');
+        await source.hover();
+        await port.hover();
+        const box = await port.boundingBox();
+        await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+        await page.mouse.down();
+        await page.mouse.move(targetBox.x+20,targetBox.y+targetBox.height/2,{steps:12});
+        const hint = target.locator(`.connection-drop-hint[data-input-kind="${kind}"]`);
+        await hint.waitFor({state:'visible'});
+        assert.equal(await hint.textContent(), label);
+        await capture(page, `p1-connect-${kind}`);
+        await page.mouse.up();
+        await hint.waitFor({state:'detached'});
+        await page.locator('#composer.open #inputThumbsRow').locator(kind === 'image' ? 'img' : '.input-text-reference').first().waitFor({state:'visible'});
+        assert.equal(await target.evaluate(el => el.classList.contains('selected')), true);
+    }
+    await capture(page, 'p1-connected-inputs');
+});
+
+test('A blocked Run offers the next action without submitting or losing the prompt', async t => {
+    const target = {id:'generate',type:'smart-image',x:350,y:140,referenceGenerationKind:'image',images:[]};
+    const page = await openCanvas(t, {language:'en',nodes:[target],mock:url => url.pathname === '/static/available-model-management.html'
+        ? {contentType:'text/html',body:'<!doctype html><title>Test settings</title>'} : null});
+    const requests = [];
+    page.on('request', request => {
+        if(request.method() === 'POST' && /canvas-(image|video|llm)-tasks/.test(request.url())) requests.push(request.url());
+    });
+    await page.locator('[data-reference-generation-target="image"]').click();
+    const run = page.locator('#runBtn');
+    const action = page.locator('#smartRunResolution');
+    await action.getByText('Add a prompt').waitFor({state:'visible'});
+    assert.ok(await run.locator('button').isDisabled());
+    await action.click();
+    assert.ok(await page.locator('#promptInput').evaluate(editor => editor === document.activeElement));
+    await page.keyboard.type('Keep this draft');
+    await action.getByText('Model settings').waitFor({state:'visible'});
+    assert.equal(await page.locator('#promptInput').textContent(), 'Keep this draft');
+    await capture(page, 'p1-run-missing-model');
+    const [settingsPage] = await Promise.all([page.context().waitForEvent('page'),action.click()]);
+    await settingsPage.waitForURL('**/static/available-model-management.html');
+    await settingsPage.close();
+    assert.equal(await page.locator('#promptInput').textContent(), 'Keep this draft');
+    assert.deepEqual(requests, []);
+
+    const configured = {...target, promptDraftText:'Preserved prompt', runSettings:{engine:'api',apiKind:'image',provider_id:'mock',model:'retired-model'}};
+    let socket;
+    let socketCount = 0;
+    const other = await openCanvas(t, {language:'en',nodes:[configured],
+        config:{available_models:{image:[{id:'mock|sample',provider_id:'mock',provider_name:'Mock',model:'sample',name:'Sample'}]}},
+        onSocket(value){ socket = value; socketCount++; },
+    });
+    await other.locator('[data-reference-generation-target="image"]').click();
+    const resolve = other.locator('#smartRunResolution');
+    await resolve.getByText('Choose a model').click();
+    await other.locator('#dynamicParams ic-select[data-smart-select-param="modelChoice"][open]').waitFor({state:'attached'});
+    await capture(other, 'p1-run-model-picker');
+    await other.keyboard.press('Escape');
+    await socket.close({code:4429,reason:'fixture at capacity'});
+    await resolve.getByText('Reconnect').click();
+    await other.waitForFunction(() => document.querySelector('#canvasSyncStatus').classList.contains('is-connecting'));
+    assert.ok(socketCount >= 2);
+    assert.equal(await other.locator('#promptInput').textContent(), 'Preserved prompt');
+});
+
 test('Image Studio preserves an edited drawing, mask or crop when the mode switch is cancelled', async t => {
     const page = await openCanvas(t, {nodes:[{
         id:'sample', type:'smart-image', x:200, y:160,
@@ -333,6 +589,42 @@ test('Image Studio preserves an edited drawing, mask or crop when the mode switc
     assert.deepEqual(await cropSize(), full);
 });
 
+test('Image Studio protects a draft on Escape, the close button and the next image', async t => {
+    const page = await openCanvas(t, {language:'en',nodes:[{
+        id:'pair',type:'smart-image',x:240,y:170,images:['first','second'].map(name => ({
+            url:`${sampleImageUrl}?${name}`,name,kind:'image',natural_w:480,natural_h:320,
+        })),
+    }]});
+    await page.locator('#world [data-id="pair"] img').first().dblclick();
+    const studio = page.locator('#imageEditModal[open]');
+    await studio.locator('[data-image-edit-mode="brush"]').click();
+    await page.locator('#imageEditModal[data-source-state="original-ready"]').waitFor({state:'attached'});
+    const drawing = page.locator('#editDrawCanvas');
+    const bounds = await drawing.boundingBox();
+    await page.mouse.move(bounds.x+80,bounds.y+80);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x+180,bounds.y+145,{steps:5});
+    await page.mouse.up();
+    const draft = await drawing.evaluate(surface => surface.toDataURL());
+    const confirmation = studio.locator('#imageStudioDiscardChanges[open]');
+    const cancel = confirmation.getByRole('button',{name:'Keep editing'});
+    const close = studio.locator('[part~="close-button"]').first();
+    for(const request of [() => page.keyboard.press('Escape'), () => close.click(), () => studio.locator('#previewGroupNextBtn').click()]){
+        await request();
+        await cancel.click();
+        await confirmation.waitFor({state:'detached'});
+        assert.equal(await drawing.evaluate(surface => surface.toDataURL()), draft);
+        assert.equal(await page.locator('#previewGroupNavCount').textContent(), '1 / 2');
+    }
+    await studio.locator('#previewGroupNextBtn').click();
+    await confirmation.getByRole('button',{name:'Discard',exact:true}).click();
+    await page.waitForFunction(() => document.getElementById('previewGroupNavCount')?.textContent === '2 / 2');
+    await page.locator('#imageEditModal[data-source-state="original-ready"]').waitFor({state:'attached'});
+    assert.notEqual(await drawing.evaluate(surface => surface.toDataURL()), draft);
+    await page.keyboard.press('Escape');
+    await studio.waitFor({state:'detached'});
+});
+
 test('Copy and undo feedback can appear while a generation failure stays visible', async t => {
     const page = await openCanvas(t, {nodes:promptNodes, language:'en'});
     const failure = page.locator('#generationFailureAlertQueue ic-alert');
@@ -380,4 +672,72 @@ test('Generation logs locate a live node and keep diagnostics available when the
     const box = await target.boundingBox();
     assert.ok(Math.abs(box.x + box.width / 2 - 720) < 2);
     assert.ok(Math.abs(box.y + box.height / 2 - 450) < 2);
+});
+
+test('A failed node and its log offer model or API settings as the next action', async t => {
+    const page = await openCanvas(t,{language:'en',nodes:[
+        {id:'wrong-model',type:'smart-image',x:260,y:160,generationFailed:true,generationFailureReason:'model_not_found',generationLogId:'log-model'},
+    ],logs:[
+        {id:'log-model',nodeId:'wrong-model',status:'failed',createdAt:Date.now(),prompt:'Model failure',error:'model_not_found'},
+        {id:'log-key',nodeId:'removed-output',status:'failed',createdAt:Date.now()-500,prompt:'Credential failure',error:'Invalid API key'},
+    ],mock:url => /\/static\/(available-model-management|api-settings)\.html$/.test(url.pathname)
+        ? {contentType:'text/html',body:'<!doctype html><title>Test settings</title>'} : null});
+    const node = page.locator('#world [data-id="wrong-model"]');
+    await node.getByRole('button',{name:'Check model settings'}).waitFor({state:'visible'});
+    await capture(page,'p1-node-model-settings');
+    await node.getByRole('button',{name:'View logs'}).click();
+    const dialog = page.locator('#smartLogModal[open]');
+    const [models] = await Promise.all([
+        page.context().waitForEvent('page'),
+        dialog.getByRole('button',{name:'Check model settings'}).click(),
+    ]);
+    await models.waitForURL('**/static/available-model-management.html');
+    await models.close();
+    await dialog.locator('[data-generation-log-select="log-key"]').click();
+    await dialog.getByText('Node no longer on the canvas').waitFor({state:'visible'});
+    await capture(page,'p1-log-credentials');
+    const [keys] = await Promise.all([
+        page.context().waitForEvent('page'),
+        dialog.getByRole('button',{name:'Check API settings'}).click(),
+    ]);
+    await keys.waitForURL('**/static/api-settings.html');
+    await keys.close();
+});
+
+test('Recoverable results query the original task only when explicitly requested', async t => {
+    const queries = [];
+    const generationPosts = [];
+    const page = await openCanvas(t,{language:'en',nodes:[{
+        id:'recoverable',type:'smart-image',x:260,y:160,generationRunId:'run-actual',generationFailed:true,images:[],
+        generationInputSnapshot:{prompt:'Preview an acorn',settings:{engine:'api'}},
+        pendingTasks:[{taskId:'local-recoverable',actorId:'test-user',kind:'image',failed:true,recoverTaskId:'original-task',providerId:'test-provider'}],
+    }],logs:[
+        {id:'log-actual',nodeId:'recoverable',generationRunId:'run-actual',status:'failed',createdAt:Date.now(),prompt:'Latest task',error:'read timeout',tasks:[{status:'failed',upstreamTaskId:'original-task'}]},
+        {id:'log-earlier',nodeId:'recoverable',generationRunId:'run-old',status:'failed',createdAt:Date.now()-500,prompt:'Earlier task',error:'read timeout',tasks:[{status:'failed',upstreamTaskId:'different-task'}]},
+    ],mock:(url, request) => {
+        if(url.pathname === '/api/image-task-query'){
+            queries.push(request.postDataJSON());
+            return {json:{status:'processing'}};
+        }
+        if(request.method() === 'POST' && /generate|canvas-image-tasks/.test(url.pathname)) generationPosts.push(url.pathname);
+        return null;
+    }});
+    const node = page.locator('#world [data-id="recoverable"]');
+    await node.getByRole('button',{name:'Check original result'}).waitFor({state:'visible'});
+    assert.ok(await node.getByRole('button',{name:'Generate again'}).isVisible());
+    assert.equal(await node.locator('[data-run-timer-state="running"]').count(),0);
+    await capture(page,'p1-recoverable-node');
+    await page.locator('#smartLogToggle').click();
+    const dialog = page.locator('#smartLogModal[open]');
+    await dialog.locator('[data-generation-log-select="log-earlier"]').click();
+    assert.equal(await dialog.getByRole('button',{name:'Check original result'}).count(), 0);
+    await dialog.locator('[data-generation-log-select="log-actual"]').click();
+    assert.deepEqual(queries, []);
+    assert.deepEqual(generationPosts, []);
+    await capture(page,'p1-recoverable-log');
+    await dialog.getByRole('button',{name:'Check original result'}).click();
+    await dialog.waitFor({state:'detached'});
+    await node.getByRole('button',{name:'Check original result'}).waitFor({state:'visible'});
+    assert.deepEqual(queries,[{provider_id:'test-provider',task_id:'original-task'}]);
+    assert.deepEqual(generationPosts, []);
 });

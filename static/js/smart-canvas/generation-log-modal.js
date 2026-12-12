@@ -334,6 +334,7 @@
             if(!log) return `<div class="generation-log-empty">${escapeHtml(tr('canvas.noLogs'))}</div>`;
             const current = status(log);
             const failure = errorDetail(log);
+            const recovery = current.tone === 'failed' && options.getRecoveryAction?.(log,nodeFor(log),failure);
             let locateAction = '';
             if(options.onLocateNode && nodeIdFor(log)){
                 locateAction = nodeFor(log)
@@ -351,12 +352,13 @@
                     <div><h2>${escapeHtml(taskTitle(log))}</h2><p><span>${escapeHtml(current.label)}</span> · ${escapeHtml(nodeLabel(log))} · <time datetime="${escapeHtml(logDate(log).toISOString())}">${escapeHtml(fullTime(log))}</time></p></div>
                 </header>
                 <div class="generation-log-detail-facts">${facts.map(fact => `<span>${escapeHtml(fact)}</span>`).join('')}</div>
-                ${current.tone === 'failed' ? `<section class="generation-log-failure-summary">${failureIcon(true)}<div class="generation-log-failure-copy"><strong>${escapeHtml(failure?.title || current.label)}</strong>${failure ? `<span>${escapeHtml([failure.description, failure.action].filter(Boolean).join(' '))}</span>` : ''}</div></section>` : ''}
+                ${current.tone === 'failed' ? `<section class="generation-log-failure-summary">${failureIcon(true)}<div class="generation-log-failure-copy"><strong>${escapeHtml(failure?.title || current.label)}</strong>${failure ? `<span>${escapeHtml([failure.description, recovery ? '' : failure.action].filter(Boolean).join(' '))}</span>` : ''}</div></section>` : ''}
                 ${referenceSection(log)}
                 <section class="generation-log-detail-section"><h3>${escapeHtml(tr('smart.generationLog.prompt'))}</h3><p class="generation-log-prompt">${escapeHtml(log?.prompt || '-')}</p></section>
                 ${technicalDetail(log)}
             </article>
             <footer class="generation-log-actions">
+                ${recovery ? `<ic-button type="button" size="s" hierarchy="secondary" data-generation-log-recovery="${escapeHtml(log.id || '')}">${escapeHtml(tr(`smart.failureRecovery.${recovery}`))}</ic-button>` : ''}
                 ${locateAction}
                 <ic-button class="generation-log-copy" data-component-name="ic-button-primary" type="button" size="s" hierarchy="primary" data-generation-log-copy="${escapeHtml(log?.id || '')}"><ic-icon slot="start" name="duplicate"></ic-icon><span>${escapeHtml(tr('smart.copyDiagnostics'))}</span></ic-button>
             </footer>`;
@@ -471,6 +473,15 @@
             const copyButton = event.target.closest('[data-generation-log-copy]');
             if(copyButton){
                 void copyDiagnostics(copyButton.dataset.generationLogCopy);
+                return;
+            }
+            const recoveryButton = event.target.closest('[data-generation-log-recovery]');
+            if(recoveryButton){
+                const log = logs().find(item => String(item.id || '') === recoveryButton.dataset.generationLogRecovery);
+                const node = nodeFor(log);
+                const action = log && options.getRecoveryAction?.(log,node,errorDetail(log));
+                if(action) options.onRecovery?.(action,node,log);
+                else render();
                 return;
             }
             const locateButton = event.target.closest('[data-generation-log-locate]');

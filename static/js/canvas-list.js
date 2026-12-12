@@ -217,7 +217,7 @@ let listRequestId = 0;
 let listPendingRequestId = 0;
 let searchTimer = null;
 
-async function changeListQuery(){
+async function changeListQuery({createdCanvas=null}={}){
     clearTimeout(searchTimer);
     listQuery = {
         search:(canvasSearch.value || '').trim(),
@@ -233,7 +233,7 @@ async function changeListQuery(){
     closeCardMenu();
     renderBoard();
     try {
-        await loadCurrentProjectBatch({ reset:true });
+        await loadCurrentProjectBatch({ reset:true, createdCanvas });
     } catch(error){
         canvasListLoadError = error;
         renderBoardEmptyState();
@@ -357,7 +357,7 @@ function refreshProjectsInBackground(){
     });
 }
 
-async function loadCurrentProjectBatch({ reset = false } = {}){
+async function loadCurrentProjectBatch({ reset=false, createdCanvas=null }={}){
     const projectId = currentProjectId;
     const requestId = ++listRequestId;
     if(reset) listPendingRequestId = requestId;
@@ -380,12 +380,13 @@ async function loadCurrentProjectBatch({ reset = false } = {}){
         const byId = new Map((page.rebuilding || data.rebuilding ? [] : existing).map(item => [item.id, item]));
         (data.canvases || []).forEach(item => byId.set(item.id, item));
         const loaded = Array.from(byId.values());
+        if(createdCanvas && !byId.has(createdCanvas.id)) loaded.unshift(createdCanvas);
         cacheProjectCanvases(projectId, loaded);
         canvasPageState.set(projectId, {
             cursor: data.next_cursor || '',
             exhausted: !data.rebuilding
                 && (!data.next_cursor || !(data.canvases || []).length),
-            total: Number.isFinite(Number(data.total)) ? Number(data.total) : loaded.length,
+            total: Number.isFinite(Number(data.total)) ? Math.max(Number(data.total), loaded.length) : loaded.length,
             rebuilding:Boolean(data.rebuilding),
             indexError:Boolean(data.index_error),
             indexReadMs:Number(data.index_read_ms || 0),
@@ -399,13 +400,19 @@ async function loadCurrentProjectBatch({ reset = false } = {}){
         });
         canvases = loaded;
         if(reset){
-            renderBoard();
+            renderBoard(createdCanvas?.id);
             resetView();
         } else renderBoard();
         updateLoadMoreButton();
         performance.mark?.('canvas-list-batch-rendered');
     } catch(error){
-        if(currentProjectId === projectId && requestId === listRequestId) throw error;
+        if(currentProjectId !== projectId || requestId !== listRequestId) return;
+        if(!createdCanvas) throw error;
+        // The creation succeeded even if the follow-up list read failed.
+        canvases = [createdCanvas];
+        cacheProjectCanvases(projectId, canvases);
+        canvasListLoadError = error;
+        renderBoard(createdCanvas.id);
     } finally {
         if(reset && currentProjectId === projectId && requestId === listRequestId){
             listPendingRequestId = 0;
@@ -681,12 +688,12 @@ function updateBoardHeader(){
 }
 
 let renderBatchToken = 0;
-function renderBoard(){
+function renderBoard(revealId=''){
     updateBoardHeader();
     const items = canvasesInProject(currentProjectId);
     boardWorld.innerHTML = '';
     const token = ++renderBatchToken;
-    renderCanvasBatch(items, 0, token);
+    renderCanvasBatch(items, 0, token, revealId);
     renderBoardEmptyState();
     updatePasteBtn();
     refreshIcons();
@@ -740,11 +747,23 @@ function renderBoardEmptyState(){
     }
 }
 
-function renderCanvasBatch(items, offset = 0, token = renderBatchToken){
+function renderCanvasBatch(items, offset=0, token=renderBatchToken, revealId=''){
     if(token !== renderBatchToken) return;
     const startedAt = performance.now();
     const end = Math.min(items.length, offset + 16);
-    for(let index = offset; index < end; index++) boardWorld.appendChild(buildCard(items[index]));
+    for(let index = offset; index < end; index++){
+        const card = buildCard(items[index]);
+        boardWorld.appendChild(card);
+        if(items[index].id === revealId){
+            requestAnimationFrame(() => {
+                if(token !== renderBatchToken || boardWorld.inert) return;
+                card.classList.add('is-new');
+                card.addEventListener('blur', () => card.classList.remove('is-new'), {once:true});
+                card.scrollIntoView({block:'nearest',inline:'nearest'});
+                card.focus({preventScroll:true});
+            });
+        }
+    }
     if(end > offset && !canvasListPerformance.firstCardPaintAt){
         canvasListPerformance.firstCardPaintAt = Math.round(performance.now());
         canvasListPerformance.interactionReadyAt = canvasListPerformance.firstCardPaintAt;
@@ -756,7 +775,7 @@ function renderCanvasBatch(items, offset = 0, token = renderBatchToken){
         rendered:end - offset,
     });
     refreshIcons();
-    if(end < items.length) requestAnimationFrame(() => renderCanvasBatch(items, end, token));
+    if(end < items.length) requestAnimationFrame(() => renderCanvasBatch(items, end, token, revealId));
     else window.CanvasListPresence?.refresh();
 }
 
@@ -858,6 +877,7 @@ function openCreateCard(){
 
 async function createCanvasFromList(title){
     createCanvasPending = false;
+    const projectId = currentProjectId;
     const name = title || `${L('画布','Canvas')} ${new Date().toLocaleTimeString(langIsEn() ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
     if(createCanvasDialog?.open) await createCanvasDialog.hide('confirm');
     try {
@@ -868,27 +888,21 @@ async function createCanvasFromList(title){
                 title: name,
                 icon: 'sparkles',
                 kind: 'smart',
-                project: currentProjectId
+                project: projectId
             })
         });
         if(!res.ok) throw new Error('create canvas failed');
         const data = await res.json();
         const nc = data.canvas;
-        if(nc){
-            if(nc.project == null) nc.project = currentProjectId;
-            canvases.push(nc);
-            cacheProjectCanvases(currentProjectId, canvases);
-            const page = canvasPageState.get(currentProjectId);
-            if(page) page.total = Math.max(canvases.length, Number(page.total || 0) + 1);
-            renderBoard();
-            renderProjects();
+        if(nc?.id && currentProjectId === projectId){
+            if(nc.project == null) nc.project = projectId;
             canvasSearch.value = '';
             visibilityFilter.setAttribute('value', 'all');
             canvasSort.value = 'updated';
             canvasDirection.value = 'desc';
-            await changeListQuery();
-            refreshProjectsInBackground();
+            await changeListQuery({createdCanvas:nc});
         }
+        refreshProjectsInBackground();
     } catch(e){ console.error(e); setStatus(L('创建失败','Create failed')); }
 }
 

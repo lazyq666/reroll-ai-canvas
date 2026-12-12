@@ -27,9 +27,9 @@
     <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
     <script src="/static/vendor/js/lucide.js?v=2026.09.01.5.1788439320"></script>
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
-    <script src="/static/js/i18n.js?v=asset-769adee80167"></script>
+    <script src="/static/js/i18n.js?v=asset-94ce2536c5e9"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
-    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-88044b6c40d5">
+    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-303618310a1f">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-6d956892f4a3">
     <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-eebc243f7841">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-d5b901d1a592">
@@ -43,7 +43,7 @@
     <script type="module" src="/static/js/infinite-canvas-ui/canvas-grid/canvas-grid.js?v=asset-d03480b9940a"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/canvas-navigation.js?v=asset-5c0a237d9461"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/generation-pending.js?v=asset-9748152697ad"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/generation-recovery.js?v=asset-34fd56cf8d88"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/generation-recovery.js?v=asset-e4d50c2d6c3a"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/confirm-popover.js?v=asset-c68a541f0d21"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/mention-picker.js?v=asset-149ae11b4c12"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/nodes.js?v=asset-e4b6a397ce5c"></script>
@@ -115,6 +115,7 @@
                             <ic-menu-item kind="radio" value="optimized" label="优化提示词 1" data-i18n-label="smart.optimize.versionOne"></ic-menu-item>
                             <ic-menu-item kind="radio" value="original" label="原提示词" data-i18n-label="smart.optimize.original"></ic-menu-item>
                         </ic-menu>
+                        <ic-button id="smartRunResolution" type="button" size="s" hierarchy="secondary" hidden></ic-button>
                         <ic-icon-button id="runBtn" class="run-btn" effect="metal" type="button" size="large" hierarchy="primary" icon="submit" label="运行" data-i18n-label="smart.run" tooltip-placement="block-start" data-action-combination="primary-icon-action"></ic-icon-button>
                     </div>
                 </div>
@@ -308,13 +309,6 @@
                                 <ic-menu-item kind="command" value="custom" label="自定义" data-i18n-label="smart.capture.custom"></ic-menu-item>
                             </ic-menu>
                         </div>
-                        <span id="previewGroupNavHint" class="image-preview-control-group preview-group-nav-hint">
-                            <ic-image-edit-value class="preview-group-nav-position" label="编组内图片位置" data-i18n-label="smart.groupImagePosition" role="status" aria-live="polite" aria-atomic="true">
-                                <ic-icon-button id="previewGroupPrevBtn" type="button" size="small" hierarchy="quiet" icon="back" label="上一张" data-i18n-label="smart.previous" onclick="navigatePreviewImage(-1)"></ic-icon-button>
-                                <strong id="previewGroupNavCount">1 / 1</strong>
-                                <ic-icon-button id="previewGroupNextBtn" type="button" size="small" hierarchy="quiet" icon="forward" label="下一张" data-i18n-label="smart.next" onclick="navigatePreviewImage(1)"></ic-icon-button>
-                            </ic-image-edit-value>
-                        </span>
                         <span class="image-preview-control-group image-preview-zoom-controls">
                             <ic-icon-button type="button" size="small" hierarchy="quiet" icon="zoom-out" label="缩小" data-i18n-label="canvas.decrease" onclick="stepImageStudioPreviewZoom(-0.1)"></ic-icon-button>
                             <ic-image-edit-value id="imageEditZoomLabel" class="image-edit-zoom-label" label="预览缩放比例" title="双击重置缩放" data-i18n-title="canvas.resetZoomTitle" ondblclick="resetImageEditZoom()">100%</ic-image-edit-value>
@@ -476,6 +470,13 @@
                     <span id="gridSplitCount" class="image-edit-inspector-note"></span>
                     </ic-toolbar>
                   </div>
+                  <span id="previewGroupNavHint" class="image-preview-control-group preview-group-nav-hint" slot="actions" hidden>
+                      <ic-image-edit-value class="preview-group-nav-position" label="当前图片" data-i18n-label="smart.previewImagePosition" role="status" aria-live="polite" aria-atomic="true">
+                          <ic-icon-button id="previewGroupPrevBtn" type="button" size="small" hierarchy="quiet" icon="back" label="上一张" data-i18n-label="smart.previous" onclick="navigatePreviewImage(-1, this)"></ic-icon-button>
+                          <strong id="previewGroupNavCount">1 / 1</strong>
+                          <ic-icon-button id="previewGroupNextBtn" type="button" size="small" hierarchy="quiet" icon="forward" label="下一张" data-i18n-label="smart.next" onclick="navigatePreviewImage(1, this)"></ic-icon-button>
+                      </ic-image-edit-value>
+                  </span>
                   <div id="imageEditCommitActions" class="image-edit-commit-actions" slot="actions" hidden>
                     <ic-button id="imageEditCancelBtn" type="button" size="small" hierarchy="quiet" onclick="cancelImageEdit(this)" data-i18n="common.cancel">取消</ic-button>
                     <ic-button id="imageEditApplyBtn" type="button" size="small" hierarchy="primary" onclick="applyImageEdit()"><ic-icon name="check" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.confirmChanges">确认修改</span></ic-button>
@@ -545,7 +546,10 @@
                     <div id="imageStudioLoading" class="image-studio-loading" role="status" aria-label="正在加载原图…" data-i18n-aria-label="smart.originalLoadingLabel" hidden>
                         <div class="image-studio-loading-placeholder"><ic-skeleton shape="rectangle"></ic-skeleton></div>
                     </div>
-                    <div id="imageStudioResolutionNotice" class="image-studio-resolution-notice" role="status" data-i18n="smart.originalLoadFailed" hidden></div>
+                    <div id="imageStudioResolutionNotice" class="image-studio-resolution-notice" hidden>
+                        <span role="status" data-i18n="smart.originalUnavailable">无法加载原图</span>
+                        <ic-button id="imageStudioRetryOriginal" type="button" size="s" hierarchy="secondary" data-i18n="smart.imageStudioRetryOriginal">重试原图</ic-button>
+                    </div>
                     <div id="layerDecompositionEditor" class="layer-decomposition-editor" hidden>
                         <main class="layer-decomposition-editor-canvas" aria-label="图层合成预览" data-i18n-aria-label="smart.layerCompositePreview">
                             <div id="layerDecompositionEditorComposite" class="layer-decomposition-editor-composite">
@@ -763,14 +767,14 @@
     <script src="/static/js/smart-canvas/ai-processor-geometry.js?v=asset-3ea6dabaab01"></script>
     <script src="/static/js/infinite-canvas-ui/canvas-commit-lane.js?v=asset-684f7db10eb0"></script>
     <script src="/static/js/smart-canvas/canvas-opening.js?v=asset-fd362ddf1bb9"></script>
-    <script src="/static/js/smart-canvas/canvas-persistence.js?v=asset-941ba2049040"></script>
+    <script src="/static/js/smart-canvas/canvas-persistence.js?v=asset-1abc29654b15"></script>
     <script src="/static/js/smart-canvas/viewport-selection.js?v=asset-16a586eb16f8"></script>
     <script src="/static/js/smart-canvas/realtime-presence.js?v=asset-582e326a9e7f"></script>
     <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-d6c95b230a90"></script>
     <script src="/static/js/smart-canvas/smart-container.js?v=asset-5877cb2e6d5f"></script>
     <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-fa93727ab06d"></script>
     <script src="/static/js/smart-canvas/layered-psd.js?v=asset-a58dda539415"></script>
-    <script src="/static/js/smart-canvas/image-studio.js?v=asset-d8e959b0d426"></script>
+    <script src="/static/js/smart-canvas/image-studio.js?v=asset-98ac100fa4ba"></script>
     <script src="/static/js/smart-canvas/image-repair-presets.js?v=asset-1ce4c133ec11"></script>
 <script src="/static/js/smart-canvas/image-repair-geometry.js?v=asset-35a0780a846a"></script>
     <script src="/static/js/smart-canvas/model-capabilities.js?v=asset-354b04cd9d64"></script>
@@ -785,8 +789,8 @@
     <script src="/static/js/smart-canvas/image-repair.js?v=asset-3acaeec58005"></script>
     <script src="/static/js/smart-canvas/local-generation-submissions.js?v=asset-956efdbe8e98"></script>
     <script src="/static/js/smart-canvas/generation-provider.js?v=asset-0407279b1fc3"></script>
-    <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-8226f395cbe3"></script>
-    <script src="/static/js/smart-canvas/generation-log-modal.js?v=asset-8997a666f600"></script>
+    <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-11a7d3bd83f9"></script>
+    <script src="/static/js/smart-canvas/generation-log-modal.js?v=asset-edf2e69a68fb"></script>
     <script src="/static/js/smart-canvas/task-modals.js?v=asset-8bc6ed0be4cd"></script>
     <script src="/static/js/smart-canvas/generation-pending.js?v=asset-f561b4324022"></script>
     <script src="/static/js/smart-canvas/generation-output.js?v=asset-dbef6a08ffdf"></script>
@@ -797,12 +801,12 @@
     <script src="/static/js/smart-canvas/smart-depth-map.js?v=asset-a1abdb90e5d1"></script>
     <script src="/static/js/smart-canvas/generation-cascade.js?v=asset-75b1090cc736"></script>
     <script src="/static/js/smart-canvas/click-spark-feedback.js?v=asset-3f13fc51a50e"></script>
-    <script src="/static/js/smart-canvas/connection-layer.js?v=asset-7fa83ed23f8a"></script>
+    <script src="/static/js/smart-canvas/connection-layer.js?v=asset-18f22d231790"></script>
     <script src="/static/js/smart-canvas/prompt-generation-composer.js?v=asset-5690381d136d"></script>
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-ad265f27a3ae" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-f61c2838a384" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>

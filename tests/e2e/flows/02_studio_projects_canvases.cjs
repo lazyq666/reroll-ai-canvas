@@ -47,29 +47,21 @@ async function run({ browser, registerPage, milestone, addCleanup }) {
   await fillIcInput(canvasListFrame, '#createCanvasName', 'Hero Key Visual');
   await clickIcButton(canvasListFrame, '#createCanvasConfirm');
 
-  const frameHandle = await page.locator('#frame-canvas').elementHandle();
-  const contentFrame = await frameHandle.contentFrame();
-  await page.waitForFunction(
-    () => {
-      const frame = document.querySelector('#frame-canvas');
-      const href = frame?.contentWindow?.location?.href || '';
-      const hasCard = Boolean(frame?.contentDocument?.querySelector('.ws-card'));
-      return href.includes('smart-canvas.html') || hasCard;
-    },
-    null,
-    { timeout: 20000 }
-  );
-
-  if (!contentFrame.url().includes('smart-canvas.html')) {
-    const createdCard = canvasListFrame.locator('.ws-card').filter({ hasText: 'Hero Key Visual' }).first();
-    await createdCard.waitFor({ state: 'visible', timeout: 15000 });
-    await createdCard.click();
-    await page.waitForFunction(
-      () => (document.querySelector('#frame-canvas')?.contentWindow?.location?.href || '').includes('smart-canvas.html'),
-      null,
-      { timeout: 20000 }
-    );
-  }
+  const createdCard = canvasListFrame.locator('.ws-card.is-new:focus').filter({ hasText: 'Hero Key Visual' });
+  await createdCard.waitFor({ state: 'visible', timeout: 10000 });
+  const createdId = await createdCard.getAttribute('data-canvas-id');
+  assert.ok(createdId);
+  assert.ok(await createdCard.evaluate(card => {
+    const bounds = card.getBoundingClientRect();
+    const viewport = document.getElementById('board').getBoundingClientRect();
+    return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+  }));
+  await milestone('00-new-canvas-focused');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(id => {
+    const href = document.querySelector('#frame-canvas')?.contentWindow?.location?.href;
+    return href?.includes('smart-canvas.html') && new URL(href).searchParams.get('id') === id;
+  }, createdId);
 
   const smartFrame = await (await page.locator('#frame-canvas').elementHandle()).contentFrame();
   await waitForSmartCanvasReady(smartFrame);

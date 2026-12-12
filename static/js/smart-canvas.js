@@ -54,6 +54,7 @@ const referenceViewerClose = document.getElementById('referenceViewerClose');
 const engineSelect = document.getElementById('engineSelect');
 const dynamicParams = document.getElementById('dynamicParams');
 const runBtn = document.getElementById('runBtn');
+const smartRunResolution = document.getElementById('smartRunResolution');
 const fileInput = document.getElementById('fileInput');
 const referenceFileInput = document.getElementById('referenceFileInput');
 const apiKindToggle = document.getElementById('apiKindToggle');
@@ -461,6 +462,8 @@ const smartGenerationLogModal = generationLogModal.create({
     onClose:() => closeSmartCanvasLog(),
     onRetry:(logId, runId) => openSmartCanvasLog(logId, runId),
     onLocateNode:locateSmartCanvasLogNode,
+    getRecoveryAction:smartLogRecoveryAction,
+    onRecovery:runSmartGenerationRecovery,
 });
 smartLogModal?.addEventListener('ic-hide', () => { smartCanvasLogOpenSequence += 1; });
 smartLogModal?.addEventListener('ic-after-hide', () => smartGenerationLogModal.onClosed());
@@ -2388,7 +2391,7 @@ function smartArrangeAtomicIds(ids){
     }
     return [...out];
 }
-function arrangeSelectedSmartNodes(mode='grid'){
+function planSmartSelectionArrangement(mode){
     if(!canvas) return;
     const explicit = window.SmartCanvasModules.viewportSelection.selection.ids().filter(id => nodes.some(n => n.id === id));
     if(explicit.length < 2) return;
@@ -2407,6 +2410,17 @@ function arrangeSelectedSmartNodes(mode='grid'){
         mode
     });
     if(!plan.ok) return;
+    const sizesById = new Map(measuredNodes.map(node => [node.id,node]));
+    const rects = plan.placements.map(({id,x,y}) => {
+        const size = sizesById.get(id);
+        return {x,y,width:size?.width || 1,height:size?.height || 1};
+    });
+    return {ids,placements:plan.placements,rects};
+}
+function arrangeSelectedSmartNodes(mode='grid'){
+    const arrangement = planSmartSelectionArrangement(mode);
+    if(!arrangement) return;
+    const {ids,placements,rects} = arrangement;
     const selectedNodes = ids.map(id => nodes.find(node => node.id === id)).filter(Boolean);
     const ownerFrames = selectedNodes.map(node => smartContainer.frameFor(node.id));
     const sharedFrame = ownerFrames.length
@@ -2416,20 +2430,10 @@ function arrangeSelectedSmartNodes(mode='grid'){
     const frameUpdates = [];
     if(sharedFrame){
         const frameRect = nodeRect(sharedFrame);
-        const sizesById = new Map(measuredNodes.map(node => [node.id,node]));
-        const arrangedRects = plan.placements.map(position => {
-            const size = sizesById.get(position.id);
-            return {
-                x:position.x,
-                y:position.y,
-                width:size?.width || 1,
-                height:size?.height || 1
-            };
-        });
         frameUpdates.push({id:sharedFrame.id,
-            ...window.SmartCanvasModules.nodeGeometry.expandFrame(frameRect,arrangedRects)});
+            ...window.SmartCanvasModules.nodeGeometry.expandFrame(frameRect,rects)});
     }
-    if(!canvasMutation.arrange({placements:plan.placements,frameUpdates})) return;
+    if(!canvasMutation.arrange({placements,frameUpdates})) return;
     const labelKey = ({
         horizontal:'smart.layoutHorizontal',
         vertical:'smart.layoutVertical',
@@ -2437,7 +2441,7 @@ function arrangeSelectedSmartNodes(mode='grid'){
         'tree-vertical':'smart.layoutTree',
         'tree-horizontal':'smart.layoutTree'
     })[mode] || 'smart.layoutGrid';
-    const label = tr(labelKey);
+    const label = tr(labelKey).toLowerCase();
     toast(trf('smart.layoutDone', {layout: label}));
 }
 function isSmartAnnotationNode(node){
@@ -5174,6 +5178,8 @@ async function submitComposerGeneration(){
 }
 function syncRunButtonState(node=window.SmartCanvasModules.viewportSelection.selection.node()){
     if(!runBtn) return;
+    const runnable = isSmartRunnableNode(node);
+    const waiting = Boolean(composerSubmission) || generationRun.status({node}).loopRunning;
     // 单次生成中的节点仍允许再次提交；新的运行会创建并列输出节点。
     // 循环节点本身仍保持单实例，避免同一循环重复启动。
     const videoState = isApiLikeEngine(settings.engine) && settings.apiKind === 'video'
@@ -5185,17 +5191,57 @@ function syncRunButtonState(node=window.SmartCanvasModules.viewportSelection.sel
     runBtn.loading = Boolean(composerSubmission);
     runBtn.dataset.i18nLabel = composerSubmission ? 'smart.generationSubmitting' : 'smart.run';
     runBtn.label = tr(runBtn.dataset.i18nLabel);
-    runBtn.disabled = Boolean(composerSubmission) || !isSmartRunnableNode(node)
-        || generationRun.status({node}).loopRunning
-        || invalidVideoReferences
-        || (settings.engine === 'api' && settings.apiKind !== 'video' && settings.outputFormat === 'gif'
+    const invalidOutput = (settings.engine === 'api' && settings.apiKind !== 'video' && settings.outputFormat === 'gif'
             && !smartGifSettingsState().valid)
         || (isApiLikeEngine(settings.engine) && settings.apiKind !== 'video'
             && settings.outputFormat !== 'gif'
             && !settings.outpaintResolutionLocked
             && window.SmartCanvasModules.imageCapabilities.customActive(settings)
             && !window.SmartCanvasModules.imageCapabilities.validateCustom(settings, smartCurrentImageCapability('')).valid);
+    const action = runnable && !waiting ? composerRunResolution(node, {invalidVideoReferences,invalidOutput}) : '';
+    runBtn.disabled = waiting || !runnable || Boolean(action);
+    if(smartRunResolution){
+        smartRunResolution.hidden = !action;
+        smartRunResolution.dataset.action = action;
+        smartRunResolution.textContent = action ? tr(`smart.runResolution.${action}`) : '';
+    }
     composerPromptOptimizer?.refresh();
+}
+function composerRunResolution(node, {invalidVideoReferences=false,invalidOutput=false}={}){
+    if(canvasPersistence.status().state === 'error') return 'reconnect';
+    if(!promptAuthoring.resolve({node}).prompt.trim() && smartRunNeedsPrompt(settings)) return 'prompt';
+    if(settings.engine === 'api'){
+        const video = settings.apiKind === 'video';
+        const kind = video ? 'video' : 'image';
+        const provider = video ? settings.videoProvider : settings.provider_id;
+        const model = video ? settings.videoModel : settings.model;
+        if(!smartCatalogHasSelection(kind,provider,model)) return smartModelCatalog(kind).length ? 'model' : 'settings';
+    }
+    if(invalidVideoReferences) return 'references';
+    return invalidOutput ? 'output' : '';
+}
+function openSmartGenerationSettings(page='models'){
+    savePromptDraftForCurrent();
+    canvasPersistence.schedule();
+    const url = page === 'credentials' ? '/static/api-settings.html' : '/static/available-model-management.html';
+    window.open(url,'_blank','noopener');
+}
+function resolveComposerRunAction(action){
+    if(action === 'prompt'){ promptInput.focus(); return; }
+    if(action === 'reconnect'){ canvasPersistence.retry(); return; }
+    if(action === 'settings'){ openSmartGenerationSettings(); return; }
+    if(action === 'model'){
+        const field = settings.apiKind === 'video' ? 'videoModelChoice' : 'modelChoice';
+        dynamicParams.querySelector(`[data-smart-select-param="${field}"]`)?.show();
+        return;
+    }
+    if(action === 'output'){
+        const control = dynamicParams.querySelector('[data-smart-generation-settings]');
+        if(control?.show) control.show();
+        else control?.focus();
+        return;
+    }
+    if(action === 'references') inputThumbsRow.querySelector('ic-reference-thumbnail, [data-input-add-reference]')?.focus();
 }
 function canvasImageDragPayload(node, index=0){
     const img = node?.images?.[index];
@@ -5212,7 +5258,7 @@ function inheritNodeMetaFromImage(node){
     if(!node) return;
     node.images = (node.images || []).map(img => stripImageGenerationMeta(img));
 }
-function createFrameFromSelection(ids=window.SmartCanvasModules.viewportSelection.selection.ids()){
+function planSmartFrameFromSelection(ids){
     const out = new Set((ids || []).filter(id => nodes.some(node => node.id === id)));
     nodes.filter(smartContainer.isGroup).forEach(group => {
         if((group.items || []).some(itemId => out.has(itemId))){
@@ -5228,26 +5274,21 @@ function createFrameFromSelection(ids=window.SmartCanvasModules.viewportSelectio
         });
     });
     const atomicIds = [...out];
-    const selectedNodes = atomicIds.map(id => nodes.find(node => node.id === id)).filter(Boolean);
-    if(!selectedNodes.length){
+    const bounds = importedNodeBounds(atomicIds);
+    return bounds ? {
+        x:bounds.x - 36, y:bounds.y - 58, w:bounds.width + 72, h:bounds.height + 94, items:atomicIds
+    } : null;
+}
+function createFrameFromSelection(ids=window.SmartCanvasModules.viewportSelection.selection.ids()){
+    const plan = planSmartFrameFromSelection(ids);
+    if(!plan){
         activateSmartFrameTool();
         return null;
     }
-    const rects = selectedNodes.map(nodeRect);
-    const left = Math.min(...rects.map(rect => rect.x));
-    const top = Math.min(...rects.map(rect => rect.y));
-    const right = Math.max(...rects.map(rect => rect.x + rect.width));
-    const bottom = Math.max(...rects.map(rect => rect.y + rect.height));
     canvasMutation.history({action:'push'});
     const frame = canvasMutation.create({
         kind:'frame',
-        data:{
-            x:left - 36,
-            y:top - 58,
-            w:right - left + 72,
-            h:bottom - top + 94,
-            items:atomicIds
-        },
+        data:plan,
         options:{
             skipUndo:true,
             render:false,
@@ -7131,6 +7172,56 @@ async function locateSmartCanvasLogNode(nodeId){
     selectSmartCanvasNodes([nodeId]);
     shell.focus({preventScroll:true});
 }
+function smartLogRecoveryTarget(log,node){
+    if(!node) return null;
+    const {pendingTasks,queue} = generationRun.status({node});
+    const taskIds = new Set((Array.isArray(log.tasks) ? log.tasks : []).filter(task => task?.status === 'failed')
+        .flatMap(task => [task.localTaskId,task.upstreamTaskId]).filter(Boolean));
+    const runId = log.generationRunId || log.runId;
+    const sameRun = Boolean(runId && runId === node.generationRunId);
+    if(queue?.submitId && (taskIds.has(queue.submitId) || (!taskIds.size && sameRun))){
+        return {nodeId:node.id,kind:'jimeng'};
+    }
+    const task = pendingTasks.find(item => item.failed && item.recoverTaskId && (
+        taskIds.has(item.taskId) || taskIds.has(item.recoverTaskId) || (!taskIds.size && sameRun)
+    ));
+    return task ? {nodeId:node.id,taskId:task.taskId,kind:'image'} : null;
+}
+function smartGenerationRecoverySource(node){
+    if(isSmartRunnableNode(node)) return node;
+    const source = nodes.find(candidate => candidate.id === node?.sourceNodeId);
+    return isSmartRunnableNode(source) ? source : null;
+}
+function smartFailureRecoveryAction(node,error){
+    const action = generationFailureFeedback.recoveryAction(error);
+    if(['prompt','output','references'].includes(action) && !smartGenerationRecoverySource(node)) return '';
+    if(action === 'reconnect' && canvasPersistence.status().state !== 'error') return '';
+    return action;
+}
+function smartLogRecoveryAction(log,node,error){
+    if(smartLogRecoveryTarget(log,node)) return 'query';
+    return smartFailureRecoveryAction(node,error);
+}
+async function runSmartGenerationRecovery(action,node,log=null){
+    if(action === 'models' || action === 'credentials'){
+        openSmartGenerationSettings(action);
+    } else if(action === 'query'){
+        const target = smartLogRecoveryTarget(log,node);
+        if(!target) return;
+        await locateSmartCanvasLogNode(target.nodeId);
+        generationRun.recover(target);
+    } else if(action === 'regenerate' && node){
+        await generationRun.regenerate({nodeId:node.id});
+    } else if(action === 'reconnect'){
+        canvasPersistence.retry();
+    } else {
+        const source = smartGenerationRecoverySource(node);
+        if(!source) return;
+        if(log) await locateSmartCanvasLogNode(source.id);
+        else selectSmartCanvasNodes([source.id]);
+        resolveComposerRunAction(action);
+    }
+}
 let smartCanvasTaskDialogController = null;
 function importedNodeBounds(ids){
     const rects = (ids || []).map(id => nodes.find(node => node.id === id)).filter(Boolean).map(nodeRect);
@@ -7299,7 +7390,7 @@ function generationPendingNodeHtml({kind='image',state='generating',count=1,labe
         : '';
     return `<ic-generation-pending data-generation-pending-node kind="${escapeAttr(safeKind)}" state="${escapeAttr(safeState)}" count="${safeCount}" label="${escapeAttr(accessibleLabel)}"${descriptionAttribute}${elapsedAttribute}></ic-generation-pending>`;
 }
-function generationRecoveryNodeHtml({nodeId='',taskId='',targetKind='jimeng',kind='image',state='recoverable',title='',description='',actionLabel='',width=null,height=null}={}){
+function generationRecoveryNodeHtml({nodeId='',taskId='',targetKind='jimeng',kind='image',state='recoverable',title='',description='',actionLabel='',width=null,height=null,canRegenerate=false}={}){
     const targetAttributes = targetKind === 'local'
         ? `data-local-generation-query="${escapeAttr(nodeId)}"`
         : targetKind === 'image'
@@ -7312,7 +7403,10 @@ function generationRecoveryNodeHtml({nodeId='',taskId='',targetKind='jimeng',kin
         && Number.isFinite(Number(width)) && Number.isFinite(Number(height))
         ? ` style="width:${Math.max(1, Number(width))}px;height:${Math.max(1, Number(height))}px"`
         : '';
-    return `<ic-generation-recovery data-generation-recovery-node ${targetAttributes} kind="${escapeAttr(safeKind)}" state="${escapeAttr(safeState)}" title="${escapeAttr(title)}" description="${escapeAttr(description)}" action-label="${escapeAttr(actionLabel)}"${dimensions}></ic-generation-recovery>`;
+    const regenerate = canRegenerate
+        ? `<ic-button slot="secondary-action" type="button" size="s" hierarchy="quiet" data-node-generation-recovery="regenerate"${state === 'querying' ? ' disabled' : ''}>${escapeHtml(tr('smart.failureRecovery.regenerate'))}</ic-button>`
+        : '';
+    return `<ic-generation-recovery data-generation-recovery-node ${targetAttributes} kind="${escapeAttr(safeKind)}" state="${escapeAttr(safeState)}" title="${escapeAttr(title)}" description="${escapeAttr(description)}" action-label="${escapeAttr(actionLabel)}"${dimensions}>${regenerate}</ic-generation-recovery>`;
 }
 function composerRunButtonHtml({className='',disabled=false}={}){
     const classes = `${className} run-btn`.trim();
@@ -7632,9 +7726,8 @@ function referenceGenerationTargetHtml(node){
     const kind = referenceGenerationKind(node);
     if(!kind) return '';
     return `<div class="reference-generation-target" data-reference-generation-target="${escapeAttr(kind)}">
-        <span class="upload-node-main"><i data-lucide="zap" aria-hidden="true"></i></span>
-        <span class="upload-node-title">${escapeHtml(tr('smart.generationNode'))}</span>
-        <span class="upload-node-sub">${escapeHtml(tr('smart.generationNodeSub'))}</span>
+        <span class="upload-node-main"><ic-icon name="generate" size="large" aria-hidden="true"></ic-icon></span>
+        <span class="upload-node-title">${escapeHtml(tr(kind === 'video' ? 'smart.kindVideoGeneration' : 'smart.kindImageGeneration'))}</span>
     </div>`;
 }
 function generationNodeHasFailedRun(node){
@@ -7644,19 +7737,19 @@ function generationNodeHasFailedRun(node){
         && Number(feedback?.successfulCount || 0) === 0;
 }
 function generationNodeFailureReason(node){
-    const category = node?.generationRunFeedback?.reasonCategories?.[0] || '';
-    return category
-        ? tr(`smart.error.${category}.title`)
-        : node?.generationRunFeedback?.reasons?.[0]
-        || node?.generationFailureReason
-        || tr('smart.generationFailureReason');
+    return node?.generationRunFeedback?.reasons?.[0] || node?.generationFailureReason || '';
 }
 function generationFailureTargetHtml(node){
+    const reason = generationNodeFailureReason(node);
+    const error = generationFailureFeedback.classify({technicalError:reason});
+    const category = error.category !== 'unknown' ? error.category : node?.generationRunFeedback?.reasonCategories?.[0];
+    const action = smartFailureRecoveryAction(node,category ? {...error,category} : error);
     return `<div class="reference-generation-target generation-failure-target" data-node-generation-failure="1">
         <span class="upload-node-main"><ic-icon name="error" size="medium" aria-hidden="true"></ic-icon></span>
         <span class="upload-node-title">${escapeHtml(tr('smart.errRunFailed'))}</span>
-        <span class="upload-node-sub">${escapeHtml(generationNodeFailureReason(node))}</span>
-        <ic-button type="button" size="small" hierarchy="secondary" data-view-generation-log="1">${escapeHtml(tr('smart.viewLogs'))}</ic-button>
+        <span class="upload-node-sub">${escapeHtml(category ? tr(`smart.error.${category}.title`) : reason || tr('smart.generationFailureReason'))}</span>
+        ${action ? `<ic-button type="button" size="small" hierarchy="secondary" data-node-generation-recovery="${escapeAttr(action)}">${escapeHtml(tr(`smart.failureRecovery.${action}`))}</ic-button>` : ''}
+        <ic-button type="button" size="small" hierarchy="${action ? 'quiet' : 'secondary'}" data-view-generation-log="1">${escapeHtml(tr('smart.viewLogs'))}</ic-button>
         ${node.textGenerationOutput && node.sourceNodeId && node.generationInputSnapshot ? `<ic-button size="small" hierarchy="primary" data-retry-text-generation="1">${escapeHtml(tr('smart.textComposer.retry'))}</ic-button>` : ''}
     </div>`;
 }
@@ -7678,7 +7771,7 @@ function nodeBodyHtml(node, layout){
                 kind:generationPendingNodeKind(node), state:'recoverable',
                 title:tr(localSubmission.status === 'uncertain' ? 'smart.localGenerationCheck' : 'smart.errRunFailed'),
                 description:label,
-                actionLabel:tr(localSubmission.status === 'uncertain' ? 'smart.localGenerationCheck' : 'smart.localGenerationRetry'),
+                actionLabel:tr(localSubmission.status === 'uncertain' ? 'smart.failureRecovery.query' : 'smart.localGenerationRetry'),
                 nodeId:node.id, targetKind:'local'
             });
         }
@@ -7687,7 +7780,8 @@ function nodeBodyHtml(node, layout){
             label, elapsed:generationPendingNodeElapsed(node)
         });
     }
-    if(generationNodeHasFailedRun(node) && imgs.length === 0) return generationFailureTargetHtml(node);
+    const recoverTask = smartRecoverableImageTask(node);
+    if(generationNodeHasFailedRun(node) && imgs.length === 0 && !recoverTask && !node.jimengPending?.submitId) return generationFailureTargetHtml(node);
     if(node.mattingJob && imgs.length === 0){
         return smartMatting.pendingHtml({node, layout, elapsed:generationPendingNodeElapsed(node)});
     }
@@ -7707,7 +7801,6 @@ function nodeBodyHtml(node, layout){
     if(node.jimengPending && node.jimengPending.submitId && imgs.length === 0){
         return jimengPendingBodyHtml(node, layout);
     }
-    const recoverTask = smartRecoverableImageTask(node);
     if(recoverTask && imgs.length === 0){
         return imageTaskRecoverBodyHtml(node, recoverTask, layout);
     }
@@ -7850,7 +7943,8 @@ function jimengPendingBodyHtml(node, layout){
         state:querying ? 'querying' : 'queued',
         title:queueText,
         description:tr('smart.taskRecoverable'),
-        actionLabel:querying ? tr('canvas.queryingEllipsis') : tr('canvas.queryResult'),
+        actionLabel:querying ? tr('canvas.queryingEllipsis') : tr('smart.failureRecovery.query'),
+        canRegenerate:smartNodeHasRegenerationSnapshot(node),
         width:layout.width,
         height:layout.height
     });
@@ -7964,8 +8058,8 @@ function smartRecoverableImageTask(node){
 function imageTaskRecoverBodyHtml(node, task, layout){
     const querying = Boolean(task.querying);
     const failedCount = generationRun.status({node}).pendingTasks.filter(item => item.failed && item.recoverTaskId).length;
-    const title = querying ? tr('canvas.querying') : tr('canvas.taskRecoverable');
-    const sub = failedCount > 1 ? trf('smart.tasksRecoverableCount', {count: failedCount}) : trf('smart.taskId', {id: task.recoverTaskId || ''});
+    const title = querying ? tr('canvas.querying') : tr('smart.failureRecovery.resultMissing');
+    const sub = failedCount > 1 ? trf('smart.tasksRecoverableCount', {count: failedCount}) : tr('smart.failureRecovery.originalAvailable');
     return generationRecoveryNodeHtml({
         nodeId:node.id,
         taskId:task.taskId,
@@ -7974,7 +8068,8 @@ function imageTaskRecoverBodyHtml(node, task, layout){
         state:querying ? 'querying' : 'recoverable',
         title,
         description:sub,
-        actionLabel:querying ? tr('canvas.queryingEllipsis') : tr('canvas.queryResult'),
+        actionLabel:querying ? tr('canvas.queryingEllipsis') : tr('smart.failureRecovery.query'),
+        canRegenerate:smartNodeHasRegenerationSnapshot(node),
         width:layout.width,
         height:layout.height
     });
@@ -8385,6 +8480,9 @@ function smartMultiSelectionToolbarHtml(ids=[]){
         <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="tree-horizontal" title="${escapeAttr(tr('smart.layoutTree'))}">
             <ic-icon slot="start" name="layout-tree" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutTree'))}
         </ic-button>
+        <ic-divider orientation="vertical"></ic-divider>
+        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="group" data-smart-multi-action="group" label="${escapeAttr(tr('smart.contextCreateGroup'))}"></ic-icon-button>
+        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="frame" data-smart-multi-action="frame" label="${escapeAttr(tr('smart.contextCreateFrame'))}"></ic-icon-button>
         <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="download" title="${escapeAttr(tr('smart.downloadSelection'))}" ${mediaCount ? '' : 'disabled'}>
             <ic-icon slot="start" name="download" size="x-small"></ic-icon>${escapeHtml(tr('smart.contextDownload'))}
         </ic-button>
@@ -8392,6 +8490,48 @@ function smartMultiSelectionToolbarHtml(ids=[]){
             <ic-icon slot="start" name="collection" size="x-small"></ic-icon>${escapeHtml(tr('smart.addToAssetLibrary'))}
         </ic-button>` : ''}
     </ic-smart-node-toolbar>`;
+}
+const smartSelectionPreviewControl = '[data-smart-multi-layout], [data-smart-multi-action="group"], [data-smart-multi-action="frame"]';
+function clearSmartSelectionPreview(){
+    world.querySelector('.smart-selection-preview')?.remove();
+}
+function showSmartSelectionPreview(control){
+    clearSmartSelectionPreview();
+    const mode = control.dataset.smartMultiLayout || control.dataset.smartMultiAction;
+    const ids = canvasViewportSelection.selection.ids();
+    let rects;
+    if(mode === 'frame'){
+        const plan = planSmartFrameFromSelection(ids);
+        if(plan) rects = [{x:plan.x,y:plan.y,width:plan.w,height:plan.h}];
+    } else if(mode === 'group'){
+        const groupable = nodes.filter(node => ids.includes(node.id) && !smartContainer.isGroup(node) && !smartContainer.isFrame(node));
+        const bounds = importedNodeBounds(groupable.map(node => node.id));
+        if(bounds){
+            const {x,y} = bounds;
+            const count = Math.min(6,groupable.length);
+            const columns = Math.min(3,count);
+            rects = [{x:x-18,y:y-44,width:36+columns*76,height:54+Math.ceil(count/columns)*76}];
+            for(let index = 0; index < count; index += 1){
+                rects.push({x:x+(index%columns)*76,y:y+Math.floor(index/columns)*76,width:64,height:64});
+            }
+        }
+    } else {
+        rects = planSmartSelectionArrangement(mode)?.rects;
+    }
+    if(!rects?.length) return;
+    const namespace = 'http://www.w3.org/2000/svg';
+    const preview = document.createElementNS(namespace,'svg');
+    preview.setAttribute('class','smart-selection-preview');
+    preview.setAttribute('aria-hidden','true');
+    preview.dataset.preview = mode;
+    for(const bounds of rects){
+        const rect = document.createElementNS(namespace,'rect');
+        Object.entries(bounds).forEach(([key,value]) => rect.setAttribute(key,value));
+        rect.setAttribute('rx','8');
+        rect.setAttribute('vector-effect','non-scaling-stroke');
+        preview.append(rect);
+    }
+    world.append(preview);
 }
 function positionSmartNodeFloatingPortal(
     node=window.SmartCanvasModules.viewportSelection.selection.node(),
@@ -8409,6 +8549,7 @@ function positionSmartNodeFloatingPortal(
     const isVisible = nodeRight > 0 && nodeLeft < shell.clientWidth && nodeBottom > 0 && nodeTop < shell.clientHeight;
     smartNodeFloatingPortal.classList.toggle('viewport-hidden', !isVisible);
     if(!isVisible){
+        clearSmartSelectionPreview();
         smartNodeFloatingPortal.querySelector('[data-smart-node-tools][open]')?.hide('anchor-hidden');
         return;
     }
@@ -8426,9 +8567,10 @@ function positionSmartNodeFloatingPortal(
         : nodeTop - 8;
     const minX = 14 + menuWidth / 2;
     const maxX = Math.max(minX, shell.clientWidth - 14 - menuWidth / 2);
+    const top = selectionBounds ? Math.max(anchorY,smartNodeFloatingPortal.offsetHeight + 8) : anchorY;
     smartNodeFloatingPortal.classList.remove('place-below');
     smartNodeFloatingPortal.style.left = `${Math.max(minX, Math.min(maxX, anchorX))}px`;
-    smartNodeFloatingPortal.style.top = `${anchorY}px`;
+    smartNodeFloatingPortal.style.top = `${top}px`;
     smartNodeFloatingPortal.querySelector('[data-smart-node-tools][open]')?.positionSurface();
 }
 function selectedSmartTextAnnotationNode(){
@@ -8513,6 +8655,19 @@ function bindSmartNodeFloatingPortal(){
         event.preventDefault();
         event.stopPropagation();
     };
+    const startPreview = event => {
+        const control = event.target.closest(smartSelectionPreviewControl);
+        if(control && !control.contains(event.relatedTarget)) showSmartSelectionPreview(control);
+    };
+    const endPreview = event => {
+        const control = event.target.closest(smartSelectionPreviewControl);
+        if(control && !control.contains(event.relatedTarget)) clearSmartSelectionPreview();
+    };
+    smartNodeFloatingPortal.onpointerover = startPreview;
+    smartNodeFloatingPortal.onpointerout = endPreview;
+    const multiMenu = smartNodeFloatingPortal.querySelector('[data-smart-multi-menu]');
+    multiMenu?.addEventListener('focusin',startPreview);
+    multiMenu?.addEventListener('focusout',endPreview);
     smartNodeFloatingPortal.onclick = event => {
         const nodeAction = event.target.closest('[data-smart-node-action]');
         const groupAction = event.target.closest('[data-smart-group-action]');
@@ -8523,6 +8678,7 @@ function bindSmartNodeFloatingPortal(){
         event.preventDefault();
         event.stopPropagation();
         if(!button || button.disabled) return;
+        clearSmartSelectionPreview();
         if(nodeAction && button.closest('[data-smart-node-tools]')){
             const menu = button.closest('[data-smart-node-tools]');
             if(menu?.hasAttribute('open')) menu.hide('toggle');
@@ -8541,6 +8697,10 @@ function bindSmartNodeFloatingPortal(){
             arrangeSelectedSmartNodes(multiLayout.dataset.smartMultiLayout || 'grid');
         } else if(multiAction?.dataset.smartMultiAction === 'generate'){
             smartMultiInputFromToolbar(window.SmartCanvasModules.viewportSelection.selection.ids());
+        } else if(multiAction?.dataset.smartMultiAction === 'group'){
+            smartContainer.group(canvasViewportSelection.selection.ids());
+        } else if(multiAction?.dataset.smartMultiAction === 'frame'){
+            createFrameFromSelection();
         } else if(multiAction?.dataset.smartMultiAction === 'download'){
             downloadSmartMultiSelection();
         } else if(multiAction?.dataset.smartMultiAction === 'publish-workspace-assets'){
@@ -8562,6 +8722,7 @@ function syncSmartNodeFloatingPortal(){
             ? (smartFrameToolbarHtml(node) || smartGroupToolbarHtml(node) || smartNodeToolbarHtml(node))
             : '';
     if(smartNodeFloatingPortal.dataset.menuHtml !== html){
+        clearSmartSelectionPreview();
         smartNodeFloatingPortal.dataset.menuHtml = html;
         smartNodeFloatingPortal.innerHTML = html;
         bindSmartNodeFloatingPortal();
@@ -8698,16 +8859,20 @@ function nodeRunElapsedMs(node){
     if(node.runStartedAt) return nowMs() - Number(node.runStartedAt);
     return 0;
 }
+function nodeHasActiveGeneration(node){
+    const tasks = Array.isArray(node?.pendingTasks) ? node.pendingTasks : [];
+    const onlyFailedTasks = tasks.length && tasks.every(task => task?.failed);
+    return Boolean((node?.pending && !onlyFailedTasks) || node?.running || node?.jimengPending || node?.textGenerationPending);
+}
 function runTimePillText(node){
     const duration = formatRunDuration(nodeRunElapsedMs(node));
-    const running = Boolean(node?.pending || node?.running || node?.jimengPending || node?.textGenerationPending);
-    if(!running) return duration;
+    if(!nodeHasActiveGeneration(node)) return duration;
     const count = Math.max(1, Number(node?.pending) || 1);
     return `${duration} ${generationPendingNodeLabel(generationPendingNodeKind(node), 'generating', count)}`;
 }
 function runTimePillHtml(node){
     if(!node || node.runTimerHidden || (node.type === 'smart-prompt' && !node.textGenerationOutput)) return '';
-    const running = Boolean(node.pending || node.running || node.jimengPending || node.textGenerationPending);
+    const running = nodeHasActiveGeneration(node);
     if(!running && !node.runFinishedAt) return '';
     const cls = running ? '' : ' done';
     return `<ic-badge class="run-time-pill image-name-badge image-name-badge-outside${cls}" kind="status" tone="${running ? 'info' : 'neutral'}"${running ? ' loading loading-animation="orb"' : ''} data-component-name="ic-badge-node-runtime-status" data-run-timer="${escapeHtml(node.id)}" data-run-timer-state="${running ? 'running' : 'complete'}">${escapeHtml(runTimePillText(node))}</ic-badge>`;
@@ -8719,7 +8884,7 @@ function hideRunTimerForNode(node){
     return true;
 }
 function refreshRunTimerPills(){
-    const active = nodes.some(n => (n.type !== 'smart-prompt' || n.textGenerationOutput) && !n.runTimerHidden && (n.pending || n.running || n.jimengPending || n.textGenerationPending || n.runFinishedAt));
+    const active = nodes.some(n => (n.type !== 'smart-prompt' || n.textGenerationOutput) && !n.runTimerHidden && (nodeHasActiveGeneration(n) || n.runFinishedAt));
     const lookupNode = id => (smartCanvasRenderNodesById ? smartCanvasRenderNodesById.get(id) : nodes.find(item => item.id === id));
     if(document.getElementsByTagName('ic-generation-pending').length){
         document.querySelectorAll('ic-generation-pending[data-generation-pending-node]').forEach(el => {
@@ -8740,9 +8905,13 @@ function refreshRunTimerPills(){
                 el.remove();
                 return;
             }
-            const running = Boolean(node.pending || node.running || node.jimengPending || node.textGenerationPending);
+            const running = nodeHasActiveGeneration(node);
             el.textContent = runTimePillText(node);
             const complete = Boolean(!running && node.runFinishedAt);
+            if(!running && !complete){
+                el.remove();
+                return;
+            }
             const tone = running ? 'info' : 'neutral';
             if(el.getAttribute('tone') !== tone) el.setAttribute('tone', tone);
             if(running && el.getAttribute('loading-animation') !== 'orb') el.setAttribute('loading-animation', 'orb');
@@ -9498,9 +9667,7 @@ function ensurePortDragPathElement(){
 }
 function clearPortDragVisual(){
     world.querySelectorAll('path.port-drag-temp').forEach(path => path.remove());
-    world.querySelectorAll('[data-port].is-active').forEach(el => el.classList.remove('is-active'));
-    world.querySelectorAll('.smart-node-quick-add-zone.is-port-target').forEach(zone => zone.classList.remove('is-port-target'));
-    world.querySelectorAll('.image-node.port-hover').forEach(el => el.classList.remove('port-hover'));
+    smartConnectionLayerController?.previewDrop();
 }
 function beginSmartNodePortDrag(nodeId, portType, event, options={}){
     if(event?.button !== 0 || !nodeId || !['in','out'].includes(portType)) return false;
@@ -9939,22 +10106,47 @@ function updatePortDragVisual(){
         fx = sourcePoint.x;
         fy = sourcePoint.y;
     }
-    const tx = portDragState.currentWorld.x;
-    const ty = portDragState.currentWorld.y;
+    const target = world.querySelector(`.image-node[data-id="${CSS.escape(portDragState.hoverTargetId)}"]`);
+    const targetPort = target?.querySelector(`[data-port="${portDragState.hoverPort}"]`);
+    const targetBox = targetPort?.getBoundingClientRect();
+    const end = targetBox?.width ? canvasViewportSelection.viewport.screenToWorld({
+        clientX:targetBox.left + targetBox.width / 2,
+        clientY:targetBox.top + targetBox.height / 2,
+    }) : portDragState.currentWorld;
+    const {x:tx,y:ty} = end;
     const dx = Math.max(50, Math.abs(tx - fx) * 0.45);
     const sign = isOut ? 1 : -1;
     const path = ensurePortDragPathElement();
     if(path) path.setAttribute('d', `M${fx} ${fy} C ${fx + dx * sign} ${fy}, ${tx - dx * sign} ${ty}, ${tx} ${ty}`);
-    world.querySelectorAll('[data-port].is-active').forEach(el => el.classList.remove('is-active'));
-    world.querySelectorAll('.smart-node-quick-add-zone.is-port-target').forEach(zone => zone.classList.remove('is-port-target'));
-    world.querySelectorAll('.image-node.port-hover').forEach(el => el.classList.remove('port-hover'));
-    if(portDragState.hoverTargetId){
-        const targetNodeEl = world.querySelector(`.image-node[data-id="${portDragState.hoverTargetId}"]`);
-        const targetTrigger = targetNodeEl?.querySelector(`[data-port="${portDragState.hoverPort}"]`);
-        targetNodeEl?.classList.add('port-hover');
-        targetTrigger?.closest('.smart-node-quick-add-zone')?.classList.add('is-port-target');
-        targetTrigger?.classList.add('is-active');
+    const kind = portDragState.inputKind || 'reference';
+    const [label,icon] = {
+        image:['smart.connectImage','image'], text:['smart.promptNode','prompt'],
+        video:['smart.connectVideo','video'], audio:['smart.connectAudio','audio'],
+    }[kind] || ['smart.connectReferences','link'];
+    smartConnectionLayerController?.previewDrop({node:target, port:targetPort, kind, label:tr(label), icon});
+}
+function smartPortInputKinds(node){
+    if(node.type === 'smart-prompt' || node.type === 'smart-splitter') return ['text'];
+    if(node.type === 'smart-loop') return [node.imageInput && 'image', node.showPrompt && 'text'].filter(Boolean);
+    const kinds = new Set(outputImagesForNode(node).filter(item => item?.url).map(mediaKindForItem));
+    if(smartContainer.isGroup(node) && promptTextItemsForNode(node).some(Boolean)) kinds.add('text');
+    if(!kinds.size && isSmartImageNode(node)) kinds.add(node.uploadMediaKind === 'video' ? 'video' : 'image');
+    return [...kinds];
+}
+function smartPortConnection(drag,event){
+    if(drag.multiInput) return smartMultiInputDropTarget(event,drag.multiInput);
+    const drop = smartPortDropTarget(event,drag.fromId,drag.fromPort);
+    if(!drop.targetId) return drop;
+    const fromId = drag.fromPort === 'out' ? drag.fromId : drop.targetId;
+    const toId = drag.fromPort === 'out' ? drop.targetId : drag.fromId;
+    const from = nodes.find(node => node.id === fromId);
+    const to = nodes.find(node => node.id === toId);
+    if(!from || !to || canvas.connections?.some(edge => edge.from === fromId && edge.to === toId && edge.kind === 'input')){
+        return {...drop,blocked:true};
     }
+    const kinds = smartPortInputKinds(from);
+    if(to.type === 'smart-loop' && !kinds.length) return {...drop,blocked:true};
+    return {...drop,fromId,toId,inputKind:kinds.length === 1 ? kinds[0] : 'reference'};
 }
 function smartPortDropTarget(event, fromId='', fromPort=''){
     const hit = document.elementFromPoint(event.clientX, event.clientY);
@@ -10220,24 +10412,18 @@ function createReferencedNodeFromToolbar(node, kind='image'){
 }
 function handlePortDrop(drag, e){
     if(drag.multiInput) return smartMultiInputDrop(drag,e);
-    const {targetId, targetPort, hit, blocked} = smartPortDropTarget(
-        e,
-        drag.fromId,
-        drag.fromPort
-    );
+    const {targetId,hit,blocked,fromId,toId} = smartPortConnection(drag,e);
     if(blocked){
         canvasMutation.history({action:'discard'});
         render();
         return false;
     }
     if(targetId){
-        const compatible = (drag.fromPort === 'out' && targetPort === 'in') || (drag.fromPort === 'in' && targetPort === 'out');
-        if(!compatible){ canvasMutation.history({action:'discard'}); render(); return false; }
-        const fromId = drag.fromPort === 'out' ? drag.fromId : targetId;
-        const toId = drag.fromPort === 'out' ? targetId : drag.fromId;
         if(canvasMutation.connect({fromId,toId,input:true})){
             canvasMutation.history({action:'commit'});
-            render();
+            const target = nodes.find(node => node.id === toId);
+            if(isSmartRunnableNode(target) || nodeKinds.isPromptGeneration(target)) selectSmartCanvasNodes([toId]);
+            else render();
             canvasPersistence.schedule();
         } else {
             canvasMutation.history({action:'discard'});
@@ -11051,6 +11237,13 @@ function bindNodeEvents(){
             const currentNode = nodes.find(item => item.id === id) || nodeForControls;
             openSmartCanvasLog(currentNode?.generationLogId || '', currentNode?.generationRunId || '');
         });
+        el.querySelectorAll('[data-node-generation-recovery]').forEach(button => {
+            button.addEventListener('mousedown', e => e.stopPropagation());
+            button.addEventListener('click', e => {
+                e.stopPropagation();
+                runSmartGenerationRecovery(button.dataset.nodeGenerationRecovery,nodes.find(item => item.id === id));
+            });
+        });
         el.querySelectorAll('[data-smart-node-action]').forEach(btn => {
             btn.addEventListener('mousedown', e => {
                 e.preventDefault();
@@ -11402,7 +11595,7 @@ function smartContextMenuSections(state){
         if(editable && inFlightMedia){
             primary.push(smartContextMenuItem('continue-editing', tr('smart.continueEditing'), 'edit', '', {disabled:!smartNodeHasRegenerationSnapshot(node)}));
         }
-        if(smartRecoverableImageTask(node)) primary.push(smartContextMenuItem('query-result', tr('smart.contextQueryResult'), 'refresh'));
+        if(smartRecoverableImageTask(node)) primary.push(smartContextMenuItem('query-result', tr('smart.failureRecovery.query'), 'refresh'));
     } else if(smartNodeHasRegenerationSnapshot(node)){
         if(editable && mediaItems.some(item => ['image','video'].includes(mediaKindForItem(item)))){
             primary.push(smartContextMenuItem('continue-editing', tr('smart.continueEditing'), 'edit'));
@@ -16390,19 +16583,10 @@ window.onmousemove = e => {
         const p = window.SmartCanvasModules.viewportSelection.viewport.screenToWorld(e);
         portDragState.currentWorld = p;
         portDragState.moved = true;
-        let {targetId, targetPort} = portDragState.multiInput
-            ? smartMultiInputDropTarget(e,portDragState.multiInput)
-            : smartPortDropTarget(
-            e,
-            portDragState.fromId,
-            portDragState.fromPort
-        );
-        if(targetId){
-            const compatible = (portDragState.fromPort === 'out' && targetPort === 'in') || (portDragState.fromPort === 'in' && targetPort === 'out');
-            if(!compatible){ targetId = ''; targetPort = ''; }
-        }
-        portDragState.hoverTargetId = targetId;
-        portDragState.hoverPort = targetPort;
+        const {targetId,targetPort,inputKind,blocked} = smartPortConnection(portDragState,e);
+        portDragState.hoverTargetId = blocked ? '' : targetId;
+        portDragState.hoverPort = blocked ? '' : targetPort;
+        portDragState.inputKind = inputKind;
         updatePortDragVisual();
         return;
     }
@@ -16749,11 +16933,14 @@ window.addEventListener('paste', e => {
 });
 window.addEventListener('keydown', e => {
     if(e.composedPath().some(element => element?.classList?.contains('smart-frame-capture'))) return;
-    if(!imageStudio.isOpen() || imageEditMode !== 'preview' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
+    if(!imageStudio.isOpen() || imageStudioDiscardChanges?.hasAttribute('open') || e.defaultPrevented
+        || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)
+        || e.target.closest?.('#imageEditModeTabs')) return;
     if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if(imageEditMode !== 'preview' && (!['crop','brush','mask','resize','grid'].includes(imageEditMode) || previewNavState.count <= 1)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if(!seekPreviewVideoFrames(e.key === 'ArrowLeft' ? -1 : 1)){
+    if(imageEditMode !== 'preview' || !seekPreviewVideoFrames(e.key === 'ArrowLeft' ? -1 : 1)){
         navigatePreviewImage(e.key === 'ArrowLeft' ? -1 : 1);
     }
 }, true);
@@ -17034,6 +17221,8 @@ if(apiKindToggle){
     };
 }
 runBtn.onclick = submitComposerGeneration;
+smartRunResolution?.addEventListener('click', () => resolveComposerRunAction(smartRunResolution.dataset.action));
+window.addEventListener('smart-canvas-sync-status', () => syncRunButtonState());
 fileInput?.addEventListener('ic-change', event => {
     const groupPoint = pendingGroupUploadPoint;
     const files = [...(event.detail?.acceptedFiles || [])];
@@ -17472,6 +17661,7 @@ promptInput.addEventListener('input', () => {
     renderInputThumbsRow(window.SmartCanvasModules.viewportSelection.selection.node());
     canvasPersistence.schedule();
     syncPromptAuthoringHeight();
+    syncRunButtonState();
 });
 promptInput.addEventListener('keyup', event => {
     if(event.key === 'Escape' || event.key === 'ArrowDown' || event.key === 'ArrowUp') return;

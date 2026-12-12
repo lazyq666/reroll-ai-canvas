@@ -12,6 +12,7 @@ body { height:100vh; overflow:hidden; font-family:var(--ui-font-sans); -webkit-f
 .ws-share-link:focus-visible,
 .ws-board:focus-visible,
 .ws-card:focus-visible,
+.ws-card.is-new,
 .ws-presence-avatar:focus-visible,
 .ws-presence-overflow:focus-visible,
 .ws-presence-status:focus-visible { outline:var(--ui-focus-ring); outline-offset:var(--ui-focus-ring-offset); }

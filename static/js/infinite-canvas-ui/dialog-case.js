@@ -1,8 +1,8 @@
 import './ai-processor-dialog.js?v=asset-e20d49d1665c';
 import './core.js?v=asset-0cce0aa0aeeb';
 await Promise.all([
-  import('../smart-canvas/generation-failure-feedback.js?v=asset-8226f395cbe3'),
-  import('../smart-canvas/generation-log-modal.js?v=asset-8997a666f600'),
+  import('../smart-canvas/generation-failure-feedback.js?v=asset-11a7d3bd83f9'),
+  import('../smart-canvas/generation-log-modal.js?v=asset-edf2e69a68fb'),
 ]);
 
 const params = new URLSearchParams(location.search);

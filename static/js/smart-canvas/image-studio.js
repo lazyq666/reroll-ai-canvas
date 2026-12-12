@@ -17,7 +17,7 @@ const imageEditModal = document.getElementById('imageEditModal');
 const imageStudioDiscardChanges = /** @type {HTMLElement & {show(invoker:Element):void, hide(reason:string):void}} */ (
     document.getElementById('imageStudioDiscardChanges')
 );
-let imageStudioPendingMode = '';
+let imageStudioPendingLeave = null;
 let imageStudioReopenAfterHide = false;
 let imageStudioSourceState = 'idle';
 const imageStudioGeometry = window.SmartCanvasModules?.imageStudioGeometry;
@@ -71,7 +71,6 @@ function syncImageStudioSourceState(){
     if(notice){
         notice.hidden = !failed;
         notice.classList.toggle('is-failed', failed);
-        notice.textContent = tr('smart.originalLoadFailed');
     }
     if(applyButton) applyButton.disabled = imageEditMode !== 'preview' && !ready;
 }
@@ -658,6 +657,7 @@ async function createStaticImageCopy(nodeId, imageIndex=0){
     }
 }
 function imageStudioHasUnsavedEdits(){
+    if(imageStudioSourceState !== 'original-ready') return false;
     if(imageEditMode === 'brush' || imageEditMode === 'mask') return editCanvasHasPixels();
     if(imageEditMode !== 'crop' || !cropState?.w || !cropState.h) return false;
     const {w,h} = cropBounds();
@@ -666,25 +666,32 @@ function imageStudioHasUnsavedEdits(){
 }
 function requestImageEditMode(mode, invoker){
     if(mode === imageEditMode || !imageStudioDialogOpen()) return;
-    if(!imageStudioHasUnsavedEdits()){
+    const switchMode = () => {
+        if(imageEditMode === 'crop' && imageStudioHasUnsavedEdits()){
+            cropAspectPreset = 'free';
+            cropAspectRatio = null;
+            syncCropRatioButtons();
+        }
         setImageEditMode(mode, true);
-        return;
-    }
-    setImageStudioControlValue('imageEditModeTabs', imageEditMode);
-    imageStudioPendingMode = mode;
-    imageStudioDiscardChanges.show(invoker);
+    };
+    if(confirmImageStudioDiscard(switchMode, invoker)) setImageStudioControlValue('imageEditModeTabs', imageEditMode);
+    else switchMode();
 }
-imageStudioDiscardChanges?.addEventListener('ic-hide', () => { imageStudioPendingMode = ''; });
+function confirmImageStudioDiscard(perform, invoker){
+    if(!imageStudioDialogOpen() || !imageStudioHasUnsavedEdits()) return false;
+    if(imageStudioDiscardChanges.hasAttribute('open')) return true;
+    imageStudioPendingLeave = {perform, source:cropState};
+    imageStudioDiscardChanges.show(invoker instanceof HTMLElement ? invoker
+        : document.querySelector('#imageEditModeTabs [aria-selected="true"]'));
+    return true;
+}
+imageStudioDiscardChanges?.addEventListener('ic-hide', event => {
+    if(event.target === imageStudioDiscardChanges) imageStudioPendingLeave = null;
+});
 imageStudioDiscardChanges?.addEventListener('ic-confirm', () => {
-    const mode = imageStudioPendingMode;
+    const leave = imageStudioPendingLeave;
     imageStudioDiscardChanges.hide('confirm');
-    if(!mode || !imageStudioDialogOpen()) return;
-    if(imageEditMode === 'crop'){
-        cropAspectPreset = 'free';
-        cropAspectRatio = null;
-        syncCropRatioButtons();
-    }
-    setImageEditMode(mode, true);
+    if(leave && imageStudioDialogOpen() && cropState === leave.source) leave.perform();
 });
 function setImageEditMode(mode, userTouched=false){
     if(mode !== 'preview' && needsStaticImageCopy(currentEditImage().image)){
@@ -2400,7 +2407,7 @@ function updatePreviewNavButtons(){
     previewNavState.count = count;
     const show = imageStudioDialogOpen() && imageEditMode === 'preview';
     const disabled = count <= 1;
-    const showGroupNavigation = show && count > 1;
+    const showGroupNavigation = imageStudioDialogOpen() && count > 1;
     const previewTools = document.getElementById('imagePreviewTools');
     const positionHint = document.getElementById('previewGroupNavHint');
     const positionCount = document.getElementById('previewGroupNavCount');
@@ -2412,8 +2419,12 @@ function updatePreviewNavButtons(){
     if(previous) previous.disabled = disabled;
     if(next) next.disabled = disabled;
 }
-function navigatePreviewImage(delta){
-    if(!imageStudioDialogOpen()) return;
+function navigatePreviewImage(delta, invoker){
+    if(!imageStudioDialogOpen() || previewNavState.count < 2) return;
+    const button = invoker || document.getElementById(delta < 0 ? 'previewGroupPrevBtn' : 'previewGroupNextBtn');
+    if(!confirmImageStudioDiscard(() => switchPreviewImage(delta), button)) switchPreviewImage(delta);
+}
+function switchPreviewImage(delta){
     const requestedMode = imageEditMode;
     // 分组预览：跨成员节点按整组序列左右切换，但保持已打开的 Studio 与当前视图变换不动。
     if(previewNavState.groupId && Array.isArray(previewNavState.seq) && previewNavState.seq.length > 1){
@@ -2668,6 +2679,7 @@ function openLayerDecompositionEditor({nodeId}={}){
     imageStudioReopenAfterHide = !imageEditModal.classList.contains('open') && dialogWasOpen;
     imageEditModal.classList.remove('image-preview-mode', 'video-preview-mode');
     imageEditModal.classList.add('open', 'layer-decomposition-edit-mode');
+    document.getElementById('previewGroupNavHint').hidden = true;
     document.getElementById('layerDecompositionEditor')?.removeAttribute('hidden');
     document.getElementById('imageEditCommitActions')?.setAttribute('hidden','');
     renderLayerDecompositionEditor();
@@ -2755,19 +2767,35 @@ function openImageEditor(nodeId, imageIndex=0, options={}){
         if(previewVideo && typeof window.smartPlaybackPreparePreviewVideo !== 'function') previewVideo.loop = true;
         return;
     }
-    const primaryEditorSrc = displayMediaUrl(image);
-    const editorSrcToken = `${nodeId}:${imageIndex}:${Date.now()}`;
-    img.dataset.editorSrcToken = editorSrcToken;
-    img.dataset.editorQuick = '';
+    loadImageStudioOriginal(imageIndex,image,{previewSwitch});
+    if(previewSwitch){
+        refreshComparePanel();
+        updatePreviewNavButtons();
+    } else {
+        setImageEditMode('preview');
+        updatePreviewNavButtons();
+        refreshIcons();
+    }
+}
+function loadImageStudioOriginal(imageIndex,image,{previewSwitch=false}={}){
+    const state = cropState;
+    const previous = document.getElementById('cropImage');
+    const img = previous.cloneNode(false);
+    img.removeAttribute('src');
+    img.removeAttribute('crossorigin');
+    previous.onload = null;
+    previous.onerror = null;
+    previous.removeAttribute('src');
+    previous.replaceWith(img);
+    setImageStudioSourceState('loading');
     const editorRequestIsCurrent = () => (
-        cropState?.nodeId === nodeId
-        && cropState?.imageIndex === imageIndex
-        && imageStudioDialogOpen()
-        && img.dataset.editorSrcToken === editorSrcToken
+        cropState === state && img.isConnected
+        && imageEditModal.classList.contains('open')
+        && currentEditImage().image?.url === image.url
     );
     img.onload = () => {
         if(!editorRequestIsCurrent()) return;
-        const targetImage = node.images?.[imageIndex];
+        const targetImage = currentEditImage().node?.images?.[imageIndex];
         setImageStudioSourceState('original-ready');
         if(targetImage && img.naturalWidth && img.naturalHeight && (!targetImage.natural_w || !targetImage.natural_h)){
             targetImage.natural_w = img.naturalWidth;
@@ -2789,18 +2817,15 @@ function openImageEditor(nodeId, imageIndex=0, options={}){
     // 不设 crossOrigin：displayMediaUrl 已把所有地址收敛为同源（http 走本地代理），同源图片不会污染画布，
     // 裁剪/涂抹等导出操作照常可用。而带 crossOrigin 会让浏览器对“缩略图已无 CORS 缓存的同源图”重新发起
     // CORS 请求并失败——表现就是预览先闪一下（命中缓存）随即变成破损图。
-    img.removeAttribute('crossorigin');
-    img.src = primaryEditorSrc;
-    if(previewSwitch){
-        refreshComparePanel();
-        updatePreviewNavButtons();
-    } else {
-        setImageEditMode('preview');
-        updatePreviewNavButtons();
-        refreshIcons();
-    }
+    img.src = displayMediaUrl(image);
 }
+document.getElementById('imageStudioRetryOriginal')?.addEventListener('click', () => {
+    const {index,image} = currentEditImage();
+    if(image?.url && imageStudioSourceState === 'failed') loadImageStudioOriginal(index,image);
+});
 function closeImageEditor(options={}){
+    if(!options.confirmed && !options.dialogAlreadyHidden && options.reason !== 'accepted'
+        && confirmImageStudioDiscard(() => closeImageEditor({...options,confirmed:true}), options.invoker)) return;
     smartFrameCaptureOpenSequence += 1;
     if(smartFrameCapture?.fullscreen) smartFrameCapture.close(true);
     window.SmartCanvasModules.imageRepair?.reset();
@@ -2833,7 +2858,7 @@ function closeImageEditor(options={}){
         );
         previewVideo = document.getElementById('previewCurrentVideo');
     }
-    img.onload = null; img.onerror = null; img.removeAttribute('src'); delete img.dataset.proxyFallbackTried; delete img.dataset.editorSrcToken; delete img.dataset.editorQuick; img.style.width = ''; img.style.height = ''; img.style.maxWidth = ''; img.style.maxHeight = '';
+    img.onload = null; img.onerror = null; img.removeAttribute('src'); img.style.width = ''; img.style.height = ''; img.style.maxWidth = ''; img.style.maxHeight = '';
     [previewImage, compareImage].forEach(image => {
         if(!image) return;
         image.onload = null;
@@ -2876,6 +2901,12 @@ function cancelImageEdit(invoker){
 }
 imageEditModal?.addEventListener('ic-hide', event => {
     if(event.target !== imageEditModal) return;
+    const source = event.detail?.source;
+    const invoker = source === imageEditModal ? imageEditModal.shadowRoot?.querySelector('[part~="close-button"]') : source;
+    if(event.detail?.reason !== 'accepted' && confirmImageStudioDiscard(() => closeImageEditor({confirmed:true}), invoker)){
+        event.preventDefault();
+        return;
+    }
     imageStudioDiscardChanges?.hide('editor-close');
     smartFrameCaptureOpenSequence += 1;
     if(smartFrameCapture?.fullscreen) smartFrameCapture.close(true);

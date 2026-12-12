@@ -77,7 +77,7 @@ export class IcGenerationRecovery extends HTMLElement {
         :host([state="queued"]) .icon, :host([state="querying"]) .icon { animation:ic-generation-recovery-spin calc(var(--ui-motion-duration-slow) * 2) var(--ui-motion-ease-linear) infinite; }
         .title { color:var(--ui-color-text-primary); font:var(--ui-text-body); font-weight:var(--ui-font-weight-medium); }
         .description { max-inline-size:100%; overflow:hidden; color:var(--ui-color-text-tertiary); font:var(--ui-text-label); text-overflow:ellipsis; white-space:nowrap; }
-        .action { margin-block-start:var(--ui-space-1); }
+        .actions { display:flex; flex-wrap:wrap; justify-content:center; gap:var(--ui-space-1); margin-block-start:var(--ui-space-1); }
         :host([data-ic-contract-status="invalid"]) { opacity:.55; }
         @keyframes ic-generation-recovery-spin { to { transform:rotate(360deg); } }
         @media (prefers-reduced-motion:reduce) { :host([state]) .icon { animation:none; } }
@@ -88,7 +88,10 @@ export class IcGenerationRecovery extends HTMLElement {
           <ic-icon class="icon" name="${icon}" size="medium" aria-hidden="true"></ic-icon>
           <strong class="title" part="title">${escapeHtml(title)}</strong>
           <span class="description" part="description">${escapeHtml(description)}</span>
-          <ic-button class="action" part="action" type="button" size="s" hierarchy="secondary"${querying ? ' loading disabled' : ''}>${escapeHtml(actionLabel)}</ic-button>
+          <div class="actions">
+            <ic-button class="action" part="action" type="button" size="s" hierarchy="secondary"${querying ? ' loading disabled' : ''}>${escapeHtml(actionLabel)}</ic-button>
+            <slot name="secondary-action"></slot>
+          </div>
         </div>
       </div>`;
     const action = this.shadowRoot.querySelector('.action');
