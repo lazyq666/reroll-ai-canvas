@@ -48,6 +48,16 @@ html[data-account-session="error"] .studio-entry-motion { display: none; }
   overflow: visible;
 }
 
+.studio-entry-svg .rr08-dark { display: none; }
+.studio-entry-svg .rr08-dark-outline { stroke: var(--ui-color-text-primary); }
+.studio-entry-svg .rr08-dark-paper { fill: var(--ui-palette-gray-950); }
+.studio-entry-svg .rr08-dark-corner { fill: var(--ui-color-text-primary); }
+.studio-entry-svg .rr08-dark-sclera { fill: var(--ui-palette-gray-0); }
+.studio-entry-svg .rr08-dark-pupil { fill: var(--ui-palette-gray-1000); }
+
+html[data-ui-theme="dark"] .studio-entry-svg .rr08-light { display: none; }
+html[data-ui-theme="dark"] .studio-entry-svg .rr08-dark { display: inline; }
+
 .studio-entry-status {
   position: absolute;
   margin: var(--ui-space-0);
@@ -82,7 +92,7 @@ html[data-account-session="error"] .studio-entry-motion { display: none; }
 }
 
 html[data-ui-theme="dark"] .studio-entry-reduced-lockup {
-  filter: invert(1);
+  content: url('/static/images/brand/wordmark-dark.svg?v=asset-5a271747d1e5');
 }
 
 @media (max-width: 720px) {

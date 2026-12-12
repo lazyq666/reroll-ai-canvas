@@ -7,7 +7,7 @@
 | 首次入场动画 | **E3 · 纸角掀开 · 双环眨眼互动**（[brand-motion.js](../static/js/infinite-canvas-ui/brand-motion.js) · [studio-entry-motion.js](../static/js/studio-entry-motion.js)） | 2.55 秒，播放一次。从右下折角掀开亮相，左右张望并引出 `Reroll` 手写体，双 `ll` 短暂回望并与纸片微笑弯月互眨，停在精确 `1000×244` 组合标并顺滑停靠至左上角侧栏；若路由未就绪则无缝衔接 L5 循环等待 |
 | 通用加载动画 | **L5 · 好奇探查 · Curious Radar**（[brand-motion.js](../static/js/infinite-canvas-ui/brand-motion.js) · [brand-loader.js](../static/js/infinite-canvas-ui/feedback-progress/brand-loader.js)） | 2.4 秒无缝循环，通过 `<ic-loading loading-animation="brand">` 在全部加载场景复用。眼珠先导快切四向探查、纸片微歪跟随、末尾异步双眨眼回到静止态 |
 
-两支动画均为纯矢量内联 SVG，继承 `currentColor` 自动适配浅色与深色模式，并在系统开启“减少动态效果”或 `[data-ui-motion="reduced"]` 时显示静态标志。
+两支动画均为纯矢量内联 SVG：浅色模式采用单墨剪影与透明镂空眼白，深色模式采用 **D2 专属双层极性**（深色纸片 + 亮白外轮廓 + 实白眼白 + 深黑眼珠 + 亮白折角），避免直接反白导致眼白变黑、眼珠发白；静态图同步配套 [logo-dark.svg](../static/images/brand/logo-dark.svg)、[wordmark-dark.svg](../static/images/brand/wordmark-dark.svg) 与 [logo-dark.png](../static/images/brand/logo-dark.png)。系统开启“减少动态效果”或 `[data-ui-motion="reduced"]` 时显示对应主题的静态标志。
 
 ## 什么时候会动
 

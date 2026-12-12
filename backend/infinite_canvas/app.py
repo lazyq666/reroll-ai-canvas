@@ -244,13 +244,13 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-d7292d18541c">
-  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-2ffb44f7445a">
+  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
+  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-983f03d13149">
   <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
 </head>
 <body class="runtime-page">
   {page_content}
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-2ea680b5562d"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script>
     const runtimeDetailKey = {detail_key!r};
@@ -303,7 +303,7 @@ def _recovery_page() -> str:
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-d7292d18541c">
+  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
   <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
 </head>
 <body class="runtime-page recovery-page">
@@ -364,7 +364,7 @@ def _recovery_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-2ea680b5562d"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script>
     const tr = key => window.StudioI18n?.t?.(key) || key;
@@ -500,7 +500,7 @@ def _workspace_move_page() -> str:
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-  <link rel="stylesheet" href="/static/css/account-login.css?v=asset-9d9838b8a70f">
+  <link rel="stylesheet" href="/static/css/account-login.css?v=asset-0c6679cf3531">
   <link rel="stylesheet" href="/static/css/workspace-move.css?v=asset-df5e1bb6e331">
 </head>
 <body>
@@ -532,7 +532,7 @@ def _workspace_move_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-2ea680b5562d"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script src="/static/js/workspace-move.js?v=asset-23ce42c27241" defer></script>
 </body>

@@ -32,6 +32,7 @@ export const MARK_LOCKUP_TRANSFORM = 'scale(0.594736757143) translate(-183 -194.
 export const MARK_STATIC_TILT = 'rotate(-7 180 160)';
 export const MARK_BROW_LEFT_PATH = 'M35 140V82C58 21 95 -2 130 0C166 2 190 23 200 65V140Z';
 export const MARK_BROW_RIGHT_PATH = 'M198 140V65C224 34 252 20 278 23C310 26 332 48 341 82V140Z';
+export const MARK_PAPER_OUTER_PATH = 'M6 82H354Q360 82 360 88V277L275 362H6Q0 362 0 356V88Q0 82 6 82Z';
 
 // Exact 02 double-loop wordmark glyphs from static/images/brand/wordmark.svg.
 export const WORDMARK_GLYPHS = [
@@ -237,17 +238,23 @@ export function buildEyePath(rx, ry, open = 1, smile = 0) {
 }
 
 /**
- * Paper silhouette with folded-corner crease flutter.
+ * Folded-corner triangle path with flutter curl.
  */
-export function buildPaperBodyPath(curl = 0) {
+export function buildPaperCornerPath(curl = 0) {
   const cx = 273 - curl * 11;
   const cy = 275 - curl * 11;
   const bx = 273 + curl * 3;
   const by = 337 - curl * 6;
   const rx = 335 - curl * 6;
   const ry = 275 + curl * 3;
-  return 'M6 82H354Q360 82 360 88V277L275 362H6Q0 362 0 356V88Q0 82 6 82Z'
-    + `M${cx.toFixed(2)} ${cy.toFixed(2)}L${bx.toFixed(2)} ${by.toFixed(2)}L${rx.toFixed(2)} ${ry.toFixed(2)}Z`;
+  return `M${cx.toFixed(2)} ${cy.toFixed(2)}L${bx.toFixed(2)} ${by.toFixed(2)}L${rx.toFixed(2)} ${ry.toFixed(2)}Z`;
+}
+
+/**
+ * Paper silhouette with folded-corner crease flutter (evenodd cutout for light mode).
+ */
+export function buildPaperBodyPath(curl = 0) {
+  return MARK_PAPER_OUTER_PATH + buildPaperCornerPath(curl);
 }
 
 /**
@@ -281,6 +288,7 @@ export function computeMarkFrame(state) {
       + `scale(${sx.toFixed(4)} ${sy.toFixed(4)}) translate(${(-px).toFixed(2)} ${(-py).toFixed(2)})`,
     opacity: state.opacity !== undefined && state.opacity < 0.999 ? clamp(state.opacity, 0, 1).toFixed(3) : null,
     paperD: buildPaperBodyPath(state.curl || 0),
+    cornerD: buildPaperCornerPath(state.curl || 0),
     eyeLD,
     eyeRD,
     clipLD: eyeLD || 'M0 0Z',

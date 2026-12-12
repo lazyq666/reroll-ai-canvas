@@ -10,10 +10,10 @@ import {
   evalEntryState,
   evalLoaderState,
   restMarkState,
-} from '/static/js/infinite-canvas-ui/brand-motion.js?v=asset-28d8c04f162c';
+} from '/static/js/infinite-canvas-ui/brand-motion.js?v=asset-42ff2b3c8737';
 import {
   createMarkRig,
-} from '/static/js/infinite-canvas-ui/feedback-progress/brand-loader.js?v=asset-275b7b041bce';
+} from '/static/js/infinite-canvas-ui/feedback-progress/brand-loader.js?v=asset-15aeb527703d';
 
 const STORAGE_KEY = 'studio_brand_entry_seen';
 const SVG_NS = 'http://www.w3.org/2000/svg';

@@ -1,5 +1,5 @@
 import './prompt-composer.js?v=asset-b11daa62a7d9';
-import '/static/js/infinite-canvas-ui/core.js?v=asset-2ea680b5562d';
+import '/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a';
 
 const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';

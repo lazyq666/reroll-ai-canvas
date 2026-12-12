@@ -19,15 +19,22 @@ import {
 } from '../static/js/infinite-canvas-ui/brand-motion.js';
 
 const LOGO_SVG = readFileSync(new URL('../static/images/brand/logo.svg', import.meta.url), 'utf8');
+const LOGO_DARK_SVG = readFileSync(new URL('../static/images/brand/logo-dark.svg', import.meta.url), 'utf8');
 const WORDMARK_SVG = readFileSync(new URL('../static/images/brand/wordmark.svg', import.meta.url), 'utf8');
+const WORDMARK_DARK_SVG = readFileSync(new URL('../static/images/brand/wordmark-dark.svg', import.meta.url), 'utf8');
 
-test('static geometry in brand-motion.js matches logo.svg and wordmark.svg', () => {
+test('static geometry in brand-motion.js matches logo.svg, wordmark.svg, and dark D2 assets', () => {
   const logoPath = LOGO_SVG.match(/d="([^"]+)"/)[1];
   assert.equal(MARK_STATIC_PATH, logoPath);
   assert.ok(LOGO_SVG.includes(`viewBox="${LOADER_VIEWBOX.join(' ')}"`));
+  assert.ok(LOGO_DARK_SVG.includes(`viewBox="${LOADER_VIEWBOX.join(' ')}"`));
+  assert.ok(LOGO_DARK_SVG.includes('fill="#FFFFFF"'), 'logo-dark.svg must preserve solid white scleras');
+  assert.ok(LOGO_DARK_SVG.includes('fill="#0A0A0A"'), 'logo-dark.svg must preserve dark pupils');
   assert.ok(WORDMARK_SVG.includes(`viewBox="${LOCKUP_VIEWBOX.join(' ')}"`));
+  assert.ok(WORDMARK_DARK_SVG.includes(`viewBox="${LOCKUP_VIEWBOX.join(' ')}"`));
   for (const glyph of WORDMARK_GLYPHS) {
     assert.ok(WORDMARK_SVG.includes(`d="${glyph.d}"`), `wordmark.svg missing glyph ${glyph.id}`);
+    assert.ok(WORDMARK_DARK_SVG.includes(`d="${glyph.d}"`), `wordmark-dark.svg missing glyph ${glyph.id}`);
   }
 });
 
