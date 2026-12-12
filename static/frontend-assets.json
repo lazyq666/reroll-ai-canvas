@@ -60,7 +60,7 @@
       ]
     },
     "static/canvas-list.html": {
-      "version": "asset-adee03043ecb",
+      "version": "asset-1b8d03988336",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-list.css",
@@ -1169,7 +1169,7 @@
       "dependencies": []
     },
     "static/js/canvas-list.js": {
-      "version": "asset-c75fac39cf2d",
+      "version": "asset-c3018b69237b",
       "dependencies": []
     },
     "static/js/canvas-share.js": {

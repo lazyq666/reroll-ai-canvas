@@ -1567,9 +1567,9 @@ canvasSearch?.addEventListener('input', () => {
     searchTimer = setTimeout(changeListQuery, 250);
 });
 canvasSearch?.addEventListener('ic-clear', () => { canvasSearch.value = ''; changeListQuery(); });
-canvasSort?.addEventListener('change', changeListQuery);
-canvasDirection?.addEventListener('change', changeListQuery);
-visibilityFilter?.addEventListener('ic-change', changeListQuery);
+canvasSort?.addEventListener('change', () => changeListQuery());
+canvasDirection?.addEventListener('change', () => changeListQuery());
+visibilityFilter?.addEventListener('ic-change', () => changeListQuery());
 newCanvasBtn.addEventListener('click', openCreateCard);
 emptyCreateCanvasBtn?.addEventListener('mousedown', e => e.stopPropagation());
 emptyCreateCanvasBtn?.addEventListener('click', e => {
