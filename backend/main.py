@@ -1348,6 +1348,17 @@ async def prepare_controlled_restart():
         if pending is None or pending.get("prepared"):
             return
     restart_agent = _AGENT_GENERATION_RUNS is not None
+
+    async def rollback() -> None:
+        try:
+            selected = Path(WORKSPACE_STORAGE.configured_parent_hint()).resolve()
+            if selected == pending["target"]:
+                WORKSPACE_STORAGE.reconnect_parent(pending["source"])
+        finally:
+            cancel_pending_workspace_open()
+        if restart_agent:
+            await _start_agent_generation_runs()
+
     try:
         await _stop_agent_generation_runs()
         with WORKSPACE_OPEN_LOCK:
@@ -1373,16 +1384,8 @@ async def prepare_controlled_restart():
             WORKSPACE_SERVICE.open_existing(pending["target"])
             pending["prepared"] = True
     except Exception:
-        cancel_pending_workspace_open()
-        if restart_agent:
-            await _start_agent_generation_runs()
+        await rollback()
         raise
-
-    async def rollback() -> None:
-        WORKSPACE_STORAGE.reconnect_parent(pending["source"])
-        cancel_pending_workspace_open()
-        if restart_agent:
-            await _start_agent_generation_runs()
 
     return rollback
 
@@ -11382,11 +11385,15 @@ async def _start_agent_generation_runs():
     async with _AGENT_GENERATION_RUNTIME_LOCK:
         if not WORKSPACE_CONFIGURED or _AGENT_GENERATION_RUNTIME is not None:
             return
-        content = current_workspace_content()
         try:
+            workspace = WORKSPACE_SERVICE.current()
+            if (WORKSPACE_OCCUPATION is None or not WORKSPACE_OCCUPATION.active
+                    or WORKSPACE_OCCUPATION.directory != workspace.directory):
+                raise WorkspaceStorageError("Agent Generation Runs require the active Workspace occupation")
+            content = WorkspaceContent(workspace)
             _AGENT_GENERATION_RUNTIME = await AgentGenerationRuntime.open(
                 content.agent_run_store,
-                workspace_id=current_workspace_id(),
+                workspace_id=WORKSPACE_SERVICE.identity(workspace.directory),
                 executor=ProviderGenerationExecutor(_PROVIDER_RUNTIME),
                 effects=GenerationOutputMaterializer(_GENERATION_OUTPUT_PORTS),
                 legacy_json=content.generation_runs,

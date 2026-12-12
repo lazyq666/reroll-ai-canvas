@@ -425,12 +425,15 @@ class WorkspaceOpenTests(unittest.TestCase):
                             lambda *, cancel_active=False: {},
                             fail_at_safe_point,
                         )
+
+                        def fail_after_selecting_target(directory):
+                            storage.reconnect_parent(directory)
+                            raise WorkspaceStorageError("目标工作区无法完整读取")
+
                         with patch.object(
                             main.WORKSPACE_SERVICE,
                             "open_existing",
-                            side_effect=WorkspaceStorageError(
-                                "目标工作区无法完整读取"
-                            ),
+                            side_effect=fail_after_selecting_target,
                         ):
                             failed = client.post(
                                 "/api/workspace-storage-settings/open",
@@ -450,6 +453,8 @@ class WorkspaceOpenTests(unittest.TestCase):
                             )
                         )
                         self.assertIsNone(main.PENDING_WORKSPACE_OPEN)
+                        self.assertIsNotNone(main._AGENT_GENERATION_RUNS)
+                        self.assertFalse((target / "data" / "agent-runs.sqlite3").exists())
             finally:
                 unload_main()
 
