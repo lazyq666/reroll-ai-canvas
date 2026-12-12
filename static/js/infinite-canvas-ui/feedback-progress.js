@@ -6,8 +6,7 @@ import { activeOverlayScope, closeTopLayer, openTopLayer } from './overlay-layer
 import { createStackedFeedbackQueue } from './feedback-progress/stacked-feedback-queue.js?v=asset-b6a51c897f96';
 
 import { connectGenerationOrb, disconnectGenerationOrb } from './generation-orb.js?v=asset-f0901e6016db';
-import { LOADER_VIEWBOX, LOGO_PATH } from './brand-motion.js?v=asset-e0ba2ddc4250';
-import { attachBrandLoader } from './feedback-progress/brand-loader.js?v=asset-2714de699d0d';
+import { attachBrandLoader } from './feedback-progress/brand-loader.js?v=asset-275b7b041bce';
 
 const TONES = new Set(['neutral', 'info', 'success', 'warning', 'danger']);
 const BADGE_KINDS = new Set(['label', 'count', 'status']);
@@ -361,7 +360,7 @@ export class IcLoading extends IcFeedbackElement {
     this.setAttribute('role', 'status');
     this.setAttribute('aria-label', label);
     const indicator = brand
-      ? `<span class="brand" part="spinner" aria-hidden="true"><svg viewBox="${LOADER_VIEWBOX.join(' ')}" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="${LOGO_PATH}"></path></svg></span>`
+      ? '<span class="brand" part="spinner" aria-hidden="true"></span>'
       : '<span class="spinner" part="spinner" aria-hidden="true"></span>';
     this.shadowRoot.innerHTML = `<style>${sharedStyles}
       :host { display:inline-flex; align-items:center; gap:var(--ui-space-2); }
@@ -379,7 +378,7 @@ export class IcLoading extends IcFeedbackElement {
     </style>${indicator}<span class="label" part="label">${label}</span>`;
     if (brand) {
       const mark = this.shadowRoot.querySelector('.brand');
-      this._detachBrand = attachBrandLoader(mark, mark.querySelector('path'));
+      this._detachBrand = attachBrandLoader(mark);
     }
   }
 }

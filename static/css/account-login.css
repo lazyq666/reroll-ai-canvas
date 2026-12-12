@@ -13,6 +13,7 @@ body { min-height: 100vh; }
 .login-card-content { padding: var(--ui-space-4); }
 .brand-lockup { display: flex; align-items: center; gap: var(--ui-space-3); }
 .brand-mark { width: var(--ui-icon-size-xl); height: var(--ui-icon-size-xl); display: block; border-radius: var(--ui-radius-s); object-fit: contain; }
+html[data-ui-theme="dark"] .brand-mark { filter: invert(1); }
 .brand-lockup {
     & strong,
     & span { display: block; }

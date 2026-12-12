@@ -1,10 +1,10 @@
-/* First-entry brand motion. studio-entry-motion.js drives the mark, lockup
- * placement, letters and grid frame by frame; this sheet owns layout, theme
- * and the final fade. Nothing is visible before the first scripted frame. */
+/* First-entry brand motion (E3 Paper Peel & Twin-Loop Wink + L5 wait loop).
+ * studio-entry-motion.js drives the lockup SVG, placement and grid frame by
+ * frame; this sheet owns layout, theme and the final fade. */
 .studio-entry-motion {
   position: fixed;
   inset: 0;
-  z-index:calc(var(--ui-z-tooltip) + 1);
+  z-index: calc(var(--ui-z-tooltip) + 1);
   overflow: hidden;
   visibility: visible;
   pointer-events: none;
@@ -26,43 +26,31 @@ html[data-account-session="error"] .studio-entry-motion { display: none; }
   opacity: 0;
   background-image: radial-gradient(color-mix(in srgb, var(--ui-color-text-primary) 18%, transparent) .8px, transparent .8px);
   background-size: 22px 22px;
-  mask-image: radial-gradient(circle at 50% 50%, var(--ui-color-mask-opaque) 0, color-mix(in srgb,var(--ui-color-mask-opaque) 70%,transparent) 22%, transparent 62%);
+  mask-image: radial-gradient(circle at 50% 50%, var(--ui-color-mask-opaque) 0, color-mix(in srgb, var(--ui-color-mask-opaque) 70%, transparent) 22%, transparent 62%);
 }
 
 .studio-entry-lockup {
   position: absolute;
   top: 0;
   left: 0;
-  display: flex;
-  align-items: center;
   transform-origin: 0 0;
   will-change: transform;
 }
 
-.studio-entry-mark-frame {
+.studio-entry-stage {
   display: block;
-  flex: none;
-  width: 190px;
-  height: 190px;
-}
-.studio-entry-mark,
-.studio-entry-word { display:block; width:100%; height:100%; overflow:visible; }
-
-.studio-entry-word-frame {
-  display: block;
-  flex: none;
 }
 
-/* Fallback when word.svg cannot be inlined: the image surfaces as one piece. */
-img.studio-entry-word {
-  object-fit: contain;
-  opacity: 0;
-  mix-blend-mode: multiply;
+.studio-entry-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
 .studio-entry-status {
   position: absolute;
-  margin:0;
+  margin: var(--ui-space-0);
   color: var(--ui-color-text-tertiary);
   letter-spacing: .08em;
   white-space: nowrap;
@@ -74,7 +62,7 @@ img.studio-entry-word {
   top: 50%;
   left: 50%;
   display: none;
-  width: min(42vw, 280px);
+  width: min(44vw, 320px);
   height: auto;
   transform: translate(-50%, -50%);
 }
@@ -93,13 +81,8 @@ img.studio-entry-word {
   opacity: 0;
 }
 
-html[data-ui-theme="dark"] .studio-entry-reduced-lockup{
+html[data-ui-theme="dark"] .studio-entry-reduced-lockup {
   filter: invert(1);
-}
-
-html[data-ui-theme="dark"] img.studio-entry-word{
-  filter: invert(1);
-  mix-blend-mode: screen;
 }
 
 @media (max-width: 720px) {

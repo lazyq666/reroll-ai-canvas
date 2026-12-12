@@ -41,6 +41,7 @@ ic-alert { margin:16px 0; }
 .result small { text-align:right; overflow-wrap:anywhere; min-width:0; }
 a { color:inherit; text-underline-offset:4px; }
 html[data-ui-theme="dark"] .service img { filter:brightness(0) invert(1); }
+html[data-ui-theme="dark"] .brand-mark { filter: invert(1); }
 @media(max-width:850px) {
   .setup-header { padding:0 20px; }
   .setup-layout { grid-template-columns:190px 1fr; }

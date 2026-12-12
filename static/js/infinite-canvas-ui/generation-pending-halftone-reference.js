@@ -1,8 +1,8 @@
 import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
 import './selection-adjustment/select.js?v=asset-5e340297ea80';
 import './selection-adjustment/slider.js?v=asset-71e89d1ebd3f';
-import './generation-pending.js?v=asset-9748152697ad';
-import './core.js?v=asset-0cce0aa0aeeb';
+import './generation-pending.js?v=asset-9d6bde2e34a0';
+import './core.js?v=asset-2ea680b5562d';
 
 const TARGET_FRAME_MS = 1000 / 24;
 const DPR_LIMIT = 1.5;
