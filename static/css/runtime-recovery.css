@@ -49,6 +49,10 @@ body.runtime-page {
   height: var(--ui-icon-size-l);
   border-radius: var(--ui-radius-xs);
 }
+html[data-ui-theme="dark"] .runtime-brand img,
+html[data-ui-theme="dark"] .brand-mark {
+  content: url('/static/images/brand/logo-dark.png?v=asset-49ec99c8e86d');
+}
 .runtime-brand-loading {
     &,
     & img { width:var(--ui-control-height-l); height:var(--ui-control-height-l); }

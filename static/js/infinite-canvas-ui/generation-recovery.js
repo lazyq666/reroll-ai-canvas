@@ -1,4 +1,4 @@
-import './feedback-progress.js?v=asset-58a32bb8522f';
+import './feedback-progress.js?v=asset-740a17d32bcd';
 import './icon.js?v=asset-ca9087e7a5bd';
 import './actions/button.js?v=asset-c7c7f34d98f4';
 import { define } from './registration.js?v=asset-8c35a8eca837';

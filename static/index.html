@@ -22,17 +22,17 @@
       }, 1000), { once: true });
     })();
   </script>
-  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
+  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
-  <link rel="stylesheet" href="/static/css/studio-shell.css?v=asset-e5bf5078a977">
-  <link rel="stylesheet" href="/static/css/studio-entry-motion.css?v=asset-b944cfd323bc">
+  <link rel="stylesheet" href="/static/css/studio-shell.css?v=asset-6c9dcd0e152b">
+  <link rel="stylesheet" href="/static/css/studio-entry-motion.css?v=asset-d799549e6c47">
   <link rel="stylesheet" href="/static/css/preferences.css?v=asset-02b2a86769f5">
   <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-5ac9e99246a0">
   <title>Reroll</title>
     <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
     <link rel="stylesheet" href="/static/css/frontend-update.css?v=asset-c8b72e33c75a">
-  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-944adeecc527">
+  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-983f03d13149">
 </head>
 <body>
   <section id="account-session-status" class="ic-page-loading ic-page-loading--opaque" aria-busy="true">
@@ -50,23 +50,18 @@
   <section id="studioEntryMotion" class="studio-entry-motion" data-entry-state="mark" aria-hidden="true">
     <div class="studio-entry-grid"></div>
     <div class="studio-entry-lockup">
-      <span class="studio-entry-mark-frame">
-        <svg class="studio-entry-mark" viewBox="0 0 355 355" focusable="false"><path id="studioEntryMarkPath" fill="currentColor" fill-rule="evenodd" d=""></path></svg>
-      </span>
-      <span class="studio-entry-word-frame">
-        <img class="studio-entry-word" src="/static/images/brand/word.svg?v=asset-5c0e02d8f799" alt="">
-      </span>
+      <div id="studioEntryStage" class="studio-entry-stage"></div>
       <p class="studio-entry-status" data-i18n="common.preparingCreativeSpace">正在准备你的创作空间…</p>
     </div>
-    <img class="studio-entry-reduced-lockup" src="/static/images/brand/wordmark.svg?v=asset-f1849d59e65e" alt="">
+    <img class="studio-entry-reduced-lockup" src="/static/images/brand/wordmark.svg?v=asset-badb4aa0a4ef" alt="">
   </section>
 
   <div id="account-session-content" class="app-shell" hidden>
     <aside class="sidebar" id="studioSidebar" aria-label="主导航" data-i18n-aria-label="common.primaryNavigation">
       <div class="sidebar-logo-area">
         <ic-button id="sidebarLogoToggle" class="sidebar-logo-toggle" type="button" hierarchy="quiet" aria-label="展开导航" data-i18n-aria-label="common.expandNavigation" data-sidebar-tooltip aria-pressed="false">
-          <img class="sidebar-logo-image sidebar-logo-wordmark" src="/static/images/brand/wordmark.svg?v=asset-f1849d59e65e" alt="" aria-hidden="true">
-          <img class="sidebar-logo-image sidebar-logo-mark" src="/static/images/brand/logo.svg?v=asset-70ec8fd5efb0" alt="" aria-hidden="true">
+          <img class="sidebar-logo-image sidebar-logo-wordmark" src="/static/images/brand/wordmark.svg?v=asset-badb4aa0a4ef" alt="" aria-hidden="true">
+          <img class="sidebar-logo-image sidebar-logo-mark" src="/static/images/brand/logo.svg?v=asset-b3502e6e1879" alt="" aria-hidden="true">
           <span class="visually-hidden" data-i18n="common.expandNavigation">展开导航</span>
         </ic-button>
       </div>
@@ -138,7 +133,7 @@
     <ic-button id="cliUpdateCopyPrompt" slot="footer" type="button" hierarchy="primary" data-i18n="cliUpdates.copyPrompt" disabled>复制更新 Prompt</ic-button>
   </ic-dialog>
 
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/canvas-navigation.js?v=asset-5c0a237d9461"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/nav-item.js?v=asset-7d5f09eedff0"></script>
@@ -147,7 +142,7 @@
   <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/number-input.js?v=asset-e6e148ae8cea"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-5e340297ea80"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-a472d1910ac9"></script>
-  <script type="module" src="/static/js/studio-entry-motion.js?v=asset-be9d77ac1c16"></script>
+  <script type="module" src="/static/js/studio-entry-motion.js?v=asset-8d79c8a86e25"></script>
   <script src="/static/js/studio-shell.js?v=asset-31153dab2ec4" defer></script>
   <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>
   <script src="/static/js/agent-access.js?v=asset-fe4368d925f1" defer></script>

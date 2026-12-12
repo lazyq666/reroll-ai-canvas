@@ -7,6 +7,7 @@ body { display: grid; grid-template-rows: calc(var(--ui-control-height-l) + var(
 .share-brand, .share-actions { display: flex; align-items: center; gap: var(--ui-space-3); min-width: 0; }
 .share-brand strong { overflow: hidden; font: var(--ui-text-title-3); text-overflow: ellipsis; white-space: nowrap; }
 .share-logo { display: block; width: var(--ui-control-height-s); height: var(--ui-control-height-s); border-radius: var(--ui-radius-s); object-fit: contain; }
+html[data-ui-theme="dark"] .share-logo { content: url('/static/images/brand/logo-dark.png?v=asset-49ec99c8e86d'); }
 
 #share-viewport { position: relative; overflow: hidden; background-color: var(--ui-color-surface-canvas); background-image: radial-gradient(var(--ui-color-border-canvas-grid) .5px, transparent .5px); background-size: var(--ui-space-4) var(--ui-space-4); cursor: grab; }
 #share-viewport.is-dragging { cursor: grabbing; }

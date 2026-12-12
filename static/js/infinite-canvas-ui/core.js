@@ -6,7 +6,7 @@ export { INFINITE_CANVAS_UI_SCROLLBAR } from './scrollbar.js?v=asset-8d85878aaeb
 export * from './icon.js?v=asset-ca9087e7a5bd';
 export * from './text-entry.js?v=asset-ed35e3e78ce8';
 export * from './dialog.js?v=asset-1ea717f45888';
-export * from './feedback-progress.js?v=asset-58a32bb8522f';
+export * from './feedback-progress.js?v=asset-740a17d32bcd';
 export * from './menu-popover.js?v=asset-2eaa6dbb9b88';
 
 import { loadLucide } from './icon.js?v=asset-ca9087e7a5bd';

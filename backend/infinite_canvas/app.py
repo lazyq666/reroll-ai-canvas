@@ -200,7 +200,7 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
         action = '<ic-button hierarchy="primary" href="/workspace-handoff" data-i18n="handoff.title"></ic-button>'
     safe_detail = html.escape(detail)
     error_id = html.escape(status.error_id)
-    brand_mark = '<img src="/static/images/brand/logo.png?v=asset-7bd591a5ba1d" alt="">'
+    brand_mark = '<img src="/static/images/brand/logo.png?v=asset-8600cf83c611" alt="">'
     if status.stage in {
         RuntimeStage.STARTING,
         RuntimeStage.RESTART_WAITING,
@@ -210,7 +210,7 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
         # Keep the native image until the shared component upgrades. The mark
         # is decorative: the visible heading owns the runtime status copy.
         brand_mark = (
-            f'<ic-loading class="runtime-brand-loading" loading-animation="brand" '
+            f'<ic-loading label-hidden class="runtime-brand-loading" loading-animation="brand" '
             f'label="{safe_title}" data-i18n-label="{title_key}" aria-hidden="true">'
             f'{brand_mark}</ic-loading>'
         )
@@ -241,16 +241,16 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title data-i18n="{title_key}">{safe_title}</title>
-  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
+  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-5bec3027fc59">
-  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-944adeecc527">
+  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
+  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-983f03d13149">
   <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
 </head>
 <body class="runtime-page">
   {page_content}
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script>
     const runtimeDetailKey = {detail_key!r};
@@ -300,16 +300,16 @@ def _recovery_page() -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title data-i18n="runtime.recoveryPageTitle">恢复工作区 · Reroll</title>
-  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
+  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-5bec3027fc59">
+  <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
   <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
 </head>
 <body class="runtime-page recovery-page">
   <main class="runtime-shell recovery-shell">
     <div class="runtime-brand" aria-label="Reroll">
-      <img src="/static/images/brand/logo.png?v=asset-7bd591a5ba1d" alt="">
+      <img src="/static/images/brand/logo.png?v=asset-8600cf83c611" alt="">
       <strong>Reroll</strong>
     </div>
     <ic-card class="runtime-card recovery-card" label="恢复工作区">
@@ -364,7 +364,7 @@ def _recovery_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script>
     const tr = key => window.StudioI18n?.t?.(key) || key;
@@ -498,9 +498,9 @@ def _workspace_move_page() -> str:
   <title data-i18n="runtime.movePageTitle">工作区搬家进度 · Reroll</title>
   <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
-  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
+  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-  <link rel="stylesheet" href="/static/css/account-login.css?v=asset-7753fd2c400d">
+  <link rel="stylesheet" href="/static/css/account-login.css?v=asset-0c6679cf3531">
   <link rel="stylesheet" href="/static/css/workspace-move.css?v=asset-df5e1bb6e331">
 </head>
 <body>
@@ -508,7 +508,7 @@ def _workspace_move_page() -> str:
     <ic-card class="workspace-move-card" label="工作区搬家进度">
       <div class="workspace-move-card-content">
         <div class="brand-lockup">
-          <img class="brand-mark" src="/static/images/brand/logo.png?v=asset-7bd591a5ba1d" alt="Reroll">
+          <img class="brand-mark" src="/static/images/brand/logo.png?v=asset-8600cf83c611" alt="Reroll">
           <div><strong>Reroll</strong><span data-i18n="runtime.moveInProgressTitle">工作区正在搬家</span></div>
         </div>
         <div class="workspace-move-heading">
@@ -532,7 +532,7 @@ def _workspace_move_page() -> str:
       </div>
     </ic-card>
   </main>
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script src="/static/js/workspace-move.js?v=asset-23ce42c27241" defer></script>
 </body>

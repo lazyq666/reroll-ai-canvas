@@ -1,420 +1,530 @@
-// Vector brand motion for the Reroll mark: the startup mark and the brand
-// loader. The logo is modelled as four signed-distance shapes (two rounded
-// squares, two circles). Motion is fluid topology — pieces merge, split and
-// enclose holes, joined by short, thick liquid bridges — and the exact
-// circular-fillet neck of the logo returns at rest. Every frame is traced from
-// that field into one SVG path, so shapes stay crisp at any size and inherit
-// `currentColor`. The module is pure: no DOM access, so it also runs in Node.
+// Procedural vector brand motion engine for Reroll (08B mark + 02 double-loop wordmark).
+// Pure module: zero DOM access so it runs identically in browsers and Node contract tests.
+//
+// - Loader (L5 · Curious Radar): 2.4 s seamless loop with saccadic gaze shifts,
+//   head follow-through, and curved double-blink along the eye's 19° local axis.
+// - Entry (E3 · Paper Peel & Twin-Loop Wink): 2.55 s first-entry reveal from the
+//   folded corner, calligraphic wordmark write, playful `ll` counter-wink, settling
+//   pixel-accurately onto the static 1000×244 Reroll lockup.
 
+export const VIEWBOX = 512;
+export const LOADER_VIEWBOX = [0, 0, 512, 512];
+export const LOCKUP_WIDTH = 1000;
+export const LOCKUP_HEIGHT = 244;
+export const LOCKUP_VIEWBOX = [0, 0, LOCKUP_WIDTH, LOCKUP_HEIGHT];
 
-export const VIEWBOX = 355;
-export const CENTER = { x: 177.5, y: 178 };
-// Loaders keep a 24-unit margin so every trick stays inside their box.
-export const LOADER_VIEWBOX = [-24, -24, VIEWBOX + 48, VIEWBOX + 48];
-
-// Exact source geometry from static/images/brand/logo.svg.
-export const LOGO_PATH = 'M3 71C3 33 34 2 72 2H106C145 2 176 33 176 72V119C176 153 204 181 238 181H283C321 181 352 211 352 249V285C352 323 321 354 283 354H247C209 354 179 323 179 285V238C179 203 151 175 116 175H72C34 175 3 144 3 106V71Z'
-  + 'M324 58A52 52 0 1 1 220 58A52 52 0 1 1 324 58Z'
-  + 'M122 278A54 54 0 1 1 14 278A54 54 0 1 1 122 278Z';
-
-// Slots run clockwise: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left.
-// Corner radii are [tl, tr, br, bl]; the corners facing the neck are sharp and
-// buried inside the fillet, exactly like the source outline.
-const LOGO_POSES = [
-  { x: 89.5, y: 88.5, hx: 86.5, hy: 86.5, r: [69, 70, 0, 69] },
-  { x: 272, y: 58, hx: 52, hy: 52, r: [52, 52, 52, 52] },
-  { x: 265.5, y: 267.5, hx: 86.5, hy: 86.5, r: [0, 68.5, 69, 68.5] },
-  { x: 68, y: 278, hx: 54, hy: 54, r: [54, 54, 54, 54] },
-];
-// The source neck arcs have radii 62 and 63.
-const NECK = 62.5;
-// Polynomial blend radii used while pieces move. Their bulges stay round, so
-// bridges read as liquid; pieces only bridge when nearly touching, which keeps
-// every bridge short and thick.
-const BLEND = 96;
-const SLOT_DIRECTIONS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-const QUARTER = Math.PI / 2;
-
-export const SPLASH_MS = 1600;
-// One loader cycle: logo → four dots → ring → logo, a quarter turn clockwise.
-// Only the cycle boundary is the exact logo, so that is the clean place to stop.
-export const LOADER_CYCLE_MS = 2000;
-// What a viewer sees, as fractions of the cycle: the dots are apart until the
-// ring's bridges form, and the ring lasts until its hole closes.
-export const LOADER_PHASES = [
-  { id: 'dots', until: 0.48 },
-  { id: 'ring', until: 0.665 },
-  { id: 'logo', until: 1 },
-];
+export const LOADER_CYCLE_MS = 2400;
 export const LOADER_BEATS = [0, LOADER_CYCLE_MS];
+export const ENTRY_MS = 2550;
 
-// ------------------------------------------------------------------ easing
-// Viscous motion only: every curve eases in and out and never overshoots.
+// Exact source geometry from static/images/brand/logo.svg (08B mark).
+export const MARK_STATIC_PATH =
+  'M6 82H35C58 21 95 -2 130 0C166 2 190 23 200 65C224 34 252 20 278 23C310 26 332 48 341 82H354'
+  + 'Q360 82 360 88V277L275 362H6Q0 362 0 356V88Q0 82 6 82Z'
+  + 'M273 275V337L335 275Z'
+  + 'M47.596 118.513A66 121 19 1 0 172.404 161.487A66 121 19 1 0 47.596 118.513Z'
+  + 'M109.259 86.864A31 36 19 1 0 167.881 107.049A31 36 19 1 0 109.259 86.864Z'
+  + 'M206.269 132.466A60 109 19 1 0 319.731 171.534A60 109 19 1 0 206.269 132.466Z'
+  + 'M262.848 103.297A28 32 19 1 0 315.797 121.529A28 32 19 1 0 262.848 103.297Z';
 
-const clamp01 = value => (value < 0 ? 0 : value > 1 ? 1 : value);
+export const MARK_BASE_TRANSFORM = 'translate(256 256) scale(1.105263) translate(-183 -194.5)';
+export const MARK_LOCKUP_TRANSFORM = 'scale(0.594736757143) translate(-183 -194.5)';
+export const MARK_STATIC_TILT = 'rotate(-7 180 160)';
+export const MARK_BROW_LEFT_PATH = 'M35 140V82C58 21 95 -2 130 0C166 2 190 23 200 65V140Z';
+export const MARK_BROW_RIGHT_PATH = 'M198 140V65C224 34 252 20 278 23C310 26 332 48 341 82V140Z';
+export const MARK_PAPER_OUTER_PATH = 'M6 82H354Q360 82 360 88V277L275 362H6Q0 362 0 356V88Q0 82 6 82Z';
+
+// Exact 02 double-loop wordmark glyphs from static/images/brand/wordmark.svg.
+export const WORDMARK_GLYPHS = [
+  {
+    id: 'R',
+    tx: 0,
+    pivotX: 65,
+    pivotY: 165,
+    d: 'M0 188V32C0 11 12 0 33 0H75C118 0 143 26 143 64C143 94 126 116 97 124C110 150 117 176 139 176C151 176 159 162 169 151L187 169C172 188 160 202 139 202C103 202 89 174 76 145C71 133 67 129 59 129H26V188C26 205 0 205 0 188ZM26 104H75C102 104 116 88 116 64C116 41 101 25 75 25H38C29 25 26 29 26 37Z',
+    strokes: [
+      { w: 28, d: 'M13 190V33Q13 12 33 12H75C110 12 130 32 130 64C130 96 109 117 75 117H13' },
+      { w: 34, d: 'M52 116C80 116 79 121 92 151S116 189 139 189C156 189 165 174 182 154' },
+    ],
+  },
+  {
+    id: 'e',
+    tx: 156,
+    pivotX: 55,
+    pivotY: 165,
+    d: 'M28 152C34 169 47 177 64 177C97 177 119 148 141 105L151 136C134 176 104 202 62 202C25 202 0 176 0 139C0 101 27 73 62 73C92 73 108 90 108 113C108 147 73 158 28 152ZM27 130C55 135 83 133 83 113C83 104 76 97 61 97C46 97 32 109 27 130Z',
+    strokes: [
+      { w: 33, d: 'M13 151L13 139C53 147 95.5 143 95.5 113C95.5 97 84 85 62 85C32 85 13 110 13 139C13 170 35 190 63 190C101 190 130 162 148 111' },
+    ],
+  },
+  {
+    id: 'r',
+    tx: 289,
+    pivotX: 35,
+    pivotY: 165,
+    d: 'M0 189V139C0 101 21 73 55 73C89 73 92 106 112 106L109 130C74 130 77 98 54 98C36 98 25 114 25 139V189C25 206 0 206 0 189Z',
+    strokes: [
+      { w: 33, d: 'M12.5 193V138C12.5 109 27 85.5 55 85.5C78 85.5 86 118 111 118' },
+    ],
+  },
+  {
+    id: 'o',
+    tx: 387,
+    pivotX: 63,
+    pivotY: 165,
+    d: 'M63 72C28.206 72 0 101.101 0 137 0 172.899 28.206 202 63 202 97.794 202 126 172.899 126 137 126 101.101 97.794 72 63 72ZM63 97C42.013 97 25 114.909 25 137 25 159.091 42.013 177 63 177 83.987 177 101 159.091 101 137 101 114.909 83.987 97 63 97Z',
+    strokes: [
+      { w: 31, d: 'M18 112C14 120 12 128 12 137C12 166 35 190 63 190C91 190 113.5 166 113.5 137C113.5 108 91 84.5 63 84.5C42 84.5 21 99 16 118' },
+    ],
+  },
+  {
+    id: 'l1',
+    tx: 521,
+    pivotX: 30,
+    pivotY: 170,
+    d: 'M-33 163C-16 166 -3 158 8 148C-7 89 0 -11 48 -11C102 -11 83 87 37 152C47 179 69 186 106 142L117 164C81 211 36 210 17 173C-1 186 -18 191 -36 186ZM28 125C49 88 70 14 48 14C29 14 23 83 28 125Z',
+    strokes: [
+      { w: 35, d: 'M-35 174C-11 180 16 156 24 140C63 84 87 1 48 1C12 1 8 100 22 149C42 205 81 197 113 151' },
+    ],
+  },
+  {
+    id: 'l2',
+    tx: 614,
+    pivotX: 30,
+    pivotY: 170,
+    d: 'M8 148C-7 89 0 -11 48 -11C102 -11 83 87 37 152C46 175 64 186 82 167C95 153 113 171 100 185C69 218 24 201 8 148ZM28 125C49 88 70 14 48 14C29 14 23 83 28 125Z',
+    strokes: [
+      { w: 35, d: 'M10 154L19 151C65 83 86 1 48 1C11 1 8 100 22 149C35 184 62 208 91 176' },
+    ],
+  },
+];
+
+const K_CIRCLE = 0.5522847498;
+
+const clamp = (value, min, max) => (value < min ? min : value > max ? max : value);
 const lerp = (from, to, amount) => from + (to - from) * amount;
-const span = (time, start, end) => clamp01((time - start) / (end - start));
-const smoothstep = (edge0, edge1, value) => {
-  const t = clamp01((value - edge0) / (edge1 - edge0));
+const invLerp = (from, to, value) => clamp((value - from) / (to - from), 0, 1);
+const smoothstep = value => {
+  const t = clamp(value, 0, 1);
   return t * t * (3 - 2 * t);
 };
-const easeInOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2);
-const easeInOutSine = t => -(Math.cos(Math.PI * t) - 1) / 2;
-const easeOutCubic = t => 1 - (1 - t) ** 3;
-// Slows to `1 - amount` of the average speed at both ends and never stops, so
-// consecutive segments flow into each other with a gentle beat on each pose.
-const dwell = (t, amount) => t - (amount * Math.sin(2 * Math.PI * t)) / (2 * Math.PI);
+const easeOutCubic = value => 1 - (1 - clamp(value, 0, 1)) ** 3;
+const easeInCubic = value => clamp(value, 0, 1) ** 3;
+const easeInOutCubic = value => {
+  const t = clamp(value, 0, 1);
+  return t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2;
+};
+const easeOutBack = (value, overshoot = 1.70158) => {
+  const t = clamp(value, 0, 1) - 1;
+  return 1 + (overshoot + 1) * t * t * t + overshoot * t * t;
+};
 
-// ------------------------------------------------------------------- poses
-
-function logoPose(slot) {
-  const pose = LOGO_POSES[slot];
-  return { ox: pose.x - CENTER.x, oy: pose.y - CENTER.y, hx: pose.hx, hy: pose.hy, r: pose.r.slice() };
+function pulse(time, start, end, peakFrac = 0.42) {
+  if (time <= start || time >= end) return 0;
+  const u = (time - start) / (end - start);
+  if (u < peakFrac) return easeInCubic(u / peakFrac);
+  return 1 - easeOutCubic((u - peakFrac) / (1 - peakFrac));
 }
 
-function circleAt(ox, oy, radius) {
-  return { ox, oy, hx: radius, hy: radius, r: [radius, radius, radius, radius] };
+function blinkEnv(time, center, duration = 0.17) {
+  const half = duration / 2;
+  const start = center - half * 0.82;
+  const end = center + half * 1.18;
+  if (time <= start || time >= end) return 0;
+  const u = (time - start) / (end - start);
+  if (u < 0.36) return easeInCubic(u / 0.36);
+  if (u < 0.48) return 1;
+  return 1 - easeOutCubic((u - 0.48) / 0.52);
 }
-
-// Express a screen-space pose inside a frame that will be rotated clockwise by
-// `turns` quarter turns: offsets rotate back and each local corner inherits the
-// screen corner it will land on.
-function unrotate(pose, turns) {
-  let next = pose;
-  for (let i = 0; i < turns; i += 1) {
-    next = { ox: next.oy, oy: -next.ox, hx: next.hy, hy: next.hx, r: [next.r[1], next.r[2], next.r[3], next.r[0]] };
-  }
-  return next;
-}
-
-// A neck-facing corner only turns sharp once the neck already hides it, and
-// rounds off first when the neck releases, so no bare right angle ever shows.
-function cornerAmount(from, to, amount) {
-  if (to <= 1) return smoothstep(0.62, 1, amount);
-  if (from <= 1) return smoothstep(0, 0.38, amount);
-  return amount;
-}
-
-function mixPose(from, to, amount) {
-  return {
-    ox: lerp(from.ox, to.ox, amount),
-    oy: lerp(from.oy, to.oy, amount),
-    hx: lerp(from.hx, to.hx, amount),
-    hy: lerp(from.hy, to.hy, amount),
-    r: from.r.map((value, index) => lerp(value, to.r[index], cornerAmount(value, to.r[index], amount))),
-  };
-}
-
-// Place a local pose in screen space inside a frame rotated clockwise by `frame`.
-function place(pose, frame = 0) {
-  const cos = Math.cos(frame);
-  const sin = Math.sin(frame);
-  const hx = Math.max(0, pose.hx);
-  const hy = Math.max(0, pose.hy);
-  const limit = Math.min(hx, hy);
-  return {
-    x: CENTER.x + pose.ox * cos - pose.oy * sin,
-    y: CENTER.y + pose.ox * sin + pose.oy * cos,
-    hx,
-    hy,
-    r: pose.r.map(value => Math.min(limit, Math.max(0, value))),
-    cos,
-    sin,
-  };
-}
-
-// ---------------------------------------------------------------- blending
-
-// Union with an exact circular fillet of radius k (hg_sdf fOpUnionRound).
-function roundUnion(a, b, k) {
-  if (k <= 0.01) return a < b ? a : b;
-  const u = k - a > 0 ? k - a : 0;
-  const v = k - b > 0 ? k - b : 0;
-  return Math.max(k, a < b ? a : b) - Math.sqrt(u * u + v * v);
-}
-
-// Quadratic polynomial smooth minimum. Two shapes bridge once their gap is
-// under k / 2, and the bridge is widest when they almost touch.
-function smoothUnion(a, b, k) {
-  if (k <= 0.01) return a < b ? a : b;
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return (a < b ? a : b) - h * h * k * 0.25;
-}
-
-function pairDistance(a, b, pair) {
-  if (pair.rest <= 0) return smoothUnion(a, b, pair.blend);
-  const settled = roundUnion(a, b, NECK);
-  if (pair.rest >= 1) return settled;
-  return lerp(smoothUnion(a, b, pair.blend), settled, pair.rest);
-}
-
-// Diagonal pairs (0, 2) and (1, 3), optionally bridged to each other.
-function pairsCombine(first, second, cross = 0) {
-  return (d0, d1, d2, d3) => smoothUnion(pairDistance(d0, d2, first), pairDistance(d1, d3, second), cross);
-}
-
-// --------------------------------------------------------------- startup
-
-const SPLASH_TURN = 1.25 * Math.PI;
-const LEAN_OUT = 12;
-const LEAN_IN = 8;
-const LEAN_TWIST = (10 * Math.PI) / 180;
 
 /**
- * Startup mark (1.6 s): four droplets swirl in clockwise and bridge into a
- * ring around a hole; the hole seals into one liquid body that keeps flowing
- * one way, twisting into the diagonal; then, still turning, the body
- * unfolds into the logo — the diagonal stretches out while two buds pinch off
- * as the circles. Topology: 4 pieces → ring → 1 → 3.
+ * Default resting state of the 08B mark (matches static logo.svg to sub-pixel precision).
  */
-export function splashScene(time) {
-  // One clockwise turn that slows gently and stops without overshoot; about
-  // 80deg of it remains when the body starts to unfold.
-  const frame = -SPLASH_TURN * (1 - span(time, 0, SPLASH_MS)) ** 1.6;
-  const approach = easeOutCubic(span(time, 0, 520));
-  const drift = smoothstep(520, 660, time);
-  const seal = easeInOutCubic(span(time, 640, 820));
-  // Once sealed, the body flows one way only — no oscillation: it twists and
-  // leans into the diagonal it will unfold along, hinting at the logo's S.
-  const lean = smoothstep(700, 1080, time);
-  const distance = lerp(lerp(250, 72, approach) - 6 * drift, 42, seal);
-  const size = lerp(38 * easeOutCubic(span(time, 0, 380)) + 2 * drift, 50, seal);
-  // The diagonal stretches out first; the buds follow and pinch off its sides.
-  const stretch = easeInOutSine(span(time, 780, 1460));
-  const bud = easeInOutSine(span(time, 900, SPLASH_MS));
+export function restMarkState() {
+  return {
+    tx: 0,
+    ty: 0,
+    rot: 0,
+    sx: 1,
+    sy: 1,
+    skewX: 0,
+    pivotX: 180,
+    pivotY: 356,
+    curl: 0,
+    openL: 1,
+    openR: 1,
+    smileL: 0,
+    smileR: 0,
+    browLiftL: 0,
+    browLiftR: 0,
+    gxL: 13,
+    gyL: -50,
+    pSxL: 1,
+    pSyL: 1,
+    pRotL: 0,
+    gxR: 12,
+    gyR: -46,
+    pSxR: 1,
+    pSyR: 1,
+    pRotR: 0,
+    opacity: 1,
+  };
+}
 
-  const elements = SLOT_DIRECTIONS.map(([dx, dy], slot) => {
-    const diagonal = slot % 2 === 0;
-    const reach = (distance + (diagonal ? LEAN_OUT : -LEAN_IN) * lean) * Math.SQRT1_2;
-    const twist = (diagonal ? LEAN_TWIST : -LEAN_TWIST) * lean;
-    const cos = Math.cos(twist);
-    const sin = Math.sin(twist);
-    const droplet = circleAt((dx * cos - dy * sin) * reach, (dx * sin + dy * cos) * reach, size);
-    const unfold = diagonal ? stretch : bud;
-    return place(unfold > 0 ? mixPose(droplet, logoPose(slot), unfold) : droplet, frame);
+/**
+ * Parametric cubic-Bezier eye opening inside the eye's rotate(19°) local frame.
+ * Eliminates rectangular lid cuts: open=1, smile=0 produces the exact static ellipse;
+ * blinking closes smoothly into a curved almond slit or happy crescent arc.
+ */
+export function buildEyePath(rx, ry, open = 1, smile = 0) {
+  const o = clamp(open, 0, 1.18);
+  const sm = clamp(smile, 0, 1);
+  if (o <= 0.025 && sm <= 0.02) return '';
+
+  if (sm > 0.005) {
+    const openClamped = Math.max(o, 0.25);
+    const rxL = rx * (1 + 0.05 * sm);
+    const yCorner = lerp(0, ry * 0.22, sm);
+    const yTop = lerp(-ry * openClamped, -ry * 0.34, sm);
+    const yBot = lerp(ry * openClamped, -ry * 0.02, sm);
+
+    if (yBot >= yCorner - 3) {
+      const hT = Math.max(2, yCorner - yTop);
+      const hB = Math.max(2, yBot - yCorner);
+      const kx = rxL * K_CIRCLE;
+      const kyT = hT * K_CIRCLE;
+      const kyB = hB * K_CIRCLE;
+      return `M${(-rxL).toFixed(2)} ${yCorner.toFixed(2)}`
+        + `C${(-rxL).toFixed(2)} ${(yCorner - kyT).toFixed(2)} ${(-kx).toFixed(2)} ${yTop.toFixed(2)} 0 ${yTop.toFixed(2)}`
+        + `C${kx.toFixed(2)} ${yTop.toFixed(2)} ${rxL.toFixed(2)} ${(yCorner - kyT).toFixed(2)} ${rxL.toFixed(2)} ${yCorner.toFixed(2)}`
+        + `C${rxL.toFixed(2)} ${(yCorner + kyB).toFixed(2)} ${kx.toFixed(2)} ${yBot.toFixed(2)} 0 ${yBot.toFixed(2)}`
+        + `C${(-kx).toFixed(2)} ${yBot.toFixed(2)} ${(-rxL).toFixed(2)} ${(yCorner + kyB).toFixed(2)} ${(-rxL).toFixed(2)} ${yCorner.toFixed(2)}Z`;
+    }
+
+    const archH = Math.max(14, yBot - yTop);
+    const halfThick = archH * 0.5;
+    const tipX = rxL * 0.94;
+    const tipY = yCorner;
+    const cOutX = rxL * 0.56;
+    const cInX = rxL * 0.44;
+    const rTip = Math.min(13, halfThick * 0.85);
+    return `M${(-tipX).toFixed(2)} ${(tipY - rTip * 0.4).toFixed(2)}`
+      + `C${(-tipX * 0.92).toFixed(2)} ${(yTop + (tipY - yTop) * 0.25).toFixed(2)} ${(-cOutX).toFixed(2)} ${yTop.toFixed(2)} 0 ${yTop.toFixed(2)}`
+      + `C${cOutX.toFixed(2)} ${yTop.toFixed(2)} ${(tipX * 0.92).toFixed(2)} ${(yTop + (tipY - yTop) * 0.25).toFixed(2)} ${tipX.toFixed(2)} ${(tipY - rTip * 0.4).toFixed(2)}`
+      + `C${(tipX + rTip * 0.45).toFixed(2)} ${(tipY + rTip * 0.65).toFixed(2)} ${(tipX - rTip * 0.95).toFixed(2)} ${(tipY + rTip * 1.15).toFixed(2)} ${(tipX - rTip * 1.5).toFixed(2)} ${(tipY + rTip * 0.35).toFixed(2)}`
+      + `C${(tipX * 0.62).toFixed(2)} ${(yBot + (tipY - yBot) * 0.18).toFixed(2)} ${cInX.toFixed(2)} ${yBot.toFixed(2)} 0 ${yBot.toFixed(2)}`
+      + `C${(-cInX).toFixed(2)} ${yBot.toFixed(2)} ${(-tipX * 0.62).toFixed(2)} ${(yBot + (tipY - yBot) * 0.18).toFixed(2)} ${(-(tipX - rTip * 1.5)).toFixed(2)} ${(tipY + rTip * 0.35).toFixed(2)}`
+      + `C${(-(tipX - rTip * 0.95)).toFixed(2)} ${(tipY + rTip * 1.15).toFixed(2)} ${(-(tipX + rTip * 0.45)).toFixed(2)} ${(tipY + rTip * 0.65).toFixed(2)} ${(-tipX).toFixed(2)} ${(tipY - rTip * 0.4).toFixed(2)}Z`;
+  }
+
+  const closeY = ry * 0.14;
+  const rxL = o < 1
+    ? rx * (1 + 0.085 * Math.sin(Math.PI * (1 - o)))
+    : rx * (1 - 0.03 * (o - 1));
+  const yTop = o <= 1 ? lerp(closeY, -ry, o) : -ry * o;
+  const yBot = o <= 1 ? lerp(closeY, ry, o ** 0.58) : ry * (1 + (o - 1) * 0.45);
+  const yMid = o <= 1 ? lerp(closeY, 0, o ** 0.72) : -(o - 1) * ry * 0.14;
+  const hTop = Math.max(0.5, yMid - yTop);
+  const hBot = Math.max(0.5, yBot - yMid);
+  const kx = rxL * lerp(0.52, K_CIRCLE, clamp(o, 0, 1));
+  const kyT = hTop * K_CIRCLE;
+  const kyB = hBot * K_CIRCLE;
+
+  return `M${(-rxL).toFixed(2)} ${yMid.toFixed(2)}`
+    + `C${(-rxL).toFixed(2)} ${(yMid - kyT).toFixed(2)} ${(-kx).toFixed(2)} ${yTop.toFixed(2)} 0 ${yTop.toFixed(2)}`
+    + `C${kx.toFixed(2)} ${yTop.toFixed(2)} ${rxL.toFixed(2)} ${(yMid - kyT).toFixed(2)} ${rxL.toFixed(2)} ${yMid.toFixed(2)}`
+    + `C${rxL.toFixed(2)} ${(yMid + kyB).toFixed(2)} ${kx.toFixed(2)} ${yBot.toFixed(2)} 0 ${yBot.toFixed(2)}`
+    + `C${(-kx).toFixed(2)} ${yBot.toFixed(2)} ${(-rxL).toFixed(2)} ${(yMid + kyB).toFixed(2)} ${(-rxL).toFixed(2)} ${yMid.toFixed(2)}Z`;
+}
+
+/**
+ * Folded-corner triangle path with flutter curl.
+ */
+export function buildPaperCornerPath(curl = 0) {
+  const cx = 273 - curl * 11;
+  const cy = 275 - curl * 11;
+  const bx = 273 + curl * 3;
+  const by = 337 - curl * 6;
+  const rx = 335 - curl * 6;
+  const ry = 275 + curl * 3;
+  return `M${cx.toFixed(2)} ${cy.toFixed(2)}L${bx.toFixed(2)} ${by.toFixed(2)}L${rx.toFixed(2)} ${ry.toFixed(2)}Z`;
+}
+
+/**
+ * Paper silhouette with folded-corner crease flutter (evenodd cutout for light mode).
+ */
+export function buildPaperBodyPath(curl = 0) {
+  return MARK_PAPER_OUTER_PATH + buildPaperCornerPath(curl);
+}
+
+/**
+ * Convert a mark state into ready-to-apply SVG attribute strings.
+ */
+export function computeMarkFrame(state) {
+  const px = state.pivotX ?? 180;
+  const py = state.pivotY ?? 356;
+  const tx = state.tx || 0;
+  const ty = state.ty || 0;
+  const rot = state.rot || 0;
+  const sx = state.sx ?? 1;
+  const sy = state.sy ?? 1;
+  const skewX = state.skewX || 0;
+
+  const eyeLD = buildEyePath(66, 121, state.openL, state.smileL || 0);
+  const eyeRD = buildEyePath(60, 109, state.openR, state.smileR || 0);
+
+  const byL = clamp(0.60 + 0.40 * Math.min(state.openL, 1.15) + (state.browLiftL || 0) - (state.smileL || 0) * 0.16, 0.56, 1.18);
+  const bxL = 1 + (1 - byL) * 0.10;
+  const byR = clamp(0.60 + 0.40 * Math.min(state.openR, 1.15) + (state.browLiftR || 0) - (state.smileR || 0) * 0.16, 0.56, 1.18);
+  const bxR = 1 + (1 - byR) * 0.10;
+
+  const visL = (1 - smoothstep(invLerp(0.18, 0.45, state.smileL || 0))) * smoothstep(invLerp(0.08, 0.24, state.openL));
+  const visR = (1 - smoothstep(invLerp(0.18, 0.45, state.smileR || 0))) * smoothstep(invLerp(0.08, 0.24, state.openR));
+
+  return {
+    bodyTransform:
+      `translate(${(tx + px).toFixed(2)} ${(ty + py).toFixed(2)}) `
+      + `rotate(${rot.toFixed(2)}) skewX(${skewX.toFixed(2)}) `
+      + `scale(${sx.toFixed(4)} ${sy.toFixed(4)}) translate(${(-px).toFixed(2)} ${(-py).toFixed(2)})`,
+    opacity: state.opacity !== undefined && state.opacity < 0.999 ? clamp(state.opacity, 0, 1).toFixed(3) : null,
+    paperD: buildPaperBodyPath(state.curl || 0),
+    cornerD: buildPaperCornerPath(state.curl || 0),
+    eyeLD,
+    eyeRD,
+    clipLD: eyeLD || 'M0 0Z',
+    clipRD: eyeRD || 'M0 0Z',
+    browLTransform: `translate(115 82) scale(${bxL.toFixed(4)} ${byL.toFixed(4)}) translate(-115 -82)`,
+    browRTransform: `translate(268 82) scale(${bxR.toFixed(4)} ${byR.toFixed(4)}) translate(-268 -82)`,
+    pupilLTransform:
+      `translate(${state.gxL.toFixed(2)} ${state.gyL.toFixed(2)}) `
+      + `rotate(${(state.pRotL || 0).toFixed(1)}) `
+      + `scale(${((state.pSxL || 1) * visL).toFixed(3)} ${((state.pSyL || 1) * visL).toFixed(3)})`,
+    pupilRTransform:
+      `translate(${state.gxR.toFixed(2)} ${state.gyR.toFixed(2)}) `
+      + `rotate(${(state.pRotR || 0).toFixed(1)}) `
+      + `scale(${((state.pSxR || 1) * visR).toFixed(3)} ${((state.pSyR || 1) * visR).toFixed(3)})`,
+  };
+}
+
+// ------------------------------------------------------------------ L5 Loader
+
+const L5_STOPS = [
+  { t: 0.00, gx: 13, gy: -50, rot: 0.0, ty: 0, asym: 0.00 },
+  { t: 0.14, gx: -24, gy: -44, rot: -7.5, ty: -8, asym: 0.06 },
+  { t: 0.34, gx: -24, gy: -44, rot: -8.0, ty: -9, asym: 0.07 },
+  { t: 0.46, gx: 26, gy: 18, rot: 7.2, ty: 2, asym: -0.05 },
+  { t: 0.65, gx: 26, gy: 18, rot: 6.8, ty: 2, asym: -0.05 },
+  { t: 0.76, gx: 13, gy: -54, rot: -1.5, ty: -10, asym: 0.02 },
+  { t: 0.92, gx: 13, gy: -50, rot: 0.0, ty: 0, asym: 0.00 },
+  { t: 1.00, gx: 13, gy: -50, rot: 0.0, ty: 0, asym: 0.00 },
+];
+
+/**
+ * L5 · Curious Radar loader loop (2.4 s seamless cycle).
+ * Eyes lead with crisp saccadic snaps and curious holds, the paper buddy tilts
+ * after them, and each loop closes with an asynchronous double-blink back to rest.
+ */
+export function evalLoaderState(timeMs) {
+  const s = restMarkState();
+  const wrapped = ((timeMs % LOADER_CYCLE_MS) + LOADER_CYCLE_MS) % LOADER_CYCLE_MS;
+  const u = wrapped / LOADER_CYCLE_MS;
+
+  let index = 0;
+  while (index < L5_STOPS.length - 2 && u >= L5_STOPS[index + 1].t) index += 1;
+  const a = L5_STOPS[index];
+  const b = L5_STOPS[index + 1];
+  const f = clamp((u - a.t) / Math.max(0.0001, b.t - a.t), 0, 1);
+
+  const eyeF = easeOutBack(clamp(f * 1.45, 0, 1), 1.35);
+  const bodyF = easeInOutCubic(clamp((f - 0.10) / 0.90, 0, 1));
+
+  const gx = lerp(a.gx, b.gx, eyeF);
+  const gy = lerp(a.gy, b.gy, eyeF);
+  s.gxL = gx;
+  s.gyL = gy;
+  s.gxR = gx * (12 / 13);
+  s.gyR = gy * (46 / 50);
+
+  s.rot = lerp(a.rot, b.rot, bodyF);
+  s.ty = lerp(a.ty, b.ty, bodyF);
+  s.skewX = s.rot * 0.25;
+  s.curl = Math.abs(s.rot) / 14;
+
+  const asym = lerp(a.asym, b.asym, bodyF);
+  s.openL = 1 + asym;
+  s.openR = 1 - asym * 0.7;
+  s.browLiftL = Math.max(0, asym) * 1.1;
+  s.browLiftR = Math.max(0, -asym) * 1.1;
+
+  const b1L = blinkEnv(u, 0.41, 0.070);
+  const b1R = blinkEnv(u, 0.417, 0.070);
+  const b2L = blinkEnv(u, 0.81, 0.065);
+  const b2R = blinkEnv(u, 0.817, 0.065);
+  const b3L = blinkEnv(u, 0.90, 0.065);
+  const b3R = blinkEnv(u, 0.907, 0.065);
+  s.openL *= 1 - Math.max(b1L, b2L, b3L) * 0.935;
+  s.openR *= 1 - Math.max(b1R, b2R, b3R) * 0.935;
+  return s;
+}
+
+// ------------------------------------------------------------------ E3 Entry
+
+const E3_GLYPH_WINDOWS = [
+  [0.92, 1.28], // R
+  [1.18, 1.44], // e
+  [1.36, 1.56], // r
+  [1.48, 1.70], // o
+  [1.62, 1.86], // l1
+  [1.76, 1.98], // l2
+];
+
+// Horizontal offset that places the mark center (x=118) dead-center of the 1000-wide lockup (x=500).
+export const ENTRY_INITIAL_PAN_X = 382;
+
+/**
+ * E3 · Paper Peel & Twin-Loop Wink first-entry choreography (2.55 s).
+ * Ends at exact panX=0, restMarkState(), and fully revealed static wordmark glyphs.
+ */
+export function evalEntryState(timeMs) {
+  const t = clamp(timeMs / 1000, 0, ENTRY_MS / 1000);
+  const s = restMarkState();
+
+  const panP = easeInOutCubic(invLerp(0.84, 1.72, t));
+  const panX = lerp(ENTRY_INITIAL_PAN_X, 0, panP);
+  const heroScale = lerp(1.22, 1.0, easeInOutCubic(invLerp(0.74, 1.18, t)));
+
+  if (t < 0.56) {
+    const p = invLerp(0.0, 0.50, t);
+    const peel = easeOutBack(p, 1.55);
+    s.pivotX = 330;
+    s.pivotY = 340;
+    s.opacity = smoothstep(invLerp(0.0, 0.08, t));
+    s.sx = heroScale * lerp(0.12, 1.0, peel);
+    s.sy = heroScale * lerp(0.24, 1.0, peel);
+    s.rot = lerp(28, 0, easeOutCubic(p));
+    s.skewX = lerp(-18, 0, easeOutCubic(p));
+    s.curl = lerp(1.6, 0.0, easeOutCubic(p));
+    const wake = smoothstep(invLerp(0.16, 0.42, t));
+    s.smileL = 1 - wake;
+    s.smileR = 1 - wake;
+    s.openL = lerp(0.75, 1.05, wake);
+    s.openR = lerp(0.75, 1.05, wake);
+    s.gxL = lerp(-16, -24, wake);
+    s.gyL = lerp(-10, -34, wake);
+    s.gxR = lerp(-14, -22, wake);
+    s.gyR = lerp(-10, -30, wake);
+  } else if (t < 0.92) {
+    const p = invLerp(0.56, 0.88, t);
+    const snap = easeOutBack(clamp((p - 0.35) / 0.55, 0, 1), 1.3);
+    s.sx = heroScale;
+    s.sy = heroScale;
+    s.rot = lerp(-7.5, 6.5, snap);
+    s.gxL = lerp(-24, 27, snap);
+    s.gyL = lerp(-34, -14, snap);
+    s.gxR = lerp(-22, 24, snap);
+    s.gyR = lerp(-30, -12, snap);
+    s.openL = 1.04 * (1 - blinkEnv(t, 0.67, 0.11) * 0.935);
+    s.openR = 1.02 * (1 - blinkEnv(t, 0.684, 0.11) * 0.935);
+  } else if (t < 1.92) {
+    const p = invLerp(0.92, 1.88, t);
+    s.sx = heroScale;
+    s.sy = heroScale;
+    s.rot = lerp(6.5, 1.5, p) + Math.sin(p * Math.PI * 2) * 2.0;
+    s.gxL = 26;
+    s.gyL = lerp(-12, -26, p) + Math.sin(p * Math.PI * 3) * 16;
+    s.gxR = 23.5;
+    s.gyR = s.gyL * 0.91;
+  } else {
+    const surprise = pulse(t, 1.92, 2.24, 0.38);
+    const endP = easeOutCubic(invLerp(2.05, 2.50, t));
+    s.ty = -surprise * 24;
+    s.rot = -surprise * 7.5 + lerp(1.5, 0, endP);
+    s.sx = 1 - surprise * 0.05;
+    s.sy = 1 + surprise * 0.07;
+    s.curl = surprise * 0.7;
+    s.gxL = lerp(26, 13, endP);
+    s.gyL = lerp(-24, -50, endP);
+    s.gxR = lerp(23.5, 12, endP);
+    s.gyR = lerp(-22, -46, endP);
+    const smileBlink = pulse(t, 2.12, 2.38, 0.40);
+    s.smileL = smileBlink * 0.95;
+    s.smileR = smileBlink * 0.95;
+    s.openL = 1 + surprise * 0.08;
+    s.openR = 1 + surprise * 0.08;
+  }
+
+  const glyphs = E3_GLYPH_WINDOWS.map(([t0, t1], idx) => {
+    const progress = easeOutCubic(invLerp(t0, t1, t));
+    const pop = pulse(t, t0 + (t1 - t0) * 0.5, t1 + 0.24, 0.35);
+    const opts = {
+      progress,
+      tx: 0,
+      ty: -pop * 6,
+      sx: 1 - pop * 0.02,
+      sy: 1 + pop * 0.04,
+      rot: 0,
+      skewX: 0,
+      dotScale: 0,
+      dotX: 44,
+      dotY: 46,
+      dotSy: 1,
+    };
+    if (idx === 4 || idx === 5) {
+      const offset = idx === 5 ? 0.055 : 0;
+      const dotIn = easeOutBack(invLerp(1.86 + offset, 2.00 + offset, t), 1.6);
+      const dotOut = 1 - easeInCubic(invLerp(2.20 + offset, 2.34 + offset, t));
+      const dotScale = t < 2.12 + offset ? dotIn : dotOut;
+      const loopLean = pulse(t, 1.86 + offset, 2.36 + offset, 0.42);
+      const dotBlink = blinkEnv(t, 2.15 + offset, 0.11);
+      opts.dotScale = clamp(dotScale, 0, 1.15);
+      opts.dotX = 39.5;
+      opts.dotY = 48;
+      opts.dotSy = Math.max(0.12, 1 - dotBlink);
+      opts.skewX = loopLean * 4.2;
+      opts.sy = 1 + pop * 0.06 + loopLean * 0.045;
+    }
+    return opts;
   });
 
-  // Neighbours bridge first (the ring); diagonal blends then fill the hole.
-  const fill = smoothstep(680, 820, time);
-  const diagonal = { blend: BLEND * fill, rest: smoothstep(1200, 1480, time) };
-  const buds = { blend: BLEND * fill * (1 - smoothstep(1020, 1320, time)), rest: 0 };
-  const cross = lerp(60, 90, seal) * smoothstep(250, 480, time) * (1 - smoothstep(1140, 1460, time));
-  const bounds = time < 600 ? SPLASH_WIDE_BOUNDS : SPLASH_BOUNDS;
-  return { elements, combine: pairsCombine(diagonal, buds, cross), bounds };
-}
-
-// ------------------------------------------------------------------ loader
-
-const DOT_OFFSET = 86;
-const DOT_RADIUS = 44;
-const LOBE_OFFSET = 62;
-const LOBE_RADIUS = 46;
-// Pose keys: the dots are reached at DOTS_KEY, the ring lobes at RING_KEY.
-const DOTS_KEY = 0.34;
-const RING_KEY = 0.54;
-const POSE_DWELL = 0.65;
-// The new neck reaches across the ring's hole with a wider blend, then settles
-// to the logo's exact fillet.
-const NECK_REACH = 110;
-// Wider blends while shapes change make pieces cling: bridges reach out
-// earlier when joining and stretch longer before they let go.
-const STICKY_NECK = 132;
-const STICKY_BRIDGE = 112;
-// Joining uses a moderate reach, switched on in about 40 ms once the dots are
-// close: they coalesce like droplets instead of pressing flat faces together.
-const JOIN_BRIDGE = 96;
-const SPIN_DWELL = 0.6;
-
-/**
- * Loading loop (2 s): the logo splits into four dots, the dots flow together
- * into a ring around a hole, and a neck closes the hole across the opposite
- * diagonal to land on the logo again. The mark turns a quarter turn clockwise
- * per cycle without ever stopping — slowest on the logo, fastest at the ring.
- * Topology: 3 pieces → 4 → ring → 3.
- */
-export function loaderScene(time) {
-  const u = ((time % LOADER_CYCLE_MS) + LOADER_CYCLE_MS) % LOADER_CYCLE_MS / LOADER_CYCLE_MS;
-  const frame = QUARTER * dwell(u, SPIN_DWELL);
-  const elements = SLOT_DIRECTIONS.map(([dx, dy], slot) => {
-    const dot = circleAt(dx * DOT_OFFSET, dy * DOT_OFFSET, DOT_RADIUS);
-    const lobe = circleAt(dx * LOBE_OFFSET, dy * LOBE_OFFSET, LOBE_RADIUS);
-    let pose;
-    if (u < DOTS_KEY) pose = mixPose(logoPose(slot), dot, dwell(span(u, 0, DOTS_KEY), POSE_DWELL));
-    else if (u < RING_KEY) pose = mixPose(dot, lobe, dwell(span(u, DOTS_KEY, RING_KEY), POSE_DWELL));
-    else {
-      // Out of the ring the new squares (1, 3) lead and the leaving lobes lag,
-      // so the new neck crosses the hole before anything lets go.
-      const lead = slot % 2 === 1;
-      const settle = lead
-        ? dwell(span(u, RING_KEY, 0.82), POSE_DWELL)
-        : dwell(span(u, 0.58, 1), POSE_DWELL);
-      pose = mixPose(lobe, unrotate(logoPose((slot + 1) % 4), 1), settle);
-    }
-    return place(pose, frame);
-  });
-  // The old neck stretches and pinches while the pieces move fast; the ring's
-  // bridges snap on as the dots meet; the new neck closes the hole, and only
-  // then do the two leaving lobes drag their bridges out and let go.
-  const leaving = { blend: STICKY_NECK * (1 - smoothstep(0.26, 0.34, u)), rest: 1 - smoothstep(0.02, 0.14, u) };
-  const arriving = { blend: NECK_REACH * smoothstep(0.6, 0.7, u), rest: smoothstep(0.8, 0.98, u) };
-  const cross = lerp(JOIN_BRIDGE, STICKY_BRIDGE, smoothstep(0.54, 0.66, u))
-    * (smoothstep(0.46, 0.48, u) - smoothstep(0.72, 0.82, u));
-  const phase = LOADER_PHASES.find(item => u < item.until) || LOADER_PHASES.at(-1);
-  return { elements, combine: pairsCombine(leaving, arriving, cross), bounds: LOADER_BOUNDS, phase: phase.id };
-}
-
-// ------------------------------------------------------------------ tracing
-
-function shapeDistance(px, py, shape) {
-  if (shape.hx <= 0.01 || shape.hy <= 0.01) return 1e6;
-  const dx = px - shape.x;
-  const dy = py - shape.y;
-  const lx = dx * shape.cos + dy * shape.sin;
-  const ly = -dx * shape.sin + dy * shape.cos;
-  const radius = lx < 0 ? (ly < 0 ? shape.r[0] : shape.r[3]) : (ly < 0 ? shape.r[1] : shape.r[2]);
-  const qx = Math.abs(lx) - shape.hx + radius;
-  const qy = Math.abs(ly) - shape.hy + radius;
-  const mx = qx > 0 ? qx : 0;
-  const my = qy > 0 ? qy : 0;
-  return Math.sqrt(mx * mx + my * my) + Math.min(Math.max(qx, qy), 0) - radius;
-}
-
-export function sceneDistance(px, py, scene) {
-  const [a, b, c, d] = scene.elements;
-  return scene.combine(shapeDistance(px, py, a), shapeDistance(px, py, b), shapeDistance(px, py, c), shapeDistance(px, py, d));
-}
-
-const SPLASH_BOUNDS = { x0: -40, y0: -40, x1: VIEWBOX + 40, y1: VIEWBOX + 40 };
-const SPLASH_WIDE_BOUNDS = { x0: -110, y0: -110, x1: VIEWBOX + 110, y1: VIEWBOX + 110 };
-const LOADER_BOUNDS = { x0: -30, y0: -30, x1: VIEWBOX + 30, y1: VIEWBOX + 30 };
-const DEFAULT_BOUNDS = { x0: -12, y0: -12, x1: VIEWBOX + 12, y1: VIEWBOX + 12 };
-const tracers = new Map();
-
-function tracerFor(density, bounds) {
-  const key = `${density}|${bounds.x0},${bounds.y0},${bounds.x1},${bounds.y1}`;
-  let tracer = tracers.get(key);
-  if (tracer) return tracer;
-  const step = VIEWBOX / density;
-  const columns = Math.ceil((bounds.x1 - bounds.x0) / step);
-  const rows = Math.ceil((bounds.y1 - bounds.y0) / step);
-  const width = columns + 1;
-  const horizontal = columns * (rows + 1);
-  const edges = horizontal + width * rows;
-  tracer = {
-    columns,
-    rows,
-    width,
-    horizontal,
-    step,
-    x0: bounds.x0,
-    y0: bounds.y0,
-    field: new Float64Array(width * (rows + 1)),
-    edgeX: new Float64Array(edges),
-    edgeY: new Float64Array(edges),
-    links: new Int32Array(edges * 2),
-    visited: new Uint8Array(edges),
-    touched: new Int32Array(edges),
-  };
-  tracers.set(key, tracer);
-  return tracer;
+  return { panX, markState: s, glyphs };
 }
 
 /**
- * Trace the zero contour of a scene into an SVG path (fill-rule evenodd).
- * `density` is the number of grid cells across the 355-unit logo.
+ * Convert a wordmark glyph state into ready-to-apply SVG attributes.
  */
-export function tracePath(scene, density = 96) {
-  const tracer = tracerFor(density, scene.bounds || DEFAULT_BOUNDS);
-  const { columns, rows, width, horizontal, step, x0: gridX, y0: gridY, field, edgeX, edgeY, links, visited, touched } = tracer;
-  for (let j = 0; j <= rows; j += 1) {
-    const y = gridY + j * step;
-    for (let i = 0; i < width; i += 1) {
-      field[j * width + i] = sceneDistance(gridX + i * step, y, scene);
-    }
+export function computeGlyphFrame(glyph, state) {
+  const p = clamp(state.progress, 0, 1);
+  let dashOffsets;
+  if (glyph.strokes.length === 1) {
+    dashOffsets = [lerp(1040, 0, p).toFixed(1)];
+  } else {
+    const p0 = clamp(p / 0.64, 0, 1);
+    const p1 = clamp((p - 0.54) / 0.46, 0, 1);
+    dashOffsets = [
+      lerp(1040, 0, easeInOutCubic(p0)).toFixed(1),
+      lerp(1040, 0, easeOutCubic(p1)).toFixed(1),
+    ];
   }
-  // Keep the border outside so a shape leaving the grid is clipped, not torn.
-  for (let i = 0; i < width; i += 1) {
-    if (field[i] < 0.01) field[i] = 0.01;
-    if (field[rows * width + i] < 0.01) field[rows * width + i] = 0.01;
-  }
-  for (let j = 0; j <= rows; j += 1) {
-    if (field[j * width] < 0.01) field[j * width] = 0.01;
-    if (field[j * width + columns] < 0.01) field[j * width + columns] = 0.01;
-  }
-  let touchedCount = 0;
-  const cut = (id, ia, ib, ax, ay, bx, by) => {
-    if (visited[id] === 0) {
-      const va = field[ia];
-      const t = va / (va - field[ib]);
-      edgeX[id] = ax + (bx - ax) * t;
-      edgeY[id] = ay + (by - ay) * t;
-      visited[id] = 2;
-      touched[touchedCount] = id;
-      touchedCount += 1;
-    }
-    return id;
-  };
-  const link = (a, b) => {
-    links[a * 2 + (links[a * 2] === -1 ? 0 : 1)] = b;
-    links[b * 2 + (links[b * 2] === -1 ? 0 : 1)] = a;
-  };
-  links.fill(-1);
-  for (let j = 0; j < rows; j += 1) {
-    const y0 = gridY + j * step;
-    const y1 = y0 + step;
-    for (let i = 0; i < columns; i += 1) {
-      const i0 = j * width + i;
-      const i1 = i0 + 1;
-      const i2 = i1 + width;
-      const i3 = i0 + width;
-      const code = (field[i0] < 0 ? 1 : 0) | (field[i1] < 0 ? 2 : 0) | (field[i2] < 0 ? 4 : 0) | (field[i3] < 0 ? 8 : 0);
-      if (code === 0 || code === 15) continue;
-      const x0 = gridX + i * step;
-      const x1 = x0 + step;
-      const top = () => cut(j * columns + i, i0, i1, x0, y0, x1, y0);
-      const right = () => cut(horizontal + j * width + i + 1, i1, i2, x1, y0, x1, y1);
-      const bottom = () => cut((j + 1) * columns + i, i3, i2, x0, y1, x1, y1);
-      const left = () => cut(horizontal + j * width + i, i0, i3, x0, y0, x0, y1);
-      const centerInside = field[i0] + field[i1] + field[i2] + field[i3] < 0;
-      switch (code) {
-        case 1: case 14: link(left(), top()); break;
-        case 2: case 13: link(top(), right()); break;
-        case 3: case 12: link(left(), right()); break;
-        case 4: case 11: link(right(), bottom()); break;
-        case 6: case 9: link(top(), bottom()); break;
-        case 7: case 8: link(left(), bottom()); break;
-        case 5:
-          if (centerInside) { link(top(), right()); link(bottom(), left()); }
-          else { link(left(), top()); link(right(), bottom()); }
-          break;
-        case 10:
-          if (centerInside) { link(left(), top()); link(right(), bottom()); }
-          else { link(top(), right()); link(bottom(), left()); }
-          break;
-        default: break;
-      }
-    }
-  }
-  let path = '';
-  for (let n = 0; n < touchedCount; n += 1) {
-    const start = touched[n];
-    if (visited[start] !== 2) continue;
-    let previous = -1;
-    let current = start;
-    let guard = touchedCount + 1;
-    path += `M${edgeX[current].toFixed(1)} ${edgeY[current].toFixed(1)}`;
-    while (guard > 0) {
-      visited[current] = 1;
-      const first = links[current * 2];
-      const next = first !== previous ? first : links[current * 2 + 1];
-      if (next === -1 || next === start) break;
-      path += `L${edgeX[next].toFixed(1)} ${edgeY[next].toFixed(1)}`;
-      previous = current;
-      current = next;
-      guard -= 1;
-    }
-    path += 'Z';
-  }
-  for (let n = 0; n < touchedCount; n += 1) visited[touched[n]] = 0;
-  return path;
+  const fullOpacity = p >= 0.96 ? smoothstep((p - 0.96) / 0.04).toFixed(3) : '0';
+
+  const tx = state.tx || 0;
+  const ty = state.ty || 0;
+  const sx = state.sx ?? 1;
+  const sy = state.sy ?? 1;
+  const rot = state.rot || 0;
+  const skewX = state.skewX || 0;
+  const hasTransform = Boolean(tx || ty || sx !== 1 || sy !== 1 || rot || skewX);
+  const transform = hasTransform
+    ? `translate(${(tx + glyph.pivotX).toFixed(2)} ${(ty + glyph.pivotY).toFixed(2)}) `
+      + `rotate(${rot.toFixed(2)}) skewX(${skewX.toFixed(2)}) `
+      + `scale(${sx.toFixed(4)} ${sy.toFixed(4)}) translate(${(-glyph.pivotX).toFixed(2)} ${(-glyph.pivotY).toFixed(2)})`
+    : null;
+
+  const ds = state.dotScale || 0;
+  const dotTransform = ds > 0.005
+    ? `translate(${(state.dotX ?? 44).toFixed(2)} ${(state.dotY ?? 46).toFixed(2)}) `
+      + `rotate(12) scale(${ds.toFixed(3)} ${(ds * (state.dotSy ?? 1)).toFixed(3)})`
+    : 'translate(44 46) scale(0)';
+
+  return { dashOffsets, fullOpacity, transform, dotTransform };
 }
