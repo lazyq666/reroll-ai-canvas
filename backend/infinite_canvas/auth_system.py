@@ -138,9 +138,15 @@ def _b64decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
+def _pbkdf2_iterations() -> int:
+    if os.environ.get("INFINITE_CANVAS_FAST_TEST_KDF") == "1":
+        return 1_000
+    return 600_000
+
+
 def _derive_password_hash(password: str) -> str:
     salt = secrets.token_bytes(16)
-    iterations = 600_000
+    iterations = _pbkdf2_iterations()
     derived = hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), salt, iterations, dklen=32
     )

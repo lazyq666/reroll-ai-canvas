@@ -258,6 +258,19 @@ class ApiSettingsTransferTests(unittest.TestCase):
                 "strong-password",
             )
 
+    def test_production_kdf_defaults_stay_strong_without_test_override(self):
+        import os
+        from unittest.mock import patch
+        from infinite_canvas import api_settings_transfer, auth_system
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("INFINITE_CANVAS_FAST_TEST_KDF", None)
+            self.assertEqual(auth_system._pbkdf2_iterations(), 600_000)
+            self.assertEqual(
+                api_settings_transfer._active_scrypt_n(),
+                api_settings_transfer.SCRYPT_N,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
