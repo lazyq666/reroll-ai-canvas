@@ -185,7 +185,8 @@
         const statuses = outputs.map(storedOutput);
         const failed = statuses.filter(item => item.state === 'failed').length;
         const failures = failed ? restoredItems(source).flatMap(item => {
-            const outputs = item.initial.filter(output => output.state === 'failed');
+            const outputs = item.initial.flatMap((output,index) =>
+                output.state === 'failed' ? [{index,error:output.error}] : []);
             return outputs.length ? [{item,outputs,error:outputs[0].error}] : [];
         }) : [];
         return {
@@ -199,6 +200,18 @@
         return [format('complete',{done:progress.succeeded,total:progress.total}),
             progress.cancelled ? format('cancelled',{count:progress.cancelled}) : '',
             progress.recoverable ? format('recoverable',{count:progress.recoverable}) : ''].filter(Boolean).join(' · ');
+    }
+
+    function failureTitle({item,outputs,error}) {
+        const output = byId(item.outputs[outputs[0].index]);
+        const category = output?.generationRunFeedback?.reasonCategories?.[0];
+        const feedback = modules.generationFailureFeedback;
+        if(feedback.rules.some(rule => rule.category === category)) return generationNodeFailureReason(output);
+
+        // Some saved batches only have the provider adapter's error string.
+        const technicalError = String(error || '');
+        const httpStatus = technicalError.match(/^[^\n]{0,160}?[（(]HTTP ([45]\d{2})[）)]\s*[：:]/i)?.[1];
+        return tr(feedback.classify({technicalError,httpStatus,providerId:item.model.provider_id}).titleKey);
     }
 
     function modelMarkup(model) {
@@ -375,7 +388,7 @@
     }
 
     modules.canvasBatchHost = Object.freeze({
-        accepts,create,config,configure,catalog,selection,capabilities,formula,state,progressText,
+        accepts,create,config,configure,catalog,selection,capabilities,formula,state,progressText,failureTitle,
         modelMarkup,start,retry,refreshSources,revealEditor:source=>reveal(source,[source]),
         outputs:source => lastOutputs(source).filter(hasImage).flatMap(imagesForNode),
         queued:id => queued.has(id),

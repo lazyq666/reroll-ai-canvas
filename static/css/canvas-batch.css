@@ -151,8 +151,24 @@
 }
 .canvas-batch-run-line, .canvas-batch-run li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-1); }
 .canvas-batch-run-line output { margin-inline-end: auto; }
-.canvas-batch-run ul { max-block-size: 9rem; overflow: auto; padding: 0; list-style: none; }
-.canvas-batch-run li { padding-block: var(--ui-space-1); border-block-end: var(--ui-border-width-thin) solid var(--ui-color-border-secondary); }
+.canvas-batch-run ul {
+    --batch-failure-row: calc(3lh + 2 * var(--ui-space-1) + var(--ui-border-width-thin));
+    max-block-size: calc(3 * var(--batch-failure-row));
+    margin-block: var(--ui-space-2);
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: block proximity;
+    scrollbar-gutter: stable;
+    list-style: none;
+}
+.canvas-batch-run li {
+    box-sizing: border-box;
+    block-size: var(--batch-failure-row);
+    padding-block: var(--ui-space-1);
+    border-block-end: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
+    scroll-snap-align: start;
+}
 .canvas-batch-run li > span { min-inline-size: 0; display: grid; }
 .canvas-batch-run li > span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-batch-error { margin: 0; color: var(--ui-color-text-danger); font: var(--ui-text-body-compact); }

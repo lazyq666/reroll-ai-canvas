@@ -404,6 +404,9 @@ test('group runs reserve one column, retry only missing slots, and add a new col
     await h.progress(page,'5/8 complete');
     await page.waitForFunction(id=>!window.SmartCanvasModules.canvasBatchHost.state(nodes.find(node=>node.id===id))?.active,id);
     await h.action(page,'failures').click();
+    const graphiteFailure = h.part(page,'failure-list').getByRole('listitem').filter({hasText:'Graphite'});
+    assert.equal(await graphiteFailure.locator('.canvas-batch-error').innerText(),'Generation failed');
+    assert.doesNotMatch(await graphiteFailure.innerHTML(),/Mock failure/);
     await h.part(page,'failure-list').getByRole('listitem').filter({hasText:'Watercolor'}).locator('[data-batch-retry]').click();
     await h.progress(page,'6/8 complete');
     assert.deepEqual(mock.requests.slice(4).map(item=>[item.prompt,item.n]),[['Watercolor',1]]);

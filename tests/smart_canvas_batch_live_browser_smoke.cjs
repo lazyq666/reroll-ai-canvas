@@ -92,6 +92,45 @@ async function comparePickers(page,prefix='live-desktop') {
     return constructors;
 }
 
+async function verifyFailedRows(page, prefix) {
+    const list = h.part(page,'failure-list');
+    const reasons = list.locator('.canvas-batch-error');
+    const measure = () => list.evaluate(element => {
+        const frame = element.getBoundingClientRect();
+        const rows = [...element.children].map(row=>row.getBoundingClientRect());
+        return {
+            top:frame.top,bottom:frame.bottom,rows:rows.map(({top,bottom})=>({top,bottom})),
+            scroll:element.scrollTop,capacity:element.scrollHeight-element.clientHeight
+        };
+    });
+    for (const [lang,reason] of [['en','Unsupported parameter'],['zh','参数不受支持']]) {
+        await h.ready(page,lang);
+        assert.deepEqual(await reasons.allTextContents(),Array(4).fill(reason));
+        assert.doesNotMatch(await list.innerHTML(),/E2E batch retry fixture|HTTP 400|接口错误|upstream-fixture-payload/);
+        const initial = await measure();
+        assert.ok(initial.capacity > 0,JSON.stringify(initial));
+        assert.ok(Math.abs(initial.rows[2].bottom-initial.bottom)<1 && initial.rows[3].top>=initial.bottom-1,JSON.stringify(initial));
+        const view = await h.snapshot(page);
+        await h.shot(page,prefix+'-failures-'+lang);
+        const rect = await list.boundingBox();
+        await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+        await page.mouse.wheel(0,410);
+        const element = await list.elementHandle();
+        await page.waitForFunction(list=>list.scrollTop>=list.scrollHeight-list.clientHeight-1,element);
+        const end = await measure();
+        assert.ok(end.rows.at(-1).top >= end.top-1 && end.rows.at(-1).bottom <= end.bottom+1,JSON.stringify(end));
+        assert.deepEqual((await h.snapshot(page)).view,view.view,'Wheel scrolls failures without moving the canvas');
+        await list.locator('[data-batch-retry]').last().click({trial:true});
+        await h.shot(page,prefix+'-failures-end-'+lang);
+        await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+        await page.mouse.wheel(0,-410);
+        await page.waitForFunction(list=>list.scrollTop===0,element);
+        await element.dispose();
+        h.evidence(prefix+'-failures-measure-'+lang,{initial,end});
+    }
+    await h.ready(page);
+}
+
 for(const viewport of [{width:1440,height:900},{width:390,height:780}]){
 test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-name models, retry, and two columns`, {timeout:160000}, async t => {
     const {page,app} = await workspace(t,'Ordinary Composer comparison',viewport);
@@ -185,8 +224,18 @@ test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-na
     assert.ok((await page.request.post(app.stubUrl+'/__allow_batch_retry')).ok());
     await h.action(page,'failures').click();
     assert.equal(await h.part(page,'failure-list').locator('[data-batch-retry]').count(),4);
-    await h.shot(page,prefix+'-failures');
-    await h.part(page,'failure-list').locator('[data-batch-retry]').first().click();
+    await verifyFailedRows(page,prefix);
+    const failed = (await h.snapshot(page)).nodes.find(node=>node.source===batch && !node.output);
+    await h.placeInView(page,failed.id,{scale:mobile?.5:.85,left:mobile?76:560});
+    const failureCard = h.node(page,failed.id).locator('[data-node-generation-failure]');
+    assert.equal(await failureCard.locator('.upload-node-sub').innerText(),'Unsupported parameter');
+    await failureCard.getByRole('button',{name:'View logs'}).click();
+    await page.locator('#smartLogModal[open] .generation-log-dialog').waitFor();
+    await h.shot(page,prefix+'-failure-logs');
+    await page.keyboard.press('Escape');
+    await page.locator('#smartLogModal:not([open])').waitFor({state:'attached'});
+    await focusNode();
+    await h.part(page,'failure-list').locator('[data-batch-retry]').last().click();
     await h.progress(page,'5/8 complete');
     assert.equal(requests.length,9);
     await h.action(page,'retry-all').click();

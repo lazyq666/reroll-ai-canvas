@@ -6,7 +6,7 @@
     const dirty = new Set();
     const text = key => tr(`smart.batch.${key}`);
     const format = (key, values) => trf(`smart.batch.${key}`, values);
-    const controls = 'textarea,input,button,ic-button,ic-icon-button,ic-select,ic-generation-settings-picker';
+    const controls = 'textarea,input,button,ic-button,ic-icon-button,ic-select,ic-generation-settings-picker,[data-batch-failure-list]';
     let geometryFrame = 0;
 
     function body(node) {
@@ -47,12 +47,12 @@
                     <output role="status" data-batch-status></output>
                     <ic-button type="button" size="xs" hierarchy="secondary" data-batch-action="cancel" hidden></ic-button>
                     <ic-button type="button" size="xs" hierarchy="secondary" data-batch-action="failures" aria-expanded="false" aria-controls="${failures}" hidden>
-                        <span data-batch-failure-count></span><ic-icon slot="end" name="expand" size="x-small" aria-hidden="true"></ic-icon>
+                        <span id="${failures}-count" data-batch-failure-count></span><ic-icon slot="end" name="expand" size="x-small" aria-hidden="true"></ic-icon>
                     </ic-button>
                 </div>
                 <progress data-batch-progress></progress>
                 <div id="${failures}" data-batch-failures hidden>
-                    <ul data-batch-failure-list></ul>
+                    <ul data-batch-failure-list tabindex="0" aria-labelledby="${failures}-count"></ul>
                     <ic-button type="button" size="s" hierarchy="secondary" data-batch-action="retry-all"></ic-button>
                 </div>
             </div>
@@ -232,10 +232,11 @@
             action('retry-all').hidden = Boolean(progress.active);
             if(!progress.failed) disclose('failures','failures',false);
             if(part('failures').hidden) return;
-            const markup = progress.failures.map(({item,outputs,error})=>{
+            const markup = progress.failures.map(failure=>{
+                const {item,outputs} = failure;
                 const model = smartModelSelectionLabel(item.model.provider_name,item.model.name);
                 return `<li><span><strong title="${escapeAttr(item.prompt)}">${escapeHtml(item.prompt)}</strong><span>${escapeHtml(model)} · ${escapeHtml(format('failed',{count:outputs.length}))}</span>
-                    <span class="canvas-batch-error">${escapeHtml(error || tr('smart.errNoOutImages'))}</span></span>
+                    <span class="canvas-batch-error">${escapeHtml(host.failureTitle(failure))}</span></span>
                     ${progress.active ? '' : `<ic-button size="xs" type="button" hierarchy="secondary" data-batch-retry="${item.id}" aria-label="${escapeAttr(format('retryItem',{model,prompt:item.prompt}))}">${escapeHtml(text('retry'))}</ic-button>`}
                 </li>`;
             }).join('');

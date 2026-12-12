@@ -135,7 +135,9 @@ def _start_mock_provider_server(model_id: str, chat_model_id: str, *, canvas_bat
                 if canvas_batch and prompt.startswith("Batch queued"):
                     time.sleep(1)
                 if batch_failure.is_set() and prompt == "Batch retry test":
-                    self._send_json(400, {"error": {"message": "E2E batch retry fixture"}})
+                    self._send_json(400, {"error": {
+                        "message": "E2E batch retry fixture", "payload": "upstream-fixture-payload",
+                    }})
                     return
                 digest = hashlib.sha256(prompt.encode("utf-8")).digest()
                 rgb = (60 + digest[0] % 150, 60 + digest[1] % 150, 60 + digest[2] % 150)
