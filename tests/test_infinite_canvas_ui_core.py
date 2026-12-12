@@ -1,8 +1,10 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -36,6 +38,27 @@ class InfiniteCanvasUiVendorTests(unittest.TestCase):
         self.assertGreater(report["archiveFiles"], 2000)
         self.assertGreater(report["installedFiles"], 0)
         self.assertLessEqual(report["installedFiles"], report["archiveFiles"])
+
+    def test_pruned_release_rejects_missing_transitive_stylesheet(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            release_path = Path("static/vendor/webawesome/3.10.0")
+            release = root / release_path
+            shutil.copytree(ROOT / release_path, release)
+            script = root / "scripts" / VERIFY_VENDOR.name
+            script.parent.mkdir()
+            shutil.copyfile(VERIFY_VENDOR, script)
+            metadata_path = release / "release.json"
+            metadata = json.loads(metadata_path.read_text())
+            package = release / metadata["packageRoot"]
+            missing = "dist-cdn/styles/color/palettes/base.css"
+            (package / missing).unlink(missing_ok=True)
+            metadata["expectedFileCount"] = sum(path.is_file() for path in package.rglob("*"))
+            metadata_path.write_text(json.dumps(metadata))
+
+            result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn(f"default.css -> {missing}", result.stderr)
 
 
 class InfiniteCanvasUiBoundaryTests(unittest.TestCase):

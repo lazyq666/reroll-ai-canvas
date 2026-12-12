@@ -58,6 +58,13 @@ async function main() {
             executablePath:process.env.SMART_CANVAS_BROWSER || (process.platform === 'darwin'
                 ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined)});
         const session = await browser.newContext({viewport:{width:1280,height:800}});
+        const failedStatic = [];
+        session.on('response', response => {
+            const {origin,pathname} = new URL(response.url());
+            if(origin === base && pathname.startsWith('/static/') && response.status() >= 400) {
+                failedStatic.push(`${response.status()} ${pathname}`);
+            }
+        });
         await session.addCookies([{name:'ic_session', value:app.cookie, url:base}]);
         let providerRequests = 0;
         await session.route(/\/api\/(generate|canvas-(image|video|llm)-tasks|agent\/v1\/(image|video)-runs)/, route => {
@@ -233,6 +240,7 @@ async function main() {
         await history.getByRole('searchbox', {name:'搜索历史方案'}).waitFor();
         assert.equal(await history.evaluate(element => element.scrollWidth <= element.clientWidth), true);
         assert.deepEqual(errors, []);
+        assert.deepEqual(failedStatic, []);
         assert.equal(providerRequests, 0);
         console.log('PASS: distributed CLI search/download, browser History search, source link, prompt/output/reference persistence, full-width trigger, URL/email guards, shared promotion and bilingual controls');
     } finally {
