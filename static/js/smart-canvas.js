@@ -7450,9 +7450,6 @@ function smartLoopBodyHtml(node){
     const promptFields = smartLoopPromptFieldValues(node);
     const promptCount = Math.max(promptItems.length, smartLoopActivePromptFieldValues(node).length);
     const visiblePromptFields = promptFields.length ? promptFields : [''];
-    const promptHint = promptItems.length
-        ? trf('smart.loopPromptHintFound', {n:promptItems.length})
-        : tr('smart.loopPromptHintVariable');
     const currentUpstreamPrompt = smartLoopSelectedInputPrompt(node, {index:node.loopStart});
     const defaultPrompt = smartLoopDefaultPromptText();
     const loopRunState = generationRun.status({node});
@@ -7461,10 +7458,7 @@ function smartLoopBodyHtml(node){
     return `<div class="loop-smart-card ${node.imageInput ? 'has-image' : ''} ${node.showPrompt ? 'has-prompt' : ''}" data-compact-label="${escapeAttr(tr('smart.loop'))}">
         <div class="loop-smart-header">
             <span class="loop-smart-header-icon" aria-hidden="true"><ic-icon name="loop" size="medium"></ic-icon></span>
-            <div class="loop-smart-heading">
-                <div class="loop-smart-title">${escapeHtml(tr('smart.loop'))}</div>
-                <div class="loop-smart-subtitle">${escapeHtml(tr('smart.batchRunDescription'))}</div>
-            </div>
+            <div class="loop-smart-title">${escapeHtml(tr('smart.loop'))}</div>
         </div>
         <div class="loop-smart-section loop-smart-variables">
             <div class="loop-smart-section-label">${escapeHtml(tr('smart.batchVariables'))}</div>
@@ -7482,7 +7476,6 @@ function smartLoopBodyHtml(node){
             </div>
         ${node.showPrompt ? `<div class="loop-smart-panel prompt-panel">
             ${currentUpstreamPrompt ? `<div class="loop-smart-upstream">
-                <div class="loop-smart-upstream-label">${escapeHtml(promptHint)}</div>
                 <div class="loop-smart-upstream-text">${escapeHtml(currentUpstreamPrompt)}</div>
             </div>` : ''}
             <div class="loop-smart-prompt-list">
@@ -7497,11 +7490,9 @@ function smartLoopBodyHtml(node){
             </div>
             <div class="loop-smart-row loop-smart-prompt-actions">
                 <ic-button class="loop-smart-control loop-smart-token loop-smart-counter-token" type="button" size="small" hierarchy="secondary" data-loop-token="《计数》">${escapeHtml(tr('smart.batchTaskIndex'))}</ic-button>
-                <span class="loop-smart-note">${escapeHtml(promptHint)}</span>
                 <ic-icon-button class="loop-smart-control loop-smart-add-prompt" type="button" size="xs" hierarchy="quiet" icon="add" label="${escapeAttr(tr('smart.addNew'))}" data-loop-prompt-add="1"></ic-icon-button>
             </div>
         </div>` : ''}
-            <div class="loop-smart-combination-note"><ic-icon name="link" size="small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.batchPairing'))}</span></div>
         </div>
         <div class="loop-smart-section loop-smart-execution">
             <div class="loop-smart-section-label">${escapeHtml(tr('smart.batchExecution'))}</div>
@@ -7509,7 +7500,7 @@ function smartLoopBodyHtml(node){
                 <span class="loop-smart-setting-label">${escapeHtml(tr('smart.batchExecutionMode'))}</span>
                 <ic-segmented-control class="loop-smart-control loop-smart-seg" density="compact" label="${escapeAttr(`${tr('smart.batchSequential')} / ${tr('smart.batchConcurrent')}`)}" value="${escapeAttr(node.mode)}" data-legal-combination="single-label">
                     <button type="button" data-value="serial">${escapeHtml(tr('smart.batchSequential'))}</button>
-                    <button type="button" data-value="parallel" title="${escapeAttr(tr('smart.loopParallelTip'))}">${escapeHtml(tr('smart.batchConcurrent'))}</button>
+                    <button type="button" data-value="parallel">${escapeHtml(tr('smart.batchConcurrent'))}</button>
                 </ic-segmented-control>
             </div>
             <div class="loop-smart-setting-grid">
@@ -7519,7 +7510,6 @@ function smartLoopBodyHtml(node){
             </div>
         </div>
         <div class="loop-smart-footer">
-            <div class="loop-smart-run-summary">${escapeHtml(trf('smart.batchWillRun', {n:node.count}))}</div>
             <ic-button class="loop-smart-control loop-smart-run ${loopRunning ? 'is-stop' : ''}" type="button" size="small" hierarchy="${loopRunning ? 'secondary' : 'primary'}" data-loop-run="${escapeHtml(node.id)}" ${loopStopping ? 'disabled' : ''}><ic-icon slot="start" name="${loopRunning ? 'stop' : 'workflow'}" size="small" aria-hidden="true"></ic-icon><span data-loop-run-label>${escapeHtml(loopRunning ? tr(loopStopping ? 'smart.batchStopping' : 'smart.batchStop') : trf('smart.loopRunAll', {n:node.count}))}</span></ic-button>
         </div>
     </div>`;
@@ -9681,8 +9671,6 @@ function bindLoopNodeControls(el, node){
             cell.classList.toggle('active', Number(cell.dataset.loopValue) === value);
         });
         if(key === 'count'){
-            const summary = el.querySelector('.loop-smart-run-summary');
-            if(summary) summary.textContent = trf('smart.batchWillRun', {n:value});
             const runLabel = el.querySelector('[data-loop-run-label]');
             if(runLabel && !generationRun.status({node}).loopRunning){
                 runLabel.textContent = trf('smart.loopRunAll', {n:value});
@@ -16063,12 +16051,6 @@ function createNodeFromMenu(type){
             data:{x:0,y:0},
             options:{placement,reveal:true}
         });
-    } else if(type === 'loop'){
-        created = canvasMutation.create({
-            kind:'loop',
-            data:{x:0,y:0},
-            options:{placement,reveal:true}
-        });
     } else if(type === 'generate'){
         created = createImageNodeAt(p);
         created.referenceGenerationKind = 'image';
@@ -16095,7 +16077,7 @@ function createNodeFromMenu(type){
 function smartCanvasChromeTarget(target){
     return canvasInteraction.ownsTarget(target);
 }
-clickSparkFeedback?.install({root:shell});
+clickSparkFeedback?.install({root:shell,shouldIgnore:target => Boolean(target?.closest?.('#smartCanvasBatch'))});
 function beginSmartTemporaryPanPointer(event){
     reconcileSmartTemporaryPanButtons(event);
     if(panState){

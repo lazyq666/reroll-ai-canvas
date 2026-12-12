@@ -49,7 +49,10 @@
     function runSettings(item, draft, count=item.count) {
         const model = draft.capabilities.byId.get(item.model.id);
         const ratios = model.aspect_ratios;
-        const standard = ratios.includes(draft.ratio) ? draft.ratio : (ratios.includes('1:1') ? '1:1' : ratios[0]);
+        const defaultRatio = model.model_capability?.parameters?.aspect_ratio?.default;
+        const compatibleRatio = capability.automatic(item.refs,model).ratio
+            || (ratios.includes(defaultRatio) ? defaultRatio : ratios.includes('1:1') ? '1:1' : ratios[0]);
+        const standard = ratios.includes(draft.ratio) ? draft.ratio : compatibleRatio;
         const resolution = model.resolution_tiers.includes(draft.resolution) ? draft.resolution
             : capability.preferredResolution(model);
         return {
@@ -143,7 +146,7 @@
         outputs.forEach(node => queuedIds.add(node.id));
         render();
         // Revealing the first row leaves the canvas at a workable zoom, even for large batches.
-        modules.viewportSelection.viewport.reveal(nodeRect(outputs[0]),{smooth:true});
+        modules.viewportSelection.viewport.reveal(nodeRect(outputs[0]),{fit:true,padding:40,smooth:true});
 
         let groupId = '';
         const placedResults = new Set();

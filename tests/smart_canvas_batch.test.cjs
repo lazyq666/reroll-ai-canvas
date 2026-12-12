@@ -1,10 +1,20 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {plan, createQueue} = require('../static/js/smart-canvas/canvas-batch.js');
+const {plan, summarize, createQueue} = require('../static/js/smart-canvas/canvas-batch.js');
 
 const models = [{id:'one'}, {id:'two'}];
 const images = [{url:'/a.png'}, {url:'/b.png'}, {url:'/c.png'}];
 const prompts = ['First', 'Second'];
+
+test('the preview and plan count pasted Chinese lines and ignore blanks', () => {
+    const input = {mode:'each', images:images.slice(0,2),
+        prompts:'  水彩\r\n\r\n炭笔 \n　\n',models,count:2};
+    const preview = summarize(input);
+    assert.deepEqual([preview.imageFactor,preview.promptFactor,preview.modelFactor,preview.total],[2,2,2,16]);
+    assert.deepEqual([...new Set(plan(input).items.map(item => item.prompt))],['水彩','炭笔']);
+    assert.equal(plan({...input,images:[]}).total,8);
+    assert.equal(plan({...input,mode:'group'}).total,8);
+});
 
 test('each image has an independent combination for each prompt and model', () => {
     const batch = plan({mode:'each', images, prompts, models, count:2});

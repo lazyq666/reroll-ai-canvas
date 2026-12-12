@@ -61,9 +61,13 @@ with two mock image models and an editable canvas. It needs Python 3.12
 (`PYTHON` overrides it) and Chromium (`SMART_CANVAS_BROWSER` overrides it).
 For manual testing, start `SMART_CANVAS_BATCH_FIXTURE=1 python3.12 tests/smart_canvas_manual_server.py`
 and open the printed URL. Select **Reference set** and click **Image batch**.
+The panel puts the model picker, aspect ratio and resolution next to each
+other. The settings button contains copies per combination and result layout.
 With **Mock Image 2**, the first Graphite request fails and the first
 Watercolor request returns one fewer image when asked for multiple images.
-The fixture sends every generation request to the loopback server.
+The fixture sends every generation request to the loopback server. Acknowledged
+results survive refresh in that tab until the fixture restarts. For a saved
+splitter and loop, open the same URL with `id=canvas-batch-legacy-mock`.
 
 `node tests/image_group_interaction_browser_smoke.cjs` serves the production
 Smart Canvas through isolated Playwright routes and uses its transient review

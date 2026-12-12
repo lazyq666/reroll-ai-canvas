@@ -7,17 +7,21 @@ import json
 import os
 import base64
 import io
+import mimetypes
 import re
 import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
+from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("SMART_CANVAS_PORT", "8794"))
 BATCH_FIXTURE = os.environ.get("SMART_CANVAS_BATCH_FIXTURE") == "1"
+BATCH_IDS = ("canvas-batch-mock", "canvas-batch-legacy-mock")
+BATCH_SESSION = uuid4().hex
 MOCK_GENERATED_IMAGE = "data:image/svg+xml;base64," + base64.b64encode(
     b'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6d5dfc"/><stop offset="1" stop-color="#17b897"/></linearGradient></defs>
@@ -28,6 +32,20 @@ MOCK_GENERATED_IMAGE = "data:image/svg+xml;base64," + base64.b64encode(
     <text x="512" y="230" fill="#fff" opacity=".8" font-family="system-ui,sans-serif" font-size="30" text-anchor="middle">Issue #148 manual test</text>
     </svg>'''
 ).decode("ascii")
+
+
+def batch_output_image(size: str) -> dict[str, object]:
+    match = re.fullmatch(r"([1-9]\d{1,3})x([1-9]\d{1,3})", size)
+    width, height = map(int, match.groups()) if match else (1024, 1024)
+    artwork = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 480 360" preserveAspectRatio="xMidYMid slice">
+    <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#3b5793"/><stop offset="1" stop-color="#e4ad99"/></linearGradient></defs>
+    <rect width="480" height="360" fill="url(#sky)"/>
+    <circle cx="340" cy="125" r="47" fill="#fff1ca"/>
+    <path d="M0 262 120 154 243 240 374 153 480 232V360H0Z" fill="#544878"/>
+    <path d="M0 281 90 243 200 295 342 223 480 286V360H0Z" fill="#263652"/>
+    </svg>'''
+    return {"url": "data:image/svg+xml;base64," + base64.b64encode(artwork.encode()).decode("ascii"),
+            "natural_w": width, "natural_h": height}
 
 MANUAL_BOOTSTRAP = r"""
 <script>
@@ -136,6 +154,18 @@ MANUAL_BOOTSTRAP = r"""
       images:[{url:'/__grid_gif_source.png',name:'sprites.png',kind:'image',natural_w:1280,natural_h:1280}]}];
   }
   Object.assign(manualCanvas, __BATCH_CANVAS__);
+  const batchKey = manualCanvas.id.startsWith('canvas-batch-')
+    ? 'manualCanvas:' + __BATCH_SESSION__ + ':' + manualCanvas.id
+    : '';
+  if(batchKey) {
+    const sessionKey = 'manualCanvas:session:' + manualCanvas.id;
+    if(sessionStorage.getItem(sessionKey) !== batchKey) {
+      localStorage.removeItem('infiniteCanvasRealtimePending:v1:' + manualCanvas.id);
+      sessionStorage.setItem(sessionKey,batchKey);
+    }
+    const saved = JSON.parse(sessionStorage.getItem(batchKey) || 'null');
+    if(saved) Object.assign(manualCanvas,saved);
+  }
   class ManualWebSocket {
     static CONNECTING = 0;
     static OPEN = 1;
@@ -145,7 +175,7 @@ MANUAL_BOOTSTRAP = r"""
       this.url = url;
       this.readyState = ManualWebSocket.CONNECTING;
       this.listeners = new Map();
-      this.revision = 0;
+      this.revision = manualCanvas.revision;
       setTimeout(() => {
         this.readyState = ManualWebSocket.OPEN;
         this.emit('open', {});
@@ -184,15 +214,20 @@ MANUAL_BOOTSTRAP = r"""
       if(message.type !== 'canvas_mutation') return;
       const operation = message.operation || {};
       this.revision += 1;
+      const changes = operation.changes || {
+        node_creates:[], node_updates:[], node_unsets:[], node_deletes:[],
+        connection_adds:[], connection_removes:[], canvas_updates:[], canvas_unsets:[]
+      };
+      if(batchKey) {
+        Object.assign(manualCanvas,canvasPersistenceApplyChanges(manualCanvas,changes),{revision:this.revision});
+        sessionStorage.setItem(batchKey,JSON.stringify(manualCanvas));
+      }
       setTimeout(() => this.emit('message', {data:JSON.stringify({
         type:'canvas_mutation',
         revision:this.revision,
         operation_id:operation.operation_id || '',
         reverts_operation_id:operation.reverts_operation_id || '',
-        changes:operation.changes || {
-          node_creates:[], node_updates:[], node_unsets:[], node_deletes:[],
-          connection_adds:[], connection_removes:[], canvas_updates:[], canvas_unsets:[]
-        }
+        changes
       })}), 0);
     }
     close(code=1000) {
@@ -207,22 +242,28 @@ MANUAL_BOOTSTRAP = r"""
 """
 
 
-def batch_fixture_nodes() -> list[dict[str, object]]:
+def batch_fixture_nodes(*, legacy: bool = False) -> list[dict[str, object]]:
     def image(node_id: str, title: str, x: int) -> dict[str, object]:
+        picture = batch_output_image("1280x720") if node_id == "batch-b" else {
+            "url": f"/static/images/test/fixture.svg#{node_id}", "natural_w": 1076, "natural_h": 704
+        }
         return {"id": node_id, "title": title, "type": "smart-image", "x": x, "y": 190, "scale": 1,
-                "images": [{"url": f"/static/images/test/fixture.svg#{node_id}", "name": title, "kind": "image",
-                            "natural_w": 1076, "natural_h": 704}]}
+                "images": [{**picture, "name": title, "kind": "image"}]}
 
     def prompt(node_id: str, text: str, x: int, y: int) -> dict[str, object]:
         return {"id": node_id, "title": text, "text": text, "type": "smart-prompt",
                 "x": x, "y": y, "w": 200, "h": 160, "llmEnabled": False}
 
+    if not legacy:
+        return [
+            image("batch-a", "Reference A", 110), image("batch-b", "Reference B", 330),
+            image("batch-extra", "Extra reference", 800),
+            prompt("batch-prompt-a", "Watercolor", 110, 320), prompt("batch-prompt-b", "Graphite", 330, 320),
+            prompt("batch-extra-prompt", "Paper texture", 800, 420),
+            {"id": "batch-group", "title": "Reference set", "type": "smart-group", "x": 80, "y": 125,
+             "w": 600, "h": 320, "items": ["batch-a", "batch-b", "batch-prompt-a", "batch-prompt-b"], "images": []},
+        ]
     return [
-        image("batch-a", "Reference A", 110), image("batch-b", "Reference B", 330),
-        image("batch-c", "Reference C", 550), image("batch-extra", "Extra reference", 960),
-        prompt("batch-prompt-a", "Watercolor", 110, 395), prompt("batch-prompt-b", "Graphite", 330, 395),
-        {"id": "batch-group", "title": "Reference set", "type": "smart-group", "x": 80, "y": 125,
-         "w": 730, "h": 485, "items": ["batch-a", "batch-b", "batch-c", "batch-prompt-a", "batch-prompt-b"], "images": []},
         prompt("legacy-input", "Legacy one;Legacy two", 100, 690),
         {"id": "legacy-splitter", "title": "Legacy splitter", "type": "smart-splitter", "x": 420, "y": 690,
          "w": 300, "h": 210, "separator": ";"},
@@ -265,23 +306,27 @@ class ManualHandler(SimpleHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError):
             return {}
 
-    def read_uploaded_file(self) -> tuple[str, bytes]:
-        """Read the single FormData file used by the Node Package manual flow."""
+    def read_uploaded_files(self) -> list[tuple[str, bytes]]:
         length = int(self.headers.get("Content-Length", "0") or 0)
         body = self.rfile.read(length) if length else b""
         content_type = self.headers.get("Content-Type", "")
         boundary_match = re.search(r"boundary=(?:\"([^\"]+)\"|([^;]+))", content_type)
         if not boundary_match:
-            return "", b""
+            return []
         boundary = (boundary_match.group(1) or boundary_match.group(2) or "").encode()
+        files = []
         for part in body.split(b"--" + boundary):
             header, separator, payload = part.partition(b"\r\n\r\n")
             if not separator or not re.search(br'name="files?"', header):
                 continue
             filename_match = re.search(br'filename="([^"]*)"', header)
             filename = filename_match.group(1).decode("utf-8", "replace") if filename_match else ""
-            return filename, payload.removesuffix(b"\r\n")
-        return "", b""
+            files.append((filename, payload.removesuffix(b"\r\n")))
+        return files
+
+    def read_uploaded_file(self) -> tuple[str, bytes]:
+        files = self.read_uploaded_files()
+        return files[0] if files else ("", b"")
 
     def node_package_payload(self, filename: str, raw: bytes) -> dict[str, object]:
         if filename.lower().endswith(".zip") or raw[:2] == b"PK":
@@ -306,12 +351,15 @@ class ManualHandler(SimpleHTTPRequestHandler):
             "logs": [],
             "settings": {},
         }
-        if canvas_id == "canvas-batch-mock" and BATCH_FIXTURE:
-            document.update(title="Canvas batch", nodes=batch_fixture_nodes(), connections=[
-                {"from": "legacy-input", "to": "legacy-splitter", "kind": "input"},
-                {"from": "legacy-splitter", "to": "legacy-loop", "kind": "input"},
-                {"from": "legacy-loop", "to": "legacy-target", "kind": "input"},
-            ])
+        if canvas_id in BATCH_IDS and BATCH_FIXTURE:
+            legacy = canvas_id == BATCH_IDS[1]
+            document.update(title="Legacy canvas" if legacy else "Canvas batch", nodes=batch_fixture_nodes(legacy=legacy))
+            if legacy:
+                document["connections"] = [
+                    {"from": "legacy-input", "to": "legacy-splitter", "kind": "input"},
+                    {"from": "legacy-splitter", "to": "legacy-loop", "kind": "input"},
+                    {"from": "legacy-loop", "to": "legacy-target", "kind": "input"},
+                ]
         return document
 
     def do_GET(self) -> None:  # noqa: N802
@@ -339,8 +387,10 @@ class ManualHandler(SimpleHTTPRequestHandler):
         query = parse_qs(parsed.query)
         if parsed.path == "/static/smart-canvas.html" and query.get("manual") == ["1"]:
             html = (ROOT / "static" / "smart-canvas.html").read_text(encoding="utf-8")
-            fixture = self.manual_canvas("canvas-batch-mock") if query.get("id") == ["canvas-batch-mock"] else {}
+            canvas_id = query.get("id", [""])[0]
+            fixture = self.manual_canvas(canvas_id) if BATCH_FIXTURE and canvas_id in BATCH_IDS else {}
             bootstrap = MANUAL_BOOTSTRAP.replace("__BATCH_CANVAS__", json.dumps(fixture))
+            bootstrap = bootstrap.replace("__BATCH_SESSION__", json.dumps(BATCH_SESSION))
             payload = html.replace("<head>", f"<head>{bootstrap}", 1).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -460,6 +510,14 @@ class ManualHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         if urlparse(self.path).path == '/api/ai/upload':
+            if BATCH_FIXTURE:
+                files = []
+                for filename, raw in self.read_uploaded_files():
+                    mime = mimetypes.guess_type(filename)[0] or 'image/png'
+                    files.append({"url": f"data:{mime};base64," + base64.b64encode(raw).decode(),
+                                  "name": filename, "kind": "image"})
+                self.send_json({"files": files})
+                return
             filename, raw = self.read_uploaded_file()
             if os.environ.get('GRID_GIF_OUTPUT') and raw.startswith(b'GIF89a'):
                 Path(os.environ['GRID_GIF_OUTPUT']).write_bytes(raw)
@@ -515,6 +573,7 @@ class ManualHandler(SimpleHTTPRequestHandler):
                     return
                 if first and prompt == "Watercolor" and output_count > 1:
                     output_count -= 1
+            image = batch_output_image(str(payload.get("size") or "")) if BATCH_FIXTURE else {"url": MOCK_GENERATED_IMAGE}
             type(self).image_tasks[task_id] = {
                 "task_id": task_id,
                 "status": "succeeded",
@@ -522,7 +581,8 @@ class ManualHandler(SimpleHTTPRequestHandler):
                 "result": {
                     "images": [
                         {
-                            "url": f"{MOCK_GENERATED_IMAGE}#{task_id}-{index + 1}",
+                            **image,
+                            "url": f"{image['url']}#{task_id}-{index + 1}",
                             "name": f"{task_id}-{index + 1}.svg",
                             "kind": "image",
                         }

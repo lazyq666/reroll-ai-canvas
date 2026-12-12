@@ -2,27 +2,37 @@
 (function installCanvasBatch(root) {
     'use strict';
 
-    function plan({mode='none', images=[], prompts=[], models=[], count=1}={}) {
+    function inputs({mode='none', images=[], prompts=[], models=[], count=1}={}) {
         const references = images.filter(image => image?.url);
-        const texts = prompts.map(prompt => prompt.trim()).filter(Boolean);
+        const lines = Array.isArray(prompts) ? prompts : prompts.split(/\r\n?|\n/);
+        const texts = lines.map(prompt => prompt.trim()).filter(Boolean);
         const effectiveMode = references.length ? mode : 'none';
-        const referenceSets = effectiveMode === 'each' ? references.map(ref => [ref])
-            : [effectiveMode === 'group' ? references : []];
-        const copies = Math.max(1, Math.floor(Number(count) || 1));
+        const copies = Number.isFinite(Number(count)) ? Math.max(1, Math.floor(Number(count))) : 1;
+        return {references,texts,models,mode:effectiveMode,count:copies};
+    }
+
+    function dimensions({references,texts,models,mode,count}) {
+        const imageFactor = mode === 'each' ? references.length : 1;
+        return {mode,count,imageFactor,promptFactor:texts.length,modelFactor:models.length,
+            total:imageFactor * texts.length * models.length * count};
+    }
+
+    function plan(options) {
+        const selection = inputs(options);
+        const {references,texts,models,mode,count} = selection;
+        const referenceSets = mode === 'each' ? references.map(ref => [ref])
+            : [mode === 'group' ? references : []];
         const items = [];
         referenceSets.forEach((refs, referenceIndex) => {
             texts.forEach((prompt, promptIndex) => {
                 models.forEach((model, modelIndex) => items.push({
                     id:items.length, refs, prompt, model, modelIndex,
                     inputIndex:referenceIndex * texts.length + promptIndex,
-                    count:copies
+                    count
                 }));
             });
         });
-        return {
-            mode:effectiveMode, items, count:copies, total:items.length * copies,
-            imageFactor:referenceSets.length, promptFactor:texts.length, modelFactor:models.length
-        };
+        return {...dimensions(selection),items};
     }
 
     function createQueue(batch, {execute, onChange=()=>{}, concurrency=3}={}) {
@@ -118,7 +128,7 @@
         return {start,snapshot,cancel,retry};
     }
 
-    const api = {plan,createQueue};
+    const api = {plan,createQueue,summarize:options => dimensions(inputs(options))};
     if(typeof module === 'object' && module.exports) module.exports = api;
     root.SmartCanvasModules = root.SmartCanvasModules || {};
     root.SmartCanvasModules.canvasBatch = Object.freeze(api);

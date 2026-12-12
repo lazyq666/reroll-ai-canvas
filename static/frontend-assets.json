@@ -130,7 +130,7 @@
       "dependencies": []
     },
     "static/css/canvas-batch.css": {
-      "version": "asset-48610adc785f",
+      "version": "asset-0f0f2e1c0658",
       "dependencies": []
     },
     "static/css/canvas-list.css": {
@@ -1177,7 +1177,7 @@
       "dependencies": []
     },
     "static/js/canvas-share.js": {
-      "version": "asset-135dcf5b37e6",
+      "version": "asset-e1ccaddb525b",
       "dependencies": []
     },
     "static/js/cli-updates.js": {
@@ -1234,7 +1234,7 @@
       "dependencies": []
     },
     "static/js/i18n/canvas-batch.js": {
-      "version": "asset-9c23fe924cd9",
+      "version": "asset-ee3a60a65635",
       "dependencies": []
     },
     "static/js/i18n/canvas.js": {
@@ -2350,7 +2350,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas.js": {
-      "version": "asset-796a665da85f",
+      "version": "asset-cebb93b8cc89",
       "dependencies": [
         "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js",
         "static/js/smart-canvas/grid-gif.js",
@@ -2367,15 +2367,15 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch-host.js": {
-      "version": "asset-c9b881eb450e",
+      "version": "asset-93d49599d5cb",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch-panel.js": {
-      "version": "asset-a2de547e06a9",
+      "version": "asset-326249cd80cb",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch.js": {
-      "version": "asset-f4987499db7e",
+      "version": "asset-1935a5056488",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-far-presentation.js": {
@@ -2850,7 +2850,7 @@
       ]
     },
     "static/share.html": {
-      "version": "asset-ad6382ae1330",
+      "version": "asset-edee5d66cad8",
       "dependencies": [
         "static/css/canvas-share.css",
         "static/css/design-tokens.css",
@@ -2878,7 +2878,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-f06b75db6850",
+      "version": "asset-604826285d06",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-batch.css",

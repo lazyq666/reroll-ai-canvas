@@ -28,10 +28,10 @@
     <script src="/static/vendor/js/lucide.js?v=2026.09.01.5.1788439320"></script>
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
     <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
-    <script src="/static/js/i18n/canvas-batch.js?v=asset-9c23fe924cd9"></script>
+    <script src="/static/js/i18n/canvas-batch.js?v=asset-ee3a60a65635"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
     <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-73e2aee48e7e">
-    <link rel="stylesheet" href="/static/css/canvas-batch.css?v=asset-48610adc785f">
+    <link rel="stylesheet" href="/static/css/canvas-batch.css?v=asset-0f0f2e1c0658">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-6d956892f4a3">
     <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-cad18f23f645">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-d5b901d1a592">
@@ -156,12 +156,84 @@
             <ic-menu-item kind="command" value="group" icon="group" label="编组" data-i18n-label="smart.group"></ic-menu-item>
             <ic-menu-item kind="command" value="frame" icon="frame" label="分区" data-i18n-label="smart.frame"></ic-menu-item>
             <ic-menu-item kind="command" value="splitter" icon="split" label="分隔符" data-i18n-label="smart.separator"></ic-menu-item>
-            <ic-menu-item kind="command" value="loop" icon="loop" label="批量运行" data-i18n-label="smart.loop"></ic-menu-item>
             <span data-create-menu-paste-separator role="separator" aria-hidden="true" hidden></span>
             <ic-menu-item kind="command" value="paste" icon="paste" label="粘贴节点" data-i18n-label="smart.contextPaste" hidden disabled><kbd></kbd></ic-menu-item>
-            <ic-menu-item kind="command" value="batch-import" icon="upload" label="批量导入节点" data-i18n-label="smart.batchImportNodes" hidden></ic-menu-item>
+            <ic-menu-item kind="command" value="batch-import" icon="upload" label="导入节点包" data-i18n-label="smart.importNodePackageTitle" hidden></ic-menu-item>
         </ic-menu>
-        <section id="smartCanvasBatch" class="canvas-batch" aria-labelledby="smartCanvasBatchTitle" hidden></section>
+        <section id="smartCanvasBatch" class="canvas-batch" tabindex="-1" aria-labelledby="smartCanvasBatchTitle" hidden>
+            <div data-batch-editor>
+                <header class="canvas-batch-head">
+                    <h2 id="smartCanvasBatchTitle" data-i18n="smart.batch.title">批量生成图片</h2>
+                    <ic-icon-button type="button" size="s" hierarchy="quiet" icon="close" label="关闭" data-i18n-label="smart.batch.close" data-batch-action="close"></ic-icon-button>
+                </header>
+                <div class="canvas-batch-fields">
+                    <div>
+                        <div class="canvas-batch-line">
+                            <strong data-i18n="smart.batch.images">参考图</strong>
+                            <div class="canvas-batch-modes" role="group" aria-label="参考方式" data-i18n-aria-label="smart.batch.referenceMode" data-batch-modes hidden>
+                                <ic-button type="button" size="xs" shape="pill" hierarchy="secondary" toggle pressed data-batch-mode="each" data-i18n="smart.batch.each">逐图</ic-button>
+                                <ic-button type="button" size="xs" shape="pill" hierarchy="secondary" toggle data-batch-mode="group" data-i18n="smart.batch.group">整组</ic-button>
+                            </div>
+                        </div>
+                        <div class="canvas-batch-refs">
+                            <div data-batch-images></div>
+                            <ic-icon-button type="button" size="s" hierarchy="secondary" icon="add" label="添加参考图" data-i18n-label="smart.batch.addImage" data-batch-action="pick" aria-expanded="false" aria-controls="smartCanvasBatchPicker"></ic-icon-button>
+                        </div>
+                        <div id="smartCanvasBatchPicker" data-batch-picker hidden>
+                            <div class="canvas-batch-line">
+                                <input type="search" data-batch-search aria-label="查找画布图片" data-i18n-aria-label="smart.batch.findImage" placeholder="查找画布图片" data-i18n-placeholder="smart.batch.findImage">
+                                <ic-button type="button" size="small" hierarchy="secondary" data-batch-action="upload" data-i18n="smart.batch.upload">上传图片</ic-button>
+                                <input type="file" accept="image/*" multiple data-batch-files hidden>
+                            </div>
+                            <div data-batch-choices></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="canvas-batch-line">
+                            <label for="smartCanvasBatchPrompt" data-i18n="smart.batch.prompts">提示词</label>
+                            <output data-batch-prompt-count></output>
+                        </div>
+                        <textarea id="smartCanvasBatchPrompt" rows="3" data-batch-prompt placeholder="每行一条提示词" data-i18n-placeholder="smart.batch.promptPlaceholder"></textarea>
+                    </div>
+                    <div class="canvas-batch-parameters">
+                        <div>
+                            <strong data-i18n="smart.batch.models">模型</strong>
+                            <ic-button type="button" size="small" hierarchy="secondary" data-batch-action="models" aria-expanded="false" aria-controls="smartCanvasBatchModels">
+                                <span data-batch-model-label></span><ic-icon slot="end" name="expand" size="x-small" aria-hidden="true"></ic-icon>
+                            </ic-button>
+                        </div>
+                        <label><span id="smartCanvasBatchRatioLabel" data-i18n="smart.batch.ratio">画幅</span><select aria-labelledby="smartCanvasBatchRatioLabel" data-batch-ratio></select></label>
+                        <label><span id="smartCanvasBatchResolutionLabel" data-i18n="smart.batch.resolution">分辨率</span><select aria-labelledby="smartCanvasBatchResolutionLabel" data-batch-resolution></select></label>
+                        <div id="smartCanvasBatchModels" data-batch-models hidden></div>
+                    </div>
+                </div>
+                <div id="smartCanvasBatchSettings" data-batch-settings hidden>
+                    <label><span data-i18n="smart.batch.count">每组合张数</span><select data-batch-count></select></label>
+                    <label><span data-i18n="smart.batch.layout">结果排布</span><select data-batch-layout></select></label>
+                </div>
+                <p class="canvas-batch-error" role="alert" data-batch-error hidden></p>
+                <footer class="canvas-batch-line canvas-batch-footer">
+                    <output data-batch-formula aria-live="polite"></output>
+                    <ic-icon-button type="button" size="s" hierarchy="secondary" icon="settings" label="生成设置" data-i18n-label="smart.batch.settings" data-batch-action="settings" aria-expanded="false" aria-controls="smartCanvasBatchSettings"></ic-icon-button>
+                    <ic-button type="button" size="small" hierarchy="primary" data-batch-action="start" data-i18n="smart.batch.generate" disabled>生成</ic-button>
+                </footer>
+            </div>
+            <div data-batch-results hidden>
+                <div class="canvas-batch-line">
+                    <output id="smartCanvasBatchStatus" role="status" data-batch-status></output>
+                    <ic-button type="button" size="xs" hierarchy="secondary" data-batch-action="cancel" data-i18n="smart.batch.cancel" hidden>取消排队</ic-button>
+                    <ic-button type="button" size="xs" hierarchy="secondary" data-batch-action="failures" aria-expanded="false" aria-controls="smartCanvasBatchFailures" hidden>
+                        <span data-batch-failure-count></span><ic-icon slot="end" name="expand" size="x-small" aria-hidden="true"></ic-icon>
+                    </ic-button>
+                    <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="close" label="关闭进度" data-i18n-label="smart.batch.closeProgress" data-batch-action="dismiss" hidden></ic-icon-button>
+                </div>
+                <progress data-batch-progress aria-label="批次进度" data-i18n-aria-label="smart.batch.progress"></progress>
+                <div id="smartCanvasBatchFailures" data-batch-failures hidden>
+                    <ul data-batch-failure-list></ul>
+                    <ic-button type="button" size="small" hierarchy="secondary" data-batch-action="retry-all" data-i18n="smart.batch.retryAll">重试全部失败项</ic-button>
+                </div>
+            </div>
+        </section>
         <ic-file-input id="fileInput" label="上传媒体" data-i18n-label="smart.uploadMedia" accept="image/*,video/*,audio/*,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov,.m4v,.mp3,.wav,.m4a,.aac,.ogg,.flac" max-files="20" multiple hidden></ic-file-input>
         <input id="referenceFileInput" type="file" accept="text/plain,.txt,image/*,video/*,audio/*" multiple hidden aria-label="上传本地引用" data-i18n-aria-label="smart.uploadLocalReference">
         <ic-smart-minimap id="minimap" class="smart-minimap" controls aria-label="导航地图" data-i18n-aria-label="share.minimap">
@@ -790,10 +862,10 @@
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
-    <script src="/static/js/smart-canvas/canvas-batch.js?v=asset-f4987499db7e"></script>
-    <script src="/static/js/smart-canvas/canvas-batch-panel.js?v=asset-a2de547e06a9"></script>
-    <script src="/static/js/smart-canvas/canvas-batch-host.js?v=asset-c9b881eb450e"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-796a665da85f" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas/canvas-batch.js?v=asset-1935a5056488"></script>
+    <script src="/static/js/smart-canvas/canvas-batch-panel.js?v=asset-326249cd80cb"></script>
+    <script src="/static/js/smart-canvas/canvas-batch-host.js?v=asset-93d49599d5cb"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-cebb93b8cc89" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>
