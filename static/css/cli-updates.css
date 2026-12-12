@@ -9,14 +9,14 @@
 }
 .cli-update-dialog::part(title),
 .cli-update-version-value { color: var(--ui-color-text-primary); font: var(--ui-text-title-2); letter-spacing: var(--ui-letter-spacing-tight); }
-.cli-update-dialog: {
-    &:part(header-actions) {
+.cli-update-dialog {
+    &::part(header-actions) {
   padding-inline-start: var(--ui-space-4);
 }
-    &:part(body) {
+    &::part(body) {
   padding: 0 var(--ui-space-6) var(--ui-space-2);
 }
-    &:part(footer) {
+    &::part(footer) {
   padding: var(--ui-space-4) var(--ui-space-6);
   border-block-start: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
 }

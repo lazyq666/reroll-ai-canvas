@@ -19,7 +19,7 @@
       ]
     },
     "static/api-settings.html": {
-      "version": "asset-523d36f869d8",
+      "version": "asset-65f040e7e622",
       "dependencies": [
         "static/css/api-settings.css",
         "static/css/available-model-management.css",
@@ -140,7 +140,7 @@
       "dependencies": []
     },
     "static/css/cli-updates.css": {
-      "version": "asset-191c3c6f4d43",
+      "version": "asset-5ac9e99246a0",
       "dependencies": []
     },
     "static/css/design-token-explorer.css": {
@@ -1036,7 +1036,7 @@
       "dependencies": []
     },
     "static/index.html": {
-      "version": "asset-3b36ce1fbd6f",
+      "version": "asset-3618663026e8",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/cli-updates.css",
