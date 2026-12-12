@@ -8,6 +8,7 @@
 const smartConnectionLayerSvgNamespace = 'http://www.w3.org/2000/svg';
 
 function createSmartConnectionLayerModule(dependencies={}){
+    const worldElement = dependencies.world;
     let dropPreview = null;
     function previewDrop({node=null,port=null,kind='',label='',icon=''}={}){
         if(dropPreview?.node === node && dropPreview?.port === port && dropPreview?.label === label) return;
@@ -29,9 +30,17 @@ function createSmartConnectionLayerModule(dependencies={}){
         mark.setAttribute('aria-hidden', 'true');
         hint.append(mark, label);
         zone.append(hint);
+        const canvasBounds = worldElement.parentElement.getBoundingClientRect();
+        const hintBounds = hint.getBoundingClientRect();
+        const edge = 8;
+        const offset = Math.max(0, canvasBounds.left + edge - hintBounds.left)
+            - Math.max(0, hintBounds.right - canvasBounds.right + edge);
+        if(offset){
+            const scale = worldElement.getBoundingClientRect().width / worldElement.offsetWidth;
+            if(scale) hint.style.setProperty('--connection-drop-offset', `${offset / scale}px`);
+        }
         dropPreview = {node,port,zone,hint,label};
     }
-    const worldElement = dependencies.world;
     let nodeById = new Map();
     let materializationByKey = new Map();
     let materializationKeysByNodeId = new Map();

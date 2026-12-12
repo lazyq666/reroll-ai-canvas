@@ -1463,7 +1463,7 @@ function showGenerationFailureAlert(text, options){
             ? options.headingFactory
             : () => String(options.heading || tr('smart.error.unknown.title')),
         textFactory:typeof options.textFactory === 'function' ? options.textFactory : () => text,
-        actionLabelFactory:() => options.actionLabel ?? tr('smart.viewDetails'),
+        actionLabelFactory:() => options.actionLabel ?? (detailLogId || detailRunId ? tr('smart.viewLogs') : ''),
     };
     alert.className = 'generation-failure-alert';
     alert.dataset.componentName = 'ic-alert';
@@ -2434,15 +2434,7 @@ function arrangeSelectedSmartNodes(mode='grid'){
             ...window.SmartCanvasModules.nodeGeometry.expandFrame(frameRect,rects)});
     }
     if(!canvasMutation.arrange({placements,frameUpdates})) return;
-    const labelKey = ({
-        horizontal:'smart.layoutHorizontal',
-        vertical:'smart.layoutVertical',
-        tree:'smart.layoutTree',
-        'tree-vertical':'smart.layoutTree',
-        'tree-horizontal':'smart.layoutTree'
-    })[mode] || 'smart.layoutGrid';
-    const label = tr(labelKey).toLowerCase();
-    toast(trf('smart.layoutDone', {layout: label}));
+    toast(tr('smart.layoutDone'));
 }
 function isSmartAnnotationNode(node){
     return node?.type === 'smart-brush' || nodeKinds.isTextAnnotation(node);
@@ -2932,24 +2924,6 @@ function notifySmartSettingFallback(setting, previous, next=''){
     toast(message);
     return true;
 }
-function notifySmartSettingUnavailable(setting, previous){
-    const before = String(previous || '').trim();
-    if(!before) return false;
-    const message = trf('smart.selectionUnavailable', {
-        setting,
-        previous:before
-    });
-    const now = Date.now();
-    if(
-        smartSettingsFallbackNotice.message === message
-        && now - smartSettingsFallbackNotice.at < 2500
-    ){
-        return false;
-    }
-    smartSettingsFallbackNotice = {message, at:now};
-    toast(message);
-    return true;
-}
 function smartModelSelectionLabel(providerId='', model=''){
     const modelName = String(model || '').trim();
     const providerName = String(providerId || '').trim();
@@ -3046,18 +3020,6 @@ function notifySmartApiSelectionFallback(before, target=settings, {notify=false}
             video ? tr('smart.videoModel') : tr('smart.imageModel'),
             previousModel,
             nextModel
-        );
-    } else if(
-        previousModel
-        && !smartCatalogHasSelection(
-            video ? 'video' : 'image',
-            video ? after.videoProvider : after.provider_id,
-            video ? after.videoModel : after.model
-        )
-    ){
-        notifySmartSettingUnavailable(
-            video ? tr('smart.videoModel') : tr('smart.imageModel'),
-            previousModel
         );
     }
     if(before.resolution === 'auto' && after.resolution !== 'auto'){
@@ -7733,7 +7695,6 @@ function referenceGenerationTargetHtml(node){
     return `<div class="reference-generation-target" data-reference-generation-target="${escapeAttr(kind)}">
         <span class="upload-node-main"><i data-lucide="zap" aria-hidden="true"></i></span>
         <span class="upload-node-title">${escapeHtml(tr('smart.generationNode'))}</span>
-        <span class="upload-node-sub">${escapeHtml(tr('smart.generationNodeSub'))}</span>
     </div>`;
 }
 function generationNodeHasFailedRun(node){
@@ -7750,10 +7711,13 @@ function generationFailureTargetHtml(node){
     const error = generationFailureFeedback.classify({technicalError:reason});
     const category = error.category !== 'unknown' ? error.category : node?.generationRunFeedback?.reasonCategories?.[0];
     const action = smartFailureRecoveryAction(node,category ? {...error,category} : error);
+    const title = category && category !== 'unknown' ? tr(`smart.error.${category}.title`) : tr('smart.errRunFailed');
+    const legacyReason = !node.generationLogId && !node.generationRunId && (!category || category === 'unknown')
+        ? generationFailureFeedback.safeText(reason) : '';
     return `<div class="reference-generation-target generation-failure-target" data-node-generation-failure="1">
         <span class="upload-node-main"><ic-icon name="error" size="medium" aria-hidden="true"></ic-icon></span>
-        <span class="upload-node-title">${escapeHtml(tr('smart.errRunFailed'))}</span>
-        <span class="upload-node-sub">${escapeHtml(category ? tr(`smart.error.${category}.title`) : reason || tr('smart.generationFailureReason'))}</span>
+        <span class="upload-node-title">${escapeHtml(title)}</span>
+        ${legacyReason ? `<span class="upload-node-sub">${escapeHtml(legacyReason)}</span>` : ''}
         ${action ? `<ic-button type="button" size="small" hierarchy="secondary" data-node-generation-recovery="${escapeAttr(action)}">${escapeHtml(tr(`smart.failureRecovery.${action}`))}</ic-button>` : ''}
         <ic-button type="button" size="small" hierarchy="${action ? 'quiet' : 'secondary'}" data-view-generation-log="1">${escapeHtml(tr('smart.viewLogs'))}</ic-button>
         ${node.textGenerationOutput && node.sourceNodeId && node.generationInputSnapshot ? `<ic-button size="small" hierarchy="primary" data-retry-text-generation="1">${escapeHtml(tr('smart.textComposer.retry'))}</ic-button>` : ''}
@@ -8065,7 +8029,7 @@ function imageTaskRecoverBodyHtml(node, task, layout){
     const querying = Boolean(task.querying);
     const failedCount = generationRun.status({node}).pendingTasks.filter(item => item.failed && item.recoverTaskId).length;
     const title = querying ? tr('canvas.querying') : tr('smart.failureRecovery.resultMissing');
-    const sub = failedCount > 1 ? trf('smart.tasksRecoverableCount', {count: failedCount}) : tr('smart.failureRecovery.originalAvailable');
+    const sub = failedCount > 1 ? trf('smart.tasksRecoverableCount', {count: failedCount}) : '';
     return generationRecoveryNodeHtml({
         nodeId:node.id,
         taskId:task.taskId,
@@ -8112,11 +8076,9 @@ function smartNodeToolbarActionHtml(node, action){
     const mediaIndex = Number.isInteger(action.imageIndex)
         ? ` data-media-index="${action.imageIndex}"`
         : '';
-    const reason = action.reason ? ` title="${escapeAttr(action.reason)}" aria-label="${escapeAttr(`${action.label}: ${action.reason}`)}"` : '';
+    const label = action.reason ? `${action.label}: ${action.reason}` : action.label;
     const menuAttrs = action.menuId ? ` slot="trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="${escapeAttr(action.menuId)}"` : '';
-    return `<ic-button type="button" size="xs" hierarchy="${hierarchy}" data-smart-node-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"${menuAttrs}${mediaIndex}${toggleAttrs}${reason} ${action.enabled ? '' : 'disabled'}>
-        <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon><span${toggle ? ' data-smart-playback-label' : ''}>${escapeHtml(action.label)}</span>
-    </ic-button>`;
+    return `<ic-icon-button type="button" size="xs" hierarchy="${hierarchy}" icon="${escapeAttr(action.icon)}" label="${escapeAttr(label)}" data-smart-node-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"${menuAttrs}${mediaIndex}${toggleAttrs} ${action.enabled ? '' : 'disabled'}></ic-icon-button>`;
 }
 function smartNodeToolbarActionsHtml(node, actions=[]){
     if(window.SmartCanvasModules?.agentEditor?.waiting(node.id)) actions=[...actions,{key:'cancel-agent-run',icon:'close',label:tr('agent.cancelRun'),enabled:true}];
@@ -8445,9 +8407,7 @@ function smartGroupToolbarHtml(node){
         {key:'ungroup', icon:'ungroup', label:tr('smart.contextUngroup'), enabled:true}
     ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.groupActions'))}" data-smart-group-menu="1">${actions.map(action => `
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-group-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" ${action.enabled ? '' : 'disabled'} title="${escapeAttr(action.label)}">
-            <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon>${escapeHtml(action.label)}
-        </ic-button>`).join('')}</ic-smart-node-toolbar>`;
+        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="${escapeAttr(action.icon)}" label="${escapeAttr(action.label)}" data-smart-group-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" ${action.enabled ? '' : 'disabled'}></ic-icon-button>`).join('')}</ic-smart-node-toolbar>`;
 }
 function smartFrameToolbarHtml(node){
     if(!smartContainer.isFrame(node)) return '';
@@ -8458,43 +8418,31 @@ function smartFrameToolbarHtml(node){
         {key:'ungroup', icon:'ungroup-frame', label:trf('smart.contextUngroupFrame', {n:smartContainer.frameMembers(node).length})}
     ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.frameActions'))}" data-smart-frame-menu="1">${actions.map(action => `
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-frame-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" title="${escapeAttr(action.label)}">
-            <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon>${escapeHtml(action.label)}
-        </ic-button>`).join('')}</ic-smart-node-toolbar>`;
+        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="${escapeAttr(action.icon)}" label="${escapeAttr(action.label)}" data-smart-frame-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"></ic-icon-button>`).join('')}</ic-smart-node-toolbar>`;
 }
 function smartMultiSelectionToolbarHtml(ids=[]){
     if((ids || []).length < 2) return '';
     const generate = smartMultiInputAvailability(ids);
     const generateReason = generate.ok ? tr('smart.action.generateMedia') : smartMultiInputReason(generate.reason);
     const mediaCount = smartMultiSelectionMediaItems(ids).length;
-    const imageCount = (ids || []).map(id => nodes.find(node => node.id === id)).filter(Boolean)
+    const imageCount = ids.map(id => nodes.find(node => node.id === id)).filter(Boolean)
         .flatMap(workspacePublishableImageRefs).length;
+    const layouts = [
+        ['grid','layout-grid','smart.layoutGrid'],
+        ['horizontal','layout-horizontal','smart.layoutHorizontal'],
+        ['vertical','layout-vertical','smart.layoutVertical'],
+        ['tree-horizontal','layout-tree','smart.layoutTree'],
+    ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.multiSelectionActions'))}" data-smart-multi-menu="1">
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="generate" title="${escapeAttr(generateReason)}" aria-label="${escapeAttr(generateReason)}" ${generate.ok ? '' : 'disabled'}>
-            <ic-icon slot="start" name="online-generate" size="x-small"></ic-icon>${escapeHtml(tr('smart.action.generateMedia'))}
-        </ic-button>
+        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="online-generate" data-smart-multi-action="generate" label="${escapeAttr(generateReason)}" ${generate.ok ? '' : 'disabled'}></ic-icon-button>
         <ic-divider orientation="vertical"></ic-divider>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="grid" title="${escapeAttr(tr('smart.layoutGrid'))}">
-            <ic-icon slot="start" name="layout-grid" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutGrid'))}
-        </ic-button>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="horizontal" title="${escapeAttr(tr('smart.layoutHorizontal'))}">
-            <ic-icon slot="start" name="layout-horizontal" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutHorizontal'))}
-        </ic-button>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="vertical" title="${escapeAttr(tr('smart.layoutVertical'))}">
-            <ic-icon slot="start" name="layout-vertical" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutVertical'))}
-        </ic-button>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="tree-horizontal" title="${escapeAttr(tr('smart.layoutTree'))}">
-            <ic-icon slot="start" name="layout-tree" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutTree'))}
-        </ic-button>
+        ${layouts.map(([layout,icon,label]) => `<ic-icon-button type="button" size="xs" hierarchy="quiet" icon="${icon}" data-smart-multi-layout="${layout}" label="${escapeAttr(tr(label))}"></ic-icon-button>`).join('')}
         <ic-divider orientation="vertical"></ic-divider>
         <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="group" data-smart-multi-action="group" label="${escapeAttr(tr('smart.contextCreateGroup'))}"></ic-icon-button>
         <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="frame" data-smart-multi-action="frame" label="${escapeAttr(tr('smart.contextCreateFrame'))}"></ic-icon-button>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="download" title="${escapeAttr(tr('smart.downloadSelection'))}" ${mediaCount ? '' : 'disabled'}>
-            <ic-icon slot="start" name="download" size="x-small"></ic-icon>${escapeHtml(tr('smart.contextDownload'))}
-        </ic-button>
-        ${imageCount ? `<ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="publish-workspace-assets" title="${escapeAttr(tr('smart.addToAssetLibrary'))}">
-            <ic-icon slot="start" name="collection" size="x-small"></ic-icon>${escapeHtml(tr('smart.addToAssetLibrary'))}
-        </ic-button>` : ''}
+        <ic-divider orientation="vertical"></ic-divider>
+        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="download" data-smart-multi-action="download" label="${escapeAttr(tr('smart.downloadSelection'))}" ${mediaCount ? '' : 'disabled'}></ic-icon-button>
+        ${imageCount ? `<ic-icon-button type="button" size="xs" hierarchy="quiet" icon="collection" data-smart-multi-action="publish-workspace-assets" label="${escapeAttr(tr('smart.addToAssetLibrary'))}"></ic-icon-button>` : ''}
     </ic-smart-node-toolbar>`;
 }
 const smartSelectionPreviewControl = '[data-smart-multi-layout], [data-smart-multi-action="group"], [data-smart-multi-action="frame"]';
@@ -8502,8 +8450,10 @@ function clearSmartSelectionPreview(){
     world.querySelector('.smart-selection-preview')?.remove();
 }
 function showSmartSelectionPreview(control){
-    clearSmartSelectionPreview();
     const mode = control.dataset.smartMultiLayout || control.dataset.smartMultiAction;
+    const previous = world.querySelector('.smart-selection-preview');
+    if(previous?.dataset.preview === mode) return;
+    previous?.remove();
     const ids = canvasViewportSelection.selection.ids();
     let rects;
     if(mode === 'frame'){
@@ -8669,7 +8619,7 @@ function bindSmartNodeFloatingPortal(){
         const control = event.target.closest(smartSelectionPreviewControl);
         if(control && !control.contains(event.relatedTarget)) clearSmartSelectionPreview();
     };
-    smartNodeFloatingPortal.onpointerover = startPreview;
+    smartNodeFloatingPortal.onpointermove = startPreview;
     smartNodeFloatingPortal.onpointerout = endPreview;
     const multiMenu = smartNodeFloatingPortal.querySelector('[data-smart-multi-menu]');
     multiMenu?.addEventListener('focusin',startPreview);
@@ -9323,7 +9273,7 @@ function render(options={}){
         const failureFeedback = !isFailed && node.generationRunFeedback?.failedCount
             ? trf('smart.runFeedback', {success: Number(node.generationRunFeedback.successfulCount || 0), failed: Number(node.generationRunFeedback.failedCount || 0), reason: feedbackReason ? ` · ${escapeHtml(feedbackReason)}` : ''})
             : '';
-        const hint = nodeFarMode || nodeKinds.isPromptGeneration(node) ? '' : failureFeedback || (isFailed || isEmpty || isAnnotation || isFrame ? '' : isSmartGroup ? tr('smart.groupHint') : isMattingJob ? (node.mattingJob.status === 'failed' ? tr('smart.retryOriginalImage') : escapeHtml(tr('smart.hintPending'))) : isPending ? escapeHtml(tr('smart.hintPending')) : (imgs.length > 1 ? escapeHtml(tr('smart.hintMulti')) : imgs.length ? escapeHtml(tr('smart.hintSingle')) : generationKind ? escapeHtml(tr('smart.referenceGenerationHint')) : escapeHtml(tr('smart.hintEmpty'))));
+        const hint = nodeFarMode || nodeKinds.isPromptGeneration(node) ? '' : failureFeedback || (isFailed || isEmpty || isAnnotation || isFrame ? '' : isSmartGroup ? tr('smart.groupHint') : isMattingJob ? (node.mattingJob.status === 'failed' ? tr('smart.retryOriginalImage') : escapeHtml(tr('smart.hintPending'))) : isPending ? escapeHtml(tr('smart.hintPending')) : (imgs.length > 1 ? escapeHtml(tr('smart.hintMulti')) : imgs.length ? escapeHtml(tr('smart.hintSingle')) : generationKind ? '' : escapeHtml(tr('smart.hintEmpty'))));
         const showQuickAdd = !nodeFarMode && !isAnnotation && !isFrame && !isCompactMember && !isLayerDecomposition;
         const html = smartCanvasNodeComponentFamily().render({
             id:node.id,
@@ -13184,7 +13134,10 @@ function positionComposerForNode(node, surface=composer, maxWidth=48){
     const maxLeft = Math.max(minLeft, shell.clientWidth - cardW - rightInset);
     surface.style.width = `${cardW}px`;
     surface.style.left = `${Math.max(minLeft, Math.min(maxLeft, anchorX - cardW / 2))}px`;
-    surface.style.top = `${nodeBottom + gap}px`;
+    const anchoredTop = nodeBottom + gap;
+    const narrow = surface === composer && shell.clientWidth <= 620;
+    const bottom = dock?.dataset.position === 'bottom' && dockBounds?.height ? dockBounds.top - shellBounds.top : shell.clientHeight;
+    surface.style.top = `${narrow ? Math.max(gap, Math.min(anchoredTop, bottom - surface.offsetHeight - gap)) : anchoredTop}px`;
 }
 function positionCanvasFloatingOverlays(){
     smartFrameCapture?.position();
@@ -16423,6 +16376,7 @@ shell.addEventListener('click', event => {
     event.stopImmediatePropagation?.();
 }, true);
 shell.addEventListener('mousedown', event => {
+    if(!smartFrameToolActive || event.button !== 0 || smartCanvasChromeTarget(event.target)) return;
     canvasInteraction.begin({kind:'draw-frame',event});
 }, true);
 shell.addEventListener('mousedown', beginSmartAnnotationPointer, true);
@@ -18031,6 +17985,11 @@ window.addEventListener('resize', () => {
     positionCanvasFloatingOverlays();
     canvasVirtualization.request();
 });
+if(typeof ResizeObserver === 'function' && composer){
+    new ResizeObserver(() => {
+        if(shell.clientWidth <= 620 && composer.classList.contains('open')) positionComposerForNode(activeComposerNode());
+    }).observe(composer);
+}
 window.addEventListener('studio-theme-change', refreshThemeControls);
 try {
     const apiChannel = new BroadcastChannel('studio-api');

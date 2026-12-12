@@ -288,7 +288,7 @@
     if (media.length) return mediaBodyMarkup(media, node, layout);
     if (node?.generationFailed) return `<div class="reference-generation-target generation-failure-target"><span class="upload-node-main"><ic-icon name="error" size="medium" aria-hidden="true"></ic-icon></span><span class="upload-node-title">${escapeHtml(tr('smart.errRunFailed'))}</span><ic-button type="button" size="small" hierarchy="secondary" disabled>${escapeHtml(tr('smart.viewLogs'))}</ic-button></div>`;
     if (node?.pending) return `<ic-generation-pending kind="image" state="generating" count="${Math.max(1, number(node.pending, 1))}"></ic-generation-pending>`;
-    if (kind === 'generation') return `<div class="reference-generation-target" data-reference-generation-target="${escapeHtml(node.referenceGenerationKind || 'image')}"><span class="upload-node-main"><ic-icon name="zap" size="medium" aria-hidden="true"></ic-icon></span><span class="upload-node-title">${escapeHtml(tr('smart.generationNode'))}</span><span class="upload-node-sub">${escapeHtml(tr('smart.generationNodeSub'))}</span></div>`;
+    if (kind === 'generation') return `<div class="reference-generation-target" data-reference-generation-target="${escapeHtml(node.referenceGenerationKind || 'image')}"><span class="upload-node-main"><ic-icon name="zap" size="medium" aria-hidden="true"></ic-icon></span><span class="upload-node-title">${escapeHtml(tr('smart.generationNode'))}</span></div>`;
     return `<div class="reference-generation-target node-drop-readonly">
       <span class="upload-node-main"><ic-icon name="upload" size="medium" aria-hidden="true"></ic-icon></span>
       <span class="upload-node-title">${escapeHtml(tr('smart.uploadNodeTitle'))}</span>

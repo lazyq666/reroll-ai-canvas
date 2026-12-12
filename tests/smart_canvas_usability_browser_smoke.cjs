@@ -137,6 +137,11 @@ test('The round + button opens the create menu from either dock position', async
         await addButton.click();
         const menu = page.locator('#createMenu[open]');
         await menu.locator('[value="prompt"]').waitFor({state:'visible'});
+        const menuSurface = menu.locator('[part="surface"]');
+        if(dock === 'bottom'){
+            const menuBounds = await menuSurface.boundingBox();
+            assert.ok(menuBounds.y + menuBounds.height <= bounds.y, 'The menu clears the bottom dock');
+        }
         assert.equal(await menu.locator('[value="paste"]').isVisible(), false);
         assert.equal(await menu.locator('[value="batch-import"]').isVisible(), false);
         assert.equal(await tooltip.count(), 0);
@@ -481,11 +486,12 @@ test('Dragging a wire names its input and opens the destination Composer with th
     const target = page.locator('#world [data-id="generate"]');
     const generation = target.locator('[data-reference-generation-target="image"]');
     await generation.locator('.upload-node-main svg[data-lucide="zap"]').waitFor({state:'visible'});
-    assert.equal(await generation.getByText('Image/video generation',{exact:true}).count(),1);
+    assert.equal(await generation.getByText('Generate',{exact:true}).count(),1);
+    assert.equal(await generation.locator('.upload-node-sub').count(),0);
     assert.equal(await generation.evaluate(node => getComputedStyle(node).backgroundColor),'rgba(0, 0, 0, 0)');
     const targetBox = await target.boundingBox();
     await capture(page, 'restored-generation-node');
-    for(const [id,kind,label] of [['input-image','image','Image reference'], ['first','text','Prompt']]){
+    for(const [id,kind,label] of [['input-image','image','Reference image'], ['first','text','Prompt']]){
         const source = page.locator(`#world [data-id="${id}"]`);
         const port = source.locator('ic-icon-button[data-port="out"]');
         await source.hover();
@@ -521,7 +527,7 @@ test('A blocked Run offers the next action without submitting or losing the prom
     await page.locator('[data-reference-generation-target="image"]').click();
     const run = page.locator('#runBtn');
     const action = page.locator('#smartRunResolution');
-    await action.getByText('Add a prompt').waitFor({state:'visible'});
+    await action.getByText('Add prompt').waitFor({state:'visible'});
     assert.ok(await run.locator('button').isDisabled());
     await action.click();
     assert.ok(await page.locator('#promptInput').evaluate(editor => editor === document.activeElement));
@@ -535,21 +541,32 @@ test('A blocked Run offers the next action without submitting or losing the prom
     assert.equal(await page.locator('#promptInput').textContent(), 'Keep this draft');
     assert.deepEqual(requests, []);
 
-    const configured = {...target, promptDraftText:'Preserved prompt', runSettings:{engine:'api',apiKind:'image',provider_id:'mock',model:'retired-model'}};
+    const configured = {...target, x:34, y:425, promptDraftText:'Preserved prompt', runSettings:{engine:'api',apiKind:'image',provider_id:'mock',model:'retired-model'}};
     let socket;
     let socketCount = 0;
-    const other = await openCanvas(t, {language:'en',nodes:[configured],
+    const other = await openCanvas(t, {language:'en',width:375,dock:'bottom',nodes:[configured],
         config:{available_models:{image:[{id:'mock|sample',provider_id:'mock',provider_name:'Mock',model:'sample',name:'Sample'}]}},
         onSocket(value){ socket = value; socketCount++; },
     });
     other.on('request',recordSubmission);
     await other.locator('[data-reference-generation-target="image"]').click();
     const resolve = other.locator('#smartRunResolution');
-    await resolve.getByText('Choose a model').click();
-    await other.locator('#dynamicParams ic-select[data-smart-select-param="modelChoice"][open]').waitFor({state:'attached'});
+    await resolve.getByText('Choose model').waitFor({state:'visible'});
+    assert.equal(await other.locator('ic-toast').filter({hasText:'retired-model'}).count(),0);
+    await resolve.getByText('Choose model').click();
+    const picker = other.locator('#dynamicParams ic-select[data-smart-select-param="modelChoice"][open]');
+    const search = picker.getByPlaceholder('Search all models or providers...');
+    await search.waitFor({state:'visible'});
+    const searchBox = await search.boundingBox();
+    assert.ok(searchBox.x >= 0 && searchBox.x + searchBox.width <= 375 && searchBox.y >= 0);
+    assert.deepEqual(await other.locator('#shell').evaluate(shell => [shell.scrollLeft,shell.scrollTop]),[0,0]);
     await capture(other, 'p1-run-model-picker');
-    await other.keyboard.press('Escape');
+    await search.press('Escape');
+    await picker.waitFor({state:'detached'});
     await socket.close({code:4429,reason:'fixture at capacity'});
+    const syncStatus = await other.locator('#canvasSyncStatus.is-error').boundingBox();
+    const back = await other.locator('.smart-back').boundingBox();
+    assert.ok(syncStatus.x >= back.x + back.width);
     await resolve.getByText('Reconnect').click();
     await other.waitForFunction(() => document.querySelector('#canvasSyncStatus').classList.contains('is-connecting'));
     assert.ok(socketCount >= 2);
@@ -649,7 +666,7 @@ test('Image Studio protects a draft on Escape, the close button and the next ima
         assert.equal(await page.locator('#previewGroupNavCount').textContent(), '1 / 2');
     }
     await studio.locator('#previewGroupNextBtn').click();
-    await confirmation.getByRole('button',{name:'Discard',exact:true}).click();
+    await confirmation.getByRole('button',{name:'Discard edits',exact:true}).click();
     await page.waitForFunction(() => document.getElementById('previewGroupNavCount')?.textContent === '2 / 2');
     await page.locator('#imageEditModal[data-source-state="original-ready"]').waitFor({state:'attached'});
     assert.notEqual(await drawing.evaluate(surface => surface.toDataURL()), draft);
@@ -678,7 +695,9 @@ test('Copy and undo feedback can appear while a generation failure stays visible
     await page.locator('ic-toast').filter({hasText:/\bNodes copied: 2\b/}).waitFor({state:'hidden'});
     assert.ok(await failure.isVisible());
     await page.locator('#smartNodeFloatingPortal [data-smart-multi-layout="horizontal"]').click();
-    await page.locator('ic-toast').filter({hasText:'Arranged selected nodes in a horizontal layout'}).waitFor({state:'visible'});
+    const arranged = page.locator('ic-toast').filter({hasText:'Arranged'});
+    await arranged.waitFor({state:'visible'});
+    assert.equal(await arranged.textContent(),'Arranged');
     assert.ok(await failure.isVisible());
 });
 
@@ -694,7 +713,7 @@ test('Generation logs locate a live node and keep diagnostics available when the
     const locate = dialog.locator('[data-generation-log-locate]');
     await dialog.locator('[data-generation-log-select="log-deleted"]').click();
     assert.equal(await locate.count(), 0);
-    await dialog.getByText('Node no longer on the canvas').waitFor({state:'visible'});
+    await dialog.getByText('Node removed').waitFor({state:'visible'});
     assert.ok(await dialog.locator('[data-generation-log-copy]').isVisible());
     await capture(page, 'log-deleted-node');
 
@@ -718,22 +737,22 @@ test('A failed node and its log offer model or API settings as the next action',
     ],mock:url => /\/static\/(available-model-management|api-settings)\.html$/.test(url.pathname)
         ? {contentType:'text/html',body:'<!doctype html><title>Test settings</title>'} : null});
     const node = page.locator('#world [data-id="wrong-model"]');
-    await node.getByRole('button',{name:'Check model settings'}).waitFor({state:'visible'});
+    await node.getByRole('button',{name:'Model settings'}).waitFor({state:'visible'});
     await capture(page,'p1-node-model-settings');
     await node.getByRole('button',{name:'View logs'}).click();
     const dialog = page.locator('#smartLogModal[open]');
     const [models] = await Promise.all([
         page.context().waitForEvent('page'),
-        dialog.getByRole('button',{name:'Check model settings'}).click(),
+        dialog.getByRole('button',{name:'Model settings'}).click(),
     ]);
     await models.waitForURL('**/static/available-model-management.html');
     await models.close();
     await dialog.locator('[data-generation-log-select="log-key"]').click();
-    await dialog.getByText('Node no longer on the canvas').waitFor({state:'visible'});
+    await dialog.getByText('Node removed').waitFor({state:'visible'});
     await capture(page,'p1-log-credentials');
     const [keys] = await Promise.all([
         page.context().waitForEvent('page'),
-        dialog.getByRole('button',{name:'Check API settings'}).click(),
+        dialog.getByRole('button',{name:'API settings'}).click(),
     ]);
     await keys.waitForURL('**/static/api-settings.html');
     await keys.close();
@@ -758,21 +777,118 @@ test('Recoverable results query the original task only when explicitly requested
         return null;
     }});
     const node = page.locator('#world [data-id="recoverable"]');
-    await node.getByRole('button',{name:'Check original result'}).waitFor({state:'visible'});
+    await node.getByRole('button',{name:'Check original task'}).waitFor({state:'visible'});
     assert.ok(await node.getByRole('button',{name:'Generate again'}).isVisible());
     assert.equal(await node.locator('[data-run-timer-state="running"]').count(),0);
     await capture(page,'p1-recoverable-node');
     await page.locator('#smartLogToggle').click();
     const dialog = page.locator('#smartLogModal[open]');
     await dialog.locator('[data-generation-log-select="log-earlier"]').click();
-    assert.equal(await dialog.getByRole('button',{name:'Check original result'}).count(), 0);
+    assert.equal(await dialog.getByRole('button',{name:'Check original task'}).count(), 0);
     await dialog.locator('[data-generation-log-select="log-actual"]').click();
     assert.deepEqual(queries, []);
     assert.deepEqual(generationPosts, []);
     await capture(page,'p1-recoverable-log');
-    await dialog.getByRole('button',{name:'Check original result'}).click();
+    await dialog.getByRole('button',{name:'Check original task'}).click();
     await dialog.waitFor({state:'detached'});
-    await node.getByRole('button',{name:'Check original result'}).waitFor({state:'visible'});
+    await node.getByRole('button',{name:'Check original task'}).waitFor({state:'visible'});
     assert.deepEqual(queries,[{provider_id:'test-provider',task_id:'original-task'}]);
     assert.deepEqual(generationPosts, []);
 });
+
+for(const [language,copy] of Object.entries({
+    zh:{prompt:'提示词', settings:'模型设置', locate:'定位节点', diagnostics:'复制诊断', horizontal:'水平',
+        crop:'裁剪', apply:'应用', retry:'重试原图', keep:'继续编辑', unsaved:'修改未保存', discard:'舍弃修改'},
+    en:{prompt:'Prompt', settings:'Model settings', locate:'Locate node', diagnostics:'Copy diagnostics', horizontal:'Horizontal',
+        crop:'Crop', apply:'Apply', retry:'Retry original', keep:'Keep editing', unsaved:'Unsaved edits', discard:'Discard edits'},
+})){
+    test(`Canvas actions stay within the 375px viewport (${language})`, async t => {
+        const page = await openCanvas(t,{width:375,dock:'bottom',language,nodes:[
+            {...promptNodes[0],x:15,y:150},
+            {id:'generate',type:'smart-image',x:35,y:465,referenceGenerationKind:'image',images:[]},
+        ],logs:[
+            {id:'failed',nodeId:'generate',status:'failed',createdAt:Date.now(),prompt:'Fixture prompt',error:'model_not_found'},
+        ]});
+        const source = page.locator('#world [data-id="first"]');
+        const target = page.locator('#world [data-id="generate"]');
+        await source.hover();
+        const port = await source.locator('ic-icon-button[data-port="out"]').boundingBox();
+        await page.mouse.move(port.x + port.width / 2, port.y + port.height / 2);
+        await page.mouse.down();
+        const targetBox = await target.boundingBox();
+        await page.mouse.move(targetBox.x + 18, targetBox.y + targetBox.height / 2,{steps:12});
+        const hint = target.locator('.connection-drop-hint');
+        await hint.waitFor({state:'visible'});
+        assert.equal(await hint.textContent(),copy.prompt);
+        const hintBox = await hint.boundingBox();
+        assert.ok(hintBox.x >= 7.5 && hintBox.x + hintBox.width <= 367.5);
+        await page.mouse.up();
+        const composer = page.locator('#composer.open');
+        await composer.locator('.input-text-reference').waitFor({state:'visible'});
+        await composer.locator('#promptInput').fill('Keep this draft');
+        const action = composer.getByRole('button',{name:copy.settings,exact:true});
+        await action.waitFor({state:'visible'});
+        const dock = await page.locator('#smartCanvasDock').boundingBox();
+        const recovery = await action.boundingBox();
+        const run = await composer.locator('#runBtn button').boundingBox();
+        assert.ok(recovery.y + recovery.height < dock.y);
+        assert.ok(run.x + run.width < 375 && run.y + run.height < dock.y);
+        assert.ok(await composer.locator('#runBtn button').isDisabled());
+
+        await page.locator('#shell').focus();
+        await page.keyboard.press('Control+a');
+        const toolbar = page.locator('#smartNodeFloatingPortal');
+        const button = toolbar.getByRole('button',{name:copy.horizontal,exact:true});
+        await button.focus();
+        await page.locator('.smart-selection-preview[data-preview="horizontal"]').waitFor({state:'visible'});
+        const tools = await toolbar.boundingBox();
+        assert.ok(tools.x >= 0 && tools.x + tools.width <= 375);
+
+        await page.locator('#smartLogToggle').click();
+        const dialog = page.locator('#smartLogModal[open]');
+        for(const name of [copy.settings,copy.locate,copy.diagnostics]){
+            const control = dialog.getByRole('button',{name,exact:true});
+            await control.click({trial:true});
+            const bounds = await control.boundingBox();
+            assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 375 && bounds.y + bounds.height <= 900, name);
+        }
+        await dialog.locator('.generation-log-technical summary').click();
+        assert.equal(await dialog.locator('.generation-log-technical pre').textContent(),'model_not_found');
+        await dialog.getByRole('button',{name:copy.locate,exact:true}).click();
+        await target.and(page.locator('.selected')).waitFor({state:'visible'});
+    });
+
+    test(`Image Studio controls fit and guard edits at 375px (${language})`, async t => {
+        let originalAvailable = false;
+        const page = await openCanvas(t,{width:375,dock:'bottom',language,nodes:[{
+            id:'retry',type:'smart-image',x:90,y:150,images:[{url:sampleImageUrl,kind:'image',natural_w:480,natural_h:320}],
+        }],expectedFailure:(url,status) => url.pathname === sampleImageUrl && status === 503,mock:url => {
+            return url.pathname === sampleImageUrl && !originalAvailable ? {status:503,headers:{'Cache-Control':'no-store'}} : null;
+        }});
+        await page.locator('#world [data-id="retry"] img').first().dblclick();
+        const studio = page.locator('#imageEditModal[open]');
+        const close = studio.locator('[part~="close-button"]').first();
+        const modeBar = await studio.locator('#imageEditModeToolbar').boundingBox();
+        assert.ok(modeBar.x + modeBar.width < (await close.boundingBox()).x);
+        const crop = studio.getByRole('tab',{name:copy.crop,exact:true});
+        await crop.click();
+        const apply = studio.getByRole('button',{name:copy.apply,exact:true});
+        assert.ok(await apply.isDisabled());
+        const failure = studio.getByRole('button',{name:copy.retry,exact:true});
+        originalAvailable = true;
+        await failure.click();
+        await studio.and(page.locator('[data-source-state="original-ready"]')).waitFor({state:'attached'});
+        await apply.click({trial:true});
+        const ratio = studio.locator('#cropRatioTabs button[data-value="2:3"]');
+        const ratioBox = await ratio.boundingBox();
+        assert.ok(ratioBox.x + ratioBox.width < 375);
+        await ratio.click();
+        await close.click();
+        const confirmation = studio.locator('#imageStudioDiscardChanges[open]');
+        await confirmation.getByRole('button',{name:copy.discard,exact:true}).click({trial:true});
+        assert.equal(await confirmation.getAttribute('label'),copy.unsaved);
+        await confirmation.getByRole('button',{name:copy.keep,exact:true}).click();
+        assert.equal(await crop.getAttribute('aria-selected'),'true');
+        assert.equal(await ratio.getAttribute('aria-checked'),'true');
+    });
+}

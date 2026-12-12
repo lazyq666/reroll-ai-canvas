@@ -44,22 +44,6 @@ function setImageStudioToggleState(controlOrId, pressed){
     control.pressed = Boolean(pressed);
     control.toggleAttribute('pressed', Boolean(pressed));
 }
-function setImageStudioApplyButton(label, icon='edit'){
-    const button = document.getElementById('imageEditApplyBtn');
-    if(!button) return;
-    button.replaceChildren();
-    const copy = document.createElement('span');
-    copy.textContent = label;
-    if(icon){
-        const iconElement = document.createElement('ic-icon');
-        iconElement.setAttribute('name', icon);
-        iconElement.setAttribute('size', 'small');
-        iconElement.setAttribute('slot', 'start');
-        iconElement.setAttribute('aria-hidden', 'true');
-        button.append(iconElement);
-    }
-    button.append(copy);
-}
 function syncImageStudioSourceState(){
     const notice = document.getElementById('imageStudioResolutionNotice');
     const loading = document.getElementById('imageStudioLoading');
@@ -771,7 +755,6 @@ function setImageEditMode(mode, userTouched=false){
         ensureImageEditBaseSize(true);
         applyImageEditZoom();
         applyBtn.style.display = '';
-        setImageStudioApplyButton(tr('smart.confirmChanges'), '');
         if(imageEditMode === 'crop'){
             if(prev !== 'crop') resetCropBox();
             requestAnimationFrame(() => {
