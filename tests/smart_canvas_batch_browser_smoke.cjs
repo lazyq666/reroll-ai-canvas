@@ -78,6 +78,7 @@ async function status(page, expected) {
 test('group prefill, canvas picking, upload and editing update the combination count', {timeout:60000}, async t => {
     const page = await openCanvas(t);
     await openGroupBatch(page);
+    assert.ok(await page.locator('[data-batch-picker]').isHidden());
     assert.equal(await page.locator('[data-batch-image]:checked').count(),3);
     assert.equal(await page.locator('[data-batch-prompt]').count(),2);
     await pickSecondModel(page);
@@ -109,6 +110,9 @@ test('group prefill, canvas picking, upload and editing update the combination c
         scrollWidth:panel.scrollWidth, width:panel.clientWidth, top:panel.getBoundingClientRect().top
     }));
     assert.ok(fit.width >= fit.scrollWidth && fit.top >= 0, JSON.stringify(fit));
+    await page.locator('[data-batch-image]').first().check();
+    const runButton = await page.locator('[data-batch-action="start"]').boundingBox();
+    assert.ok(runButton && runButton.y + runButton.height <= 760);
 });
 
 async function mockGeneration(page, responseFor=()=>null) {

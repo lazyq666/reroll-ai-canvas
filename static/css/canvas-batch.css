@@ -2,11 +2,13 @@
     position: absolute;
     inset-block-start: var(--ui-space-16);
     inset-inline: 0;
-    z-index: var(--ui-z-popover);
+    z-index: calc(var(--ui-z-backdrop) - var(--ui-z-raised));
+    display: flex;
+    flex-direction: column;
     width: min(56rem, calc(100% - var(--ui-space-12) * 2));
     max-height: calc(100% - var(--ui-space-16) - var(--ui-space-4));
     margin-inline: auto;
-    overflow: auto;
+    overflow: hidden;
     overscroll-behavior: contain;
     background: var(--ui-color-surface);
     color: var(--ui-color-text-primary);
@@ -16,6 +18,11 @@
     font: var(--ui-text-body);
 }
 .canvas-batch[hidden], .canvas-batch [hidden] { display: none; }
+.canvas-batch :is([data-batch-editor],[data-batch-results]) {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
 .canvas-batch.is-run {
     inset: auto var(--ui-space-4) var(--ui-space-16) auto;
     width: min(27rem, calc(100% - var(--ui-space-8)));
@@ -32,8 +39,16 @@
     gap: var(--ui-space-2);
     padding: var(--ui-space-2) var(--ui-space-4);
 }
-.canvas-batch-header { border-bottom: var(--ui-border-width-thin) solid var(--ui-color-border-primary); }
-.canvas-batch-footer { border-top: var(--ui-border-width-thin) solid var(--ui-color-border-primary); }
+.canvas-batch-header {
+    flex: none;
+    border-bottom: var(--ui-border-width-thin) solid var(--ui-color-border-primary);
+}
+.canvas-batch-footer {
+    position: sticky;
+    inset-block-end: 0;
+    background: var(--ui-color-surface);
+    border-top: var(--ui-border-width-thin) solid var(--ui-color-border-primary);
+}
 .canvas-batch h2 { margin: 0; font: var(--ui-text-title-3); }
 .canvas-batch h3 { margin: 0; font: var(--ui-text-label); }
 .canvas-batch-columns {
@@ -133,7 +148,7 @@
 .canvas-batch textarea { resize: vertical; }
 .canvas-batch :is(select,textarea,input):focus-visible { outline: var(--ui-focus-ring-enabled); }
 .canvas-batch select:disabled { color: var(--ui-color-text-secondary); }
-.canvas-batch [data-batch-picker] {
+.canvas-batch [data-batch-picker]:not([hidden]) {
     padding: var(--ui-space-1);
     display: grid;
     gap: var(--ui-space-1);
@@ -142,9 +157,12 @@
 }
 .canvas-batch [data-batch-formula] { font-variant-numeric: tabular-nums; }
 .canvas-batch-progress {
+    position: sticky;
+    inset-block-start: 0;
     display: grid;
     gap: var(--ui-space-2);
     padding: var(--ui-space-3) var(--ui-space-4);
+    background: var(--ui-color-surface);
 }
 .canvas-batch-progress progress {
     width: 100%;

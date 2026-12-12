@@ -29,8 +29,8 @@
                             ${select('mode','smart.batch.referenceMode')}
                             <div class="canvas-batch-list" data-batch-images></div>
                             <div class="canvas-batch-actions">
-                                ${button('pick-images','fromCanvas','quiet','image')}
-                                ${button('upload','upload','quiet','upload')}
+                                ${button('pick-images','fromCanvas','secondary','image')}
+                                ${button('upload','upload','secondary','upload')}
                                 <input type="file" multiple hidden accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.svg" data-batch-files>
                             </div>
                             <div data-batch-picker hidden>
@@ -41,7 +41,7 @@
                         <section class="canvas-batch-column">
                             <h3>${escapeHtml(label('prompts'))}</h3>
                             <div class="canvas-batch-list" data-batch-prompts></div>
-                            ${button('add-prompt','addPrompt','quiet','plus')}
+                            ${button('add-prompt','addPrompt','secondary','add')}
                         </section>
                         <section class="canvas-batch-column">
                             <h3>${escapeHtml(label('models'))}</h3>

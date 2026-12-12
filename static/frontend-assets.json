@@ -130,7 +130,7 @@
       "dependencies": []
     },
     "static/css/canvas-batch.css": {
-      "version": "asset-735acf14a39d",
+      "version": "asset-48610adc785f",
       "dependencies": []
     },
     "static/css/canvas-list.css": {
@@ -2371,7 +2371,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch-panel.js": {
-      "version": "asset-760fc6a46b2c",
+      "version": "asset-f26e1a1a8024",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch.js": {
@@ -2878,7 +2878,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-1bb03347d088",
+      "version": "asset-b5702f310507",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-batch.css",
