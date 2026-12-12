@@ -2521,7 +2521,7 @@ def nano_banana_gemini_endpoint(provider, model):
         raise HTTPException(status_code=422, detail="Configure the Google Cloud project in the Gemini base URL.")
     version, project_id = project.groups()
     path = f"/{version}/projects/{project_id}/locations/global/publishers/google/models/{model}:generateContent"
-    return parsed._replace(netloc="aiplatform.googleapis.com", path=path).geturl(), True
+    return parsed._replace(scheme="https", netloc="aiplatform.googleapis.com", path=path, query="", fragment="").geturl(), True
 
 
 def nano_banana_image_options(capability, options, transparent_png=False):
@@ -2556,7 +2556,9 @@ async def nano_banana_mask_references(refs):
         except ImageRepairError as exc:
             raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
 
-    return [*(await asyncio.to_thread(prepare)), *(ref for ref in refs if ref not in (*base, *mask))]
+    prepared_base, prepared_mask = await asyncio.to_thread(prepare)
+    # Keep optional references numbered the same way as in the editor.
+    return [prepared_base, *(ref for ref in refs if ref not in (*base, *mask)), prepared_mask]
 
 
 def nano_banana_layer_prompt(prompt):
@@ -2604,7 +2606,7 @@ def nano_banana_http_body(capability, prompt, refs, *, size, aspect_ratio,
     if references and official_apimart:
         body["image_urls"] = [ref["url"] for ref in references if ref["reference_type"] != "mask"]
         if masked:
-            body["mask_url"] = references[1]["url"]
+            body["mask_url"] = references[-1]["url"]
     elif references:
         body["image_references"] = references
     return body

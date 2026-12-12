@@ -7201,7 +7201,11 @@ def _compile_binary_mask_run(payload, provider, model, capability, publication):
         load_canvas(payload.canvas_id, write=True)
     operation = "image.edit"
     contract = resolved_model_capability(provider["id"], model, operation)
-    if not capability.supports_binary_mask or contract.get("support_state") != "supported" or model not in (provider.get("image_models") or []):
+    if (
+        payload.provider_id.strip().lower() != provider["id"]
+        or not capability.supports_binary_mask or contract.get("support_state") != "supported"
+        or model not in (provider.get("image_models") or [])
+    ):
         raise HTTPException(status_code=422, detail={"code": "repair_model_unavailable", "field": "model"})
     if (
         "size" in payload.model_fields_set or payload.size_mode != "standard" or payload.transparent_png or payload.quality != "auto"

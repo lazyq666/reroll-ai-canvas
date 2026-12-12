@@ -60,7 +60,7 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
 
     async def test_gemini_alias_generates_with_global_cloud_endpoint_and_image_options(self):
         provider_id, requests = self.connect(
-            "gemini", "https://us-central1-aiplatform.googleapis.com/v1/projects/example/locations/us-central1",
+            "gemini", "http://us-central1-aiplatform.googleapis.com/v1/projects/example/locations/us-central1",
             lambda request: httpx.Response(200, json={"candidates": [{"content": {"parts": [
                 {"inlineData": {"mimeType": "image/png", "data": png_data(color=(20, 30, 40, 0))}},
             ]}}]}),
@@ -282,17 +282,18 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
         mask = Image.new("1", (640, 400))
         mask.paste(1, (40, 60, 80, 100))
         selected = self.image_ref("native-relay-mask.png", mask)
+        reference = {"url": f"data:image/png;base64,{png_data()}", "kind": "image"}
         provider_id, requests = self.connect("openai", "https://relay.example", lambda request: httpx.Response(
             200, json={"data": [{"b64_json": png_data(size=(640, 400))}]},
         ))
         with patch.object(main, "require_current_user", return_value={"id": "tester", "role": "designer"}):
             result = await main.online_image(main.OnlineImageRequest(
                 provider_id=provider_id, model="nano-banana-3", prompt="Draw a glass cup",
-                reference_images=[{**source, "role": "base_image"}, {**selected, "role": "mask"}],
+                reference_images=[{**source, "role": "base_image"}, {**selected, "role": "mask"}, reference],
                 catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
             ))
         body = json.loads(requests[0].content)
-        self.assertEqual(["base_image", "mask"], [ref["reference_type"] for ref in body["image_references"]])
+        self.assertEqual(["base_image", "reference", "mask"], [ref["reference_type"] for ref in body["image_references"]])
         self.assertFalse({"size", "resolution", "background", "aspect_ratio"}.intersection(body))
         self.assertIn("contact shadows", body["prompt"])
         self.assertEqual("Draw a glass cup", result["prompt"])

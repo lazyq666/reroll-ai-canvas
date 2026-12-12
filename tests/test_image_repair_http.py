@@ -158,7 +158,7 @@ class ImageRepairHttpTests(unittest.TestCase):
 
             for changes in (
                 {'local_repair': self.recipe}, {'local_repair': {**self.recipe, 'version': 2}},
-                {'model': 'gpt-image-2'}, {'n': 9}, {'size': '1024x1024'},
+                {'model': 'gpt-image-2'}, {'provider_id': 'another-relay'}, {'n': 9}, {'size': '1024x1024'},
                 {'resolution_tier': '1K'}, {'background': 'auto'}, {'markup': {}},
                 {'reference_images': body['reference_images'] * 14},
                 {'local_repair': {**recipe, 'width': 99}},
