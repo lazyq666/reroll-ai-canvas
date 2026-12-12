@@ -23,3 +23,5 @@ body.studio-theme-dark .model-vendor-icon img[data-monochrome="true"],
 html[data-ui-theme="dark"] .model-vendor-icon img[data-monochrome="true"] { filter: invert(1); }
 .model-display-with-icon { display: inline-flex; min-width: 0; align-items: center; gap: var(--ui-space-2); }
 .model-display-with-icon > :last-child { min-width: 0; }
+.model-provider-icon { color: var(--ui-color-text-secondary); }
+.model-provider-outline-tag { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; height: 18px; max-width: 112px; padding: 0 7px; border: 1px solid color-mix(in srgb, var(--ui-color-border-primary) 65%, transparent); border-radius: var(--ui-radius-pill); color: color-mix(in srgb, var(--ui-color-text-tertiary) 82%, var(--ui-color-text-secondary)); font-size: 11px; font-weight: 400; line-height: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

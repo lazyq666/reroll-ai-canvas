@@ -169,6 +169,7 @@
         $('Settings').setAttribute('resolutions',s.tiers.join(','));
         $('Settings').toggleAttribute('hide-resolution',!s.tiers.length);
         $('Model').querySelector('[slot="start"]').innerHTML=smartModelVendorIconMarkup(s.model.model,s.model.provider_id,s.model.provider_name);
+        $('Model').syncModelPickerTrigger?.();
         if(!s.model.imageCapability.supports_transparent_png)s.transparentPng=false;
         updateCrop(true,true); saveDraft();
     }
@@ -334,7 +335,7 @@
                 s.models=await repairModels();
                 if(session!==s)return;
                 const model=storedModel(s.models,draft)||(draft?.agentPrepared?null:geometry.preferredModel(s.models));
-                $('Model').innerHTML=s.models.map(entry=>`<option value="${escapeAttr(entry.id)}" ${smartModelVendorOptionAttributes(entry.model,entry.provider_id,entry.provider_name)}>${escapeHtml(entry.name||entry.model)}</option>`).join('')+'<span slot="start" aria-hidden="true"></span><ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>';
+                $('Model').innerHTML=s.models.map(entry=>`<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model,entry.provider_id,entry.provider_name)}>${escapeHtml(entry.name||entry.model)}</option>`).join('')+'<span slot="start" aria-hidden="true"></span><ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>';
                 $('Model').syncOptions?.();control('Model',model?.id||'');
                 await chooseModel(model?.id||'');
                 if(draft?.resolution&&s.tiers?.includes(draft.resolution)){s.resolution=draft.resolution;sync();}

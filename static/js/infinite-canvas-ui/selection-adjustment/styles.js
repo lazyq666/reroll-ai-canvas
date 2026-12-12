@@ -614,10 +614,98 @@ export function ensureSelectionAdjustmentStyles() {
       object-fit: contain;
     }
 
+    ic-select[data-component-variant="model-picker"] > [slot="start"] > .model-vendor-icon.model-vendor-icon--brand-mark img {
+      inline-size: auto !important;
+      max-inline-size: none;
+      block-size: 0.9375rem !important;
+      object-fit: fill;
+    }
+
     ic-select[data-component-variant="model-picker"] [data-ic-select-option-start-icon][data-brand-mark] img {
       inline-size: auto;
       max-inline-size: none;
       object-fit: fill;
+    }
+
+    :root {
+      --ic-monochrome-icon-filter: none;
+    }
+
+    html.theme-dark,
+    html.studio-theme-dark,
+    body.theme-dark,
+    body.studio-theme-dark,
+    html[data-ui-theme="dark"] {
+      --ic-monochrome-icon-filter: invert(1);
+    }
+
+    ic-select[data-component-variant="model-picker"][data-model-picker-split]::part(listbox) {
+      inline-size: 22.5rem;
+      max-inline-size: min(26rem, calc(100vw - 1.5rem));
+      max-block-size: none;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    ic-select[data-component-variant="model-picker"][data-model-picker-split]::part(combobox) {
+      align-items: center;
+    }
+
+    ic-select[data-component-variant="model-picker"][data-model-picker-split] > [slot="start"] {
+      margin-inline-start: 0.25rem;
+      margin-inline-end: 0.375rem;
+      align-self: center;
+    }
+
+    ic-select[data-component-variant="model-picker"][data-model-picker-split]::part(display-input) {
+      flex: 0 1 auto;
+      max-inline-size: 14rem;
+      block-size: 1.25rem;
+      line-height: 1.25rem;
+      padding-block: 0;
+      margin: 0;
+      align-self: center;
+    }
+
+    ic-select[data-component-variant="model-picker"][data-model-picker-split]::part(end) {
+      margin-inline-start: 0.125rem;
+      margin-inline-end: 0;
+      display: inline-flex;
+      align-items: center;
+      align-self: center;
+      flex: 0 0 auto;
+    }
+
+    ic-select[data-component-variant="model-picker"][data-model-picker-split]::part(expand-icon) {
+      margin-inline-start: auto;
+      padding-inline-start: 0.25rem;
+      align-self: center;
+    }
+
+    ic-select[data-component-variant="model-picker"] > [data-ic-model-picker-provider-tag] {
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+      block-size: 1.125rem;
+      max-inline-size: 7.25rem;
+      padding: 0 0.4375rem;
+      border: 1px solid color-mix(in srgb, var(--ui-color-border-primary) 65%, transparent);
+      border-radius: var(--ui-radius-pill);
+      background: transparent;
+      color: color-mix(in srgb, var(--ui-color-text-tertiary) 82%, var(--ui-color-text-secondary));
+      font-size: 0.6875rem;
+      font-weight: 400;
+      line-height: normal;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    ic-select[data-component-variant="model-picker"] > [data-ic-model-picker-provider-tag][hidden] {
+      display: none;
     }
 
     ic-select[data-component-variant="model-picker"]:is([size="s"], [size="small"]) {
@@ -737,7 +825,7 @@ export function ensureSelectionAdjustmentStyles() {
     .param-row ic-select::part(display-input),
     .param-row ic-select > ic-icon,
     .param-row ic-select > [slot="start"],
-    .param-row ic-select > [slot="end"] {
+    .param-row ic-select > [slot="end"]:not([data-ic-model-picker-provider-tag]) {
       color: var(--ui-color-text-secondary);
     }
 

@@ -1,4 +1,4 @@
-import '/static/js/infinite-canvas-ui/core.js?v=asset-9e2f07683551';
+import '/static/js/infinite-canvas-ui/core.js?v=asset-3a8b75a5939f';
 
 const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';

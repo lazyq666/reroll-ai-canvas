@@ -1,4 +1,4 @@
-import './core.js?v=asset-9e2f07683551';
+import './core.js?v=asset-3a8b75a5939f';
 
 const TARGET_FRAME_MS = 1000 / 24;
 const DPR_LIMIT = 1.5;
