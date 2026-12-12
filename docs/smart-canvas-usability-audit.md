@@ -8,7 +8,7 @@ LAZ-252 · LAZ-242 子任务 8 · 2026-12-12
 
 | 场景 | 问题及原因 | 入口或代码 | 界面现在如何引导 |
 | --- | --- | --- | --- |
-| 空白画布 | 刚进来只有工具图标，容易先去试指针或抓手。新建入口靠发现双击或右键 | [`#smartCanvasDock` 和 `#createMenu`](../static/smart-canvas.html) | 左栏和底栏都把主色 `+` 放在第一位，悬停显示「新建节点」。指针和抓手保留淡色选态。`+` 邻近弹出已有菜单，从画布视口中心创建 |
+| 空白画布 | 刚进来只有工具图标，容易先去试指针或抓手。新建入口靠发现双击或右键 | [`#smartCanvasDock` 和 `#createMenu`](../static/smart-canvas.html) | 左栏和底栏都把正圆主色背景的 `+` 放在第一位，悬停显示「新建节点」。指针和抓手保留淡色选态。`+` 邻近弹出已有菜单，从画布视口中心创建 |
 | 第一个节点 | 用户需要先知道菜单或拖放手势，才能结束空白状态 | [`#smartCanvasEmptyActions`](../static/smart-canvas.html)、[`render` 和 `createNodeFromMenu`](../static/js/smart-canvas.js) | 在画布中央提供上传图片、新建提示词、新建生成三个动作。第一个节点出现即收起，画布清空后恢复。提示词保留 `@` 引用提示 |
 | 连线与导航 | 设置里标了 `⌘/`，按键却打不开面板。帮助把普通滚轮写成缩放，Mac 的 Command 拖拽也没有识别 | [`#smartShortcutDialog`](../static/smart-canvas.html)、[`canvas-interaction.js`](../static/js/smart-canvas/canvas-interaction.js) | `⌘/`、`Ctrl+/` 都打开快捷键面板。普通滚轮平移，带 Command 或 Ctrl 缩放和拖拽连线。面板显示复制副本、复制为图片、复制节点引用和 Shift 划线断开 |
 | 多选 | 只能逐个加选或框选，Shift 点回已选节点也移不出选区 | [`selectSmartCanvasNodes`](../static/js/smart-canvas.js)、[`viewport-selection.js`](../static/js/smart-canvas/viewport-selection.js) | `⌘A` 或 `Ctrl+A` 全选画布上的节点，编组作为整体入选。Shift 点击切换单个节点的选态。输入、弹窗和拖动继续使用各自现有行为 |
@@ -19,8 +19,7 @@ LAZ-252 · LAZ-242 子任务 8 · 2026-12-12
 
 | 场景 | 问题及原因 | 入口或代码 | 界面现在如何引导 |
 | --- | --- | --- | --- |
-| 画布列表入口 | 创建画布后列表会刷新，但还需要自己在卡片中找刚创建的画布 | [`#newCanvasBtn`、`#createCanvasDialog`](../static/canvas-list.html)、[`createCanvasFromList`](../static/js/canvas-list.js) | 创建完成后滚动并聚焦新卡片，让 Enter 直接打开。当前项目和空结果里的「清除筛选」各自留在原处 |
-| 新建与连线 | 「新建生成」原先与普通图片节点相似。拖线时也看不出目标会收到什么 | [`referenceGenerationTargetHtml`、`smartPortConnection`](../static/js/smart-canvas.js)、[`connection-layer.js`](../static/js/smart-canvas/connection-layer.js) | 生成节点使用醒目的闪电图标。拖近有效目标时高亮端口并显示输入类型。连上即选中目标，Composer 显示刚接通的图片缩略图或提示词 |
+| 连线 | 拖线时看不出目标会收到什么 | [`smartPortConnection`](../static/js/smart-canvas.js)、[`connection-layer.js`](../static/js/smart-canvas/connection-layer.js) | 拖近有效目标时高亮端口并显示输入类型。连上即选中目标，Composer 显示刚接通的图片缩略图或提示词 |
 | 生成 | 点不到生成按钮时，需要在提示词、模型、引用和同步状态之间逐处检查 | [`#runBtn`、`#smartRunResolution`](../static/smart-canvas.html)、[`smartNodeGenerationEligibility`、`syncRunButtonState`](../static/js/smart-canvas.js) | 按钮旁给当前的一步动作。缺提示词时直接聚焦输入，有模型可选时展开选择，没有模型时打开设置，同步出错时可重连。修复过程保留输入 |
 | Image Studio | 关闭或换图也会舍弃草稿。原图加载失败时，应用不可用，缺少恢复入口 | [`navigatePreviewImage`、`closeImageEditor`、`loadImageStudioOriginal`](../static/js/smart-canvas/image-studio.js) | 切模式、关闭和换图共用草稿提示。原图失败时在预览旁显示「重试原图」，收到当前图片的原图后恢复编辑与应用 |
 | 多选排布、编组与分区 | 「编组」和「分区」的效果需要试过才知道，缩小视图时更难区分 | [`planSmartSelectionArrangement`、`showSmartSelectionPreview`](../static/js/smart-canvas.js)、[`smart-container.js`](../static/js/smart-canvas/smart-container.js) | 悬停或聚焦排布按钮显示实际落点。编组预览是一簇紧凑卡片，分区预览是一圈围住选区的边框。点击才提交，解散后保留节点 |
@@ -43,8 +42,10 @@ LAZ-252 在日志里移动视口并选中已有节点。LAZ-246 处理 `node-pla
 
 ### P0
 
-- [ ] 打开空白画布，将工具栏分别切到左侧和底部 → `+` 都在第一位，悬停出现「新建节点」，指针与抓手保留淡色选态。点击 `+` 就近展开新建菜单。
+- [ ] 在工作台选一个项目并新建画布 → 页面留在项目列表，新卡片出现。点击新卡片打开画布。
+- [ ] 打开空白画布，将工具栏分别切到左侧和底部 → `+` 都在第一位，背景呈正圆，加号居中。悬停出现「新建节点」，点击就近展开新建菜单。指针和抓手保留淡色选态。
 - [ ] 在空白画布分别点「上传图片」「新建提示词」「新建生成」 → 对应节点出现后中央动作消失。删除最后一个节点或撤销创建 → 中央动作恢复。
+- [ ] 用 `+` 新建生成节点 → 显示原有的中性色图标、标题和 Composer 说明。
 - [ ] 焦点在空白处，按 `⌘/` 或 `Ctrl+/` → 打开快捷键，`Esc` 关闭。普通滚轮平移，按住 `⌘` 或 `Ctrl` 滚动缩放。
 - [ ] 选中节点按 `⌘/Ctrl+D` → 出现副本。选中图片按 `⌘/Ctrl+Shift+C` → 剪贴板收到图像。选中节点按 `⌘/Ctrl+L` → 剪贴板收到包含节点标识的 Reroll 引用。
 - [ ] 按住 `⌘` 或 `Ctrl` 从节点拖到另一节点，再把批量运行拖到已有线段 → 先接通节点，再插入批量运行。按住 `Shift` 从两侧划过线段 → 该线断开。
@@ -55,8 +56,7 @@ LAZ-252 在日志里移动视口并选中已有节点。LAZ-246 处理 `node-pla
 
 ### P1
 
-- [ ] 在工作台选一个项目并新建画布 → 列表滚到新卡片，卡片高亮并获得焦点。直接按 `Enter` → 打开刚创建的画布。
-- [ ] 用 `+` 建图片生成节点，再上传一张图片并建一条提示词 → 生成节点有主色闪电和动作标题。分别从图片、提示词的输出口拖向生成节点 → 高亮实际输入口并显示「图片参考」或「提示词」，松手后目标 Composer 立即显示相应缩略图或提示词。
+- [ ] 上传一张图片并建一条提示词，分别从两者的输出口拖向生成节点 → 高亮实际输入口并显示「图片参考」或「提示词」，松手后目标 Composer 立即显示相应缩略图或提示词。
 - [ ] 选中生成节点，清空输入 → Run 旁出现「填写提示词」，点后光标进入输入框。先填写一段，再使用已失效的模型 → 列表可用时「选择模型」展开选择器，列表为空时「模型设置」打开设置。已有提示词保留，修复按钮不会提交任务。
 - [ ] 在同步明确失败而且有未提交提示词时，点 Run 旁「重新连接」 → 重新建立连接，提示词保留，页面不自动运行生成。
 - [ ] 双击一张有同组其他图片的图片，在画笔、裁剪或蒙版中修改，再按 `Esc`、点关闭按钮或点下一张 → 均出现草稿提示。「继续编辑」保持当前图片和草稿，「舍弃」才关闭或换图。

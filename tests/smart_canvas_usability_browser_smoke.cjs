@@ -100,8 +100,8 @@ async function capture(page, name) {
     await page.screenshot({path:path.join(directory, `${name}.png`), animations:'disabled'});
 }
 
-test('The + button opens the create menu from either dock position', async t => {
-    for(const [dock,width,language] of [['left',1440,'zh'], ['left',390,'zh'], ['left',390,'en'], ['bottom',320,'en']]){
+test('The round + button opens the create menu from either dock position', async t => {
+    for(const [dock,width,language] of [['left',1440,'zh'], ['left',390,'zh'], ['left',390,'en'], ['bottom',1440,'zh'], ['bottom',320,'en']]){
         const page = await openCanvas(t, {dock,width,language});
         const toolbar = page.locator(`#smartCanvasDock[data-position="${dock}"]`);
         const bounds = await toolbar.boundingBox();
@@ -110,8 +110,26 @@ test('The + button opens the create menu from either dock position', async t => 
             const box = await button.boundingBox();
             assert.ok(box.x >= bounds.x + bounds.width || box.y + box.height <= bounds.y);
         }
-        await capture(page, `empty-${dock}-${width}-${language}`);
         const addButton = toolbar.locator('#smartCreateNodeToggle');
+        await addButton.locator('ic-icon[name="add"] svg').waitFor({state:'visible'});
+        const shape = await addButton.evaluate(control => {
+            const base = control.shadowRoot.querySelector('[part~="base"]');
+            const glyph = control.querySelector('ic-icon[name="add"]').shadowRoot.querySelector('svg');
+            const button = base.getBoundingClientRect();
+            const icon = glyph.getBoundingClientRect();
+            const style = getComputedStyle(base);
+            return {
+                width:button.width, height:button.height,
+                corners:[style.borderTopLeftRadius,style.borderTopRightRadius,style.borderBottomRightRadius,style.borderBottomLeftRadius],
+                iconOffsetX:icon.x+icon.width/2-button.x-button.width/2,
+                iconOffsetY:icon.y+icon.height/2-button.y-button.height/2,
+            };
+        });
+        t.diagnostic(`${dock} at ${width}px: ${JSON.stringify(shape)}`);
+        assert.equal(shape.width,shape.height,'The visible background must be square before rounding');
+        assert.ok(shape.corners.every(radius => ['50%','999px'].includes(radius)),'Every corner must round to half the button size');
+        assert.ok(Math.abs(shape.iconOffsetX) < 0.5 && Math.abs(shape.iconOffsetY) < 0.5,'The plus glyph must be centered');
+        await capture(page, `empty-${dock}-${width}-${language}`);
         const label = await addButton.getAttribute('label');
         const tooltip = page.locator(`ic-tooltip[open][content=${JSON.stringify(label)}]`);
         await addButton.hover();
@@ -462,10 +480,11 @@ test('Dragging a wire names its input and opens the destination Composer with th
     ]});
     const target = page.locator('#world [data-id="generate"]');
     const generation = target.locator('[data-reference-generation-target="image"]');
-    await generation.waitFor({state:'visible'});
-    assert.equal(await generation.locator('ic-icon[name="generate"]').count(), 1);
+    await generation.locator('.upload-node-main svg[data-lucide="zap"]').waitFor({state:'visible'});
+    assert.equal(await generation.getByText('Image/video generation',{exact:true}).count(),1);
+    assert.equal(await generation.evaluate(node => getComputedStyle(node).backgroundColor),'rgba(0, 0, 0, 0)');
     const targetBox = await target.boundingBox();
-    await capture(page, 'p1-generation-node');
+    await capture(page, 'restored-generation-node');
     for(const [id,kind,label] of [['input-image','image','Image reference'], ['first','text','Prompt']]){
         const source = page.locator(`#world [data-id="${id}"]`);
         const port = source.locator('ic-icon-button[data-port="out"]');

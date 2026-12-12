@@ -7731,8 +7731,9 @@ function referenceGenerationTargetHtml(node){
     const kind = referenceGenerationKind(node);
     if(!kind) return '';
     return `<div class="reference-generation-target" data-reference-generation-target="${escapeAttr(kind)}">
-        <span class="upload-node-main"><ic-icon name="generate" size="large" aria-hidden="true"></ic-icon></span>
-        <span class="upload-node-title">${escapeHtml(tr(kind === 'video' ? 'smart.kindVideoGeneration' : 'smart.kindImageGeneration'))}</span>
+        <span class="upload-node-main"><i data-lucide="zap" aria-hidden="true"></i></span>
+        <span class="upload-node-title">${escapeHtml(tr('smart.generationNode'))}</span>
+        <span class="upload-node-sub">${escapeHtml(tr('smart.generationNodeSub'))}</span>
     </div>`;
 }
 function generationNodeHasFailedRun(node){
