@@ -2,7 +2,7 @@
 
 LAZ-252 · LAZ-242 子任务 8 · 2026-12-12
 
-从第一次打开 Reroll 开始走一遍。选项目并新建画布，从空白处加提示词和图片节点，连线后运行生成。打开结果做一次裁剪或画笔编辑，再选多个节点排布、编组或放进分区。最后用一条失败记录找到出错节点，确认能够回到原来的工作位置。
+从第一次打开 Reroll 开始走一遍。选项目并新建画布，从空白处加提示词和图片节点。连线后选择生成节点，再运行生成。打开结果做一次裁剪或画笔编辑，再选多个节点排布、编组或放进分区。最后用一条失败记录找到出错节点，确认能够回到原来的工作位置。
 
 ## P0 本轮已修
 
@@ -19,10 +19,10 @@ LAZ-252 · LAZ-242 子任务 8 · 2026-12-12
 
 | 场景 | 问题及原因 | 入口或代码 | 界面现在如何引导 |
 | --- | --- | --- | --- |
-| 连线 | 拖线时看不出目标会收到什么 | [`smartPortConnection`](../static/js/smart-canvas.js)、[`connection-layer.js`](../static/js/smart-canvas/connection-layer.js) | 拖近有效目标时高亮端口，以「参考图」「提示词」等短标签标出输入。标签贴近端口，并收在视口边缘。接通后选中目标，Composer 显示刚接入的图片缩略图或提示词 |
-| 生成 | 点不到生成按钮时，需要在提示词、模型、引用和同步状态之间逐处检查 | [`#runBtn`、`#smartRunResolution`](../static/smart-canvas.html)、[`smartNodeGenerationEligibility`、`syncRunButtonState`](../static/js/smart-canvas.js) | 按钮旁显示「填提示词」「选模型」「模型设置」「重连」等当前动作。修复过程保留输入。窄屏参数和运行操作分行，Composer 底部留在 Dock 上方 |
+| 连线 | 拖线时看不出目标会收到什么 | [`smartPortConnection`](../static/js/smart-canvas.js)、[`connection-layer.js`](../static/js/smart-canvas/connection-layer.js) | 拖近有效目标时高亮端口，以「参考图」「提示词」等短标签标出输入。标签贴近端口，并收在视口边缘。接通后保留当前选区，选择目标可查看接入的引用 |
+| 生成 | 点不到生成按钮时，需要在提示词、模型、引用和同步状态之间逐处检查 | [`#runBtn`、`#smartRunResolution`](../static/smart-canvas.html)、[`smartNodeGenerationEligibility`、`syncRunButtonState`](../static/js/smart-canvas.js) | 参数和运行操作同处 Composer 底行。按钮旁显示「填提示词」「选模型」「模型设置」「重连」等当前动作。修复过程保留输入 |
 | Image Studio | 关闭或换图也会舍弃草稿。原图加载失败时应用不可用，缺少恢复入口 | [`navigatePreviewImage`、`closeImageEditor`、`loadImageStudioOriginal`](../static/js/smart-canvas/image-studio.js) | 切模式、关闭和换图共用草稿提示。原图失败时在预览旁显示「加载失败」和「重试原图」，收到当前图片的原图后才可应用。窄屏模式栏用图标让出关闭按钮的位置，裁剪比例换行并保留全部选项 |
-| 多选排布、编组与分区 | 「编组」和「分区」的效果需要试过才知道，缩小视图时更难区分 | [`planSmartSelectionArrangement`、`showSmartSelectionPreview`](../static/js/smart-canvas.js)、[`smart-container.js`](../static/js/smart-canvas/smart-container.js) | 浮动工具栏用图标区分排布和容器。悬停或聚焦显示名称和预览。排布显示虚线落点，编组显示紧凑卡片，分区显示围住选区的边框。点击才提交，解散后保留节点 |
+| 多选排布、编组与分区 | 「编组」和「分区」的效果需要试过才知道，缩小视图时更难区分 | [`planSmartSelectionArrangement`、`showSmartSelectionPreview`](../static/js/smart-canvas.js)、[`smart-container.js`](../static/js/smart-canvas/smart-container.js) | 多选浮动工具栏直接显示图标和文字。悬停或用键盘聚焦可看预览。排布显示虚线落点，编组显示紧凑卡片，分区显示围住选区的边框。点击才提交，解散后保留节点 |
 | 报错与恢复 | 日志能回节点，但下一步常需要从技术信息里找 | [`generation-failure-feedback.js`](../static/js/smart-canvas/generation-failure-feedback.js)、[`generation-log-modal.js`](../static/js/smart-canvas/generation-log-modal.js) | 节点显示已知原因，日志突出「模型设置」「API 设置」「查原任务」等动作，技术诊断可展开或复制。节点的「查原任务」和「重新生成」分开。窄屏日志列表和详情分别滚动，底部动作可直接点到 |
 
 ## P2 长期打磨
@@ -56,16 +56,16 @@ LAZ-252 在日志里移动视口并选中已有节点。LAZ-246 处理 `node-pla
 
 ### P1
 
-- [ ] 上传一张图片并建一条提示词，分别从两者的输出口拖向生成节点 → 高亮实际输入口并显示「参考图」或「提示词」。目标靠近窗口边缘时标签仍可读。松手后目标 Composer 立即显示相应缩略图或提示词。
+- [ ] 上传一张图片并建一条提示词，分别从两者的输出口拖向生成节点 → 高亮实际输入口并显示「参考图」或「提示词」。目标靠近窗口边缘时标签仍可读。松手后出现连线，当前选区保持。手动选中目标可查看引用。目标原本已选中时，Composer 会随连线更新引用。
 - [ ] 选中生成节点，清空输入 → Run 旁出现「填提示词」，点后光标进入输入框。先填写一段，再使用已失效的模型 → 选择器标出不可用，点「选模型」就地展开可用项，画布位置保持。列表为空时「模型设置」打开设置。已有提示词保留，修复按钮不会提交任务。
 - [ ] 在同步明确失败而且有未提交提示词时，点 Run 旁「重连」 → 重新建立连接，提示词保留，页面不自动运行生成。
 - [ ] 双击一张有同组其他图片的图片，在画笔、裁剪或蒙版中修改，再按 `Esc`、点关闭按钮或点下一张 → 均出现草稿提示。「继续编辑」保持当前图片和草稿，「舍弃修改」才关闭或换图。
 - [ ] 复现原图失败，打开 Image Studio 后点「重试原图」 → 错误提示消失，在原图加载前无法应用修改。加载成功后可应用。重试还在等待时换图 → 迟到的原图响应不会替换当前图片。
-- [ ] 多选两个节点，在浮动工具栏悬停或用 Tab 聚焦网格、横排、竖排或树形 → 显示对应落点的虚线，移开即消失，节点位置保持原样。点选排布 → 节点移动到预览位置。
+- [ ] 多选两个节点 → 浮动工具栏直接显示「宫格」「水平」「垂直」「树状」「创建编组」「创建分区」等文字。悬停或用 Tab 聚焦排布按钮 → 显示对应落点的虚线，移开即消失，节点位置保持原样。点选排布 → 节点移动到预览位置。
 - [ ] 多选后依次预览并创建编组与分区 → 编组是紧凑卡片集，分区描边包围现有节点。选择编组或分区后点「解散编组」或「移除分区」 → 外层消失，原节点仍在画布上。
 - [ ] 打开模型未找到或凭据错误的失败节点及日志 → 分别显示「模型设置」或「API 设置」，点后打开对应页。节点已删除时仍能去设置、展开技术详情和复制诊断。
 - [ ] 打开可恢复任务 → 节点显示「查原任务」，有可用运行快照时单独显示「重新生成」。在日志中选中对应的失败记录，点击「查原任务」 → 只查询那次任务。选中该节点过往无关记录 → 没有指向当前任务的查询按钮。
-- [ ] 在工作台切换中文与 English，分别用桌面和 375 px 视口查看空白动作、Dock 菜单、Run、单选与多选工具栏、快捷键面板 → 菜单与控制条留在视口，Run 在 Dock 之上。悬停或用键盘聚焦图标可读名称。
+- [ ] 在工作台切换中文与 English，分别用桌面和 375 px 视口查看空白动作、Dock 菜单、Composer、单选与多选工具栏、快捷键面板 → 菜单与控制条留在视口。Composer 底行左侧为参数，右侧为运行区。多选按钮的文字在窄屏仍可读。
 - [ ] 在两种语言的 375 px 视口打开 Image Studio，再打开失败日志 → 模式栏与关闭按钮各有空间，裁剪比例和应用可触达。日志的恢复、定位、复制动作始终在底部。打开 Chrome 控制台检查脚本错误。`12fde05` 基线已有裁剪后的 Web Awesome 样式文件缺失提示。
 
 ### 难复现的状态
@@ -75,6 +75,7 @@ LAZ-252 在日志里移动视口并选中已有节点。LAZ-246 处理 `node-pla
 | 状态 | `--test-name-pattern` |
 | --- | --- |
 | 缺提示词、模型失效、无可用模型、同步中断 | `'A blocked Run'` |
+| 连线保留选区、正常更新引用、多选按钮文字与预览 | `'Dragging a wire|Arrangement previews'` |
 | 草稿切模式、关闭和换图 | `'Image Studio preserves|Image Studio protects'` |
 | 原图 503 与迟到响应 | `'Retry original unlocks|retries a failed original'` |
 | 失败提醒与短消息、定位失效节点 | `'Copy and undo feedback|Generation logs locate'` |

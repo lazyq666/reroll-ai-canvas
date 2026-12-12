@@ -1795,9 +1795,7 @@ body.smart-temporary-pan .shell.panning .image-node { cursor:grabbing; }
     }
     #shell:has(#smartCanvasDock[data-position="bottom"]) .smart-canvas-empty-actions { max-inline-size:calc(100% - 2 * var(--ui-space-3)); }
     #smartNodeFloatingPortal [data-smart-node-menu] { max-inline-size:calc(100vw - 2 * var(--ui-space-4)); }
-    #composer .composer-card { grid-template-columns:minmax(0,1fr); grid-template-areas:"thumbs" "prompt" "params" "run"; }
-    #composer.focused .composer-card { grid-template-rows:auto minmax(0,1fr) auto auto; }
-    #composer.focused :is(.param-row,.composer-actions) { margin:0; }
+    #smartNodeFloatingPortal [data-smart-multi-menu] > ic-divider { display:none; }
     .canvas-sync-status { inset-inline-start:auto; inset-inline-end:var(--ui-space-3); transform:none; max-inline-size:calc(100vw - 11rem); }
     .generation-failure-alert-queue { top:calc(var(--ui-control-height-m) + var(--ui-space-6) + var(--ui-space-3)); inset-inline:var(--ui-space-3); width:auto; }
     #imageEditModeToolbar { left:var(--image-studio-inset); max-width:calc(100% - var(--image-studio-header-height) - 3 * var(--image-studio-inset)); transform:none; }

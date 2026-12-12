@@ -8434,15 +8434,28 @@ function smartMultiSelectionToolbarHtml(ids=[]){
         ['tree-horizontal','layout-tree','smart.layoutTree'],
     ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.multiSelectionActions'))}" data-smart-multi-menu="1">
-        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="online-generate" data-smart-multi-action="generate" label="${escapeAttr(generateReason)}" ${generate.ok ? '' : 'disabled'}></ic-icon-button>
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="generate" title="${escapeAttr(generateReason)}" aria-label="${escapeAttr(generateReason)}" ${generate.ok ? '' : 'disabled'}>
+            <ic-icon slot="start" name="online-generate" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.action.generateMedia'))}</span>
+        </ic-button>
         <ic-divider orientation="vertical"></ic-divider>
-        ${layouts.map(([layout,icon,label]) => `<ic-icon-button type="button" size="xs" hierarchy="quiet" icon="${icon}" data-smart-multi-layout="${layout}" label="${escapeAttr(tr(label))}"></ic-icon-button>`).join('')}
+        ${layouts.map(([layout,icon,label]) => `
+            <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="${layout}">
+                <ic-icon slot="start" name="${icon}" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr(label))}</span>
+            </ic-button>`).join('')}
         <ic-divider orientation="vertical"></ic-divider>
-        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="group" data-smart-multi-action="group" label="${escapeAttr(tr('smart.contextCreateGroup'))}"></ic-icon-button>
-        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="frame" data-smart-multi-action="frame" label="${escapeAttr(tr('smart.contextCreateFrame'))}"></ic-icon-button>
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="group">
+            <ic-icon slot="start" name="group" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.contextCreateGroup'))}</span>
+        </ic-button>
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="frame">
+            <ic-icon slot="start" name="frame" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.contextCreateFrame'))}</span>
+        </ic-button>
         <ic-divider orientation="vertical"></ic-divider>
-        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="download" data-smart-multi-action="download" label="${escapeAttr(tr('smart.downloadSelection'))}" ${mediaCount ? '' : 'disabled'}></ic-icon-button>
-        ${imageCount ? `<ic-icon-button type="button" size="xs" hierarchy="quiet" icon="collection" data-smart-multi-action="publish-workspace-assets" label="${escapeAttr(tr('smart.addToAssetLibrary'))}"></ic-icon-button>` : ''}
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="download" title="${escapeAttr(tr('smart.downloadSelection'))}" ${mediaCount ? '' : 'disabled'}>
+            <ic-icon slot="start" name="download" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.contextDownload'))}</span>
+        </ic-button>
+        ${imageCount ? `<ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="publish-workspace-assets">
+            <ic-icon slot="start" name="collection" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.addToAssetLibrary'))}</span>
+        </ic-button>` : ''}
     </ic-smart-node-toolbar>`;
 }
 const smartSelectionPreviewControl = '[data-smart-multi-layout], [data-smart-multi-action="group"], [data-smart-multi-action="frame"]';
@@ -8523,7 +8536,11 @@ function positionSmartNodeFloatingPortal(
         : nodeTop - 8;
     const minX = 14 + menuWidth / 2;
     const maxX = Math.max(minX, shell.clientWidth - 14 - menuWidth / 2);
-    const top = selectionBounds ? Math.max(anchorY,smartNodeFloatingPortal.offsetHeight + 8) : anchorY;
+    const backBottom = selectionBounds && shell.clientWidth <= 620
+        ? shell.querySelector('.smart-back')?.getBoundingClientRect().bottom
+        : null;
+    const toolbarTopInset = Math.max(0, (backBottom ?? shellTop) - shellTop) + 8;
+    const top = selectionBounds ? Math.max(anchorY,smartNodeFloatingPortal.offsetHeight + toolbarTopInset) : anchorY;
     smartNodeFloatingPortal.classList.remove('place-below');
     smartNodeFloatingPortal.style.left = `${Math.max(minX, Math.min(maxX, anchorX))}px`;
     smartNodeFloatingPortal.style.top = `${top}px`;
@@ -10377,9 +10394,7 @@ function handlePortDrop(drag, e){
     if(targetId){
         if(canvasMutation.connect({fromId,toId,input:true})){
             canvasMutation.history({action:'commit'});
-            const target = nodes.find(node => node.id === toId);
-            if(isSmartRunnableNode(target) || nodeKinds.isPromptGeneration(target)) selectSmartCanvasNodes([toId]);
-            else render();
+            render();
             canvasPersistence.schedule();
         } else {
             canvasMutation.history({action:'discard'});
@@ -17989,6 +18004,13 @@ if(typeof ResizeObserver === 'function' && composer){
     new ResizeObserver(() => {
         if(shell.clientWidth <= 620 && composer.classList.contains('open')) positionComposerForNode(activeComposerNode());
     }).observe(composer);
+}
+if(typeof ResizeObserver === 'function' && smartNodeFloatingPortal){
+    new ResizeObserver(() => {
+        const selection = canvasViewportSelection.selection;
+        const ids = selection.ids();
+        if(ids.length > 1) positionSmartNodeFloatingPortal(null,selection.bounds(ids));
+    }).observe(smartNodeFloatingPortal);
 }
 window.addEventListener('studio-theme-change', refreshThemeControls);
 try {

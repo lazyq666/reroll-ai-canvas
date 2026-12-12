@@ -164,6 +164,10 @@ test('Arrangement previews are read-only, and removing a group or frame keeps bo
     const positions = () => cards.evaluateAll(elements => elements.map(({style}) => [style.left,style.top]));
     await page.locator('#shell').focus();
     await page.keyboard.press('Control+a');
+    for(const label of ['Grid','Horizontal','Vertical','Tree','Group selection','Create frame']){
+        await portal.getByText(label,{exact:true}).waitFor({state:'visible'});
+    }
+    await capture(page,'multiselect-text-desktop');
     const initialPositions = await positions();
     const horizontal = portal.locator('[data-smart-multi-layout="horizontal"]');
     await horizontal.hover();
@@ -176,7 +180,9 @@ test('Arrangement previews are read-only, and removing a group or frame keeps bo
     const vertical = portal.locator('[data-smart-multi-layout="vertical"] button');
     await page.mouse.move(1250,300);
     await preview.waitFor({state:'detached'});
-    await vertical.focus();
+    await horizontal.locator('button').focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await vertical.evaluate(button => button.getRootNode().activeElement === button));
     assert.equal(await preview.getAttribute('data-preview'), 'vertical');
     assert.deepEqual(await positions(), initialPositions);
     await horizontal.click();
@@ -187,7 +193,7 @@ test('Arrangement previews are read-only, and removing a group or frame keeps bo
 
     for(const [action,remove,icon,rectCount] of [['group','group','group',3],['frame','frame','frame',1]]){
         const make = portal.locator(`[data-smart-multi-action="${action}"]`);
-        assert.equal(await make.getAttribute('icon'), icon);
+        assert.equal(await make.locator('ic-icon[slot="start"]').getAttribute('name'), icon);
         const before = await positions();
         await make.hover();
         await preview.waitFor({state:'visible'});
@@ -477,7 +483,7 @@ test('Command+D and Control+D duplicate a selection and Shift-drag cuts a wire',
     }
 });
 
-test('Dragging a wire names its input and opens the destination Composer with the new reference', async t => {
+test('Dragging a wire names its input and preserves selection while updating native references', async t => {
     const page = await openCanvas(t, {language:'en',nodes:[
         {id:'input-image',type:'smart-image',x:170,y:150,images:[{url:sampleImageUrl,kind:'image',natural_w:480,natural_h:320}]},
         {...promptNodes[0],x:170,y:565},
@@ -490,8 +496,13 @@ test('Dragging a wire names its input and opens the destination Composer with th
     assert.equal(await generation.locator('.upload-node-sub').count(),0);
     assert.equal(await generation.evaluate(node => getComputedStyle(node).backgroundColor),'rgba(0, 0, 0, 0)');
     const targetBox = await target.boundingBox();
+    const selected = page.locator('#world .image-node.selected');
+    const selection = () => selected.evaluateAll(items => items.map(item => item.dataset.id));
+    await page.locator('#world [data-id="first"]').click();
+    assert.deepEqual(await selection(), ['first']);
     await capture(page, 'restored-generation-node');
-    for(const [id,kind,label] of [['input-image','image','Reference image'], ['first','text','Prompt']]){
+    const edges = page.locator('#world [data-connection-key]');
+    for(const [index,[id,kind,label]] of [['input-image','image','Reference image'], ['first','text','Prompt']].entries()){
         const source = page.locator(`#world [data-id="${id}"]`);
         const port = source.locator('ic-icon-button[data-port="out"]');
         await source.hover();
@@ -506,11 +517,20 @@ test('Dragging a wire names its input and opens the destination Composer with th
         await capture(page, `p1-connect-${kind}`);
         await page.mouse.up();
         await hint.waitFor({state:'detached'});
+        const wire = edges.nth(index);
+        await wire.waitFor({state:'attached'});
+        assert.equal(await wire.getAttribute('data-connection-key'),`${id}|generate|input`);
+        if(index === 0){
+            assert.deepEqual(await selection(), ['first']);
+            assert.equal(await page.locator('#composer.open').count(),0);
+            await capture(page,'wire-selection-preserved');
+            await generation.click();
+        }
         const reference = kind === 'image'
             ? 'ic-reference-thumbnail[kind="image"][original-src*="studio-fixture.png"]'
             : '.input-text-reference[data-reference-text="First prompt"]';
         await page.locator('#composer.open #inputThumbsRow').locator(reference).waitFor({state:'visible'});
-        assert.equal(await target.evaluate(el => el.classList.contains('selected')), true);
+        assert.deepEqual(await selection(), ['generate']);
     }
     await capture(page, 'p1-connected-inputs');
 });
@@ -797,9 +817,11 @@ test('Recoverable results query the original task only when explicitly requested
 });
 
 for(const [language,copy] of Object.entries({
-    zh:{prompt:'提示词', settings:'模型设置', locate:'定位节点', diagnostics:'复制诊断', horizontal:'水平',
+    zh:{prompt:'提示词', settings:'模型设置', locate:'定位节点', diagnostics:'复制诊断',
+        toolLabels:['宫格','水平','垂直','树状','创建编组','创建分区'], horizontal:'水平',
         crop:'裁剪', apply:'应用', retry:'重试原图', keep:'继续编辑', unsaved:'修改未保存', discard:'舍弃修改'},
-    en:{prompt:'Prompt', settings:'Model settings', locate:'Locate node', diagnostics:'Copy diagnostics', horizontal:'Horizontal',
+    en:{prompt:'Prompt', settings:'Model settings', locate:'Locate node', diagnostics:'Copy diagnostics',
+        toolLabels:['Grid','Horizontal','Vertical','Tree','Group selection','Create frame'], horizontal:'Horizontal',
         crop:'Crop', apply:'Apply', retry:'Retry original', keep:'Keep editing', unsaved:'Unsaved edits', discard:'Discard edits'},
 })){
     test(`Canvas actions stay within the 375px viewport (${language})`, async t => {
@@ -824,6 +846,10 @@ for(const [language,copy] of Object.entries({
         assert.ok(hintBox.x >= 7.5 && hintBox.x + hintBox.width <= 367.5);
         await page.mouse.up();
         const composer = page.locator('#composer.open');
+        await page.locator('#world [data-connection-key]').waitFor({state:'attached'});
+        assert.equal(await page.locator('#world .image-node.selected').count(),0);
+        assert.equal(await composer.count(),0);
+        await target.locator('[data-reference-generation-target="image"]').click();
         await composer.locator('.input-text-reference').waitFor({state:'visible'});
         await composer.locator('#promptInput').fill('Keep this draft');
         const action = composer.getByRole('button',{name:copy.settings,exact:true});
@@ -831,6 +857,10 @@ for(const [language,copy] of Object.entries({
         const dock = await page.locator('#smartCanvasDock').boundingBox();
         const recovery = await action.boundingBox();
         const run = await composer.locator('#runBtn button').boundingBox();
+        const paramRow = await composer.locator('.param-row').boundingBox();
+        const runActions = await composer.locator('.composer-actions').boundingBox();
+        assert.ok(runActions.x >= paramRow.x + paramRow.width);
+        assert.ok(runActions.y < paramRow.y + paramRow.height && paramRow.y < runActions.y + runActions.height);
         assert.ok(recovery.y + recovery.height < dock.y);
         assert.ok(run.x + run.width < 375 && run.y + run.height < dock.y);
         assert.ok(await composer.locator('#runBtn button').isDisabled());
@@ -838,11 +868,20 @@ for(const [language,copy] of Object.entries({
         await page.locator('#shell').focus();
         await page.keyboard.press('Control+a');
         const toolbar = page.locator('#smartNodeFloatingPortal');
+        for(const value of copy.toolLabels){
+            const label = toolbar.getByText(value,{exact:true});
+            await label.waitFor({state:'visible'});
+            const bounds = await label.boundingBox();
+            assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 375 && bounds.y >= 0, value);
+        }
+        await page.waitForFunction(() => document.getElementById('smartNodeFloatingPortal').getBoundingClientRect().top
+            >= document.querySelector('.smart-back').getBoundingClientRect().bottom);
+        const tools = await toolbar.boundingBox();
+        assert.ok(tools.x >= 0 && tools.x + tools.width <= 375);
+        await capture(page,`multiselect-text-375-${language}`);
         const button = toolbar.getByRole('button',{name:copy.horizontal,exact:true});
         await button.focus();
         await page.locator('.smart-selection-preview[data-preview="horizontal"]').waitFor({state:'visible'});
-        const tools = await toolbar.boundingBox();
-        assert.ok(tools.x >= 0 && tools.x + tools.width <= 375);
 
         await page.locator('#smartLogToggle').click();
         const dialog = page.locator('#smartLogModal[open]');
