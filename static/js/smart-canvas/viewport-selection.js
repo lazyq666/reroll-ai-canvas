@@ -265,6 +265,7 @@ function smartViewportSelectionApply({persist=true}={}){
     if(shell?.dataset) shell.dataset.canvasLod = lodState.mode;
     world.classList.toggle('canvas-lod-far', lodState.mode === 'far');
     world.classList.toggle('canvas-lod-detail', lodState.mode !== 'far');
+    world.classList.toggle('canvas-batch-overview',viewport.scale <= .303 || lodState.mode === 'far');
     world.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
     scheduleSmartAdaptiveImageResolution();
     world.style.setProperty('--smart-overlay-inverse-scale', String(Math.min(1, 1 / viewport.scale)));

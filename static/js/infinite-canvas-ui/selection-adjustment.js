@@ -8,4 +8,4 @@ export {
   IcSelect,
   IcSlider,
   IcSwitch,
-} from './selection-adjustment/index.js?v=asset-5ddf5ee83e7a';
+} from './selection-adjustment/index.js?v=asset-568077a4460b';

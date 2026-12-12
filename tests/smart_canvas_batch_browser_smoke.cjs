@@ -10,6 +10,164 @@ const twoModels = async page => {
     await h.closeModel(page);
 };
 
+async function batchLayout(page) {
+    return page.evaluate(() => {
+        const rect = selector => {
+            const element = document.querySelector(selector);
+            const {left,right,top,bottom,width,height} = element.getBoundingClientRect();
+            return {left,right,top,bottom,width,height};
+        };
+        return {
+            node:rect('.batch-smart-node.selected'),body:rect('.batch-smart-node.selected .node-body'),
+            card:rect('.batch-smart-node.selected .canvas-batch-node'),
+            prompt:rect('[data-batch-prompt]'),formula:rect('[data-batch-formula]'),
+            params:rect('[data-batch-size-picker]'),start:rect('[data-batch-action="start"]'),
+            picker:rect('[data-batch-picker]'),add:rect('[data-batch-action="pick"]'),
+        };
+    });
+}
+
+for(const viewport of [{width:1440,height:900},{width:390,height:780}]){
+    test(`${viewport.width}px reference picker leaves the prompt and generation controls clear`,{timeout:45000},async t=>{
+        const page = await h.manual(t,{viewport});
+        await h.groupBatch(page);
+        await page.waitForFunction(()=>!world.getAnimations().some(animation=>animation.playState==='running'));
+        assert.deepEqual(await h.part(page,'terms').locator('.canvas-batch-term').allTextContents(),['Watercolor','Graphite']);
+        await twoModels(page);
+        await h.parameters(page);
+        const closed = await batchLayout(page);
+        assert.ok(closed.node.top>=0,JSON.stringify(closed));
+        await h.shot(page,`after-${viewport.width}-group`);
+        await h.action(page,'pick').click();
+        await page.waitForFunction(()=>!world.getAnimations().some(animation=>animation.playState==='running'));
+        const opened = await batchLayout(page);
+        assert.ok(opened.node.top>=0,JSON.stringify(opened));
+        assert.ok(opened.picker.bottom <= opened.prompt.top+0.5,JSON.stringify(opened));
+        assert.ok(opened.prompt.bottom <= opened.params.top+0.5,JSON.stringify(opened));
+        assert.ok(opened.prompt.bottom <= opened.start.top+0.5,JSON.stringify(opened));
+        assert.ok(await page.locator('#composer.open').count() === 0);
+        assert.ok(opened.node.height/opened.node.width > (closed.node.height+10)/closed.node.width);
+        assert.ok(Math.abs(opened.body.width-opened.card.width)<0.5 && Math.abs(opened.body.height-opened.card.height)<0.5);
+        assert.ok(opened.start.bottom <= opened.node.bottom+0.5,JSON.stringify(opened));
+        assert.ok(Math.abs(opened.add.width-opened.node.width*45/440)<0.5,JSON.stringify(opened));
+        await h.part(page,'search').click();
+        await h.part(page,'search').fill('Extra');
+        assert.equal(await h.part(page,'choices').getByRole('button').count(),1);
+        await h.part(page,'choices').locator('img[data-media-state="ready"]').waitFor();
+        await h.shot(page,`after-${viewport.width}-picker-expanded`);
+        await h.part(page,'prompt').click();
+        await h.action(page,'start').click({trial:true});
+        await h.size(page).locator('[part="trigger"]').click();
+        await h.size(page).locator('[part="trigger"]').click();
+        await h.action(page,'pick').click();
+        assert.ok(await h.part(page,'picker').isHidden());
+        h.evidence(`after-${viewport.width}-group-measures`,{closed,opened,collapsed:await batchLayout(page)});
+        await h.shot(page,`after-${viewport.width}-picker-collapsed`);
+        await h.action(page,'pick').click();
+        const chooser = page.waitForEvent('filechooser');
+        await h.action(page,'upload').click();
+        await (await chooser).setFiles('static/images/test/fixture.svg');
+        await h.part(page,'remove').waitFor();
+        assert.equal(await h.part(page,'images').locator('img').count(),3);
+        await h.shot(page,`after-${viewport.width}-uploaded-reference`);
+        await h.part(page,'remove').click();
+        assert.equal(await h.part(page,'images').locator('img').count(),2);
+    });
+
+    test(`${viewport.width}px inline pickers are clickable at 75%, 100%, and 125%, even with neighboring nodes`,{timeout:65000},async t=>{
+        const page = await h.manual(t,{viewport});
+        const id = await h.groupBatch(page);
+        const batch = h.node(page,id);
+        const observations = [];
+        for(const scale of [.75,1,1.25]){
+            const prefix = `after-${viewport.width}-${scale*100}`;
+            await h.placeInView(page,id,{scale,left:viewport.width===390 ? 64 : 530});
+            const picker = h.model(page);
+            await picker.locator('[part~="display-input"]').click();
+            const rows = picker.locator('.ic-mp-row');
+            await rows.last().waitFor();
+            assert.equal(await rows.count(),2);
+            assert.ok(await batch.getAttribute('data-batch-overlay') !== null);
+            assert.ok(Number(await batch.evaluate(node=>getComputedStyle(node).zIndex))>0);
+            const popup = await picker.locator('.ic-mp-root').boundingBox();
+            assert.ok(popup && popup.x>=0 && popup.y>=0 && popup.x+popup.width<=viewport.width+0.5 && popup.y+popup.height<=viewport.height+0.5,JSON.stringify(popup));
+            const openai = rows.filter({hasText:'OpenAI'});
+            if(await openai.getAttribute('aria-selected')==='true') await openai.click();
+            await openai.click();
+            assert.equal(await rows.locator('.ic-mp-check').count(),2);
+            await h.shot(page,prefix+'-models');
+            await h.closeModel(page);
+            await page.waitForFunction(id=>!document.querySelector(`[data-id="${id}"]`).hasAttribute('data-batch-overlay'),id);
+            assert.equal(await picker.locator('[part~="display-input"]').inputValue(),'2 models');
+
+            const size = h.size(page);
+            await size.locator('[part="trigger"]').click();
+            await size.locator('ic-aspect-ratio-picker button[data-value="16:9"]').click();
+            await size.locator('[data-resolution="2K"]').click();
+            await h.shot(page,prefix+'-size');
+            const sizePanel = await size.locator('[part="panel"]').boundingBox();
+            await size.locator('[part="trigger"]').click();
+            await page.waitForFunction(id=>!document.querySelector(`[data-id="${id}"]`).hasAttribute('data-batch-overlay'),id);
+            if(viewport.width===390 && scale>.75) await h.placeInView(page,id,{scale,left:viewport.width-13-440*scale});
+            await h.action(page,'start').click({trial:true});
+            assert.equal(await h.action(page,'start').innerText(),'Generate 8');
+            if(viewport.width===390 && scale>.75) await h.shot(page,prefix+'-generate');
+            observations.push({scale,popup,sizePanel,start:await h.action(page,'start').boundingBox()});
+        }
+        h.evidence(`after-${viewport.width}-zoom-measures`,observations);
+    });
+
+    test(`${viewport.width}px inline prompt keeps its editing session through Chrome IME and UI refresh`,{timeout:45000},async t=>{
+        const page = await h.manual(t,{viewport,id:'canvas-batch-wiring-mock'});
+        const id = await h.create(page,'canvas-batch',viewport.width===390 ? {x:72,y:78} : {x:765,y:105});
+        const prompt = h.part(page,'prompt');
+        await prompt.fill('前后');
+        await prompt.press('Home');
+        await prompt.press('ArrowRight');
+        const original = await prompt.elementHandle();
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Input.imeSetComposition',{text:'海',selectionStart:1,selectionEnd:1});
+        assert.equal(await prompt.inputValue(),'前海后');
+        assert.equal(nodeFor(await h.snapshot(page),id).config.prompt,'前后');
+        const selection = await prompt.evaluate(element=>[element.selectionStart,element.selectionEnd]);
+        await h.ready(page,'zh');
+        assert.ok(await original.evaluate(element=>document.activeElement===element));
+        assert.deepEqual(await prompt.evaluate(element=>[element.selectionStart,element.selectionEnd]),selection);
+        await cdp.send('Input.insertText',{text:'海边'});
+        assert.equal(await prompt.inputValue(),'前海边后');
+        assert.equal(nodeFor(await h.snapshot(page),id).config.prompt,'前海边后');
+        const before = await h.snapshot(page);
+        const box = await prompt.boundingBox();
+        await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+        await page.mouse.wheel(0,140);
+        await prompt.press('h');
+        assert.equal(await prompt.inputValue(),'前海边h后');
+        assert.deepEqual((await h.snapshot(page)).view,before.view);
+        assert.deepEqual(nodeFor(await h.snapshot(page),id).box,before.nodes.find(node=>node.id===id).box);
+        await h.shot(page,`after-${viewport.width}-ime`);
+    });
+}
+
+test('batch model picker shows all providers immediately and keeps multiple choices open', {timeout:45000}, async t=>{
+    const page = await h.manual(t);
+    const id = await h.groupBatch(page);
+    const picker = h.model(page);
+    await picker.locator('[part~="display-input"]').click();
+    const rows = picker.locator('.ic-mp-row');
+    assert.equal(await rows.count(),2);
+    const google = rows.filter({hasText:'Google'});
+    const openai = rows.filter({hasText:'OpenAI'});
+    assert.match(await google.locator('.ic-mp-row-provider-icon').getAttribute('src'), /\/gemini\.svg/);
+    assert.match(await openai.locator('.ic-mp-row-provider-icon').getAttribute('src'), /\/chatgpt\.svg/);
+    await openai.click();
+    assert.equal(await picker.locator('.ic-mp-row[aria-selected="true"] .ic-mp-check').count(),2);
+    assert.ok(await picker.locator('.ic-mp-search-input').isVisible());
+    await h.closeModel(page);
+    assert.equal(await picker.locator('[part~="display-input"]').inputValue(),'2 models');
+    assert.ok(await picker.locator(':scope > [slot="start"]').isHidden());
+    assert.equal(await h.node(page,id).locator('.canvas-batch-model').count(),2);
+});
+
 async function mockGeneration(page,responseFor=()=>null) {
     const requests = [];
     const tasks = new Map();
@@ -52,30 +210,75 @@ function requestsOn(page,requests,count) {
     });
 }
 
-test('right-click creates a selected batch node at the clicked point and saves its position', {timeout:60000}, async t => {
-    const page = await h.manual(t);
-    const point = {x:1040,y:640};
-    const id = await h.create(page,'canvas-batch',point);
+for(const viewport of [{width:1440,height:900},{width:390,height:780}]){
+test(`${viewport.width}px right-click creates a batch at the clicked point and saves a real header drag`, {timeout:60000}, async t => {
+    const page = await h.manual(t,{viewport,id:'canvas-batch-wiring-mock'});
+    const mobile = viewport.width===390;
+    const point = mobile ? {x:72,y:78} : {x:1040,y:640};
+    const id = await h.create(page,'canvas-batch',{...point,menuShot:`after-${viewport.width}-context-menu`});
     const batch = h.node(page,id);
     assert.equal(await batch.getAttribute('kind'),'batch');
     assert.equal(await h.batchId(page),id);
     assert.equal(await page.locator('#smartCanvasBatch').count(),0);
     const {box} = nodeFor(await h.snapshot(page),id);
     assert.deepEqual({x:box.x,y:box.y},point);
+    await h.placeInView(page,id,{scale:mobile?.63:1,left:mobile?76:580,top:112});
+    await h.shot(page,`after-${viewport.width}-new`);
     await h.part(page,'prompt').fill('First line\n中文第二行');
-    const rect = await batch.locator('.node-body').boundingBox();
-    await page.mouse.move(rect.x + 18,rect.y + 18);
+    const rect = await batch.locator('.canvas-batch-heading').boundingBox();
+    await page.mouse.move(rect.x + 20,rect.y + rect.height/2);
     await page.mouse.down();
-    await page.mouse.move(rect.x - 62,rect.y - 30,{steps:7});
+    await page.mouse.move(rect.x + 4,rect.y + rect.height/2 + 61,{steps:10});
     await page.mouse.up();
     const moved = nodeFor(await h.snapshot(page),id);
-    assert.notDeepEqual(moved.box,box);
+    assert.notDeepEqual([moved.box.x,moved.box.y],[box.x,box.y]);
+    await h.shot(page,`after-${viewport.width}-dragged`);
     await h.checkpoint(page);
     await page.reload();
     await h.ready(page);
     assert.deepEqual(nodeFor(await h.snapshot(page),id),moved);
+    await h.placeInView(page,id,{scale:mobile?.63:1,left:mobile?76:580,top:112});
     await batch.click({position:{x:14,y:14}});
     assert.equal(await h.part(page,'prompt').inputValue(),'First line\n中文第二行');
+    await h.shot(page,`after-${viewport.width}-drag-refresh`);
+});
+}
+
+test('a grouped batch keeps a compact slot and restores its full card when dragged out', {timeout:45000}, async t => {
+    const page = await h.manual(t);
+    const id = await h.groupBatch(page);
+    const batch = h.node(page,id);
+    await h.part(page,'prompt').fill('Keep the batch settings');
+    await page.waitForFunction(()=>!world.getAnimations().some(animation=>animation.playState==='running'));
+    const card = await batch.boundingBox();
+    await h.node(page,'batch-extra-prompt').click({position:{x:13,y:13},modifiers:['Shift']});
+    await page.locator('#smartMultiSelectionBox').click({button:'right'});
+    await page.locator('[value="group-selection"]').click();
+    const group = (await h.snapshot(page)).nodes.find(node=>node.type==='smart-group' && node.items?.includes(id));
+    assert.ok(group);
+    const tile = batch.locator('.canvas-batch-heading');
+    assert.ok(await batch.locator('[data-batch-prompt]').isHidden());
+    assert.ok((await batch.boundingBox()).height < card.height/2);
+    await h.checkpoint(page);
+    await page.reload();
+    await h.ready(page);
+    assert.ok(nodeFor(await h.snapshot(page),group.id).items.includes(id));
+    await h.setView(page,{scale:.82,x:80,y:125});
+    await h.shot(page,'after-1440-grouped-batch');
+    const slot = await tile.boundingBox();
+    const origin = {x:slot.x+slot.width/2,y:slot.y+slot.height/2};
+    const target = await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('ic-canvas-node')?.dataset.id,origin);
+    assert.equal(target,id,JSON.stringify({origin,slot}));
+    await page.mouse.move(origin.x,origin.y);
+    await page.mouse.down();
+    assert.equal(await page.evaluate(()=>canvasInteraction.active()?.kind),'detach-member');
+    await page.mouse.move(1300,620,{steps:20});
+    await page.mouse.up();
+    assert.ok(!nodeFor(await h.snapshot(page),group.id).items.includes(id));
+    await h.placeInView(page,id,{scale:1,left:740,top:110});
+    assert.equal(await h.part(page,'prompt').inputValue(),'Keep the batch settings');
+    assert.equal(await batch.locator('[data-port="in"],[data-port="out"]').count(),2);
+    await h.shot(page,'after-1440-detached-batch');
 });
 
 test('the four real source ports, prompt edits and cut wire drive the formula and generation', {timeout:90000}, async t => {
@@ -84,6 +287,8 @@ test('the four real source ports, prompt edits and cut wire drive the formula an
     const batch = h.node(page,id);
     assert.equal(await batch.locator('[data-port="in"],[data-port="out"]').count(),2);
     for(const source of ['batch-a','batch-b','batch-prompt-a','batch-prompt-b']) await h.connect(page,source,id);
+    await page.waitForFunction(id=>document.querySelector(`[data-id="${id}"] [data-batch-images]`).querySelectorAll('img').length===2,id);
+    await batch.locator('.canvas-batch-heading').click();
     assert.equal(await h.part(page,'images').locator('img').count(),2);
     await twoModels(page);
     assert.equal(await h.action(page,'start').innerText(),'Generate 8');
@@ -99,7 +304,7 @@ test('the four real source ports, prompt edits and cut wire drive the formula an
     await prompt.fill('Edited graphite');
     await batch.click({position:{x:15,y:18}});
     assert.equal(await h.action(page,'start').innerText(),'Generate 8');
-    const consumer = await h.create(page,'generate',{x:1280,y:415});
+    const consumer = await h.create(page,'generate',{x:1300,y:485});
     await page.waitForFunction(()=>!world.getAnimations().some(animation=>animation.playState==='running'));
     await batch.click({position:{x:15,y:18}});
     await h.connect(page,id,consumer);
@@ -197,6 +402,7 @@ test('group runs reserve one column, retry only missing slots, and add a new col
     assert.ok(mock.requests.every(item=>item.n===2 && item.reference_images.length===2 && item.target_aspect_ratio==='16:9'));
     mock.finish();
     await h.progress(page,'5/8 complete');
+    await page.waitForFunction(id=>!window.SmartCanvasModules.canvasBatchHost.state(nodes.find(node=>node.id===id))?.active,id);
     await h.action(page,'failures').click();
     await h.part(page,'failure-list').getByRole('listitem').filter({hasText:'Watercolor'}).locator('[data-batch-retry]').click();
     await h.progress(page,'6/8 complete');
@@ -229,7 +435,8 @@ test('no-reference batch cancels queued work and another node keeps its own sepa
     await requestsOn(page,mock.requests,3);
     await h.action(page,'cancel').click();
     await h.progress(page,'0/6 complete · 3 cancelled');
-    const second = await h.create(page,'canvas-batch',{x:1050,y:118});
+    await h.shot(page,'after-1440-cancelled');
+    const second = await h.create(page,'canvas-batch',{x:1325,y:125});
     assert.notEqual(id,second);
     assert.equal(await h.part(page,'prompt').inputValue(),'');
     assert.ok(await h.part(page,'results').isHidden());
@@ -267,15 +474,19 @@ test('390px batch uses the actual shared pickers and keeps the first result clea
     const results = resultsFor(await h.snapshot(page),id);
     h.column(results);
     const first = h.node(page,results[0].id);
+    const last = h.node(page,results.at(-1).id);
     const dock = await page.locator('#smartCanvasDock').boundingBox();
     const placeholder = await first.boundingBox();
-    assert.ok(placeholder.x >= dock.x + dock.width + 7.5 && placeholder.x + placeholder.width <= 390.5);
+    assert.ok(placeholder.x >= dock.x + dock.width + 7.5 && placeholder.x + placeholder.width <= 390.5,JSON.stringify({placeholder,dock}));
+    const trailing = await last.boundingBox();
+    assert.ok(trailing.y+trailing.height<=780,JSON.stringify(trailing));
     mock.finish();
     await h.progress(page,'8/8 complete');
-    const badge = await first.locator('.canvas-batch-result-badges .image-model-metadata-name').boundingBox();
+    const badge = await first.locator('.canvas-batch-result-badges .image-model-metadata-tag').boundingBox();
     assert.ok(badge && badge.x >= dock.x + dock.width + 7.5);
     await first.locator('.node-body img').first().evaluate(image=>image.decode());
     await h.shot(page,'fixture-mobile-results');
+    await h.inspectResultBadges(page,results[0].id,'after-390-result-label');
 });
 
 test('a saved splitter and loop still run both historical prompts', {timeout:60000}, async t => {

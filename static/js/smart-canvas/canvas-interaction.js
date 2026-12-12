@@ -34,7 +34,7 @@ const SMART_CANVAS_CHROME_SELECTOR = [
     '.smart-shortcut-toggle',
     '.smart-workflow-toggle',
     '.create-menu',
-    '.canvas-batch',
+    '.canvas-batch-node :is(input,textarea,button,ic-button,ic-icon-button,ic-select,ic-generation-settings-picker)',
     '.reference-generate-menu',
     '.smart-minimap',
     '[data-generation-failure-queue]'

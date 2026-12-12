@@ -1,7 +1,7 @@
-import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
-import './selection-adjustment/select.js?v=asset-c54699ae2145';
-import './selection-adjustment/slider.js?v=asset-71e89d1ebd3f';
-import './selection-adjustment/color-field.js?v=asset-f59ce4f65784';
+import './selection-adjustment/switch.js?v=asset-867ce94973fe';
+import './selection-adjustment/select.js?v=asset-cb770f8b480c';
+import './selection-adjustment/slider.js?v=asset-5737f8711a89';
+import './selection-adjustment/color-field.js?v=asset-ee0acd7bfe7b';
 import './generation-pending.js?v=asset-9748152697ad';
 import './core.js?v=asset-0cce0aa0aeeb';
 

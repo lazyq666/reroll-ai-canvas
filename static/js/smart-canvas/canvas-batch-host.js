@@ -31,7 +31,7 @@
         const entries = catalog();
         const preferred = entries.find(model => model.provider_id === settings.provider_id && model.model === settings.model) || entries[0];
         const node = {
-            id:uid('batch'),type:'smart-batch',title:text('title'),x:0,y:0,w:316,h:180,created_at:Date.now(),
+            id:uid('batch'),type:'smart-batch',title:text('title'),x:0,y:0,w:440,h:280,created_at:Date.now(),
             batchConfig:{models:preferred ? [modelKey(preferred)] : [],prompt:'',references:[],mode:'each',ratio:'adaptive',resolution:'1K',count:1}
         };
         const anchor = point ? {kind:'point',attachment:'top-left',x:point.x,y:point.y}
@@ -41,7 +41,7 @@
             connections:sources.map(from => ({fromId:from.id,toId:node.id,input:true})),
             options:{reveal:false}
         });
-        if(created && !point) reveal(created,[created]);
+        if(created) reveal(created,[created]);
         return created;
     }
 
@@ -80,9 +80,11 @@
             }
         }
         const models = catalog().filter(model => saved.models.includes(model.id));
+        const connectedPrompts = [...prompts.values()];
         return {
             images:[...images.values()],
-            prompts:[...prompts.values(),...String(saved.prompt).split(/\r\n?|\n/)],
+            connectedPrompts,
+            prompts:[...connectedPrompts,...String(saved.prompt).split(/\r\n?|\n/)],
             models,
             count:saved.count,
             mode:images.size > 1 ? saved.mode : 'each'
@@ -117,8 +119,12 @@
         };
     }
 
-    function formula(summary) {
+    function formula(summary,{compact=false}={}) {
         const {mode,imageFactor,promptFactor,modelFactor,count,total} = summary;
+        if(compact){
+            const images = mode === 'group' ? text('groupInput') : mode === 'each' ? imageFactor : '';
+            return format('formula',{factors:[images,promptFactor,modelFactor,count>1 ? count : ''].filter(Boolean).join('×'),total});
+        }
         const factor = (key,value) => format(value === 1 ? key + 'Number' : key + 'Numbers',{count:value});
         const images = mode === 'group' ? text('groupInput') : mode === 'each' ? factor('image',imageFactor) : '';
         return format('formula',{factors:[images,factor('prompt',promptFactor),factor('model',modelFactor),count > 1 ? count : '']
@@ -202,30 +208,6 @@
             + '<span>' + escapeHtml(model.name) + '</span><small>' + escapeHtml(provider) + '</small></span>';
     }
 
-    function body(node) {
-        const input = selection(node);
-        const summary = modules.canvasBatch.summarize(input);
-        const progress = state(node);
-        return '<div class="canvas-batch-node"><div class="canvas-batch-heading"><ic-icon name="layout-grid" size="small" aria-hidden="true"></ic-icon><strong>'
-            + escapeHtml(text('title')) + '</strong></div><div class="canvas-batch-node-inputs">'
-            + input.images.slice(0,4).map(image => smartPreviewImgHtml(image,128,'alt="" loading="lazy"')).join('')
-            + '<span>' + escapeHtml(format('inputSummary',{images:input.images.length,prompts:summary.promptFactor})) + '</span></div>'
-            + '<div class="canvas-batch-node-models">' + input.models.map(modelMarkup).join('') + '</div>'
-            + '<div class="canvas-batch-node-state">' + escapeHtml(progress ? progressText(progress) : formula(summary))
-            + (progress?.failed ? ' · ' + escapeHtml(format('failed',{count:progress.failed})) : '')
-            + (progress ? '<progress max="' + progress.total + '" value="' + progress.succeeded + '" aria-label="' + escapeAttr(text('progress')) + '"></progress>' : '')
-            + '</div></div>';
-    }
-
-    function signature(node) {
-        const source = selection(node);
-        const progress = state(node);
-        return JSON.stringify([
-            source.images.map(image => image.key),source.prompts,source.models.map(model => [model.id,model.name,model.provider_name]),
-            progress && [progress.succeeded,progress.failed,progress.cancelled,progress.recoverable]
-        ]);
-    }
-
     function reveal(source,outputs) {
         const bounds = shell.getBoundingClientRect();
         const dock = smartCanvasDock?.getBoundingClientRect();
@@ -237,8 +219,17 @@
             else if(smartCanvasDock.dataset.position === 'right') insets.right = bounds.right - dock.left + 8;
             else insets.left = dock.right - bounds.left + 8;
         }
-        if(composer.dataset.batchNode === source.id && composer.classList.contains('open')){
-            insets.bottom = Math.max(insets.bottom || 0,bounds.bottom - composer.getBoundingClientRect().top + 8);
+        const map = minimap?.getBoundingClientRect();
+        if(map?.width && map.height){
+            if(outputs.length === 1 && outputs[0] === source){
+                const rect = nodeRect(source);
+                if(bounds.left+viewport.x+(rect.x+rect.width)*viewport.scale > map.left-8
+                    && bounds.top+viewport.y+(rect.y+rect.height)*viewport.scale > map.top-8){
+                    insets.bottom = Math.max(insets.bottom || 0,bounds.bottom-map.top+8);
+                }
+            } else {
+                insets.bottom = Math.max(insets.bottom || 0,bounds.bottom-map.top+8);
+            }
         }
         modules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:outputs.map(node => node.id),insets});
     }
@@ -385,7 +376,7 @@
 
     modules.canvasBatchHost = Object.freeze({
         accepts,create,config,configure,catalog,selection,capabilities,formula,state,progressText,
-        body,signature,modelMarkup,start,retry,refreshSources,
+        modelMarkup,start,retry,refreshSources,revealEditor:source=>reveal(source,[source]),
         outputs:source => lastOutputs(source).filter(hasImage).flatMap(imagesForNode),
         queued:id => queued.has(id),
         cancel:source => runs.get(source.id)?.cancel(),

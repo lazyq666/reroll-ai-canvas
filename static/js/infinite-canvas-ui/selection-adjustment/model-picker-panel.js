@@ -116,6 +116,16 @@ const PANEL_STYLE_TEXT = `
     max-block-size: 17rem;
   }
 
+  .ic-mp-root--multiple .ic-mp-body {
+    grid-template-columns: minmax(0, 1fr);
+    min-block-size: 0;
+    max-block-size: min(17rem, 45vh);
+  }
+
+  .ic-mp-root--multiple .ic-mp-rail {
+    display: none;
+  }
+
   .ic-mp-rail {
     display: flex;
     flex-direction: column;
@@ -233,6 +243,14 @@ const PANEL_STYLE_TEXT = `
     background: var(--ui-color-action-secondary-selected);
   }
 
+  .ic-mp-root--multiple .ic-mp-row {
+    flex-shrink: 0;
+  }
+
+  .ic-mp-root--multiple .ic-mp-row.is-current {
+    background: var(--ui-color-action-secondary-selected-hover);
+  }
+
   .ic-mp-row:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -323,6 +341,10 @@ function otherModelsLabel() {
 
 function emptyModelsMessage() {
   return translateModelPicker('smart.modelPickerEmpty', 'No available models');
+}
+
+export function modelPickerCountLabel(count) {
+  return translateModelPicker('smart.modelPickerSelectedCount', '{count} models').replace('{count}',String(count));
 }
 
 function escapeHtml(value) {
@@ -478,6 +500,8 @@ export class ModelPickerPanel {
     }
 
     this.searchInput.placeholder = this.select.dataset.searchPlaceholder || defaultSearchPlaceholder();
+    this.root.classList.toggle('ic-mp-root--multiple', this.select.multiple);
+    this.listEl.setAttribute('aria-multiselectable', String(this.select.multiple));
     this.syncClearButton();
     this.renderLists();
     return true;
@@ -522,7 +546,8 @@ export class ModelPickerPanel {
     requestAnimationFrame(() => {
       if (!this.select.open) return;
       this.searchInput?.focus({ preventScroll: true });
-      this.listEl?.querySelector('.ic-mp-row.is-current')?.scrollIntoView({ block: 'nearest' });
+      if (this.select.multiple) this.listEl.scrollTop = 0;
+      else this.listEl?.querySelector('.ic-mp-row.is-current')?.scrollIntoView({ block: 'nearest' });
     });
   }
 
@@ -615,14 +640,7 @@ export class ModelPickerPanel {
   renderLists() {
     if (!this.railEl || !this.listEl) return;
     const items = parseModelOptions(this.select);
-    const brands = groupBrands(items);
     const currentValue = Array.isArray(this.select.value) ? this.select.value[0] : this.select.value;
-
-    if (!brands.some(brand => brand.id === this.activeBrandId)) {
-      const selectedItem = items.find(item => item.value === currentValue);
-      this.activeBrandId = selectedItem?.brandId || brands[0]?.id || '';
-    }
-
     const query = this.searchQuery.trim();
     const isSearching = query.length > 0;
     const q = query.toLowerCase();
@@ -637,6 +655,17 @@ export class ModelPickerPanel {
           ))
         ))
       : [];
+
+    if (this.select.multiple) {
+      this.renderRows(isSearching ? matchedItems : items,query,currentValue);
+      return;
+    }
+
+    const brands = groupBrands(items);
+    if (!brands.some(brand => brand.id === this.activeBrandId)) {
+      const selectedItem = items.find(item => item.value === currentValue);
+      this.activeBrandId = selectedItem?.brandId || brands[0]?.id || '';
+    }
 
     const matchedBrands = new Set(matchedItems.map(item => item.brandId));
     if (this.searchFocusBrandId && !matchedBrands.has(this.searchFocusBrandId)) {
@@ -684,10 +713,14 @@ export class ModelPickerPanel {
         : matchedItems)
       : items.filter(item => item.brandId === this.activeBrandId);
 
+    this.renderRows(rows,query,currentValue);
+  }
+
+  renderRows(rows,query,currentValue) {
     this.visibleRows = rows;
 
     if (!rows.length) {
-      this.listEl.innerHTML = `<div class="ic-mp-empty">${escapeHtml(isSearching ? emptySearchMessage(query) : emptyModelsMessage())}</div>`;
+      this.listEl.innerHTML = `<div class="ic-mp-empty">${escapeHtml(query ? emptySearchMessage(query) : emptyModelsMessage())}</div>`;
       return;
     }
 

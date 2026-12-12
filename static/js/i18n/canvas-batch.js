@@ -1,7 +1,7 @@
 (function(){
     if(!window.StudioI18n) return;
     window.StudioI18n.register({
-        "smart.batch.title": {zh:"批量生成图片",en:"Image batch"},
+        "smart.batch.title": {zh:"批量生成图片",en:"Batch images"},
         "smart.batch.prompts": {zh:"提示词",en:"Prompts"},
         "smart.batch.models": {zh:"模型",en:"Models"},
         "smart.batch.referenceMode": {zh:"参考方式",en:"Reference mode"},
@@ -13,8 +13,6 @@
         "smart.batch.findImage": {zh:"查找画布图片",en:"Find canvas images"},
         "smart.batch.noImages": {zh:"没有匹配的画布图片",en:"No matching canvas images"},
         "smart.batch.promptPlaceholder": {zh:"每行一条提示词",en:"One prompt per line"},
-        "smart.batch.promptCount": {zh:"{count} 条",en:"{count}"},
-        "smart.batch.inputSummary": {zh:"{images} 图 · {prompts} 词",en:"{images} image inputs · {prompts} prompts"},
         "smart.batch.referenceLimit": {zh:"每次最多 {count} 张参考图",en:"Up to {count} references per request"},
         "smart.batch.ratio": {zh:"画幅",en:"Aspect ratio"},
         "smart.batch.autoRatio": {zh:"自适应",en:"Auto"},

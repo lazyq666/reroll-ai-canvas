@@ -1,80 +1,99 @@
+#shell:has(.batch-smart-node.selected) { overflow: clip; }
+.batch-smart-node .node-body {
+    align-items: stretch;
+    justify-content: stretch;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+.batch-smart-node .node-head { display: none; }
+.batch-smart-node[data-batch-overlay] { z-index: var(--ui-z-sticky); }
 .canvas-batch-node {
-    box-sizing: border-box;
+    inline-size: 100%;
     block-size: 100%;
-    display: grid;
-    grid-template-rows: auto auto minmax(0,1fr) auto;
-    gap: var(--ui-space-2);
-    padding: var(--ui-space-3);
-    border-radius: var(--ui-radius-m);
-    background: var(--ui-color-surface);
     color: var(--ui-color-text-primary);
     font: var(--ui-text-body-compact);
-    overflow: hidden;
 }
-.canvas-batch-heading, .canvas-batch-node-inputs, .canvas-batch-node-models, .canvas-batch-model {
+.canvas-batch-node [hidden] { display: none; }
+.canvas-batch-content {
+    box-sizing: border-box;
+    min-block-size: 278px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-2);
+    padding: var(--ui-space-3);
+}
+.batch-smart-node.smart-group-member-node .canvas-batch-content {
+    block-size: 100%;
+    min-block-size: 0;
+    justify-content: center;
+    padding: var(--ui-space-1);
+}
+.batch-smart-node.smart-group-member-node .canvas-batch-content > :not(.canvas-batch-heading),
+.batch-smart-node.smart-group-member-node .canvas-batch-heading output { display: none; }
+.batch-smart-node.smart-group-member-node .canvas-batch-heading {
+    flex-direction: column;
+    padding: 0;
+    border: 0;
+    text-align: center;
+}
+.canvas-batch-heading,
+.canvas-batch-refs,
+.canvas-batch-modes,
+.canvas-batch-model-row,
+.canvas-batch-models,
+.canvas-batch-model,
+.canvas-batch-footer,
+.canvas-batch-sizes {
     display: flex;
     align-items: center;
     gap: var(--ui-space-1);
     min-inline-size: 0;
 }
-.canvas-batch-heading { font: var(--ui-text-label); }
+.canvas-batch-heading {
+    padding-block-end: var(--ui-space-2);
+    border-block-end: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
+    font: var(--ui-text-label);
+}
 .canvas-batch-heading ic-icon { margin-inline-end: var(--ui-space-1); }
-.canvas-batch-node-inputs { color: var(--ui-color-text-secondary); }
-.canvas-batch-node-inputs img, .canvas-batch-thumb img, .canvas-batch-choice img {
-    display: block;
-    inline-size: var(--ui-space-8);
-    block-size: var(--ui-space-8);
-    object-fit: cover;
-    border-radius: var(--ui-radius-xs);
-}
-.canvas-batch-node-models { flex-wrap: wrap; align-content: start; overflow: auto; }
-.canvas-batch-model {
-    max-inline-size: 100%;
-    padding: var(--ui-space-1) var(--ui-space-2);
-    border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
-    border-radius: var(--ui-radius-pill);
-    line-height: var(--ui-line-height-tight);
-}
-.canvas-batch-model > span:not(.model-vendor-icon), .canvas-batch-model small {
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
-}
-.canvas-batch-model small { color: var(--ui-color-text-secondary); }
-.canvas-batch-model .model-vendor-icon { inline-size: 1em; block-size: 1em; flex: 0 0 1em; }
-.canvas-batch-model .model-vendor-icon img, .canvas-batch-model .model-vendor-icon svg { inline-size: 100%; block-size: 100%; }
-.canvas-batch-node-state { color: var(--ui-color-text-secondary); }
-.batch-smart-node .node-head { display: none; }
-.canvas-batch-node progress, .canvas-batch-run progress {
-    display: block;
-    inline-size: 100%;
-    block-size: var(--ui-space-1);
-    margin-block-start: var(--ui-space-1);
-    accent-color: var(--ui-color-action-primary);
-}
-#composer:not([data-batch-node]) [data-batch-only], #composer[data-batch-node] [hidden] { display: none; }
-#shell:has(#composer[data-batch-node]) { overflow: clip; }
-#composer[data-batch-node] { position: fixed; }
-#composer[data-batch-node] :is(#inputThumbsRow,#composerFocusToggle,#promptInput,#promptCharacterCount,#apiKindToggle,#composerTemplateBtn,#promptOptimizeBtn,#promptOptimizeMenu,#runBtn) {
-    display: none;
-}
-#composer[data-batch-node] .composer-card { grid-template-areas: "thumbs thumbs" "prompt prompt" "params run" "progress progress" "error error"; }
-.canvas-batch-refs {
-    grid-area: thumbs;
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-2);
-    min-inline-size: 0;
+.canvas-batch-heading output {
+    margin-inline-start: auto;
+    color: var(--ui-color-text-secondary);
+    font: var(--ui-text-body-compact);
+    text-align: end;
 }
 .canvas-batch-refs [data-batch-images] { display: flex; gap: var(--ui-space-1); min-inline-size: 0; overflow: auto hidden; }
 .canvas-batch-refs [data-batch-images]:empty { display: none; }
 .canvas-batch-thumb { position: relative; flex: 0 0 auto; }
-.canvas-batch-thumb ic-icon-button { position: absolute; inset: 0 0 auto auto; }
-.canvas-batch-modes { display: flex; gap: var(--ui-space-1); margin-inline-start: auto; }
-.canvas-batch-modes [pressed]::part(base) { background: var(--ui-color-action-primary); color: var(--ui-color-text-on-action-primary); }
-#composer [data-batch-prompt], .canvas-batch-sources input[type="search"] {
-    box-sizing: border-box;
+.canvas-batch-thumb img, .canvas-batch-choice img {
     display: block;
+    inline-size: var(--ui-control-height-l);
+    block-size: var(--ui-control-height-l);
+    object-fit: cover;
+    border-radius: var(--ui-radius-xs);
+}
+.canvas-batch-thumb ic-icon-button { position: absolute; inset: 0 0 auto auto; }
+.canvas-batch-modes { white-space: nowrap; }
+.canvas-batch-modes [pressed]::part(base) { background: var(--ui-color-action-primary); color: var(--ui-color-text-on-action-primary); }
+.canvas-batch-terms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ui-space-1);
+    max-block-size: 4rem;
+    overflow: auto;
+}
+.canvas-batch-term, .canvas-batch-model {
+    max-inline-size: 100%;
+    padding: var(--ui-space-1) var(--ui-space-2);
+    border-radius: var(--ui-radius-s);
+    background: var(--ui-color-surface-subtle);
+    color: var(--ui-color-text-secondary);
+    white-space: nowrap;
+}
+.canvas-batch-term { cursor: default; overflow: hidden; text-overflow: ellipsis; }
+.canvas-batch-node textarea, .canvas-batch-sources input {
+    box-sizing: border-box;
     inline-size: 100%;
     min-inline-size: 0;
     padding: var(--ui-space-1) var(--ui-space-2);
@@ -83,22 +102,21 @@
     background: var(--ui-color-surface);
     color: var(--ui-color-text-primary);
     font: var(--ui-text-body);
+    user-select: text;
 }
-.canvas-batch-prompt { position: relative; }
-#composer [data-batch-prompt] { resize: vertical; max-block-size: 7rem; padding-inline-end: var(--ui-space-10); }
-.canvas-batch-prompt output {
-    position: absolute;
-    inset: var(--ui-space-1) var(--ui-space-2) auto auto;
-    color: var(--ui-color-text-secondary);
-    font: var(--ui-text-caption);
-    pointer-events: none;
+.canvas-batch-node textarea {
+    flex: 1 0 auto;
+    field-sizing: content;
+    min-block-size: 3rem;
+    max-block-size: 7rem;
+    border: 0;
+    background: transparent;
+    resize: none;
 }
-#composer [data-batch-formula] { display: block; margin-block-start: var(--ui-space-1); color: var(--ui-color-text-secondary); font: var(--ui-text-caption); }
 .canvas-batch-sources {
     display: grid;
     grid-template-columns: minmax(0,1fr) auto;
     gap: var(--ui-space-1);
-    margin-block-end: var(--ui-space-2);
 }
 .canvas-batch-sources [data-batch-choices] { grid-column: 1/-1; display: flex; gap: var(--ui-space-1); overflow: auto; }
 .canvas-batch-choice {
@@ -112,31 +130,36 @@
     font: var(--ui-text-caption);
 }
 .canvas-batch-choice span { max-inline-size: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.canvas-batch-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ctrl-gap); }
-#composer[data-batch-node] .catalog-model-select { max-inline-size: 100%; min-inline-size: 0; }
-.canvas-batch-run { grid-area: progress; min-inline-size: 0; font: var(--ui-text-body-compact); }
+.canvas-batch-model-row, .canvas-batch-models { flex-wrap: wrap; }
+.canvas-batch-model-control { min-inline-size: 0; max-inline-size: 100%; }
+.canvas-batch-models { flex: 1 1 auto; max-block-size: 4rem; overflow: auto; }
+.canvas-batch-model > span:not(.model-vendor-icon) { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.canvas-batch-model small { flex-shrink: 0; }
+.canvas-batch-model .model-vendor-icon { inline-size: 1em; block-size: 1em; flex: 0 0 1em; }
+.canvas-batch-model .model-vendor-icon :is(img,svg) { inline-size: 100%; block-size: 100%; }
+[data-ui-theme="dark"] .canvas-batch-model img[data-monochrome="true"] { filter: invert(1); }
+.canvas-batch-footer { justify-content: space-between; }
+.canvas-batch-footer > [data-batch-action="start"] { flex-shrink: 0; }
+.canvas-batch-sizes { flex-wrap: wrap; }
+.canvas-batch-run { min-inline-size: 0; }
+.canvas-batch-run progress {
+    display: block;
+    inline-size: 100%;
+    block-size: var(--ui-space-1);
+    margin-block-start: var(--ui-space-1);
+    accent-color: var(--ui-color-action-primary);
+}
 .canvas-batch-run-line, .canvas-batch-run li { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-1); }
 .canvas-batch-run-line output { margin-inline-end: auto; }
 .canvas-batch-run ul { max-block-size: 9rem; overflow: auto; padding: 0; list-style: none; }
 .canvas-batch-run li { padding-block: var(--ui-space-1); border-block-end: var(--ui-border-width-thin) solid var(--ui-color-border-secondary); }
 .canvas-batch-run li > span { min-inline-size: 0; display: grid; }
 .canvas-batch-run li > span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.canvas-batch-error { grid-area: error; margin: 0; color: var(--ui-color-text-danger); font: var(--ui-text-body-compact); }
-.image-metadata-badges.canvas-batch-result-badges { opacity: 1; transform: none; }
-.canvas-batch-far-label {
-    --canvas-batch-label-scale: min(4, var(--smart-selection-handle-inverse-scale, 1));
-    position: absolute;
-    inset: var(--ui-space-1) auto auto var(--ui-space-1);
-    inline-size: calc((100% - var(--ui-space-2)) / var(--canvas-batch-label-scale));
-    transform: scale(var(--canvas-batch-label-scale));
-    transform-origin: top left;
-    pointer-events: none;
-}
-.canvas-batch-far-label .image-metadata-badges { position: static; display: grid; gap: var(--ui-space-0); }
-.canvas-batch-far-label :is(.image-resolution-badge,.image-aspect-ratio-badge) { display: none; }
+.canvas-batch-error { margin: 0; color: var(--ui-color-text-danger); font: var(--ui-text-body-compact); }
+.canvas-batch-result-badges.image-metadata-badges { opacity: 1; transform: none; }
 :is(.image-wrap,.thumb-item):not(:hover,:focus-within,.image-selected) .canvas-batch-result-badges :is(.image-resolution-badge,.image-aspect-ratio-badge) { display: none; }
 .canvas-batch-prompt-badge {
-    max-width: 100%;
+    max-inline-size: 100%;
     overflow: hidden;
     padding-inline: var(--ui-space-2);
     background: var(--ui-color-surface-floating);
@@ -146,6 +169,18 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-@media (max-width: 30rem) {
-    #composer[data-batch-node] .composer-card { grid-template-areas: "thumbs thumbs" "prompt prompt" "params params" "progress run" "error error"; }
+.canvas-batch-far-label, .canvas-batch-overview .image-wrap .canvas-batch-result-badges {
+    --canvas-batch-label-scale: min(4.5, calc(.8 * var(--smart-selection-handle-inverse-scale, 1)));
+    position: absolute;
+    inset: var(--ui-space-1) auto auto var(--ui-space-1);
+    inline-size: max-content;
+    max-inline-size: calc((100% - var(--ui-space-2)) / var(--canvas-batch-label-scale));
+    transform: scale(var(--canvas-batch-label-scale));
+    transform-origin: top left;
 }
+.canvas-batch-far-label .canvas-batch-result-badges { position: static; display: flex; max-inline-size: 100%; }
+.canvas-batch-overview .canvas-batch-result-badges :is(.image-resolution-badge,.image-aspect-ratio-badge,.canvas-batch-prompt-badge,.image-model-metadata-name:has(+ .image-model-metadata-tag)) {
+    display: none;
+}
+.canvas-batch-overview .canvas-batch-result-badges .image-model-metadata-tag { border: 0; padding: 0; }
+.canvas-batch-overview .canvas-batch-result-badges .image-model-metadata-badge { pointer-events: auto; }

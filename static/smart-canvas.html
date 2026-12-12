@@ -27,17 +27,17 @@
     <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
     <script src="/static/vendor/js/lucide.js?v=2026.09.01.5.1788439320"></script>
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
-    <script src="/static/js/i18n.js?v=asset-67d79bdbc13d"></script>
-    <script src="/static/js/i18n/canvas-batch.js?v=asset-2d41e81614cd"></script>
+    <script src="/static/js/i18n.js?v=asset-0e6eff808ad5"></script>
+    <script src="/static/js/i18n/canvas-batch.js?v=asset-08031c631d05"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
     <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-658cde20c475">
-    <link rel="stylesheet" href="/static/css/canvas-batch.css?v=asset-8d84e5319861">
+    <link rel="stylesheet" href="/static/css/canvas-batch.css?v=asset-6604459dd72a">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-6d956892f4a3">
     <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-cad18f23f645">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-d5b901d1a592">
     <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb" onerror="window.__showSmartCanvasBootError()"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-3f986509f481"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/ai-processor-dialog.js?v=asset-8e8b48e4c65a"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/ai-processor-dialog.js?v=asset-b19b54a2ab7f"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/blocks/image-edit-mode-toolbar.js?v=asset-6ee9e5822858"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-canvas-dock.js?v=asset-cf7521e71c5e"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-node-context-menu.js?v=asset-e7b6a7ae68b0"></script>
@@ -49,7 +49,7 @@
     <script type="module" src="/static/js/infinite-canvas-ui/mention-picker.js?v=asset-149ae11b4c12"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/nodes.js?v=asset-39c801724a28"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/prompt-composer.js?v=asset-b11daa62a7d9"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/prompt-template-library.js?v=asset-c5fedd2c3eb5"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/prompt-template-library.js?v=asset-5bc6954b9ea1"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/workspace-asset-library.js?v=asset-324f49b282a0"></script>
     <script type="module" src="/static/js/smart-canvas/image-edit-dock.js?v=asset-e27a99d43d17"></script>
     <link rel="stylesheet" href="/static/css/frontend-update.css?v=asset-c8b72e33c75a">
@@ -90,29 +90,8 @@
         <template id="composerCardTemplate">
                 <div class="composer-card">
                     <div id="inputThumbsRow" class="input-thumbs-row"></div>
-                    <div class="canvas-batch-refs" data-batch-only>
-                        <div data-batch-images></div>
-                        <ic-icon-button size="s" hierarchy="quiet" icon="add" type="button" label="添加参考图" data-i18n-label="smart.batch.addImage" data-batch-action="pick" aria-expanded="false" aria-controls="smartCanvasBatchSources"></ic-icon-button>
-                        <div class="canvas-batch-modes" role="group" aria-label="参考方式" data-i18n-aria-label="smart.batch.referenceMode" data-batch-modes hidden>
-                            <ic-button size="xs" type="button" shape="pill" hierarchy="secondary" toggle data-batch-mode="each" data-i18n="smart.batch.each">逐图</ic-button>
-                            <ic-button size="xs" type="button" shape="pill" hierarchy="secondary" toggle data-batch-mode="group" data-i18n="smart.batch.group">整组</ic-button>
-                        </div>
-                    </div>
                     <ic-icon-button id="composerFocusToggle" class="composer-focus-toggle" type="button" size="s" hierarchy="quiet" icon="focus-editor" label="展开编辑" data-i18n-label="smart.focusEdit" tooltip-placement="block-start" data-action-combination="quiet-icon-action" aria-expanded="false"></ic-icon-button>
                     <div class="prompt-row prompt-editor-shell">
-                        <div data-batch-only>
-                            <div id="smartCanvasBatchSources" class="canvas-batch-sources" data-batch-picker hidden>
-                                <input type="search" aria-label="查找画布图片" data-i18n-aria-label="smart.batch.findImage" placeholder="查找画布图片" data-i18n-placeholder="smart.batch.findImage" data-batch-search>
-                                <ic-button type="button" size="small" hierarchy="secondary" data-batch-action="upload" data-i18n="smart.batch.upload">上传图片</ic-button>
-                                <input type="file" multiple accept="image/*" data-batch-files hidden>
-                                <div data-batch-choices></div>
-                            </div>
-                            <div class="canvas-batch-prompt">
-                                <textarea rows="2" aria-label="提示词" data-i18n-aria-label="smart.batch.prompts" placeholder="每行一条提示词" data-i18n-placeholder="smart.batch.promptPlaceholder" data-batch-prompt></textarea>
-                                <output data-batch-prompt-count aria-hidden="true"></output>
-                            </div>
-                            <output data-batch-formula aria-live="polite"></output>
-                        </div>
                         <ic-prompt-composer id="promptInput" class="composer-prompt-input" contenteditable="true" aria-label="提示词编辑器" aria-describedby="promptCharacterCount" data-i18n-aria-label="smart.promptEditor" data-i18n-placeholder="smart.promptPlaceholder" data-placeholder="描述你想生成的图片、视频或文本，输入 @ 引用素材，或从提示词库开始…"></ic-prompt-composer>
                         <span id="promptCharacterCount" class="prompt-character-count" data-prompt-character-count>0</span>
                     </div>
@@ -126,7 +105,6 @@
                         <ic-icon-button id="composerTemplateBtn" class="composer-template-btn" type="button" size="small" hierarchy="quiet" icon="prompt-library" label="模板" data-i18n-label="smart.template" tooltip-placement="block-start" data-action-combination="quiet-icon-toggle" aria-controls="promptTemplateDialog" aria-expanded="false" toggle></ic-icon-button>
                     </div>
                     <div class="composer-actions">
-                        <ic-button type="button" size="small" hierarchy="primary" data-batch-action="start" data-batch-only data-i18n="smart.batch.generate" disabled>生成</ic-button>
                         <ic-icon-button id="promptOptimizeBtn" type="button" size="small" hierarchy="quiet" icon="app" label="优化提示词" data-i18n-label="smart.optimize.action" tooltip-placement="block-start" disabled></ic-icon-button>
                         <ic-menu id="promptOptimizeMenu" trigger="dropdown" selection="single" size="small" placement="block-start" alignment="end" label="切换提示词" data-i18n-label="smart.optimize.versions">
                             <ic-icon-button slot="trigger" hidden type="button" size="small" hierarchy="quiet" icon="expand" label="切换提示词" data-i18n-label="smart.optimize.versions"></ic-icon-button>
@@ -135,19 +113,6 @@
                         </ic-menu>
                         <ic-icon-button id="runBtn" class="run-btn" effect="metal" type="button" size="large" hierarchy="primary" icon="submit" label="运行" data-i18n-label="smart.run" tooltip-placement="block-start" data-action-combination="primary-icon-action"></ic-icon-button>
                     </div>
-                    <div class="canvas-batch-run" data-batch-only data-batch-results hidden>
-                        <div class="canvas-batch-run-line">
-                            <output role="status" data-batch-status></output>
-                            <ic-button type="button" size="xs" hierarchy="secondary" data-batch-action="cancel" data-i18n="smart.batch.cancel" hidden>取消排队</ic-button>
-                            <ic-button type="button" size="xs" hierarchy="secondary" data-batch-action="failures" aria-expanded="false" aria-controls="smartCanvasBatchFailures" hidden><span data-batch-failure-count></span><ic-icon slot="end" name="expand" size="x-small" aria-hidden="true"></ic-icon></ic-button>
-                        </div>
-                        <progress data-batch-progress aria-label="批次进度" data-i18n-aria-label="smart.batch.progress"></progress>
-                        <div id="smartCanvasBatchFailures" data-batch-failures hidden>
-                            <ul data-batch-failure-list></ul>
-                            <ic-button type="button" size="small" hierarchy="secondary" data-batch-action="retry-all" data-i18n="smart.batch.retryAll">重试全部失败项</ic-button>
-                        </div>
-                    </div>
-                    <p class="canvas-batch-error" data-batch-only role="alert" data-batch-error hidden></p>
                 </div>
         </template>
         <ic-mention-picker id="mentionPicker" label="提示建议" data-i18n-label="smart.mentionSuggestions" empty-label="没有匹配项" data-i18n-empty-label="smart.noMatches"></ic-mention-picker>
@@ -761,7 +726,7 @@
     <script src="/static/js/smart-canvas/clipboard-ownership.js?v=asset-7714e33c1197"></script>
     <script src="/static/js/smart-canvas/node-review-fixture.js?v=asset-598295cffb82"></script>
     <script src="/static/js/smart-canvas/node-kinds.js?v=asset-7385ca5b31fc"></script>
-    <script src="/static/js/smart-canvas/node-geometry.js?v=asset-660f951f334d"></script>
+    <script src="/static/js/smart-canvas/node-geometry.js?v=asset-4cb897650324"></script>
     <script src="/static/js/smart-canvas/image-metadata.js?v=asset-c72baf376710"></script>
     <script src="/static/js/smart-canvas/canvas-level-of-detail.js?v=asset-92e49e9fb108"></script>
     <script src="/static/js/smart-canvas/canvas-far-presentation.js?v=asset-f28987464cc6"></script>
@@ -776,11 +741,11 @@
     <script src="/static/js/smart-canvas/canvas-opening.js?v=asset-fd362ddf1bb9"></script>
     <script src="/static/js/smart-canvas/canvas-persistence.js?v=asset-56e93bbd5dd9"></script>
     <script src="/static/js/smart-canvas/viewport-reveal.js?v=asset-40d42cb966f4"></script>
-    <script src="/static/js/smart-canvas/viewport-selection.js?v=asset-c0ac677702a7"></script>
+    <script src="/static/js/smart-canvas/viewport-selection.js?v=asset-2b14333e0a90"></script>
     <script src="/static/js/smart-canvas/realtime-presence.js?v=asset-582e326a9e7f"></script>
-    <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-6436c70af0a0"></script>
+    <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-2da5a506d813"></script>
     <script src="/static/js/smart-canvas/smart-container.js?v=asset-476c464f753f"></script>
-    <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-dc760fa4a2ff"></script>
+    <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-54ee85e66d54"></script>
     <script src="/static/js/smart-canvas/layered-psd.js?v=asset-a58dda539415"></script>
     <script src="/static/js/smart-canvas/image-studio.js?v=asset-f6d8c967972d"></script>
     <script src="/static/js/smart-canvas/image-repair-presets.js?v=asset-1ce4c133ec11"></script>
@@ -815,9 +780,9 @@
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
     <script src="/static/js/smart-canvas/canvas-batch.js?v=asset-8a5757e60f40"></script>
-    <script src="/static/js/smart-canvas/canvas-batch-host.js?v=asset-58be75065f32"></script>
-    <script src="/static/js/smart-canvas/canvas-batch-composer.js?v=asset-671f0ea0d2bc"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-48143d4a4505" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas/canvas-batch-host.js?v=asset-4978375d5781"></script>
+    <script src="/static/js/smart-canvas/canvas-batch-controls.js?v=asset-8610be49576b"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-222eebb500e6" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>

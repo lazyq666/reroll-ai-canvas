@@ -1032,7 +1032,7 @@ _PLACEMENT_DEFAULT_SIZES = {
     "smart-prompt": (316.0, 180.0),
     "smart-splitter": (316.0, 240.0),
     "smart-loop": (340.0, 168.0),
-    "smart-batch": (316.0, 180.0),
+    "smart-batch": (440.0, 280.0),
     "smart-group": (340.0, 286.0),
 }
 
@@ -1067,6 +1067,9 @@ def _placement_rect(node: Dict[str, Any]) -> Tuple[float, float, float, float]:
 
     width = positive(node.get("w"), default_width)
     height = positive(node.get("h"), default_height)
+    if node_type == "smart-batch":
+        width = max(width, default_width)
+        height = max(height, default_height)
     return (
         coordinate(node.get("x")) - NODE_GAP / 2,
         coordinate(node.get("y")) - NODE_GAP / 2,

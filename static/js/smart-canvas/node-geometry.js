@@ -39,7 +39,7 @@
         'smart-prompt':{width:PROMPT_WIDTH,height:PROMPT_COLLAPSED_HEIGHT},
         'smart-splitter':{width:316,height:240},
         'smart-loop':{width:360,height:406},
-        'smart-batch':{width:316,height:180},
+        'smart-batch':{width:440,height:280},
         'smart-group':{width:340,height:286},
         'smart-frame':{width:680,height:420},
         'smart-text':{width:240,height:120},
@@ -110,11 +110,12 @@
     function explicitLayout(node, fallback, minimumDimension = 24) {
         const width = Number(node?.w);
         const height = Number(node?.h);
+        const batch = node?.type === 'smart-batch';
         return {
             cols:1,
             rows:1,
-            width:Math.round(Number.isFinite(width) && width > minimumDimension ? width : fallback.width),
-            height:Math.round(Number.isFinite(height) && height > minimumDimension ? height : fallback.height),
+            width:Math.round(Math.max(batch ? fallback.width : 0,Number.isFinite(width) && width > minimumDimension ? width : fallback.width)),
+            height:Math.round(Math.max(batch ? fallback.height : 0,Number.isFinite(height) && height > minimumDimension ? height : fallback.height)),
             thumb:96,
             single:true
         };

@@ -1,5 +1,5 @@
 import '../icon.js?v=asset-ca9087e7a5bd';
-import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-56efdd541a22';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-376c4b0bac6a';
 ensureSelectionAdjustmentStyles();
 import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaSelect from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/select/select.js';
@@ -14,8 +14,9 @@ import {
 import {
   GENERIC_MODEL_SVG,
   isSplitModelPickerSelect,
+  modelPickerCountLabel,
   ModelPickerPanel,
-} from './model-picker-panel.js?v=asset-ef5f55db99c1';
+} from './model-picker-panel.js?v=asset-9d9b410bb3ef';
 
 
 export class IcSelect extends withProjectEvents(WaSelect, {
@@ -97,13 +98,12 @@ export class IcSelect extends withProjectEvents(WaSelect, {
 
   syncQuietMultipleSummary() {
     if (!this.multiple || this.hierarchy !== 'quiet' || !this.selectedOptions.length) return;
+    if (this.selectedOptions.length > 1 && isSplitModelPickerSelect(this)) {
+      this.displayLabel = modelPickerCountLabel(this.selectedOptions.length);
+      return;
+    }
     const separator = document.documentElement.lang?.toLowerCase().startsWith('zh') ? '、' : ', ';
-    const includeProviders = this.selectedOptions.length > 1 && isSplitModelPickerSelect(this);
-    const providers = includeProviders ? new Map(this.authoredOptions.map(option => [option.value, option.dataset.providerName])) : new Map();
-    this.displayLabel = this.selectedOptions.map(option => {
-      const provider = providers.get(option.value);
-      return provider ? `${provider} · ${option.label}` : option.label;
-    }).filter(Boolean).join(separator);
+    this.displayLabel = this.selectedOptions.map(option => option.label).filter(Boolean).join(separator);
   }
 
   connectedCallback() {
@@ -219,6 +219,7 @@ export class IcSelect extends withProjectEvents(WaSelect, {
     }
 
     const startSlot = this.querySelector(':scope > [slot="start"]');
+    if (this.multiple && startSlot) startSlot.hidden = values.length > 1;
     if (startSlot && (this.multiple || selected?.hasAttribute('data-brand-id') || selected?.hasAttribute('data-brand-icon-src'))) {
       const iconKind = this.multiple ? 'provider' : 'brand';
       const src = selected?.getAttribute(`data-${iconKind}-icon-src`)?.trim() || '';

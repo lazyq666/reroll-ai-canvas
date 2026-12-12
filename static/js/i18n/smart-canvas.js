@@ -1275,6 +1275,7 @@
         "smart.modelPickerNoMatch": { zh: "未找到匹配 “{query}” 的模型", en: "No models matching \"{query}\"" },
         "smart.modelPickerOtherModels": { zh: "其他模型", en: "Other models" },
         "smart.modelPickerEmpty": { zh: "暂无可用模型", en: "No available models" },
+        "smart.modelPickerSelectedCount": { zh: "{count} 个模型", en: "{count} models" },
         "smart.promptInfo": { zh: "提示词：{value}", en: "Prompt: {value}" },
         "smart.sizeInfo": { zh: "尺寸 / 分辨率：{value}", en: "Size / resolution: {value}" },
         "smart.durationInfo": { zh: "时长：{value}s", en: "Duration: {value}s" },

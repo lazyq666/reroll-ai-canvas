@@ -1,15 +1,15 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {startLiveApp,stopLiveApp,loginViaUi,makeTestPngBuffer} = require('./e2e/helpers.cjs');
+const {startLiveApp,stopLiveApp,fillIcInput,clickIcButton,makeTestPngBuffer} = require('./e2e/helpers.cjs');
 const h = require('./smart_canvas_batch_browser_helpers.cjs');
 
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const wait = (page,predicate,args) => page.waitForFunction(predicate,args,{timeout:15000});
 
-async function workspace(t,title) {
+async function workspace(t,title,viewport) {
     const app = await startLiveApp({extraEnv:{E2E_CANVAS_BATCH:'1'}});
     t.after(() => stopLiveApp(app));
-    const page = await h.launch(t);
+    const page = await h.launch(t,viewport);
     page.setDefaultTimeout(18000);
     page.on('websocket',socket => socket.on('framereceived',({payload}) => {
         try {
@@ -18,7 +18,12 @@ async function workspace(t,title) {
         } catch {}
     }));
     await page.route('**/*',route => new URL(route.request().url()).origin === app.baseUrl ? route.continue() : route.abort());
-    await loginViaUi(page,app.baseUrl,app.admin_username,app.admin_password);
+    await page.goto(app.baseUrl+'/login');
+    await fillIcInput(page,'#username',app.admin_username);
+    await fillIcInput(page,'#password',app.admin_password);
+    await clickIcButton(page,'#login-submit');
+    await page.waitForURL(app.baseUrl+'/');
+    await wait(page,()=>Boolean(document.querySelector('#frame-canvas')));
     return {page,app,...await openDocument(page,app,title)};
 }
 
@@ -41,7 +46,7 @@ async function prompt(page,value,point) {
     const editor = h.node(page,id).locator('.prompt-node-text');
     await editor.dblclick();
     await editor.fill(value);
-    await page.mouse.click(730,90);
+    await page.locator('#shell').focus();
     return id;
 }
 async function image(page,name,rgb,point) {
@@ -87,26 +92,41 @@ async function comparePickers(page,prefix='live-desktop') {
     return constructors;
 }
 
-test('real SQLite canvas persists mouse-wired batch inputs, identical model names across providers, and two columns', {timeout:160000}, async t => {
-    const {page,app} = await workspace(t,'Ordinary Composer comparison');
-    const normal = await h.create(page,'generate',{x:505,y:200});
-    assert.equal(await h.node(page,normal).getAttribute('kind'),'generation');
-    const standard = await comparePickers(page);
+for(const viewport of [{width:1440,height:900},{width:390,height:780}]){
+test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-name models, retry, and two columns`, {timeout:160000}, async t => {
+    const {page,app} = await workspace(t,'Ordinary Composer comparison',viewport);
+    const mobile = viewport.width===390;
+    const prefix = mobile ? 'live-mobile-wired' : 'live-desktop';
+    let standard;
+    if(!mobile){
+        const normal = await h.create(page,'generate',{x:505,y:200});
+        assert.equal(await h.node(page,normal).getAttribute('kind'),'generation');
+        standard = await comparePickers(page);
+    }
     const {id} = await openDocument(page,app,'Batch graph acceptance');
-    const batch = await h.create(page,'canvas-batch',{x:1030,y:185});
-    const promptA = await prompt(page,'Sculptural light',{x:640,y:145});
-    const promptB = await prompt(page,'Batch retry test',{x:640,y:420});
-    const imageA = await image(page,'reference-ocean.png',[57,113,151],{x:85,y:145});
-    const imageB = await image(page,'reference-clay.png',[182,114,96],{x:85,y:420});
+    const graphView = mobile ? {scale:.28,x:78,y:88} : {scale:.75,x:78,y:80};
+    const point = async (x,y)=>{
+        await h.setView(page,graphView);
+        return {x:Math.round(graphView.x+x*graphView.scale),y:Math.round(graphView.y+y*graphView.scale)};
+    };
+    const imageA = await image(page,'reference-ocean.png',[57,113,151],await point(260,146));
+    const imageB = await image(page,'reference-clay.png',[182,114,96],await point(260,514));
+    const promptA = await prompt(page,'Sculptural light',await point(mobile?362:750,mobile?820:155));
+    const promptB = await prompt(page,'Batch retry test',await point(mobile?362:750,mobile?1070:480));
+    const batch = await h.create(page,'canvas-batch',await point(mobile?650:1090,mobile?478:140));
     await h.checkpoint(page);
-    await page.locator('#smartResetView').click();
-    await wait(page,()=>!world.getAnimations().some(animation=>animation.playState==='running'));
+    await h.setView(page,graphView);
     await h.node(page,batch).click({position:{x:16,y:16}});
     for(const from of [imageA,imageB,promptA,promptB]) await h.connect(page,from,batch);
+    const focusNode = async () => {
+        await h.placeInView(page,batch,{scale:mobile?.66:.85,left:mobile?76:560});
+        await h.node(page,batch).locator('.canvas-batch-heading').click();
+    };
+    await focusNode();
     assert.equal(await h.action(page,'start').innerText(),'Generate 4');
     await h.toggleModel(page,'Google');
     assert.ok(await h.model(page).locator('.ic-mp-row-provider-icon[src]').count());
-    await h.shot(page,'live-desktop-batch-models');
+    await h.shot(page,prefix+'-batch-models');
     await h.closeModel(page);
     assert.equal(await h.action(page,'start').innerText(),'Generate 8');
     const selected = h.node(page,batch).locator('.canvas-batch-model');
@@ -114,25 +134,29 @@ test('real SQLite canvas persists mouse-wired batch inputs, identical model name
     assert.equal(new Set(await selected.locator(':scope > span:not(.model-vendor-icon)').allTextContents()).size,1,'Both providers expose the same raw model');
     assert.equal(await selected.locator('.model-vendor-icon img[src]').count(),2);
     const collapsed = h.model(page).locator('[part~="display-input"]');
-    assert.match(await collapsed.inputValue(),/OpenAI/);
-    assert.match(await collapsed.inputValue(),/Google/);
+    assert.equal(await collapsed.inputValue(),'2 models');
+    assert.ok(await h.model(page).locator(':scope > [slot="start"]').isHidden());
     await h.size(page).locator('[part="trigger"]').click();
     const shared = await page.evaluate(()=>{
-        const model = document.querySelector('#dynamicParams [data-smart-select-param="batchModels"]');
-        const size = document.querySelector('#dynamicParams ic-generation-settings-picker');
+        const model = document.querySelector('.batch-smart-node.selected [data-smart-select-param="batchModels"]');
+        const size = document.querySelector('.batch-smart-node.selected ic-generation-settings-picker');
         return [model,size,size.shadowRoot.querySelector('ic-aspect-ratio-picker')]
             .map(element=>[element.localName,element.constructor===customElements.get(element.localName)]);
     });
-    assert.deepEqual(shared,standard);
+    if(standard) assert.deepEqual(shared,standard);
     assert.ok(shared.every(([,same])=>same));
-    await h.shot(page,'live-desktop-batch-size');
+    await h.shot(page,prefix+'-batch-size');
     await h.size(page).locator('[part="trigger"]').click();
     await h.parameters(page);
+    await h.setView(page,graphView);
     await h.disconnect(page,promptA,batch);
     assert.equal(await h.action(page,'start').innerText(),'Generate 4');
+    await h.shot(page,prefix+'-cut-wire');
     await h.connect(page,promptA,batch);
+    await h.node(page,batch).locator('.canvas-batch-heading').click();
     assert.equal(await h.action(page,'start').innerText(),'Generate 8');
-    await h.shot(page,'live-desktop-four-wires');
+    await h.shot(page,prefix+'-four-wires');
+    await focusNode();
     await h.checkpoint(page);
     const requests = [];
     page.on('request',request=>{
@@ -148,20 +172,20 @@ test('real SQLite canvas persists mouse-wired batch inputs, identical model name
         const stub = await (await page.request.get(app.stubUrl+'/__requests')).json();
         t.diagnostic(JSON.stringify({requests:requests.map(({provider_id,prompt})=>[provider_id,prompt]),
             provider:stub.requests.map(({path,body})=>[path,body.prompt])}));
-        await h.shot(page,'live-desktop-progress-failed');
+        await h.shot(page,prefix+'-progress-failed');
         throw error;
     }
     assert.equal(requests.length,8);
     await h.checkpoint(page);
     await page.reload();
     await h.ready(page);
-    await h.node(page,batch).click({position:{x:14,y:14}});
+    await focusNode();
     await h.progress(page,'4/8 complete');
     assert.equal(requests.length,8);
     assert.ok((await page.request.post(app.stubUrl+'/__allow_batch_retry')).ok());
     await h.action(page,'failures').click();
     assert.equal(await h.part(page,'failure-list').locator('[data-batch-retry]').count(),4);
-    await h.shot(page,'live-desktop-failures');
+    await h.shot(page,prefix+'-failures');
     await h.part(page,'failure-list').locator('[data-batch-retry]').first().click();
     await h.progress(page,'5/8 complete');
     assert.equal(requests.length,9);
@@ -173,13 +197,15 @@ test('real SQLite canvas persists mouse-wired batch inputs, identical model name
     assert.deepEqual([...new Set(requests.map(request=>request.provider_id))].sort(),['e2e-google','e2e-openai']);
     const one = (await h.snapshot(page)).nodes.filter(node=>node.source===batch);
     h.column(one);
+    assert.ok(await h.part(page,'results').isHidden());
+    await focusNode();
     await h.start(page);
     await wait(page,source=>nodes.filter(node=>node.generationBatchSourceNodeId===source && node.images?.length).length===16,batch);
     const complete = await h.snapshot(page);
     const two = complete.nodes.filter(node=>node.source===batch && node.batch!==one[0].batch);
     h.column(two);
     assert.ok(two[0].box.x >= Math.max(...one.map(node=>node.box.x+node.box.width))+63.5);
-    await h.shot(page,'live-desktop-second-column');
+    await h.shot(page,prefix+'-second-column');
 
     await h.checkpoint(page);
     const saved = await (await page.request.get(app.baseUrl+'/api/canvases/'+id)).json();
@@ -191,7 +217,7 @@ test('real SQLite canvas persists mouse-wired batch inputs, identical model name
     assert.deepEqual(restored.nodes,complete.nodes);
     assert.deepEqual(restored.connections,complete.connections);
     assert.equal(requests.length,20);
-    await h.shot(page,'live-desktop-refresh');
+    await h.shot(page,prefix+'-refresh');
     const result = await h.node(page,two[0].id).boundingBox();
     assert.ok(result);
     await page.mouse.move(result.x + result.width/2,result.y + result.height/2);
@@ -202,13 +228,15 @@ test('real SQLite canvas persists mouse-wired batch inputs, identical model name
     } finally {
         await page.keyboard.up(modifier);
     }
-    await h.shot(page,'live-desktop-output-detail');
+    await h.shot(page,prefix+'-output-detail');
+    if(!mobile) await h.inspectResultBadges(page,two[0].id,'after-1440-result-label');
 
     const stub = await (await page.request.get(app.stubUrl+'/__requests')).json();
     const edits = stub.requests.filter(request=>request.path.endsWith('/images/edits'));
     assert.ok(edits.length>=20);
     assert.ok(edits.every(({body})=>body.has_image_field));
 });
+}
 
 test('real backend saves batch drag, frame, copy, delete and undo on a canvas usable at 390px', {timeout:115000}, async t => {
     const {page,app,id:canvasId} = await workspace(t,'Batch node authoring');
