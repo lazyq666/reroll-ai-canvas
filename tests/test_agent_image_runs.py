@@ -105,6 +105,20 @@ class AgentImageRunApiTests(unittest.TestCase):
         self.assertEqual(self.png, download.content)
         self.assertEqual(1, len(self.api.canvases(self.fixture.admin)))
 
+    def test_text_only_jimeng_model_rejects_edit_before_submission(self):
+        from tests.test_model_capabilities import catalog
+
+        registry = catalog()
+        self.api.models = lambda: [{"provider_id": "jimeng", "model": "3.1", "kind": "image"}]
+        self.api.resolve_model = registry.resolve
+        edit = self.client.get("/api/agent/v1/models/jimeng/3.1", params={"operation": "image.edit"})
+        self.assertEqual(422, edit.status_code)
+        self.assertEqual("image_operation_unsupported", edit.json()["code"])
+        response = self.submit(provider_id="jimeng", model="3.1", images=[self.upload()], ratio="1:1", resolution="1K")
+        self.assertEqual(422, response.status_code)
+        self.assertEqual("image_operation_unsupported", response.json()["code"])
+        self.assertFalse(self.adapter.calls)
+
     def upload(self, name="reference.png", data=None):
         response = self.client.post("/api/agent/v1/media", files={"file": (name, data or self.png, "image/png")},
                                     headers={"Idempotency-Key": "upload-" + name})
