@@ -2342,7 +2342,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas.js": {
-      "version": "asset-7968741f0567",
+      "version": "asset-4feaf5ee9494",
       "dependencies": [
         "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js",
         "static/js/smart-canvas/grid-gif.js",
@@ -2371,7 +2371,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-mutation.js": {
-      "version": "asset-d6c95b230a90",
+      "version": "asset-a45fee7c6843",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-opening.js": {
@@ -2419,7 +2419,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/generation-output.js": {
-      "version": "asset-dbef6a08ffdf",
+      "version": "asset-a7192cffa4cf",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-pending.js": {
@@ -2435,7 +2435,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/generation-run.js": {
-      "version": "asset-615346041e25",
+      "version": "asset-2eed8d578456",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-settings.js": {
@@ -2485,7 +2485,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/image-repair.js": {
-      "version": "asset-3acaeec58005",
+      "version": "asset-2e97f37cf929",
       "dependencies": []
     },
     "static/js/smart-canvas/image-studio-geometry.js": {
@@ -2493,7 +2493,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/image-studio.js": {
-      "version": "asset-a6eb06c91785",
+      "version": "asset-155d00e561cd",
       "dependencies": []
     },
     "static/js/smart-canvas/layer-decomposition-draft.js": {
@@ -2543,7 +2543,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/node-geometry.js": {
-      "version": "asset-7c716331025a",
+      "version": "asset-5adccef4e544",
       "dependencies": []
     },
     "static/js/smart-canvas/node-kinds.js": {
@@ -2551,7 +2551,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/node-placement.js": {
-      "version": "asset-801c550f2a45",
+      "version": "asset-c4d824f44611",
       "dependencies": []
     },
     "static/js/smart-canvas/node-reference.js": {
@@ -2594,7 +2594,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/smart-depth-map.js": {
-      "version": "asset-a1abdb90e5d1",
+      "version": "asset-83681f61d76a",
       "dependencies": []
     },
     "static/js/smart-canvas/smart-matting.js": {
@@ -2633,8 +2633,12 @@
         "static/js/smart-canvas/video-gif-worker.js"
       ]
     },
+    "static/js/smart-canvas/viewport-reveal.js": {
+      "version": "asset-5a9d809abf88",
+      "dependencies": []
+    },
     "static/js/smart-canvas/viewport-selection.js": {
-      "version": "asset-16a586eb16f8",
+      "version": "asset-a3997aa7b631",
       "dependencies": []
     },
     "static/js/smart-image-resolution.js": {
@@ -2753,6 +2757,17 @@
         "static/js/theme.js"
       ]
     },
+    "static/node-placement-demo.html": {
+      "version": "asset-03b691518551",
+      "dependencies": [
+        "static/images/brand/favicon.png",
+        "static/images/brand/logo.svg",
+        "static/images/test/fixture.svg",
+        "static/js/smart-canvas/node-geometry.js",
+        "static/js/smart-canvas/node-placement.js",
+        "static/js/smart-canvas/viewport-reveal.js"
+      ]
+    },
     "static/online.html": {
       "version": "asset-44b20547d096",
       "dependencies": [
@@ -2815,7 +2830,7 @@
       ]
     },
     "static/share.html": {
-      "version": "asset-677fd454dc6a",
+      "version": "asset-ad6382ae1330",
       "dependencies": [
         "static/css/canvas-share.css",
         "static/css/design-tokens.css",
@@ -2843,7 +2858,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-11ba616f6955",
+      "version": "asset-16ff1abc4edf",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",
@@ -2933,6 +2948,7 @@
         "static/js/smart-canvas/smart-matting.js",
         "static/js/smart-canvas/task-modals.js",
         "static/js/smart-canvas/video-capabilities.js",
+        "static/js/smart-canvas/viewport-reveal.js",
         "static/js/smart-canvas/viewport-selection.js",
         "static/js/smart-image-resolution.js",
         "static/js/theme.js",

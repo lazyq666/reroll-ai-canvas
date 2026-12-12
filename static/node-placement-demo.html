@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Node placement · Reroll</title>
+    <link rel="icon" href="./images/brand/favicon.png?v=asset-bd89f9a7f64c">
+    <style>
+        :root {
+            color-scheme: dark;
+            font-family: system-ui, sans-serif;
+            color: CanvasText;
+            background: Canvas;
+            --panel: color-mix(in srgb, CanvasText 6%, Canvas);
+            --line: color-mix(in srgb, CanvasText 18%, Canvas);
+            --muted: color-mix(in srgb, CanvasText 68%, Canvas);
+            --accent: color-mix(in srgb, AccentColor 80%, CanvasText);
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            height: 100dvh;
+            display: grid;
+            grid-template-rows: auto minmax(0, 1fr);
+        }
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px 24px;
+            padding: 16px 24px;
+            background: var(--panel);
+            border-bottom: 1px solid var(--line);
+        }
+        h1 {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 0;
+            font-size: 1.125rem;
+            font-weight: 650;
+            letter-spacing: -.02em;
+        }
+        h1 img { width: 24px; height: 24px; filter: invert(1); }
+        .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .directions {
+            display: flex;
+            padding: 4px;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: Canvas;
+        }
+        button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            padding: 8px 12px;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            font-size: .875rem;
+            font-weight: 600;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        button:hover { background: var(--line); }
+        button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .directions button { color: var(--muted); }
+        .directions button[aria-pressed="true"] { color: CanvasText; background: var(--line); }
+        #generate { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
+        #generate:hover { filter: brightness(1.13); }
+        #board {
+            position: relative;
+            overflow: clip;
+            background: radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0 / 24px 24px, Canvas;
+        }
+        #world, .links, .node { position: absolute; inset: 0 auto auto 0; }
+        #world { transform-origin: 0 0; }
+        .links { width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+        .links path { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .56; }
+        .links path[data-latest="true"] { stroke: var(--accent); stroke-width: 2.5; opacity: 1; }
+        .node {
+            display: grid;
+            grid-template-rows: 1fr auto;
+            overflow: hidden;
+            border: 1px solid var(--line);
+            border-radius: 16px;
+            background: var(--panel);
+            box-shadow: 0 12px 24px color-mix(in srgb, Canvas 64%, transparent);
+        }
+        .node[data-id="b"] { border-color: var(--accent); }
+        .node[data-latest="true"] { outline: 2px solid var(--accent); outline-offset: 3px; }
+        .node h2 { margin: 0; padding: 8px 12px; font-size: var(--node-label-size, 1rem); font-weight: 600; }
+        .media { position: relative; overflow: hidden; min-height: 0; }
+        .media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+        .node[data-result] img { filter: hue-rotate(22deg) saturate(.82); }
+        .node[data-id="b"] .media::after {
+            content: "";
+            position: absolute;
+            inset: 22% 49% 28% 15%;
+            border: 2px dashed CanvasText;
+            border-radius: 8px;
+        }
+        .lines { display: grid; align-content: center; gap: 12px; padding: 16px; }
+        .lines span { height: 4px; background: var(--line); border-radius: 4px; }
+        .lines span:nth-child(2) { width: 74%; }
+        .lines span:nth-child(3) { width: 46%; }
+        .pending {
+            display: grid;
+            place-items: center;
+            background: color-mix(in srgb, AccentColor 14%, Canvas);
+            color: var(--muted);
+            font-size: .875rem;
+        }
+        #zoom {
+            position: absolute;
+            right: 16px;
+            bottom: 16px;
+            padding: 8px 12px;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            background: var(--panel);
+            color: var(--muted);
+            font-size: .8125rem;
+            font-variant-numeric: tabular-nums;
+        }
+        @media (max-width: 480px) {
+            header { padding: 12px; }
+            button { padding-inline: 8px; }
+            .controls { gap: 4px; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1><img src="./images/brand/logo.svg?v=asset-70ec8fd5efb0" alt="">Node placement</h1>
+        <div class="controls">
+            <div class="directions" role="group" aria-label="Placement direction">
+                <button type="button" data-direction="right" aria-pressed="true">Right <span aria-hidden="true">→</span></button>
+                <button type="button" data-direction="down" aria-pressed="false">Down <span aria-hidden="true">↓</span></button>
+            </div>
+            <button type="button" id="generate">Generate repair</button>
+            <button type="button" id="reset">Reset</button>
+        </div>
+    </header>
+    <main id="board" aria-label="Canvas">
+        <div id="world">
+            <svg class="links" aria-hidden="true"></svg>
+            <div id="nodes"></div>
+        </div>
+        <output id="zoom" aria-label="Canvas zoom"></output>
+    </main>
+    <template id="photo"><img src="./images/test/fixture.svg?v=asset-4b70428f6ea7" alt=""></template>
+    <script src="./js/smart-canvas/node-geometry.js?v=asset-5adccef4e544"></script>
+    <script src="./js/smart-canvas/node-placement.js?v=asset-c4d824f44611"></script>
+    <script src="./js/smart-canvas/viewport-reveal.js?v=asset-5a9d809abf88"></script>
+    <script>
+        (() => {
+            const {nodeGeometry, nodePlacement, viewportReveal} = window.SmartCanvasModules;
+            const board = document.getElementById('board');
+            const world = document.getElementById('world');
+            const links = world.querySelector('.links');
+            const cards = document.getElementById('nodes');
+            const photo = document.getElementById('photo');
+            const zoom = document.getElementById('zoom');
+            const directions = [...document.querySelectorAll('[data-direction]')];
+            const original = [
+                {id:'a',type:'smart-image',x:0,y:86,w:176,h:124,images:[]},
+                {id:'b',type:'smart-image',x:240,y:64,w:248,h:168,images:[]}
+            ];
+            let scene = original.slice();
+            let repairs = [];
+            let direction = 'right';
+            let viewport;
+
+            function placeRepair(repair) {
+                const draft = {...original[1],id:repair.id,x:0,y:0};
+                const plan = nodePlacement.plan({
+                    snapshot:{nodes:scene},drafts:[draft],
+                    intent:{
+                        anchor:{kind:'source',sourceNodeId:'b'},relation:'downstream',
+                        arrangement:'single',collisionDirection:direction
+                    }
+                });
+                scene.push({...draft,...plan.placements[0]});
+            }
+
+            function connectionPath(from, to, passesAbove) {
+                if(passesAbove) {
+                    const start = from.anchors.output;
+                    const end = {x:to.footprint.x + to.footprint.width / 2,y:to.footprint.y};
+                    const elbow = start.x + 24;
+                    const top = to.footprint.y - 36;
+                    return `M ${start.x} ${start.y} Q ${elbow} ${start.y} ${elbow} ${start.y-24}
+                        V ${top+16} Q ${elbow} ${top} ${elbow+16} ${top}
+                        H ${end.x-16} Q ${end.x} ${top} ${end.x} ${top+16} V ${end.y}`;
+                }
+                const start = from.anchors.output;
+                const end = to.anchors.input;
+                const middle = (start.x + end.x) / 2;
+                return `M ${start.x} ${start.y} C ${middle} ${start.y} ${middle} ${end.y} ${end.x} ${end.y}`;
+            }
+
+            function makeCard(node, rect, latest) {
+                const card = document.createElement('article');
+                const heading = document.createElement('h2');
+                const media = document.createElement('div');
+                const repair = repairs.find(item=>item.id===node.id);
+                card.className = 'node';
+                card.dataset.id = node.id;
+                if(repair) card.dataset.result = '';
+                if(latest) card.dataset.latest = 'true';
+                Object.assign(card.style,{left:`${rect.x}px`,top:`${rect.y}px`,width:`${rect.width}px`,height:`${rect.height}px`});
+                media.className = 'media';
+                if(node.id === 'a') {
+                    media.classList.add('lines');
+                    media.setAttribute('aria-hidden','true');
+                    media.append(...Array.from({length:3},()=>document.createElement('span')));
+                    heading.textContent = 'A · Input';
+                } else if(node.id === 'b') {
+                    media.append(photo.content.cloneNode(true));
+                    heading.textContent = 'B · Source image';
+                } else {
+                    if(repair.pending) {
+                        media.classList.add('pending');
+                        media.textContent = 'Repairing…';
+                    } else media.append(photo.content.cloneNode(true));
+                    heading.textContent = `Repair ${repair.number}`;
+                }
+                card.append(media,heading);
+                return card;
+            }
+
+            function draw() {
+                const geometry = nodeGeometry.createSession({nodes:scene});
+                const latestId = repairs.at(-1)?.id;
+                cards.replaceChildren(...scene.map(node=>
+                    makeCard(node,geometry.measure(node.id).footprint,node.id===latestId)));
+                links.replaceChildren(...scene.slice(1).map((node,index)=>{
+                    const edge = document.createElementNS('http://www.w3.org/2000/svg','path');
+                    const from = index === 0 ? 'a' : 'b';
+                    edge.dataset.from = from;
+                    edge.dataset.to = node.id;
+                    if(node.id===latestId) edge.dataset.latest = 'true';
+                    edge.setAttribute('d',connectionPath(geometry.measure(from),geometry.measure(node.id),
+                        direction==='right' && index>1));
+                    return edge;
+                }));
+            }
+
+            function showScene({reset=false,smooth=true}={}) {
+                const size = {width:board.clientWidth,height:board.clientHeight};
+                const padding = Math.min(32,size.width / 12);
+                const base = original[1];
+                const scale = Math.min(1,(size.width-padding*2)/(base.x+base.w),(size.height-padding*2)/base.h);
+                const home = {
+                    x:Math.max(padding,Math.min(size.width*.22,size.width-padding-(base.x+base.w)*scale)),
+                    y:Math.max(padding,size.height*.4-(base.y+base.h/2)*scale),scale
+                };
+                let next = home;
+                if(repairs.length) {
+                    const geometry = nodeGeometry.createSession({nodes:scene});
+                    const source = geometry.measure('b').footprint;
+                    const latest = geometry.measure(repairs.at(-1).id).footprint;
+                    const context = {
+                        x:source.x,y:source.y,
+                        width:latest.x+latest.width-source.x,height:latest.y+latest.height-source.y
+                    };
+                    next = viewportReveal.target(reset ? home : viewport,size,latest,{padding,fit:true,context});
+                }
+                if(!next || (viewport && ['x','y','scale'].every(key=>Math.abs(next[key]-viewport[key])<1e-6))) return;
+                viewportReveal.move(world,()=>{
+                    viewport = next;
+                    world.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
+                    world.style.setProperty('--node-label-size',`${Math.min(28,16/viewport.scale)}px`);
+                    zoom.value = `${Math.round(viewport.scale*100)}%`;
+                },{smooth:Boolean(viewport) && smooth});
+            }
+
+            function chooseDirection(next) {
+                direction = next;
+                directions.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.direction===direction)));
+            }
+
+            directions.forEach(button=>button.addEventListener('click',()=>{
+                if(button.dataset.direction === direction) return;
+                chooseDirection(button.dataset.direction);
+                scene = original.slice();
+                repairs.forEach(placeRepair);
+                draw();
+                showScene({reset:true});
+            }));
+            document.getElementById('generate').addEventListener('click',()=>{
+                const number = repairs.length+1;
+                const repair = {id:`repair-${number}`,number,pending:true};
+                repairs.push(repair);
+                placeRepair(repair);
+                draw();
+                showScene();
+                setTimeout(()=>{
+                    if(!repairs.includes(repair)) return;
+                    repair.pending = false;
+                    draw();
+                },320);
+            });
+            document.getElementById('reset').addEventListener('click',()=>{
+                repairs = [];
+                scene = original.slice();
+                chooseDirection('right');
+                draw();
+                showScene({reset:true});
+            });
+            draw();
+            showScene({reset:true,smooth:false});
+            new ResizeObserver(()=>showScene({reset:true,smooth:false})).observe(board);
+        })();
+    </script>
+</body>
+</html>

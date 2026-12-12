@@ -74,6 +74,14 @@ test('viewport improves visibility within exactly one G; direction and source sn
     result=plan([p],[draft],{...intent,viewport:{x:-1000,y:0,width:800,height:500}});
     assert.ok(result.placements[0].x>=164);
 });
+test('explicit comparison directions extend the row or column without jumping above the source',()=>{
+    const nodes = [source('a',-400,-100),source('b',0,50),source('first',164,50)];
+    const intent = {...downstream,anchor:{kind:'source',sourceNodeId:'b'}};
+    assert.deepEqual(plan(nodes,[source('next')],{...intent,collisionDirection:'right'}).placements,
+        [{id:'next',x:328,y:50}]);
+    assert.deepEqual(plan(nodes,[source('next')],{...intent,collisionDirection:'down'}).placements,
+        [{id:'next',x:164,y:214}]);
+});
 test('input order does not alter multi-parent bounds or deterministic placement',()=>{
     const nodes=[source('p',0),source('q',300,50)];
     const intent={...downstream,anchor:{kind:'source',sourceNodeIds:['p','q']}};
@@ -350,6 +358,102 @@ test('fully visible wrapped slots are not displaced by floating-point visibility
         [sized('b'),sized('c'),sized('d')],{...downstream,arrangement:'horizontal-batch',fixedNodeId:'seed',
             viewport:{x:0,y:0,width:1338,height:1144}});
     assert.deepEqual(result.placements.map(n=>[n.x,n.y]),[[868,100],[364,604],[868,604]]);
+});
+
+test('single and batched derivative outputs start beside B and keep their edge from B',()=>{
+    for(const count of [1,3]){
+        for(const connectSource of [true,false]){
+            const s = mutation([source('a'),source('b',600,200)]);
+            s.canvas.connections = [{from:'a',to:'b',kind:'input'}];
+            Object.assign(s,{
+                pendingBoxSize:()=>({w:100,h:100}),MEDIA_NODE_DEFAULT_SCALE:2,
+                nowMs:()=>100,attachRunMeta:()=>{},uid:(()=>{let id=0;return prefix=>prefix+'-'+(++id);})()
+            });
+            s.SmartCanvasModules.generationPending = {};
+            load(s,'generation-output');
+            const api = s.SmartCanvasModules.generationOutput;
+            const options = {sourceNode:s.nodes[1],expectedCount:count,connectSource};
+            const outputs = count === 1 ? [api.createPending(options)] : api.createPendingBatch(options);
+            assert.deepEqual([outputs[0].x,outputs[0].y],[764,200]);
+            for(const output of outputs){
+                const incoming = s.canvas.connections.filter(connection=>connection.to===output.id);
+                assert.deepEqual(incoming.map(edge=>[edge.from,edge.kind]),[['b',connectSource ? 'input' : 'flow']]);
+            }
+        }
+    }
+});
+
+test('processed images link from the selected output, and repair reserves the full composite size',async()=>{
+    for(const [processor,count] of [['angle-control',1],['local-repair',1],['local-repair',2]]){
+        const s = mutation([source('a'),{...source('b',600,200),generationOutputNode:true}]);
+        s.canvas.connections = [{from:'a',to:'b',kind:'input'}];
+        const localRepair = processor === 'local-repair'
+            ? {width:1600,height:800,crop:{width:480,height:480}}
+            : null;
+        Object.assign(s,{
+            pendingBoxSize:()=>({w:440,h:440}),displayBoxFromNaturalSize:()=>({w:520,h:260}),
+            MEDIA_NODE_DEFAULT_SCALE:2,nowMs:()=>100,attachRunMeta:()=>{},
+            uid:(()=>{let id=0;return prefix=>prefix+'-'+(++id);})(),
+            smartNodeInFlight:()=>false,snapshotRunMeta:()=>({}),escapeHtml:s=>s,
+            isApiLikeEngine:()=>true,stripRunInputMeta:clone,smartRunSnapshot:()=>({}),
+            syncRunButtonState:()=>{},clearPromptInput:()=>{}
+        });
+        Object.assign(s.SmartCanvasModules,{
+            generationPending:{},promptAuthoring:{},generationProvider:{},smartContainer:{isGroup:()=>false},
+            generationSettings:{forRun:()=>({settings:{engine:'api',apiKind:'image'},outputKind:'image',expectedCount:count}),remember:()=>{}}
+        });
+        s.SmartCanvasModules.canvasPersistence.online = ()=>true;
+        load(s,'generation-output');
+        load(s,'generation-run');
+        vm.runInContext(`submitAndSettleGenerationProvider=async()=>({deferred:true});
+            submitAndSettleGenerationProviderBatch=async()=>({deferred:true});`,s);
+        await s.SmartCanvasModules.generationRun.processor({
+            nodeId:'b',input:{url:'patch.png'},width:480,height:480,prompt:'Update the image',
+            processorKind:processor,localRepair
+        });
+        const outputs = s.nodes.slice(2);
+        assert.equal(outputs.length,count);
+        for(const output of outputs){
+            assert.deepEqual(s.canvas.connections.filter(edge=>edge.to===output.id).map(edge=>edge.from),['b']);
+            assert.ok(output.x>=764);
+            if(localRepair) assert.deepEqual([output.w,output.h],[520,260]);
+        }
+    }
+});
+
+test('completed repairs discard old crop bounds on direct or recovered completion',()=>{
+    const image = {url:'composite.png',kind:'image',natural_w:1600,natural_h:800,local_repair:{version:2}};
+    for(const strategy of ['pending','task']){
+        const s = mutation([{
+            ...source('repair'),images:[],pending:1,generationOutputNode:true,
+            generationMediaW:100,generationMediaH:100,generationStableOuterSize:true,
+            pendingTasks:strategy === 'task' ? [{taskId:'run-1',kind:'image'}] : []
+        }]);
+        Object.assign(s,{
+            liveSmartNode:node=>node,markSmartNodeComplete:node=>{node.pending=0;},mediaNodeDefaultScale:()=>2,
+            attachRunMeta:()=>{},clearSourceBusyStateIfDownstreamDone:()=>{},nowMs:()=>100,
+            resultMediaUrls:urls=>urls,copyMediaSizeFields:(value,target)=>({...target,natural_w:value.natural_w,natural_h:value.natural_h})
+        });
+        load(s,'generation-pending');
+        load(s,'generation-output');
+        const node = s.nodes[0];
+        s.SmartCanvasModules.generationOutput.apply({node,outputs:[image],strategy,taskId:'run-1'});
+        for(const key of ['w','h','generationMediaW','generationMediaH','generationStableOuterSize']){
+            assert.equal(node[key],undefined,`${strategy} must clear ${key}`);
+        }
+        const {width,height} = geometry.createSession({nodes:s.nodes}).measure(node.id).footprint;
+        assert.deepEqual([width,height],[520,260]);
+    }
+});
+
+test('previously saved repair results drop the old crop size while explicit resize still works',()=>{
+    const legacy = {...source('old'),generationOutputNode:true,
+        generationMediaW:100,generationMediaH:100,generationStableOuterSize:true,
+        images:[{url:'composite.png',natural_w:1600,natural_h:800,local_repair:{version:2}}]};
+    const resized = {...legacy,id:'resized',generationMediaW:undefined,generationMediaH:undefined,w:300,h:150};
+    const session = geometry.createSession({nodes:[legacy,resized]});
+    assert.deepEqual([session.measure('old').footprint.width,session.measure('old').footprint.height],[520,260]);
+    assert.deepEqual([session.measure('resized').footprint.width,session.measure('resized').footprint.height],[300,150]);
 });
 
 test('Generate again places new image/video results beside the clicked node while retaining inputs',async()=>{

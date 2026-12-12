@@ -883,6 +883,12 @@ function generationRunUnsupportedReferences(refs, runPlan, runSettings={}){
     const supported = generationRunSupportedInputKinds(runPlan, runSettings, refs);
     return (refs || []).filter(ref => ref?.url && !supported.has(String(ref.kind || mediaKindForItem(ref) || 'image').toLowerCase()));
 }
+function generationRunRepairDisplaySize(recipe){
+    if(!(recipe?.width > 0 && recipe.height > 0)) return null;
+    const {w,h} = displayBoxFromNaturalSize(recipe);
+    // Pending nodes must satisfy the canvas minimum even for very wide images.
+    return {w:Math.max(w,25),h:Math.max(h,25)};
+}
 async function runGeneration(options={}){
     const node = options.node || window.SmartCanvasModules.viewportSelection.selection.node();
     if(!node) return;
@@ -961,6 +967,7 @@ async function runGeneration(options={}){
             createOutput:Boolean(options.createOutput),
             connectSource:options.connectSource,
             localRepair:options.localRepair || null,
+            processorKind:options.processorKind,
             outpaintSize
         }
     };
@@ -985,7 +992,7 @@ async function runGeneration(options={}){
     if(options.agentRepairRequestId && !generationRunOnline()) return false;
     options.validateSource?.();
     if(!generationRunOnline()){
-        if(!sourceInFlight && !completedOutputHasMedia) return queueLocally(node);
+        if(options.createOutput === true || (!sourceInFlight && !completedOutputHasMedia)) return queueLocally(node);
         const inheritSourceConnections = completedOutputHasMedia
             || generationRunHasIncomingSourceConnection(node);
         const queuedNode = generationOutputModule.createPending({
@@ -1037,9 +1044,8 @@ async function runGeneration(options={}){
         || groupRun
         || options.createOutput === true
         || createSiblingOutputFromInputs;
-    // Repair derives from this image even when it is itself a generated output.
-    const parallelConnectSource = options.localRepair
-        ? true
+    const parallelConnectSource = options.createOutput === true
+        ? options.connectSource
         : completedOutputHasMedia
         ? null
         : sourceInFlight
@@ -1069,12 +1075,14 @@ async function runGeneration(options={}){
         : shouldCreateBranchOutput || useBatchOutputs
         ? stripRunInputMeta(meta)
         : meta;
+    const displaySize = generationRunRepairDisplaySize(options.localRepair);
     if(useBatchOutputs){
         branchNodes = generationOutputModule.createPendingBatch({
             sourceNode:node,
             placementViewport:options.placementViewport,
             expectedCount,
             meta:pendingMeta,
+            displaySize,
             connectSource:parallelConnectSource,
             selectOutput:!options.fromDraft,
             outputKind:logKind,
@@ -1090,6 +1098,7 @@ async function runGeneration(options={}){
             placementViewport:options.placementViewport,
             expectedCount,
             meta:pendingMeta,
+            displaySize,
             connectSource:parallelConnectSource,
             selectOutput:!options.fromDraft,
             outputKind:logKind,
@@ -1427,10 +1436,12 @@ async function regenerateGenerationRun(nodeId){
     );
     const outputParent = inheritSourceConnections ? source : anchor;
     const placementAnchor = {kind:'source',sourceNodeId:source.id};
+    const displaySize = generationRunRepairDisplaySize(source.localRepairRequest);
     const batchNodes = useBatchOutputs
         ? generationOutputModule.createPendingBatch({
             sourceNode:outputParent,
             placementAnchor,
+            displaySize,
             expectedCount,
             meta:batchMeta,
             connectSource:true,
@@ -1444,6 +1455,7 @@ async function regenerateGenerationRun(nodeId){
     const pending = batchNodes[0] || generationOutputModule.createPending({
         sourceNode:outputParent,
         placementAnchor,
+        displaySize,
         expectedCount,
         meta,
         connectSource:true,
@@ -1594,6 +1606,7 @@ window.SmartCanvasModules.generationRun = Object.freeze({
             node,
             allowAttachment:true,
             createOutput:true,
+            connectSource:true,
             localRepair,
             processorKind,
             onPrepared,

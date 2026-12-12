@@ -19,6 +19,7 @@ const SMART_VIEWPORT_RETRY_DELAY_MS = 5000;
 const SMART_VIEWPORT_MIN_SCALE = 0.02;
 const SMART_VIEWPORT_MAX_SCALE = 8;
 const SMART_VIEWPORT_MAX_CENTER = 1000000000;
+const smartViewportReveal = window.SmartCanvasModules.viewportReveal;
 
 function smartViewportSelectionNow(){
     return globalThis.performance?.now?.() ?? Date.now();
@@ -248,6 +249,7 @@ function smartViewportSelectionClampScale(value){
     ));
 }
 function smartViewportSelectionApply({persist=true}={}){
+    smartViewportReveal.cancel(world);
     viewport.scale = smartViewportSelectionClampScale(viewport.scale);
     // Corrupt offsets can overflow CSS and stall spatial-index iteration even
     // after scale is clamped. Recover before rendering or querying visibility.
@@ -303,47 +305,22 @@ function smartViewportSelectionCenter(){
 function smartViewportSelectionState(){
     return {x:viewport.x,y:viewport.y,scale:viewport.scale};
 }
-function smartViewportSelectionReveal(bounds,{padding=24,smooth=true}={}){
-    if(!bounds) return false;
-    const scale = Math.max(SMART_VIEWPORT_MIN_SCALE,Number(viewport.scale) || 1);
-    const viewWidth = shell.clientWidth / scale;
-    const viewHeight = shell.clientHeight / scale;
-    const currentLeft = -viewport.x / scale;
-    const currentTop = -viewport.y / scale;
-    const inset = Math.max(0,Number(padding) || 0);
-    const nodeLeft = Number(bounds.x) || 0;
-    const nodeTop = Number(bounds.y) || 0;
-    const nodeRight = nodeLeft + Math.max(1,Number(bounds.width) || 1);
-    const nodeBottom = nodeTop + Math.max(1,Number(bounds.height) || 1);
-    let nextLeft = currentLeft;
-    let nextTop = currentTop;
-    if(nodeRight - nodeLeft + inset * 2 > viewWidth){
-        nextLeft = nodeLeft + (nodeRight - nodeLeft - viewWidth) / 2;
-    } else if(nodeLeft - inset < currentLeft){
-        nextLeft = nodeLeft - inset;
-    } else if(nodeRight + inset > currentLeft + viewWidth){
-        nextLeft = nodeRight + inset - viewWidth;
-    }
-    if(nodeBottom - nodeTop + inset * 2 > viewHeight){
-        nextTop = nodeTop + (nodeBottom - nodeTop - viewHeight) / 2;
-    } else if(nodeTop - inset < currentTop){
-        nextTop = nodeTop - inset;
-    } else if(nodeBottom + inset > currentTop + viewHeight){
-        nextTop = nodeBottom + inset - viewHeight;
-    }
-    if(nextLeft === currentLeft && nextTop === currentTop) return false;
-    if(smooth && world?.style){
-        world.style.transition = 'transform 180ms ease-out';
-        setTimeout(() => {
-            if(world.style.transition === 'transform 180ms ease-out'){
-                world.style.transition = '';
-            }
-        },220);
-    }
-    viewport.x = -nextLeft * scale;
-    viewport.y = -nextTop * scale;
-    smartViewportSelectionApply();
+function smartViewportSelectionReveal(bounds,{padding=24,smooth=true,fit=false,context=null}={}){
+    const target = smartViewportReveal.target(viewport, {
+        width:shell.clientWidth,height:shell.clientHeight
+    }, bounds, {padding,fit,context,minScale:SMART_VIEWPORT_MIN_SCALE});
+    if(!target || ['x','y','scale'].every(key=>Math.abs(target[key]-viewport[key])<1e-6)) return false;
+    smartViewportReveal.move(world, () => {
+        Object.assign(viewport,target);
+        smartViewportSelectionApply();
+    }, {smooth});
     return true;
+}
+function smartViewportSelectionRevealNodes({nodeIds=[],sourceNodeId='',smooth=true}={}){
+    return smartViewportSelectionReveal(smartViewportSelectionBounds(nodeIds.slice(-1)), {
+        context:smartViewportSelectionBounds([sourceNodeId,...nodeIds]),
+        fit:true,padding:40,smooth
+    });
 }
 function smartViewportSelectionMinimapViewport(){
     return {
@@ -630,6 +607,7 @@ window.SmartCanvasModules.viewportSelection = Object.freeze({
         center:smartViewportSelectionCenter,
         bounds:smartViewportSelectionMinimapViewport,
         reveal:smartViewportSelectionReveal,
+        revealNodes:smartViewportSelectionRevealNodes,
         centerOn:smartViewportSelectionCenterOn,
         fitAll:smartViewportSelectionFitAll,
         refresh:smartViewportSelectionRefresh,

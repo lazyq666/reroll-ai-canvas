@@ -1653,7 +1653,7 @@ function createImageNodeAt(point, images=[], options={}){
     if(!exact && !mutationOptions.placement){
         const anchorPoint = point || window.SmartCanvasModules.viewportSelection.viewport.center();
         mutationOptions.placement = sourceNodeId
-            ? {anchor:{kind:'source',sourceNodeId},relation,arrangement:'single'}
+            ? {anchor:{kind:'source',sourceNodeId},alignment:'center',relation,arrangement:'single'}
             : {
                 anchor:{kind:point ? 'point' : 'viewport',x:anchorPoint.x,y:anchorPoint.y},
                 relation:'free',
@@ -1670,9 +1670,16 @@ function createImageNodeAt(point, images=[], options={}){
         options:mutationOptions
     });
 }
+function layerDecompositionDisplaySize({width,height}){
+    const displayWidth = Math.min(560, Math.max(280, width * .35));
+    return {width:displayWidth,height:Math.max(1,displayWidth * height / width)};
+}
 function createLayerDecompositionPendingNode(sourceNode, imageIndex=0){
     const outputModule = window.SmartCanvasModules.generationOutput;
-    const sourceRect = nodeRect(sourceNode);
+    const sourceSize = mediaLayoutSize(sourceNode.images?.[imageIndex]);
+    const displaySize = sourceSize.width && sourceSize.height
+        ? layerDecompositionDisplaySize(sourceSize)
+        : nodeRect(sourceNode);
     canvasMutation.history({action:'push'});
     const output = outputModule.createPending({
         sourceNode,
@@ -1680,7 +1687,7 @@ function createLayerDecompositionPendingNode(sourceNode, imageIndex=0){
         meta:null,
         connectSource:true,
         selectOutput:true,
-        displaySize:{width:sourceRect.width,height:sourceRect.height},
+        displaySize,
         outputKind:'image'
     });
     output.title = tr('smart.layerDecompositionPendingTitle');
@@ -1698,8 +1705,7 @@ function applyLayerDecompositionResult(pendingNode, result){
     canvasMutation.history({action:'push'});
     const canvasWidth = Math.max(1, Number(manifest.canvas_width) || 1);
     const canvasHeight = Math.max(1, Number(manifest.canvas_height) || 1);
-    const displayWidth = Math.min(560, Math.max(280, canvasWidth * .35));
-    const displayHeight = Math.max(1, displayWidth * canvasHeight / canvasWidth);
+    const {width:displayWidth,height:displayHeight} = layerDecompositionDisplaySize({width:canvasWidth,height:canvasHeight});
     const originX = Number(pendingNode.x) || 0;
     const originY = Number(pendingNode.y) || 0;
     const baseMedia = {
@@ -5379,10 +5385,10 @@ function pasteNodes(point=null, options={}){
     const clipboard = options.clipboard || availableNodeClipboard();
     if(!canvas || !clipboard?.nodes?.length || isEditableTarget(document.activeElement)) return;
     return canvasMutation.duplicate({
-        mode:point || lastMouseWorld ? 'point' : 'viewport',
+        mode:point ? 'point' : lastMouseWorld ? 'near-point' : 'viewport',
         sourceNodes:clipboard.nodes,
         connections:clipboard.connections || [],
-        point:point || lastMouseWorld || window.SmartCanvasModules.viewportSelection.viewport.center()
+        point:point || lastMouseWorld
     });
 }
 function shellPoint(event){
@@ -8094,10 +8100,8 @@ function duplicateSmartNodeMediaToCanvas(node, imageIndex){
     const item = imageForDisplay(source);
     if(!node || !item?.url){ toast(tr('smart.noCanvasAsset')); return; }
     canvasMutation.history({action:'push'});
-    const rect = nodeRect(node);
-    const point = {x:rect.x + rect.width + 220, y:rect.y + rect.height / 2};
     const copy = {...item};
-    const newNode = createImageNodeAt(point, [copy], {select:true, skipUndo:true});
+    const newNode = createImageNodeAt(null,[copy],{select:true,skipUndo:true,sourceNodeId:node.id});
     selectedIds = [];
     selectedImage = {nodeId:newNode.id, index:0};
     render();
@@ -12056,6 +12060,7 @@ async function submitOutpaintProcessor(context,detail,model){
                 node.aiProcessorPostprocess={width:target.width,height:target.height};
                 canvasMutation.history({action:'commit'}); context.historyCaptured=false;
                 aiProcessorDialog.pending=false; await aiProcessorDialog.hide('accepted'); aiProcessorDialogContext=null;
+                window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:paddedNode.id,nodeIds:[node.id]});
             }
         });
     }catch(error){
@@ -12090,6 +12095,7 @@ async function submitAngleProcessor(context,detail,model){
                 node.aiProcessorPrompt=detail.prompt;
                 canvasMutation.history({action:'commit'}); context.historyCaptured=false;
                 aiProcessorDialog.pending=false; await aiProcessorDialog.hide('accepted'); aiProcessorDialogContext=null;
+                window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:[node.id]});
             }
         });
     }catch(error){
@@ -12183,7 +12189,9 @@ async function submitLayerDecompositionProcessor(context,detail,model){
     if(!pending) throw new Error(tr('smart.layerDecompositionUnavailable'));
     aiProcessorDialog.pending=false;
     await aiProcessorDialog.hide('accepted');
+    if(aiProcessorDialog.open) return pending;
     aiProcessorDialogContext=null;
+    window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:[pending.id]});
     return pending;
 }
 function aiProcessorAngleTarget(source,ratioKey='source',resolution='auto'){

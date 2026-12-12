@@ -162,7 +162,7 @@
         }
         const anchor = intent.anchor || {};
         const ids = anchor.sourceNodeIds || [anchor.sourceNodeId].filter(Boolean);
-        const candidates = frames.filter(({node,measurement}) => anchor.kind==='point'
+        const candidates = frames.filter(({node,measurement}) => ['point','near-point'].includes(anchor.kind)
             ? contains(measurement.footprint,{x:anchor.x,y:anchor.y,width:0,height:0})
             : ids.length && ids.every(id=>(node.items || []).includes(id)));
         candidates.sort((a,b) => {
@@ -215,7 +215,7 @@
         };
     }
 
-    function search(value, obstacles, preferred, viewport, previousBatch) {
+    function search(value, obstacles, preferred, viewport, previousBatch, collisionDirection) {
         const local = value.interactionBounds;
         const visible = value.visibleBounds;
         const xs = new Set([preferred.x]);
@@ -236,6 +236,17 @@
                 ? candidate.x+visible.width<=preferred.sourceRect.x-GAP
                 : candidate.x>=right(preferred.sourceRect)+GAP))
             && !obstacles.some(obstacle=>overlaps(translated(local,candidate.x,candidate.y),obstacle));
+        if (preferred.sourceRect && !preferred.upstream && ['right','down'].includes(collisionDirection)) {
+            const horizontal = collisionDirection === 'right';
+            const start = horizontal ? preferred.x : preferred.y;
+            // Advance on the preferred row or column. Earlier coordinates
+            // cannot win even if they are closer or more visible.
+            return [...(horizontal ? xs : ys)]
+                .filter(position=>position>=start)
+                .sort((a,b)=>a-b)
+                .map(position=>horizontal ? {x:position,y:preferred.y} : {x:preferred.x,y:position})
+                .find(legal);
+        }
         const candidates = [];
         const useViewport = viewport && preferred.sourceRect;
         const allowance = useViewport ? GAP : 0;
@@ -327,7 +338,7 @@
 
     function plan(request={}) {
         const anchor=request.intent?.anchor;
-        if(['point','viewport'].includes(anchor?.kind)
+        if(['point','near-point','viewport'].includes(anchor?.kind)
             && (!Number.isFinite(anchor.x) || !Number.isFinite(anchor.y))){
             return Object.freeze({ok:false,placements:[],bounds:null,diagnostics:[{code:'invalid-anchor-position'}]});
         }
@@ -384,7 +395,8 @@
             return Object.freeze({ok:true,...result,frameUpdates,frameId:String(frame?.node.id || ''),diagnostics:[]});
         }
         const chosen=intent.anchor?.kind==='point' ? preferred
-            : search(value,obstacles,preferred,viewport,previousGenerationBatch(measuredSnapshot,measuredDrafts,intent));
+            : search(value,obstacles,preferred,viewport,previousGenerationBatch(measuredSnapshot,measuredDrafts,intent),
+                intent.collisionDirection);
         if(!chosen) return Object.freeze({ok:false,placements:[],bounds:null,diagnostics:[{code:'invalid-node-dimensions'}]});
         // Do not round away the clearance or the user's exact attachment point.
         const placements=value.members.map(member=>({id:member.id,x:chosen.x+member.x,y:chosen.y+member.y}));

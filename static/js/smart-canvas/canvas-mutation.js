@@ -646,11 +646,12 @@ function canvasMutationDuplicate(options={}){
             relation:'downstream',
             arrangement:'rigid'
         });
-    } else if(['point','viewport'].includes(mode)){
-        const explicitPoint = mode === 'point' ? options.point || lastMouseWorld : null;
-        const point = explicitPoint || options.point || window.SmartCanvasModules.viewportSelection.viewport.center();
+    } else if(['point','near-point','viewport'].includes(mode)){
+        const point = options.point || (mode !== 'viewport' && lastMouseWorld);
+        const anchor = point ? {kind:mode,x:point.x,y:point.y}
+            : {kind:'viewport',...window.SmartCanvasModules.viewportSelection.viewport.center()};
         canvasMutationPlanDrafts(copies,{
-            anchor:{kind:explicitPoint ? 'point' : 'viewport',x:point.x,y:point.y},
+            anchor,
             relation:'free',
             arrangement:'rigid'
         });

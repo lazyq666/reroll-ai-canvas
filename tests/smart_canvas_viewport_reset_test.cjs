@@ -20,7 +20,9 @@ const sandbox = {
     console, Set,
 };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(root, 'static/js/smart-canvas/viewport-selection.js'), 'utf8'), sandbox);
+for(const name of ['viewport-reveal','viewport-selection']){
+    vm.runInContext(fs.readFileSync(path.join(root,`static/js/smart-canvas/${name}.js`),'utf8'),sandbox);
+}
 vm.runInContext(
     host.slice(host.indexOf('function safeScale('), host.indexOf('function nodeScale('))
     + host.slice(host.indexOf('function applySmartCanvasViewportZoom('), host.indexOf('function smartCanvasKeyboardZoomDirection(')), sandbox);
@@ -59,4 +61,27 @@ assert.equal(JSON.stringify(sandbox.viewport), resetState, 'Reset is repeatable'
 sandbox.nodes = [];
 camera.reset();
 assert.deepEqual({...sandbox.viewport}, {x:600, y:400, scale:.45});
-console.log('PASS: zoom limits, anchor, extreme viewport recovery, overview exit, selection preservation, empty canvas');
+
+sandbox.nodes = [{id:'source',x:150,y:100,w:320,h:160},{id:'result',x:1100,y:100,w:360,h:180}];
+sandbox.viewport = {x:0,y:0,scale:1};
+assert.equal(camera.reveal({x:100,y:100,width:100,height:100},{smooth:false}),false,
+    'keep an already visible node in place');
+assert.equal(camera.reveal({x:1110,y:100,width:100,height:100},{smooth:false}),true);
+assert.deepEqual({...sandbox.viewport},{x:-34,y:0,scale:1},'pan only far enough to reveal the node and inset');
+sandbox.viewport = {x:0,y:0,scale:1};
+assert.equal(camera.revealNodes({nodeIds:['result'],sourceNodeId:'source',smooth:false}),true);
+const fittedScale = sandbox.viewport.scale;
+assert.ok(fittedScale > .8 && fittedScale < 1,'zoom out only enough to show the source and result');
+const visible = ({x,y,w,h}) =>
+    sandbox.viewport.x+x*sandbox.viewport.scale >= -1e-8 &&
+    sandbox.viewport.y+y*sandbox.viewport.scale >= -1e-8 &&
+    sandbox.viewport.x+(x+w)*sandbox.viewport.scale <= 1200+1e-8 &&
+    sandbox.viewport.y+(y+h)*sandbox.viewport.scale <= 800+1e-8;
+assert.ok(sandbox.nodes.every(visible));
+assert.equal(camera.revealNodes({nodeIds:['result'],sourceNodeId:'source',smooth:false}),false);
+
+sandbox.nodes[1].x = 9000;
+assert.equal(camera.revealNodes({nodeIds:['result'],sourceNodeId:'source',smooth:false}),true);
+assert.equal(sandbox.viewport.scale,fittedScale,'keep the result readable when the source is far away');
+assert.ok(visible(sandbox.nodes[1]));
+console.log('PASS: zoom bounds, camera reset and revealing a new result with its source when they fit');

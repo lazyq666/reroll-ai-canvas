@@ -67,6 +67,30 @@ class CanvasMediaSequenceTests(unittest.TestCase):
         self.assertEqual('角色.webp', replay['images'][0]['name'])
         self.assertEqual(2, state['media_names']['counters']['t2i'])
 
+    def test_published_repair_releases_pending_size_and_replay_preserves_resize(self):
+        node = {
+            'id': 'repair', 'images': [], 'pending': 1,
+            'w': 440, 'h': 440, 'generationMediaW': 440, 'generationMediaH': 440,
+            'generationStableOuterSize': True,
+        }
+        image = {
+            'url': '/assets/composite.png', 'kind': 'image', 'natural_w': 1600, 'natural_h': 800,
+            'local_repair': {'version': 2},
+        }
+        changes = {'images': [image], 'pending': 0, 'running': False}
+        completed = apply_generation_result_nodes(node, changes, [node], run_id='run')[0]
+        self.assertEqual(0, completed['pending'])
+        self.assertEqual(1600, completed['images'][0]['natural_w'])
+        for key in ['w', 'h', 'generationMediaW', 'generationMediaH', 'generationStableOuterSize']:
+            self.assertNotIn(key, completed)
+        resized = {**completed, 'w': 320, 'h': 160}
+        replayed = apply_generation_result_nodes(resized, changes, [resized], run_id='run')[0]
+        self.assertEqual((320, 160), (replayed['w'], replayed['h']))
+        ordinary = apply_generation_result_nodes(
+            node, {**changes, 'images': [{'url': '/assets/ordinary.png'}]}, [node], run_id='run'
+        )[0]
+        self.assertEqual((440, 440), (ordinary['generationMediaW'], ordinary['generationMediaH']))
+
     def test_frontend_and_backend_classify_existing_functions_identically(self):
         cases = [
             ({'generationInputSnapshot': {'settings': {}, 'refs': []}}, 'image', 't2i'),

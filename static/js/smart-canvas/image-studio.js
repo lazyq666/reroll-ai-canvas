@@ -1093,12 +1093,9 @@ async function exportPanoramaFrame(){
         frame.kind = 'image';
         frame.natural_w = canvasEl.width;
         frame.natural_h = canvasEl.height;
-        const rect = editing.node ? nodeRect(editing.node) : null;
-        const point = rect
-            ? {x:rect.x + rect.width + 240, y:rect.y + rect.height / 2}
-            : window.SmartCanvasModules.viewportSelection.viewport.center();
+        const source = nodes.find(node => node.id === editing.node?.id);
         imageStudioMutationModule.history({action:'push'});
-        const newNode = createImageNodeAt(point, [frame], {select:true, skipUndo:true});
+        const newNode = createImageNodeAt(null,[frame],{select:true,skipUndo:true,sourceNodeId:source?.id});
         selectedIds = [];
         selectedImage = {nodeId:newNode.id, index:0};
         render();
@@ -2780,8 +2777,9 @@ function closeImageEditor(options={}){
     imageEditModal.classList.remove('open');
     imageEditModal.classList.remove('video-preview-mode', 'image-preview-mode');
     resetLayerDecompositionEditorPresentation();
+    let hidden;
     if(!options.dialogAlreadyHidden){
-        if(typeof imageEditModal.hide === 'function' && imageEditModal.open) void imageEditModal.hide(options.reason || 'cancel');
+        if(typeof imageEditModal.hide === 'function' && imageEditModal.open) hidden = imageEditModal.hide(options.reason || 'cancel');
         else imageEditModal.removeAttribute('open');
     }
     const img = document.getElementById('cropImage');
@@ -2837,6 +2835,11 @@ function closeImageEditor(options={}){
     const textCanvas = editTextCanvas();
     if(textCanvas){ textCanvas.style.left = ''; textCanvas.style.top = ''; }
     updatePreviewNavButtons();
+    if(options.reveal){
+        return Promise.resolve(hidden).then(() => {
+            if(!imageStudioDialogPresented()) window.SmartCanvasModules.viewportSelection.viewport.revealNodes(options.reveal);
+        });
+    }
 }
 function cancelImageEdit(){
     if(imageEditMode === 'preview') return;
@@ -3226,7 +3229,7 @@ window.SmartCanvasModules.imageStudio = Object.freeze({
         if(mode === 'grid-join') return openGroupGridJoin(group);
         return openGroupImagePreview(group, startNodeId, startIndex);
     },
-    close(){
-        return closeImageEditor();
+    close(options){
+        return closeImageEditor(options);
     },
 });

@@ -269,16 +269,24 @@ function generationOutputInheritAuthoringReferences(sourceNode, output){
         }
     }
 }
+function generationOutputPendingBoxSize(sourceNode, count, meta, options){
+    const width = Math.round(Number(options.displaySize?.width || options.displaySize?.w));
+    const height = Math.round(Number(options.displaySize?.height || options.displaySize?.h));
+    if(Number.isFinite(width) && width > 24 && Number.isFinite(height) && height > 24){
+        return {w:width,h:height};
+    }
+    return pendingBoxSize(count, {
+        sourceNode,
+        refs:options.refs || meta?.promptRefs || [],
+        settings:meta?.settings || options.settings || null
+    });
+}
 function generationOutputCreatePendingBatch(sourceNode, expectedCount, meta, options={}){
     if(!sourceNode) return [];
     const count = Math.max(2,Math.min(8,Number(expectedCount) || 1));
     const reuseSource = options.reuseSource === true;
     const reusedSnapshot = reuseSource ? generationOutputClonePersistentValue(sourceNode) : null;
-    const pendingBox = pendingBoxSize(1, {
-        sourceNode,
-        refs:options.refs || meta?.promptRefs || [],
-        settings:meta?.settings || options.settings || null
-    });
+    const pendingBox = generationOutputPendingBoxSize(sourceNode,1,meta,options);
     const generationBatchId = options.generationBatchId || uid('generation-batch');
     const generationBatchLayout = options.batchLayout === 'vertical'
         ? 'vertical'
@@ -351,7 +359,7 @@ function generationOutputCreatePendingBatch(sourceNode, expectedCount, meta, opt
             drafts:outputs,
             intent:{
                 ...(options.placementViewport ? {viewport:options.placementViewport} : {}),
-                anchor:options.placementAnchor || generationOutputBatchAnchor(sourceNode),
+                anchor:options.placementAnchor || generationOutputIncomingAnchor(sourceNode,incomingConnections),
                 relation:'downstream',
                 arrangement:`${generationBatchLayout}-batch`
             },
@@ -388,18 +396,7 @@ function generationOutputCreatePendingBatch(sourceNode, expectedCount, meta, opt
 }
 function generationOutputCreatePending(sourceNode, expectedCount, meta, options={}){
     if(!sourceNode) return null;
-    const displayWidth = Number(options.displaySize?.width || options.displaySize?.w);
-    const displayHeight = Number(options.displaySize?.height || options.displaySize?.h);
-    const pendingBox = Number.isFinite(displayWidth)
-        && displayWidth > 24
-        && Number.isFinite(displayHeight)
-        && displayHeight > 24
-        ? {w:Math.round(displayWidth),h:Math.round(displayHeight)}
-        : pendingBoxSize(expectedCount, {
-            sourceNode,
-            refs:options.refs || meta?.promptRefs || [],
-            settings:meta?.settings || options.settings || null
-        });
+    const pendingBox = generationOutputPendingBoxSize(sourceNode,expectedCount,meta,options);
     const output = {
         id:uid('smart'),
         type:'smart-image',
@@ -435,7 +432,7 @@ function generationOutputCreatePending(sourceNode, expectedCount, meta, options=
     output._selectAfterRunId = options.selectOutput ? output.id : sourceNode.id;
     const placement = {
         ...(options.placementViewport ? {viewport:options.placementViewport} : {}),
-        anchor:options.placementAnchor || generationOutputBatchAnchor(sourceNode),
+        anchor:options.placementAnchor || generationOutputIncomingAnchor(sourceNode,incomingConnections),
         relation:'downstream',
         arrangement:'single'
     };
@@ -1135,11 +1132,20 @@ function generationOutputAppendLoop(node, outputs, kind='image', context=null){
     if(!node || !outputs?.length) return [];
     return generationOutputAppend(node, outputs, kind, {skipShift:true});
 }
+function generationOutputClearRepairPlaceholder(node, outputs){
+    if(!outputs.some(item => item?.local_repair)) return;
+    delete node.w;
+    delete node.h;
+    delete node.generationMediaW;
+    delete node.generationMediaH;
+    delete node.generationStableOuterSize;
+}
 function generationOutputCompletePending(node, outputs, kind='image', meta=null){
     if(!node) return [];
     node = liveSmartNode(node);
     const afterRunSelection = node._selectAfterRunId || node.id;
-    const mediaDisplaySize = (node.images || []).length
+    const hadMedia = (node.images || []).length > 0;
+    const mediaDisplaySize = hadMedia
         ? generationOutputCaptureMediaDisplaySize(node)
         : null;
     const normalized = generationOutputClean(outputs);
@@ -1152,6 +1158,7 @@ function generationOutputCompletePending(node, outputs, kind='image', meta=null)
     node.scale = mediaNodeDefaultScale(node);
     delete node.w;
     delete node.h;
+    if(!hadMedia) generationOutputClearRepairPlaceholder(node,normalized);
     generationOutputPreserveMediaDisplaySize(node,mediaDisplaySize);
     const metaTarget = node._runMetaTargetId
         ? nodes.find(candidate => candidate.id === node._runMetaTargetId)
@@ -1231,6 +1238,7 @@ function generationOutputCompleteTask(node, taskId, outputs, kind='image'){
         kind,
         now:nowMs()
     });
+    if(!existingCount) generationOutputClearRepairPlaceholder(node,additions);
     generationOutputEnsureNodeState(node);
     if(additions.length) node.generationOutputNode = true;
     if(additions.length) generationOutputEnsureReferenceKind(node, kind);
@@ -1424,6 +1432,7 @@ window.SmartCanvasModules.generationOutput = Object.freeze({
         selectOutput=false,
         refs=[],
         settings=null,
+        displaySize=null,
         outputKind='image',
         stripInputMeta=false,
         generationBatchId='',
@@ -1443,6 +1452,7 @@ window.SmartCanvasModules.generationOutput = Object.freeze({
                 selectOutput,
                 refs,
                 settings,
+                displaySize,
                 outputKind,
                 stripInputMeta,
                 generationBatchId,
