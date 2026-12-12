@@ -223,10 +223,21 @@
     & .agent-settings-copy { display: grid; gap: var(--ui-space-1); }
     & .agent-settings-copy .preferences-note { white-space: normal; }
     & ic-number-input { width: 6rem; flex: 0 0 auto; }
-    & .agent-address { overflow-wrap: anywhere; text-align: right; color: var(--ui-color-text-secondary); }
-    & #agent-save-status:empty { display: none; }
+    & .agent-address { overflow-wrap: anywhere; color: var(--ui-color-text-secondary); }
+    & .agent-onboarding-actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); }
+    & #agent-manual > summary { cursor: pointer; }
+    & #agent-manual > p { margin-block-start: var(--ui-space-2); }
+    & #agent-manual > pre {
+      margin-block: var(--ui-space-1) var(--ui-space-3);
+      padding: var(--ui-space-2);
+      border-radius: var(--ui-radius-s);
+      background: var(--ui-color-surface-subtle);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    & :is(#agent-save-status, #agent-pair-status, #agent-prompt-status):empty { display: none; }
 }
 @media (max-width: 560px) {
   #agent-access-dialog .agent-settings-row { flex-wrap: wrap; }
-  #agent-access-dialog ic-tabs { margin-inline-start: auto; max-width: 100%; }
+  #agent-access-dialog ic-tabs { max-width: 100%; }
 }

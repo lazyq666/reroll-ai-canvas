@@ -256,6 +256,14 @@ class AuthSystem:
                 "concurrency": prefs.get('concurrency', 2),
                 "confirmation": prefs.get('confirmation', False)}
 
+    def agent_service_id(self) -> str:
+        with self._connect(invalidate_cache=False) as connection:
+            row = connection.execute("SELECT value FROM agent_preferences WHERE key='service_id'").fetchone()
+            if row is None:
+                connection.execute("INSERT OR IGNORE INTO agent_preferences VALUES ('service_id', ?)", (uuid.uuid4().hex,))
+                row = connection.execute("SELECT value FROM agent_preferences WHERE key='service_id'").fetchone()
+            return row[0]
+
     def save_agent_settings(self, actor: dict, values: dict) -> dict:
         if 'enabled' in values and actor['role'] != 'admin':
             raise PermissionError('forbidden')
@@ -310,21 +318,28 @@ class AuthSystem:
                 raise PermissionError('forbidden')
             connection.execute('UPDATE agent_tokens SET revoked_at=? WHERE id=?', (int(time.time()), token_id))
 
-    def authenticate_agent(self, token: str, ip: str) -> tuple[dict, dict]:
-        if not self.agent_settings()['enabled']:
-            raise PermissionError('agent_access_disabled')
-        if not token.startswith('reroll_agent_') or len(token) > 200:
-            raise PermissionError('unauthorized')
-        digest = self._token_hash(token)
+    def authenticate_agent(self, token: str, ip: str, *, workspace_id: str = "", record_use: bool = True) -> tuple[dict, dict]:
         now = int(time.time())
-        with self._connect() as connection:
+        with self._connect(invalidate_cache=False) as connection:
+            enabled = connection.execute("SELECT value FROM agent_preferences WHERE key='enabled'").fetchone()
+            if not enabled or enabled[0] != 'true':
+                raise PermissionError('agent_access_disabled')
+            if not token.startswith('reroll_agent_') or len(token) > 200:
+                raise PermissionError('unauthorized')
+            digest = self._token_hash(token)
             row = connection.execute('SELECT * FROM agent_tokens WHERE token_hash=?', (digest,)).fetchone()
             if row is None or not hmac.compare_digest(row['token_hash'], digest) or row['revoked_at'] is not None or (row['expires_at'] and row['expires_at'] <= now):
                 raise PermissionError('unauthorized')
+            if row['workspace_id'] and row['workspace_id'] != workspace_id:
+                raise PermissionError('workspace_mismatch')
             user = connection.execute('SELECT * FROM users WHERE id=?', (row['user_id'],)).fetchone()
             if user is None or user['status'] != 'active' or user['role'] not in {'designer', 'admin'}:
                 raise PermissionError('forbidden')
-            connection.execute('UPDATE agent_tokens SET last_used_at=?,last_ip=? WHERE id=?', (now, ip, row['id']))
+            cutoff = now - 300
+            if record_use and (row['last_used_at'] is None or row['last_used_at'] <= cutoff):
+                connection.execute('''UPDATE agent_tokens SET last_used_at=?,last_ip=?
+                    WHERE id=? AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at<=?)''',
+                    (now, ip, row['id'], cutoff))
         return self.public_user(user), {"id": row['id'], "scopes": json.loads(row['scopes'])}
 
     def _secure_storage_permissions(self, *, force: bool = False) -> None:
@@ -417,7 +432,8 @@ class AuthSystem:
                     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, scopes TEXT NOT NULL,
                     created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0,
-                    revoked_at INTEGER, last_used_at INTEGER, last_ip TEXT NOT NULL DEFAULT ''
+                    revoked_at INTEGER, last_used_at INTEGER, last_ip TEXT NOT NULL DEFAULT '',
+                    workspace_id TEXT NOT NULL DEFAULT ''
                 );
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY,
@@ -513,6 +529,8 @@ class AuthSystem:
                 );
                 """
             )
+            if 'workspace_id' not in self._table_columns(connection, 'agent_tokens'):
+                connection.execute("ALTER TABLE agent_tokens ADD COLUMN workspace_id TEXT NOT NULL DEFAULT ''")
             # Preserve older singleton progress records; add ownership without
             # replacing tables or changing primary keys.
             if "scope" not in self._table_columns(connection, "onboarding_progress"):
@@ -2325,12 +2343,14 @@ def install_access_control(
     Resource-level canvas/share checks remain in their route handlers. This
     middleware establishes the outer boundary for every existing legacy route.
     """
+    from .agent_installer import PUBLIC_DOWNLOADS
 
     @app.middleware("http")
     async def account_access_control(request: Request, call_next):
         path = request.url.path
         method = request.method.upper()
-        if method == "OPTIONS" or any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES):
+        if (method == "OPTIONS" or method == "GET" and path in PUBLIC_DOWNLOADS
+                or any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES)):
             return await call_next(request)
         if auth.needs_initial_setup():
             setup_path = path in {
@@ -2350,7 +2370,15 @@ def install_access_control(
                         content={"detail": "请先完成首次运行设置"},
                     )
                 return RedirectResponse(url="/setup", status_code=303)
-        if path in {'/api/agent/pairing/start', '/api/agent/pairing/status'} and method == 'POST':
+        pairing_write = path in {'/api/agent/pairing/start', '/api/agent/pairing/status'} and method == 'POST'
+        if pairing_write or path.startswith('/api/agent/v1/'):
+            agent_identity = getattr(request.app.state, 'agent_identity', None)
+            identity = agent_identity() if agent_identity else {}
+            for field, header in (('service_id', 'x-reroll-service'), ('workspace_id', 'x-reroll-workspace')):
+                expected = request.headers.get(header)
+                if expected is not None and expected != identity.get(field):
+                    return JSONResponse(status_code=409, content={'code': 'target_changed'})
+        if pairing_write:
             if _cross_site_write(request, method):
                 return JSONResponse(status_code=403, content={'code': 'forbidden'})
             return await call_next(request)
@@ -2361,7 +2389,9 @@ def install_access_control(
             try:
                 authorization = request.headers.get("authorization", "")
                 bearer = authorization[7:] if authorization.startswith("Bearer ") else ""
-                user, agent_token = auth.authenticate_agent(bearer, request.client.host if request.client else "")
+                user, agent_token = auth.authenticate_agent(
+                    bearer, request.client.host if request.client else "", workspace_id=identity.get('workspace_id', ''),
+                )
                 if user_enricher is not None:
                     user = user_enricher(user)
                 request.state.user = user

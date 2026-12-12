@@ -444,7 +444,8 @@ class AgentAPI:
     def selection(self, actor, canvas):
         contexts = self.context(actor, canvas["id"])
         if not contexts:
-            raise AgentError("no_editor_context", status=409)
+            raise AgentError("no_editor_context", {"canvas": self.identity(canvas),
+                                                    "instruction": "Open the Canvas in Reroll using this account."}, 409)
         selected = contexts[0]["selection"]
         lookup = {item["node_id"]: item for item in selected}
         # Same stable row-major visual order used by the multi-input owner.
@@ -1875,10 +1876,16 @@ class AgentAPI:
         await self.sync._notifier.send_canvas_message(session.websocket, response)
 
     def install(self, app):
+        service_id = self.auth.agent_service_id()
+
+        def agent_identity():
+            return {'service_id': service_id, 'workspace_id': self.sync.workspace_identity()}
+
+        app.state.agent_identity = agent_identity
         from .agent_pairing import AgentPairing
-        self.pairing = AgentPairing(self.auth)
+        self.pairing = AgentPairing(self.auth, self.sync.workspace_identity)
         self.pairing.install(app)
-        from .agent_installer import install_routes
+        from .agent_installer import install_routes, lan_addresses
         install_routes(app)
 
         @app.exception_handler(RequestValidationError)
@@ -1915,10 +1922,11 @@ class AgentAPI:
             return request.state.user
 
         @app.get("/api/account/agent-access")
-        async def settings(request: Request):
+        def settings(request: Request):
             return {
                 **self.auth.agent_settings(actor(request)["id"]),
                 "tokens": self.auth.list_agent_tokens(actor(request)),
+                "lan_addresses": lan_addresses(request),
             }
 
         @app.patch("/api/account/agent-access")
@@ -1996,6 +2004,23 @@ class AgentAPI:
         @app.get(prefix + "/context/target")
         async def get_target(request: Request):
             return self.target(actor(request))
+
+        @app.get(prefix + "/context/resolve-canvas")
+        def resolve_canvas(value: str, request: Request):
+            if not 1 <= len(value) <= 320:
+                raise AgentError("invalid_request")
+            user = actor(request)
+            try:
+                exact = self.sync.read(value, user, write=True, metadata_only=True)
+            except CanvasSyncError:
+                exact = None
+            if exact and exact.get("kind", "smart") == "smart":
+                return {"canvas": self.identity(exact)}
+            matches = [self.identity(item) for item in self.canvases(user)
+                       if value.casefold() in item.get("title", "").casefold()]
+            if len(matches) != 1:
+                raise AgentError("canvas_ambiguous", {"candidates": matches[:20]}, 409)
+            return {"canvas": matches[0]}
 
         def read_canvas(request, canvas_id):
             try:

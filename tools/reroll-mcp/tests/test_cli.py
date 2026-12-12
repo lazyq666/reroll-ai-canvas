@@ -53,7 +53,7 @@ class CliTests(unittest.TestCase):
         def factory(url, **options):
             options['token'] = 'fixture-secret'
             return Bridge(url, client=self.client, **options)
-        with patch.dict(os.environ, {'REROLL_URL': 'http://test', 'REROLL_LANGUAGE': 'en'}), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with patch.dict(os.environ, {'REROLL_URL': 'http://test', 'REROLL_LANGUAGE': 'en', 'REROLL_AGENT_TOKEN': 'fixture-secret'}), patch('cli_access.probe', return_value=None), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = main(args, bridge_factory=factory, **kwargs)
         return code, json.loads(out.getvalue()), err.getvalue()
 

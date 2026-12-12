@@ -199,8 +199,8 @@ We don't recommend doing that directly. Reroll is built for individuals and smal
 ## Going further
 
 - **Generate video with a local ComfyUI:** connect your ComfyUI and workflows in **Workflow settings**; see the H3 workflow notes.
-- **Let Codex or Claude work on your canvas:** download the installer from **App connections** in the account menu, then click **Yes, allow** once in the browser to connect. An Administrator has to turn this on first. See the [MCP bridge guide](tools/reroll-mcp/README.md).
-- **Generate images from the terminal:** `reroll generate "your prompt" …` generates and downloads an image. CLI generation has no application concurrency cap after a server update and restart; existing CLI installations keep working. **Canvas tasks at once** applies only to Agent canvas tasks. See the Reroll CLI guide.
+- **Connect your AI assistant** Open **Agent access** in the account menu and copy the install prompt for this computer or a LAN colleague. Authorize with a one-time code after installation. [Reroll CLI guide](tools/reroll-mcp/README.md#reroll-cli)
+- **Generate images and video from a terminal** Find models with `reroll models`, then run `reroll generate`. Check progress and download results with the browser closed.
 - **Start Reroll in the background with LaunchManager or similar:** if your online services need a proxy, configure that job's network environment; see network setup for background launches.
 - **Take turns on two computers (OneDrive):** before switching, use **Storage location → Close workspace for handoff**; see workspace handoff. Turso online handoff skips typing the handoff code. Real two-device acceptance is still in progress.
 

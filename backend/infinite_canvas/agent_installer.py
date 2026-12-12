@@ -1,9 +1,15 @@
-"""Build a credential-free, portable MCP installer from an explicit file allowlist."""
+"""Serve the standalone CLI, Skill, and credential-free legacy MCP installer."""
+from contextlib import contextmanager
 import io
+import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import shlex
+import socket
+import tempfile
+import uuid
 from urllib.parse import urlsplit
 import zipfile
 
@@ -13,10 +19,103 @@ from fastapi.responses import JSONResponse, Response
 ROOT = Path(__file__).resolve().parents[2]
 CLIENTS = {'codex', 'claude-code', 'claude-desktop'}
 PLATFORMS = {'macos', 'windows'}
-PACKAGE_FILES = (
-    'pyproject.toml', 'reroll_mcp.py', 'bridge.py', 'credentials.py',
-    'reroll_cli.py', 'reroll_cli_i18n.py',
-)
+PREFIX = '/api/agent/installer/'
+SCRIPTS = {'install.sh', 'install.ps1', 'install.bat'}
+PUBLIC_DOWNLOADS = {PREFIX + name for name in (*SCRIPTS, 'reroll.pyz', 'status')}
+BOOT_ID = uuid.uuid4().hex
+NO_STORE = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}
+CLI_FILES = ('bridge.py', 'credentials.py', 'reroll_cli.py', 'reroll_cli_i18n.py',
+             'targets.py', 'cli_access.py', 'cli_http.py', 'cli_images.py', 'SKILL.md')
+PACKAGE_FILES = ('pyproject.toml', 'reroll_mcp.py', *CLI_FILES)
+
+
+def installer_origin(url: str) -> str:
+    if not isinstance(url, str) or not re.fullmatch(r'https?://[A-Za-z0-9.\-:\[\]]+/?', url):
+        raise ValueError('invalid_installer')
+    parsed = urlsplit(url)
+    host = parsed.hostname
+    if not host or parsed.netloc.endswith(':') or parsed.port == 0:
+        raise ValueError('invalid_installer')
+    if parsed.netloc.startswith('['):
+        ipaddress.IPv6Address(host)
+    elif not re.fullmatch(r'[a-z0-9](?:[a-z0-9.-]*[a-z0-9.])?', host):
+        raise ValueError('invalid_installer')
+    return f'{parsed.scheme}://{parsed.netloc}'
+
+
+def lan_addresses(request: Request) -> list[str]:
+    from launcher import _lan_ips
+
+    host = (os.getenv('INFINITE_CANVAS_HOST') or '0.0.0.0').strip()
+    if host in {'localhost', '127.0.0.1', '::1'}:
+        return []
+    port = (request.scope.get('server') or (None, None))[1]
+    if not port:
+        return []
+    family = socket.AF_INET if host == '0.0.0.0' else socket.AF_INET6 if host == '::' else socket.AF_UNSPEC
+    candidates = _lan_ips() if host == '0.0.0.0' else []
+    if host != '0.0.0.0':
+        try:
+            candidates.extend(str(entry[4][0]) for entry in socket.getaddrinfo(
+                socket.gethostname() if host == '::' else host, port, family, socket.SOCK_STREAM,
+            ))
+        except OSError:
+            pass
+    addresses = []
+    for candidate in candidates:
+        try:
+            ip = ipaddress.ip_address(candidate)
+        except ValueError:
+            continue
+        ipv4 = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) else ip
+        if (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local
+                or ipv4 and ipv4.is_loopback):
+            continue
+        authority = f'[{ip}]' if ip.version == 6 else str(ip)
+        url = f'http://{authority}:{port}'
+        if url not in addresses:
+            addresses.append(url)
+    return addresses
+
+
+def build_cli_package() -> bytes:
+    package = ROOT / 'tools/reroll-mcp'
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for name in CLI_FILES:
+            archive.write(package / name, name)
+        archive.write(package / 'installer/cli_bootstrap.py', '__main__.py')
+    return buffer.getvalue()
+
+
+@contextmanager
+def register_local_service(url):
+    """Keep the discovery record for the ASGI lifespan, including SIGTERM shutdown."""
+    if not url:
+        yield
+        return
+    root = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config').expanduser()
+    directory = root / 'reroll' / 'instances'
+    path = directory / f'{BOOT_ID}.json'
+    temporary = None
+    try:
+        url = installer_origin(url)
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=directory, mode='w', encoding='utf-8', delete=False) as output:
+            temporary = Path(output.name)
+            json.dump({'url': url, 'boot_id': BOOT_ID}, output)
+        temporary.replace(path)
+    except (OSError, ValueError):
+        pass  # Discovery is optional for installations with a read-only home.
+    try:
+        yield
+    finally:
+        for candidate in (temporary, path):
+            if candidate:
+                try:
+                    candidate.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 def catalog(language, namespace='agent.install.'):
@@ -32,12 +131,7 @@ def build_bundle(options):
     url = options.get('url', '')
     if client not in CLIENTS or platform not in PLATFORMS or language not in {'zh', 'en'} or not isinstance(url, str) or len(url) > 2048:
         raise ValueError('invalid_installer')
-    parsed = urlsplit(url)
-    if (parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password
-            or parsed.query or parsed.fragment or parsed.path not in {'', '/'} or any(ord(c) < 33 for c in url)
-            or (not parsed.port and parsed.netloc.endswith(':'))):
-        raise ValueError('invalid_installer')
-    parsed.port
+    url = installer_origin(url)
     messages = catalog(language)
     package = ROOT / 'tools/reroll-mcp'
     buffer = io.BytesIO()
@@ -70,6 +164,31 @@ def build_bundle(options):
 
 
 def install_routes(app):
+    @app.get(PREFIX + 'status')
+    def status(request: Request):
+        return JSONResponse({'service': 'reroll', 'status': 'ready', 'boot_id': BOOT_ID,
+                             **request.app.state.agent_identity()}, headers=NO_STORE)
+
+    @app.get(PREFIX + 'reroll.pyz')
+    def package():
+        return Response(build_cli_package(), media_type='application/zip', headers={
+            **NO_STORE, 'Content-Disposition': 'attachment; filename="reroll.pyz"',
+        })
+
+    @app.get(PREFIX + '{script}')
+    def cli_installer(script: str, request: Request):
+        if script not in SCRIPTS:
+            return JSONResponse({'code': 'not_found'}, status_code=404)
+        try:
+            origin = installer_origin(f'{request.url.scheme}://{request.headers.get("host", "")}')
+        except ValueError:
+            return JSONResponse({'code': 'invalid_installer'}, status_code=400)
+        template = ROOT / 'tools/reroll-mcp/installer' / ('cli-' + script)
+        content = template.read_text(encoding='utf-8').replace('@REROLL_BASE_URL@', origin)
+        if script != 'install.sh':
+            content = content.replace('\n', '\r\n')
+        return Response(content, media_type='text/plain', headers=NO_STORE)
+
     @app.post('/api/account/agent-installer')
     async def download(request: Request):
         actor = getattr(request.state, 'user', None)

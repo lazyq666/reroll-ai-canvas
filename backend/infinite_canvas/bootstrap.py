@@ -783,6 +783,7 @@ def _version(project_dir: Path) -> str:
 
 
 def create_default_application(
+    *, cli_service_url: str = "",
 ) -> tuple[RuntimeGateway, ApplicationRuntime, RestartSignal]:
     project_dir = _project_dir()
     state_dir = application_state_directory(project_dir)
@@ -800,7 +801,6 @@ def create_default_application(
         restart_signal=restart_signal.set,
     )
     initializer.bind_runtime(runtime)
-    runtime.shutdown_event = threading.Event()
     runtime.shutdown_signal = runtime.shutdown_event.set
     recovery = ExistingWorkspaceRecovery(
         WorkspaceStorage(project_dir, state_dir=state_dir)
@@ -813,6 +813,7 @@ def create_default_application(
             runtime_authorization=LegacyRuntimeAuthorization(),
             workspace_handoff=initializer,
             installation_id=installation_identity(project_dir),
+            cli_service_url=cli_service_url,
         ),
         runtime,
         restart_signal,

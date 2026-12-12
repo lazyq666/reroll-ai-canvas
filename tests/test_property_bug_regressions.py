@@ -479,41 +479,27 @@ class TestPropertyBackendBugRegressions(unittest.TestCase):
                 with self.assertRaises(TursoError):
                     lease.acquire()
 
-    def test_p11_agent_pairing_single_use_rbac_and_rate_limits(self) -> None:
+    def test_p11_agent_pairing_single_use_rbac_and_code_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             auth = auth_system.AuthSystem(Path(tmpdir) / "auth.db")
-            created_admin = auth.create_initial_admin(username="admin", password="StrongPassword123!")
+            admin = auth.create_user(username="admin", password="StrongPassword123!", role="admin")
+            auth.save_agent_settings(admin, {"enabled": True})
             pairing = agent_pairing.AgentPairing(auth)
-            admin = created_admin["user"] if isinstance(created_admin, dict) and "user" in created_admin else created_admin
-            viewer = {"id": "u-view", "username": "viewer", "role": "viewer", "status": "active"}
-
+            viewer = {"id": "u-view", "username": "viewer", "role": "guest", "status": "active"}
+            code = pairing.issue(admin)["code"]
             for bad in ["short", "G" * 64, "a" * 63, "a" * 65, "", "raw-secret-token"]:
-                with self.assertRaises(ValueError):
-                    pairing.start(bad, "Codex", "127.0.0.1")
-
-            created = []
-            for idx in range(5):
-                digest = f"{idx:064x}"
-                rec = pairing.start(digest, f"Agent {idx}", "10.0.0.1")
-                self.assertEqual(pairing.start(digest, f"Agent {idx}", "10.0.0.1")["id"], rec["id"])
-                created.append(rec)
-            with self.assertRaises(ValueError) as ctx:
-                pairing.start(f"{99:064x}", "Overflow", "10.0.0.1")
-            self.assertEqual(str(ctx.exception), "pairing_rate_limited")
-
+                with self.assertRaisesRegex(ValueError, "invalid_pairing"):
+                    pairing.start(bad, "Codex", code)
+            for bad in ["short", "rp_" + "A" * 32, "rp_" + "B" * 33, None]:
+                with self.assertRaisesRegex(ValueError, "pairing_code_(invalid|required)"):
+                    pairing.start("a" * 64, "Codex", bad)
             with self.assertRaises(PermissionError):
                 pairing.pending(viewer)
             with self.assertRaises(PermissionError):
-                pairing.decide(viewer, created[0]["id"], True)
-
-            self.assertEqual(pairing.decide(admin, created[0]["id"], True)["state"], "approved")
-            for second_action in (True, False):
-                with self.assertRaises(ValueError) as ctx:
-                    pairing.decide(admin, created[0]["id"], second_action)
-                self.assertEqual(str(ctx.exception), "pairing_closed")
-            self.assertEqual(pairing.decide(admin, created[1]["id"], False)["state"], "denied")
-            with self.assertRaises(ValueError):
-                pairing.decide(admin, created[1]["id"], True)
+                pairing.issue(viewer)
+            self.assertEqual(pairing.start("a" * 64, "Codex", code), {"state": "approved"})
+            with self.assertRaisesRegex(ValueError, "pairing_code_invalid"):
+                pairing.start("b" * 64, "Another agent", code)
 
     def test_p12_cli_updates_version_total_preorder(self) -> None:
         rng = random.Random(763094)

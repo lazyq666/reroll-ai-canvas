@@ -1,55 +1,8 @@
 # Reroll MCP bridge
 
-## Install from Reroll (recommended)
-
-On the device running your Agent, open Reroll → account menu → **Agent access**.
-Choose **Codex**, **Claude Desktop**, or **Claude Code**, and **macOS** or **Windows**.
-Download and extract the installer, quit the selected app, then double-click
-`Install.command` (macOS) or `Install.cmd` (Windows). Restart the app and ask it to
-call Reroll. Match the request code in the webpage, approve, then retry in the Agent.
-The installer does not install the Agent app itself or bypass its tool approvals.
-For another device, use the server’s reachable LAN address in the browser before
-downloading. `127.0.0.1` refers to the device running the Agent, not another server.
-
-The ZIP contains only allowlisted bridge sources, a launcher, bilingual copy and the
-selected server address. It carries no token, session cookie or account data. First
-installation needs access to Astral, Python downloads and PyPI. The launcher installs
-uv 0.11.32 privately and uses Python 3.12 with tomlkit 0.13.3; it does not edit shell
-profiles or system Python. Windows uses a process-scoped PowerShell execution-policy
-override, without changing the machine’s policy. If macOS blocks an unidentified
-developer, verify the download source and allow opening it in Privacy & Security;
-do not disable system protections. Extract the full ZIP before running the launcher.
-
-Runtime location: `~/Library/Application Support/Reroll/agent` on macOS;
-`%LOCALAPPDATA%\Reroll\agent` on Windows. Content-addressed `releases/` retain old
-runtimes for rollback; `uv/`, `python/` and `cache/` are installer-managed dependencies.
-Repeated installation reuses the release and does not add duplicate MCP entries.
-
-| Client | Configuration updated |
-| --- | --- |
-| Codex | `$CODEX_HOME/config.toml`, default `~/.codex/config.toml`, `mcp_servers.reroll` |
-| Claude Desktop on macOS | `~/Library/Application Support/Claude/claude_desktop_config.json`, `mcpServers.reroll` |
-| Claude Desktop on Windows | `%APPDATA%\Claude\claude_desktop_config.json`, `mcpServers.reroll` |
-| Claude Code | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), user-scope `mcpServers.reroll` |
-
-Run the installer from the same environment as your app if you customize its config
-location. Only the Reroll entry changes; unrelated MCP entries and settings survive,
-and Codex TOML comments are retained. Existing credentials and allowed folders are
-preserved for the same server address; changing the address starts fresh pairing
-with empty folder access. The installer retains existing app approval/disable options;
-if a project-specific Reroll entry shadows the user entry, remove that override in
-the app. Managed enterprise restrictions still apply.
-
-The installer validates configuration before downloading dependencies and replaces it
-only after the bridge imports successfully. Each change gets a private
-`.reroll-backup-<id>` file next to the original. Invalid/symlinked configurations,
-concurrent installer runs and detected concurrent config edits fail without overwriting.
-Quit the app before installation to avoid the app rewriting settings concurrently.
-To roll back, quit the app and restore the backup. To uninstall, remove the `reroll`
-MCP entry in the app, then delete its runtime folder. Revoke the server grant separately
-in **Agent access**; runtime deletion does not revoke a token. Config backups may contain
-existing credentials; keep them private. Pairing credentials remain in the separate
-credential cache described below.
+For terminal-capable Agents, start with the [Reroll CLI](#reroll-cli). The CLI uses
+its installed Skill and can generate with the editor closed. The MCP bridge remains
+available for workflows that use live canvas selection, node authoring, or `run_tasks`.
 
 ## Manual installation
 
@@ -66,30 +19,14 @@ path when it is not on the client's PATH):
 {"mcpServers":{"reroll":{"command":"reroll-mcp","env":{"REROLL_URL":"http://127.0.0.1:3000","REROLL_ALLOWED_DIRS":"[]"}}}}
 ```
 
-Call a Reroll tool, such as `list_models`. On first use it returns
-`authorization_required` with the server address and a request code. Open Reroll in
-the browser, sign in, match the code, and choose **Yes, allow**. Retry the tool to
-continue. Approval grants canvas authoring and run requests to the approving Account;
-it does not expire, and can be revoked in **Agent access**. It does not itself run
-any generation. If Agent access is off, an Administrator's approval also enables it;
-a Designer cannot enable the server. The browser must remain open for run execution.
-
-Requests expire after 10 minutes. **No, deny**, Escape, and closing the dialog deny
-access; the same denied request stays denied until expiry. Other open dialogs defer
-the prompt. Pending prompts appear in visible workbench tabs; signing in or returning
-to the tab discovers pending requests. Request names are supplied by the MCP client,
-not verified identities: approve only a request you just initiated with a matching code.
-The first account to approve owns the credential, including when multiple tabs are open.
-
-The bridge saves credentials at `~/.config/reroll/mcp/`, separated by server address
-and MCP client name, with private file permissions (`0600`). Restarts reuse them.
-`REROLL_CLIENT_NAME` optionally overrides the name reported by the MCP client;
-`REROLL_CREDENTIAL_DIR` optionally selects a dedicated credential folder. An unavailable
-or malformed cache returns `credential_store_unavailable`. After revocation, the next
-call returns `authorization_revoked`; retrying requests fresh browser approval.
-Changing the name or server selects a separate credential. Explicit
-`REROLL_AGENT_TOKEN` still overrides pairing for existing/manual configurations;
-manual creation is under **Advanced** in Agent access.
+The bridge accepts `REROLL_URL` or `REROLL_TARGET`. To share a signed-in CLI grant on
+this machine, set `REROLL_CLIENT_NAME=Reroll CLI` in the MCP environment and use the
+same service URL as the CLI. If you keep a different MCP client name, run `reroll login`
+with the same `REROLL_CLIENT_NAME` to authorize it separately. The bridge returns
+its name in the `authorization_required` details. Existing integrations can continue
+to supply `REROLL_AGENT_TOKEN` for the explicitly configured URL. Use `REROLL_CREDENTIAL_DIR`
+to override the private credential directory in both processes. The browser editor
+must remain open for MCP canvas run claims.
 
 `REROLL_ALLOWED_DIRS` is a JSON array of absolute directories; `[]` permits no local
 reads. `REROLL_DOWNLOAD_DIR` optionally overrides `~/Downloads/Reroll`. Use the same
@@ -246,52 +183,69 @@ python -m unittest discover -s tools/reroll-mcp/tests
 
 ## Reroll CLI / 命令行
 
-The Python package installs `reroll`. It generates images and videos with the
-Providers configured in the running Reroll service. After browser pairing, CLI
-generation works with the browser closed. MCP `run_tasks` runs through the Canvas editor.
+Open **Agent access** in the Reroll account menu. Choose **This computer** or
+**LAN colleague**, copy the install prompt, and paste it into Claude Code, Codex,
+Antigravity, or Cursor. The prompt uses your Reroll service address and covers
+installation, reading the Skill, and signing in.
 
-同一个 Python 包提供 `reroll`，用 Reroll 服务已配置的 Provider 生成图片和视频。首次网页配对后，
-关闭浏览器也能用 CLI 生成。MCP 的 `run_tasks` 由画布编辑器执行。
+在 Reroll 账号菜单打开「Agent 接入」，选择「本机使用」或「局域网同事」，将安装 Prompt
+粘贴给 Claude Code、Codex、Antigravity 或 Cursor。Prompt 会带上选中的服务地址，并引导
+安装、读取 Skill 和登录授权。
 
-From the repository root, install once with Python 3.12 in an isolated environment:
-在仓库根目录使用 Python 3.12 一次性安装：
+### Manual installation / 手动安装
 
-```sh
-python3.12 -m venv "$HOME/.local/share/reroll-cli"
-"$HOME/.local/share/reroll-cli/bin/python" -m pip install ./tools/reroll-mcp
-export PATH="$HOME/.local/share/reroll-cli/bin:$PATH"
-reroll --help
+Use the address shown in the dialog and replace `http://HOST:PORT` below. Python
+3.11 or later must be available on the device. The server supplies the entire CLI
+and Skill and the standalone installation needs no package registry. Re-run the
+same installer after updating the server to upgrade the CLI.
+
+将下面的 `http://HOST:PORT` 换成弹窗显示的地址。客户端需已有 Python 3.11 或更新版本。
+CLI 和 Skill 都从当前 Reroll 服务下载。服务端升级后，可重跑同一个安装命令更新 CLI。
+
+macOS and Linux
+
+```bash
+curl -fsSL http://HOST:PORT/api/agent/installer/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The executable is `~/.local/share/reroll-cli/bin/reroll`. Add the `export PATH` line to
-your shell profile (for example `~/.zshrc`) if you want it available in future terminals.
-Reinstall from the updated checkout to upgrade. The package supports Python 3.11+;
-Python 3.12 is the project-supported runtime. Pillow validates input files and the
-actual downloaded image format and dimensions.
-
-可执行文件位于 `~/.local/share/reroll-cli/bin/reroll`。将上述 `export PATH` 行加入 shell 配置
-（例如 `~/.zshrc`），之后新开的终端也能直接调用。升级后从新代码重新安装。包要求 Python 3.11+，
-项目验证使用 Python 3.12；Pillow 用于检查真实图片格式与尺寸。
-
-On Windows PowerShell / Windows PowerShell 安装：
+Windows PowerShell
 
 ```powershell
-py -3.12 -m venv "$env:LOCALAPPDATA\Reroll\cli"
-& "$env:LOCALAPPDATA\Reroll\cli\Scripts\python.exe" -m pip install ./tools/reroll-mcp
-$env:Path = "$env:LOCALAPPDATA\Reroll\cli\Scripts;$env:Path"
-reroll --help
+irm http://HOST:PORT/api/agent/installer/install.ps1 | iex
 ```
 
-Windows executable: `%LOCALAPPDATA%\Reroll\cli\Scripts\reroll.exe`. Add its `Scripts`
-folder to your user PATH for future terminals. The web MCP installer also includes
-the `reroll` executable inside its installed release environment; it does not change
-your shell PATH.
+Windows CMD
 
-Windows 可执行文件为 `%LOCALAPPDATA%\Reroll\cli\Scripts\reroll.exe`。将该 `Scripts` 目录加入
-用户 PATH，可供后续终端调用。网页 MCP 安装包的环境内也包含 `reroll`，但不会修改 shell PATH。
+```bat
+curl.exe -fsSLO http://HOST:PORT/api/agent/installer/install.bat && install.bat
+```
+
+The installer updates the user PATH for new terminals. Run the `export` command
+above in the current macOS/Linux shell. `reroll doctor --json` reports `skill_path`
+for Agents to read directly. The usual location is `~/.config/reroll/skills/reroll/SKILL.md`.
+
+安装器会为新终端配置用户 PATH。macOS 或 Linux 当前终端运行上面的 `export` 命令即可。
+`reroll doctor --json` 的 `skill_path` 指向 Agent 可直接读取的 Skill，通常位于
+`~/.config/reroll/skills/reroll/SKILL.md`。
+
+### Connect and generate / 连接和生成
+
+1. Run `reroll doctor --target http://HOST:PORT` to check the service and Workspace.
+2. Sign into that address. In **Agent access**, choose **Create pairing code**. Run
+   `reroll login --target http://HOST:PORT` and enter the one-time code at the prompt.
+   The code expires in five minutes and the grant belongs to the signed-in account
+   and Workspace. Ask an administrator to enable connections if they are disabled.
+3. Run `reroll use http://HOST:PORT --name studio` to select a named default if needed.
+   Run `reroll models` and use an exact Provider ID and Model ID to generate.
+
+1. 用 `reroll doctor --target http://HOST:PORT` 核对服务和工作区。
+2. 登录同一地址，在「Agent 接入」创建配对码。运行 `reroll login --target http://HOST:PORT`
+   后输入配对码。配对码五分钟内有效，只能使用一次。授权归当前账号和工作区。功能关闭时由管理员开启。
+3. 需要设置默认服务时运行 `reroll use http://HOST:PORT --name studio`。用 `reroll models`
+   查到准确的 Provider ID 和 Model ID 后再生成。
 
 ```sh
-export REROLL_URL=http://127.0.0.1:3000
 reroll models --json
 reroll models --kind video
 reroll generate 'A quiet mountain landscape' \
@@ -335,20 +289,30 @@ using the returned `download_url`.
 视频支持重复传入 `--image`、`--video` 和 `--audio`，也可用 `--first-frame` 和
 `--last-frame` 指定首尾帧。按模型能力选择比例、分辨率、时长、帧率、音频和镜头设置。
 
-`REROLL_URL` defaults to `http://127.0.0.1:3000`; set it explicitly for another port
-or device. The first command returns `authorization_required`: sign in at that
-address, approve the matching request code, then retry. CLI credentials use the
-existing private cache, with the default client name `Reroll CLI`; the MCP client's
-grant is separate unless `REROLL_CLIENT_NAME` deliberately matches. Revocation and
-account/role/Agent access settings are checked on each operation. Accounts requiring
-per-run confirmation return `confirmation_required`; change that preference in
-Reroll yourself if you want unattended CLI runs. The CLI does not change it.
+`reroll targets` (or `reroll profiles`) lists saved profiles and discovered running
+local services with their address, Workspace, health and default. `reroll use`
+saves a default by alias, URL, or local port. Commands use `--target`, then
+`REROLL_TARGET`, then `REROLL_URL`, then the saved default. With no selection, the
+CLI uses `http://127.0.0.1:3000`. If the service or Workspace changes at a saved
+address, explicitly save the replacement under a new alias. Run `reroll result`
+against the same target that issued the Run ID.
 
-`REROLL_URL` 默认指向 `http://127.0.0.1:3000`，使用其他端口或电脑时请显式设置。首次调用会返回
-`authorization_required`；在对应服务登录、核对并批准识别码后，重试原命令即可。CLI 使用现有
-私有授权缓存，默认名称为 `Reroll CLI`；除非主动设置相同的 `REROLL_CLIENT_NAME`，它与 MCP
-客户端分别授权。每次操作仍检查授权、角色与接入设置。开启逐条确认的账号会收到
-`confirmation_required`，请自行在 Reroll 已有设置中调整，CLI 不会修改该偏好。
+`reroll targets`（也可用 `reroll profiles`）会列出已保存配置、发现的本机服务、地址、工作区和
+健康状态。`reroll use` 按别名、URL 或本机端口保存默认项。选择顺序为 `--target`、
+`REROLL_TARGET`、`REROLL_URL`、已保存的默认项。都未指定时使用 `http://127.0.0.1:3000`。
+同一地址换服务或工作区后，用新别名明确保存。取结果时使用生成 Run ID 的同一目标。
+
+The CLI keeps credentials separately by URL, service, Workspace, and client name.
+An existing unscoped cached credential may need fresh pairing for a named profile.
+`REROLL_AGENT_TOKEN` remains supported at the explicit legacy `REROLL_URL`. When the
+server supplies an identity, the CLI remembers it before using the credential again.
+Keep pairing codes and credentials private and use HTTP on a trusted LAN.
+
+`reroll canvases`, `reroll canvas <id-or-name>`, `reroll upload <file>`, and
+`reroll media <media-id>` operate on persisted data. `reroll canvas` without an ID
+uses the active editor’s context. Live selection and MCP canvas run claims require
+an open editor signed into the same account. The CLI and Skill describe those limits.
+Account confirmation preferences, access settings, and revocation still apply.
 
 CLI runs use a separate queue and `data/agent-runs.sqlite3` in the selected
 Workspace. Canvas concurrency applies to Agent claims in the editor. CLI submissions

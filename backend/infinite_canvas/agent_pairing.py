@@ -1,4 +1,4 @@
-"""Browser-approved Agent pairing; only credential hashes enter Instance State."""
+"""Exchange a signed-in account's one-time code for its Agent credential."""
 import json
 import re
 import secrets
@@ -10,87 +10,103 @@ from fastapi.responses import JSONResponse
 
 
 class AgentPairing:
-    def __init__(self, auth):
+    def __init__(self, auth, workspace_identity=lambda: ''):
         self.auth = auth
+        self.workspace_identity = workspace_identity
         with auth._connect() as db:
-            db.execute('''CREATE TABLE IF NOT EXISTS agent_pairings (
-                id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE,
-                name TEXT NOT NULL, code TEXT NOT NULL, ip TEXT NOT NULL,
-                expires_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'pending'
+            db.execute('''CREATE TABLE IF NOT EXISTS agent_pairing_codes (
+                id TEXT NOT NULL, code_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                workspace_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
+                UNIQUE(user_id, workspace_id)
             )''')
 
     @staticmethod
-    def public(row):
-        return {key: row[key] for key in ('id', 'name', 'code', 'ip', 'expires_at', 'state')}
+    def check_actor(actor):
+        if not actor or actor['role'] not in {'admin', 'designer'} or actor['status'] != 'active':
+            raise PermissionError('forbidden')
 
-    def start(self, digest, name, ip):
+    @staticmethod
+    def check_enabled(db):
+        enabled = db.execute("SELECT value FROM agent_preferences WHERE key='enabled'").fetchone()
+        if not enabled or enabled[0] != 'true':
+            raise PermissionError('agent_access_disabled')
+
+    def issue(self, actor):
+        self.check_actor(actor)
+        now = int(time.time())
+        code = 'rp_' + secrets.token_urlsafe(24)
+        expires = now + 300
+        with self.auth._connect(invalidate_cache=False) as db:
+            db.execute('BEGIN IMMEDIATE')
+            self.check_enabled(db)
+            self.check_actor(db.execute('SELECT role,status FROM users WHERE id=?', (actor['id'],)).fetchone())
+            db.execute('DELETE FROM agent_pairing_codes WHERE expires_at<=?', (now,))
+            db.execute('''INSERT INTO agent_pairing_codes VALUES (?,?,?,?,?)
+                ON CONFLICT(user_id,workspace_id) DO UPDATE SET
+                id=excluded.id, code_hash=excluded.code_hash, expires_at=excluded.expires_at''',
+                (uuid.uuid4().hex, self.auth._token_hash(code), actor['id'], self.workspace_identity(), expires))
+        return {'code': code, 'expires_at': expires}
+
+    def start(self, digest, name, code):
         if not isinstance(digest, str) or not re.fullmatch(r'[a-f0-9]{64}', digest):
             raise ValueError('invalid_pairing')
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
             raise ValueError('invalid_name')
+        if code is None:
+            if not self.auth.agent_settings()['enabled']:
+                raise PermissionError('agent_access_disabled')
+            raise ValueError('pairing_code_required')
+        if not isinstance(code, str) or not re.fullmatch(r'rp_[A-Za-z0-9_-]{32}', code):
+            raise ValueError('pairing_code_invalid')
         now = int(time.time())
-        with self.auth._connect() as db:
+        workspace = self.workspace_identity()
+        code_hash = self.auth._token_hash(code)
+        with self.auth._connect(invalidate_cache=False) as db:
+            # Misses stay read-only. Recheck the code after acquiring the lock so
+            # concurrent exchanges and account changes cannot both succeed.
+            lookup = 'SELECT * FROM agent_pairing_codes WHERE code_hash=? AND workspace_id=? AND expires_at>?'
+            lookup_args = (code_hash, workspace, now)
+            if not db.execute(lookup, lookup_args).fetchone():
+                raise ValueError('pairing_code_invalid')
             db.execute('BEGIN IMMEDIATE')
-            db.execute('DELETE FROM agent_pairings WHERE expires_at<=?', (now,))
-            row = db.execute('SELECT * FROM agent_pairings WHERE token_hash=?', (digest,)).fetchone()
-            if row:
-                return self.public(row)
+            self.check_enabled(db)
+            row = db.execute(lookup, (code_hash, workspace, int(time.time()))).fetchone()
+            if not row:
+                raise ValueError('pairing_code_invalid')
+            user_id = row['user_id']
+            self.check_actor(db.execute('SELECT role,status FROM users WHERE id=?', (user_id,)).fetchone())
             if db.execute('SELECT 1 FROM agent_tokens WHERE token_hash=?', (digest,)).fetchone():
                 raise ValueError('credential_already_used')
-            if db.execute('SELECT count(*) FROM agent_pairings').fetchone()[0] >= 32 or db.execute('SELECT count(*) FROM agent_pairings WHERE ip=?', (ip,)).fetchone()[0] >= 5:
-                raise ValueError('pairing_rate_limited')
-            identifier = uuid.uuid4().hex
-            db.execute('INSERT INTO agent_pairings(id,token_hash,name,code,ip,expires_at) VALUES (?,?,?,?,?,?)',
-                       (identifier, digest, name.strip(), secrets.token_hex(3).upper(), ip, now + 600))
-            return self.public(db.execute('SELECT * FROM agent_pairings WHERE id=?', (identifier,)).fetchone())
+            count = db.execute('SELECT count(*) FROM agent_tokens WHERE user_id=? AND revoked_at IS NULL AND (expires_at=0 OR expires_at>?)', (user_id, now)).fetchone()[0]
+            if count >= 10:
+                raise ValueError('token_limit')
+            db.execute('''INSERT INTO agent_tokens
+                (id,user_id,token_hash,name,scopes,created_at,workspace_id) VALUES (?,?,?,?,?,?,?)''',
+                (uuid.uuid4().hex, user_id, digest, name.strip(), '["authoring", "run"]', now, workspace))
+            db.execute('DELETE FROM agent_pairing_codes WHERE code_hash=?', (code_hash,))
+        return {'state': 'approved'}
 
     def status(self, token):
         if not isinstance(token, str) or len(token) > 200:
             raise ValueError('invalid_pairing')
-        with self.auth._connect() as db:
-            row = db.execute('SELECT * FROM agent_pairings WHERE token_hash=? AND expires_at>?',
-                             (self.auth._token_hash(token), int(time.time()))).fetchone()
-        return self.public(row) if row else {'state': 'expired'}
+        try:
+            self.auth.authenticate_agent(token, '', workspace_id=self.workspace_identity(), record_use=False)
+        except PermissionError:
+            return {'state': 'expired'}
+        return {'state': 'approved'}
 
     def pending(self, actor):
         self.check_actor(actor)
-        with self.auth._connect() as db:
-            rows = db.execute("SELECT * FROM agent_pairings WHERE state='pending' AND expires_at>? ORDER BY expires_at", (int(time.time()),)).fetchall()
-        return {'requests': [self.public(row) for row in rows], 'account': actor['username'],
+        with self.auth._connect(read_only=True) as db:
+            rows = db.execute('''SELECT id,expires_at FROM agent_pairing_codes
+                WHERE user_id=? AND workspace_id=? AND expires_at>?''',
+                (actor['id'], self.workspace_identity(), int(time.time()))).fetchall()
+        return {'requests': [dict(row) for row in rows], 'account': actor['username'],
                 'enabled': self.auth.agent_settings()['enabled'], 'can_enable': actor['role'] == 'admin'}
-
-    @staticmethod
-    def check_actor(actor):
-        if actor.get('role') not in {'admin', 'designer'} or actor.get('status') != 'active':
-            raise PermissionError('forbidden')
-
-    def decide(self, actor, identifier, approve):
-        self.check_actor(actor)
-        if type(approve) is not bool:
-            raise ValueError('invalid_pairing')
-        now = int(time.time())
-        with self.auth._connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            row = db.execute('SELECT * FROM agent_pairings WHERE id=? AND expires_at>?', (identifier, now)).fetchone()
-            if not row or row['state'] != 'pending':
-                raise ValueError('pairing_closed')
-            if approve:
-                enabled = db.execute("SELECT value FROM agent_preferences WHERE key='enabled'").fetchone()
-                if (not enabled or enabled[0] != 'true') and actor['role'] != 'admin':
-                    raise PermissionError('agent_access_disabled')
-                count = db.execute('SELECT count(*) FROM agent_tokens WHERE user_id=? AND revoked_at IS NULL AND (expires_at=0 OR expires_at>?)', (actor['id'], now)).fetchone()[0]
-                if count >= 10:
-                    raise ValueError('token_limit')
-                db.execute('INSERT INTO agent_tokens(id,user_id,token_hash,name,scopes,created_at,expires_at) VALUES (?,?,?,?,?,?,0)',
-                           (uuid.uuid4().hex, actor['id'], row['token_hash'], row['name'], '["authoring", "run"]', now))
-                if not enabled or enabled[0] != 'true':
-                    db.execute("INSERT OR REPLACE INTO agent_preferences VALUES ('enabled','true')")
-            db.execute('UPDATE agent_pairings SET state=? WHERE id=?', ('approved' if approve else 'denied', identifier))
-        return {'state': 'approved' if approve else 'denied'}
 
     def install(self, app):
         async def body(request):
-            # Pairing never accepts uploads or unbounded client metadata.
             raw = bytearray()
             async for chunk in request.stream():
                 raw.extend(chunk)
@@ -101,25 +117,34 @@ class AgentPairing:
                 raise ValueError('invalid_pairing')
             return value
 
+        def error_response(error):
+            codes = {'invalid_pairing', 'invalid_name', 'credential_already_used', 'forbidden',
+                     'agent_access_disabled', 'token_limit', 'pairing_code_required', 'pairing_code_invalid'}
+            code = str(error) if str(error) in codes else 'invalid_pairing'
+            return JSONResponse(status_code=403 if isinstance(error, PermissionError) else 400,
+                                content={'code': code}, headers={'Cache-Control': 'no-store'})
+
         async def dispatch(request, action):
             try:
-                return action(await body(request))
+                return JSONResponse(action(await body(request)), headers={'Cache-Control': 'no-store'})
             except (ValueError, PermissionError) as error:
-                code = str(error) if str(error) in {'invalid_pairing', 'invalid_name', 'credential_already_used', 'pairing_rate_limited', 'pairing_closed', 'forbidden', 'agent_access_disabled', 'token_limit'} else 'invalid_pairing'
-                return JSONResponse(status_code=403 if isinstance(error, PermissionError) else (429 if code == 'pairing_rate_limited' else 400), content={'code': code})
+                return error_response(error)
 
         @app.post('/api/agent/pairing/start')
         async def start(request: Request):
-            return await dispatch(request, lambda data: self.start(data.get('token_hash'), data.get('name'), request.client.host if request.client else ''))
+            return await dispatch(request, lambda data: self.start(data.get('token_hash'), data.get('name'), data.get('code')))
 
         @app.post('/api/agent/pairing/status')
         async def status(request: Request):
             return await dispatch(request, lambda data: self.status(data.get('token')))
 
-        @app.get('/api/account/agent-pairings')
-        async def pending(request: Request):
-            return self.pending(request.state.user)
+        @app.post('/api/account/agent-pairings/code')
+        def issue(request: Request):
+            try:
+                return JSONResponse(self.issue(request.state.user), headers={'Cache-Control': 'no-store'})
+            except PermissionError as error:
+                return error_response(error)
 
-        @app.post('/api/account/agent-pairings/{identifier}')
-        async def decide(identifier: str, request: Request):
-            return await dispatch(request, lambda data: self.decide(request.state.user, identifier, data.get('approve')))
+        @app.get('/api/account/agent-pairings')
+        def pending(request: Request):
+            return JSONResponse(self.pending(request.state.user), headers={'Cache-Control': 'no-store'})

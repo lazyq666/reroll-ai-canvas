@@ -5,15 +5,19 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import unittest
 from unittest.mock import patch
 
+import httpx
 import uvicorn
 from PIL import Image
 
+from infinite_canvas.auth_system import SESSION_COOKIE
 from tests import test_agent_image_runs as fixtures
 from tests import test_agent_video_runs as video_fixtures
 from tests.runtime_env import ensure_test_workspace
@@ -61,7 +65,7 @@ class CliHttpAcceptanceTests(unittest.TestCase):
                 self.assertTrue(Path(retrieved['outputs'][0]['path']).is_file())
 
     @contextmanager
-    def serve_cli(self, fixture):
+    def serve_agent(self, fixture):
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0))
         address = 'http://127.0.0.1:' + str(listener.getsockname()[1])
@@ -74,11 +78,20 @@ class CliHttpAcceptanceTests(unittest.TestCase):
                     break
                 time.sleep(.01)
             self.assertTrue(server.started)
-            environment = {
-                **os.environ, 'REROLL_URL': address, 'REROLL_LANGUAGE': 'en',
-                'REROLL_AGENT_TOKEN': fixture.fixture.token['token'],
-            }
-            command = [sys.executable, str(Path(__file__).resolve().parents[1] / 'tools/reroll-mcp/reroll_cli.py')]
+            yield address
+        finally:
+            server.should_exit = True
+            worker.join(5)
+            listener.close()
+            self.assertFalse(worker.is_alive())
+
+    @contextmanager
+    def serve_cli(self, fixture):
+        with self.serve_agent(fixture) as address, tempfile.TemporaryDirectory(prefix='reroll-cli-home-') as home:
+            environment = {key: value for key, value in os.environ.items() if not key.startswith('REROLL_')}
+            environment.update(HOME=home, USERPROFILE=home, XDG_CONFIG_HOME=str(Path(home) / '.config'),
+                               REROLL_URL=address, REROLL_LANGUAGE='en', REROLL_AGENT_TOKEN=fixture.fixture.token['token'])
+            command = [sys.executable, '-S', str(Path(__file__).resolve().parents[1] / 'tools/reroll-mcp/reroll_cli.py')]
 
             def run(*arguments, json_output=True):
                 flags = ['--json'] if json_output else []
@@ -89,11 +102,56 @@ class CliHttpAcceptanceTests(unittest.TestCase):
                 return json.loads(completed.stdout) if json_output else completed.stdout.strip()
 
             yield run
-        finally:
-            server.should_exit = True
-            worker.join(5)
-            listener.close()
-            self.assertFalse(worker.is_alive())
+
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('bash') and shutil.which('curl'), 'needs Bash and curl')
+    def test_one_line_install_pairs_and_reads_canvases_with_no_editor(self):
+        fixture = fixtures.AgentImageRunApiTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        with self.serve_agent(fixture) as address, tempfile.TemporaryDirectory(prefix='reroll-install-home-') as home:
+            root = Path(home)
+            installed_python = root / 'python-bin'
+            installed_python.mkdir()
+            old_python = installed_python / 'python3'
+            old_python.write_text('#!/bin/sh\nexit 1\n')
+            old_python.chmod(0o755)
+            (installed_python / 'python3.12').symlink_to(sys.executable)
+            environment = {key: value for key, value in os.environ.items() if not key.startswith('REROLL_')}
+            environment.update(HOME=home, XDG_CONFIG_HOME=str(root / '.config'), SHELL='/bin/bash',
+                               PATH=os.pathsep.join((str(installed_python), os.defpath)))
+            script = subprocess.check_output(['curl', '-fsSL', address + '/api/agent/installer/install.sh'], env=environment, timeout=10)
+            installed = subprocess.run(['bash'], input=script, env=environment, capture_output=True, timeout=20)
+            self.assertEqual(0, installed.returncode, installed.stderr.decode())
+            executable = root / '.local/bin/reroll'
+            self.assertTrue(executable.is_file())
+            self.assertIn('Reroll CLI PATH', (root / '.bashrc').read_text())
+            self.assertEqual(0, subprocess.run(['bash', '-lc', 'command -v reroll'], env=environment,
+                                              capture_output=True, timeout=10).returncode)
+
+            def run(*args, text=None):
+                result = subprocess.run([str(executable), *args, '--json'], env=environment, cwd=home,
+                                        input=text, text=True, capture_output=True, timeout=10)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                return json.loads(result.stdout)
+
+            doctor = run('doctor')
+            self.assertEqual('required', doctor['authorization'])
+            self.assertIn('reroll doctor', Path(doctor['skill_path']).read_text())
+            owner = fixture.fixture.other
+            auth = fixture.fixture.auth
+            with httpx.Client(base_url=address, cookies={SESSION_COOKIE: auth.create_session(owner['id'])}) as browser:
+                response = browser.post('/api/account/agent-pairings/code')
+                self.assertEqual(200, response.status_code)
+                self.assertEqual('authorized', run('login', '--code-stdin', text=response.json()['code'] + '\n')['authorization'])
+            self.assertEqual(owner['username'], run('status')['account'])
+            self.assertEqual('canvas-test', run('canvases')['canvases'][0]['id'])
+            canvas = run('canvas', 'canvas-test')
+            self.assertEqual('canvas-test', canvas['canvas']['id'])
+            local_image = root / 'fixture.png'
+            local_image.write_bytes(fixture.png)
+            uploaded = run('upload', str(local_image))
+            downloaded = run('media', uploaded['media_id'], '--name', 'saved.png')
+            self.assertEqual(fixture.png, Path(downloaded['files'][0]).read_bytes())
 
     def test_jimeng_frames_submit_and_download_through_the_cli(self):
         fixture = video_fixtures.AgentVideoRunApiTests()

@@ -16,12 +16,20 @@ import warnings
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx
-from PIL import Image, UnidentifiedImageError
-from bridge import Bridge, BridgeError
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+from bridge import Bridge, BridgeError, TRANSPORT_ERRORS
+from cli_access import ACCESS_COMMANDS, access_command, credential_options, resolve_target, workspace_command
+from cli_images import MIME, SUFFIXES, raster_info
+from targets import Profiles, TargetError, DEFAULT_URL
 from reroll_cli_i18n import tr
 
 
+PIL_ERRORS = (Image.DecompressionBombError, Image.DecompressionBombWarning) if Image else ()
+WORKSPACE_COMMANDS = {'canvases', 'canvas', 'upload', 'media'}
 IMAGE_OPTIONS = ('quality', 'output_format', 'frame_size', 'frame_count', 'frame_duration_ms', 'output_compression', 'n')
 VIDEO_OPTIONS = ('duration', 'fps', 'seed', 'reference_mode', 'generate_audio', 'camera_fixed',
                  'enhance_prompt', 'enable_upsample', 'watermark')
@@ -55,14 +63,30 @@ class Parser(argparse.ArgumentParser):
 def parser():
     result = Parser(prog='reroll', description=tr('description'), add_help=False, allow_abbrev=False)
     result.add_argument('-h', '--help', action='help', help=tr('help'))
+    result.add_argument('--target', help=tr('target_help'))
+    result.add_argument('--json', action='store_true', help=tr('json_help'))
     commands = result.add_subparsers(dest='command', parser_class=Parser, title=tr('commands'))
-    for name in ('models', 'generate', 'result'):
+    for name in ('doctor', 'status', 'login', 'targets', 'profiles', 'use', 'models', 'generate', 'result', 'canvases', 'canvas', 'upload', 'media'):
         command = commands.add_parser(name, help=tr(name + '_help'), description=tr(name + '_help'), add_help=False, allow_abbrev=False)
         command.add_argument('-h', '--help', action='help', help=tr('help'))
-        command.add_argument('--json', action='store_true', help=tr('json_help'))
+        command.add_argument('--json', action='store_true', default=argparse.SUPPRESS, help=tr('json_help'))
+        command.add_argument('--target', default=argparse.SUPPRESS, help=tr('target_help'))
+        if name == 'login':
+            command.add_argument('--code-stdin', action='store_true', help=tr('code_stdin_help'))
+        if name == 'use':
+            command.add_argument('selector', help=tr('target_help'))
+            command.add_argument('--name', help=tr('profile_name_help'))
+        if name == 'canvas':
+            command.add_argument('canvas', nargs='?', help=tr('canvas_help'))
+        if name == 'upload':
+            command.add_argument('file', help=tr('local_file_help'))
+        if name == 'media':
+            command.add_argument('media_id', help=tr('media_id_help'))
+            command.add_argument('--canvas', help=tr('canvas_help'))
+            command.add_argument('--name', help=tr('media_name_help'))
         if name == 'models':
             command.add_argument('--kind', choices=('all', 'image', 'video'), default='all', help=tr('models_kind_help'))
-        if name != 'models':
+        if name in ('generate', 'result', 'media'):
             command.add_argument('--output', default='./reroll-output', help=tr('output_help'))
         if name == 'generate':
             command.add_argument('prompt', nargs='?', help=tr('prompt_help'))
@@ -132,6 +156,11 @@ def image_info(source):
             if not all(0 < value <= 32768 for value in dimensions):
                 raise ValueError()
             return *dimensions, "SVG"
+        if Image is None:
+            width, height, kind = raster_info(source)
+            if not (0 < width * height <= 89_478_485 and width > 0 and height > 0):
+                raise ValueError()
+            return width, height, kind
         with warnings.catch_warnings():
             warnings.simplefilter('error', Image.DecompressionBombWarning)
             with Image.open(source) as image:
@@ -144,7 +173,7 @@ def image_info(source):
         if width <= 0 or height <= 0 or not kind:
             raise ValueError()
         return width, height, kind
-    except (OSError, ValueError, SyntaxError, ET.ParseError, UnidentifiedImageError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+    except (OSError, ValueError, SyntaxError, ET.ParseError, *PIL_ERRORS):
         raise BridgeError('invalid_image') from None
 
 
@@ -285,7 +314,7 @@ def image_reference(bridge, image, replay):
         media_id = hashlib.sha256(image['data']).hexdigest()
     else:
         uploaded = bridge.direct_write('media', files={'file': (
-            image['name'], io.BytesIO(image['data']), Image.MIME.get(image['format'], 'application/octet-stream'),
+            image['name'], io.BytesIO(image['data']), MIME.get(image['format']) or (Image.MIME.get(image['format']) if Image else None) or 'application/octet-stream',
         )})
         media_id = uploaded['media_id']
     return {'media_id': media_id, 'name': image['name']}
@@ -409,9 +438,8 @@ def download_output(bridge, result, directory, deadline, clock, media_kind, inde
             with temporary.open('rb') as source:
                 width, height, image_format = image_info(source)
             metadata = {'width': width, 'height': height}
-            suffix = {'JPEG': '.jpg', 'PNG': '.png', 'WEBP': '.webp', 'GIF': '.gif', 'SVG': '.svg',
-                      'TIFF': '.tiff', 'BMP': '.bmp', 'AVIF': '.avif'}.get(image_format)
-            if suffix is None:
+            suffix = SUFFIXES.get(image_format)
+            if suffix is None and Image:
                 suffix = next((ext for ext, fmt in Image.registered_extensions().items() if fmt == image_format), None)
             if suffix is None:
                 raise BridgeError('download_failed')
@@ -436,7 +464,7 @@ def download_output(bridge, result, directory, deadline, clock, media_kind, inde
         if clock() >= deadline:
             raise TimeoutError()
         return {'path': str(final), **metadata}
-    except (OSError,httpx.TransportError,BridgeError,TimeoutError,KeyboardInterrupt) as error:
+    except (OSError, BridgeError, TimeoutError, KeyboardInterrupt, *TRANSPORT_ERRORS) as error:
         if final:
             final.unlink(missing_ok=True)
         if isinstance(error,(TimeoutError,KeyboardInterrupt)):
@@ -467,12 +495,16 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
     json_mode = '--json' in argv
     result = empty_result()
     bridge = None
-    url = os.environ.get('REROLL_URL','http://127.0.0.1:3000')
+    url = DEFAULT_URL
+    async_mode = False
     submitting = False
     try:
         args, unknown = parser().parse_known_args(argv)
         if unknown or not args.command:
             raise UsageError()
+        profiles = Profiles()
+        if args.command in ACCESS_COMMANDS:
+            return access_command(args, profiles, bridge_factory)
         kind = None
         if args.command == 'generate':
             if args.prompt is None or not args.provider or not args.model:
@@ -490,10 +522,20 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
                 raise UsageError()
             result['run_id'] = args.run_id
         async_mode = args.command == 'generate' and args.async_mode
-        directory = prepare_directory(args.output) if args.command != 'models' and not async_mode else None
-        bridge = bridge_factory(url, token=os.environ.get('REROLL_AGENT_TOKEN', ''),
-                                client_name=os.environ.get('REROLL_CLIENT_NAME', 'Reroll CLI'),
-                                credential_directory=os.environ.get('REROLL_CREDENTIAL_DIR'))
+        directory = prepare_directory(args.output) if args.command in {'generate', 'result', 'media'} and not async_mode else None
+        target, token = resolve_target(profiles, args)
+        url = target.url
+        options = credential_options(target)
+        if target.service_id:
+            options['binding'] = target
+        if args.command == 'upload':
+            options['roots'] = [Path(args.file).expanduser().resolve().parent]
+        if args.command == 'media':
+            options['download_directory'] = directory
+        bridge = bridge_factory(url, token=token, **options)
+        if args.command in WORKSPACE_COMMANDS:
+            bridge.authorize()
+            return workspace_command(args, bridge)
         if args.command == 'models':
             payload = list_models(bridge, args.kind)
             if json_mode:
@@ -558,16 +600,16 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
         result['status'] = 'pending' if result['run_id'] else 'unknown' if submitting else 'failed'
         result['error'] = {'code':'interrupted','message':tr('interrupted'),'details':{}}
         exit_code = 130
-    except (BridgeError,httpx.TransportError,httpx.InvalidURL,OSError,ValueError,KeyError,TypeError) as error:
-        code = error.code if isinstance(error,BridgeError) else 'server_unreachable' if isinstance(error,httpx.TransportError) else 'invalid_server_url' if isinstance(error,httpx.InvalidURL) or bridge is None and isinstance(error,ValueError) else 'invalid_response'
-        details = clean_details(error.details,bridge.token if bridge else '') if isinstance(error,BridgeError) else {}
+    except (BridgeError, TargetError, OSError, ValueError, KeyError, TypeError, *TRANSPORT_ERRORS) as error:
+        code = error.code if isinstance(error, (BridgeError, TargetError)) else 'server_unreachable' if isinstance(error, TRANSPORT_ERRORS) else 'invalid_response'
+        details = clean_details(error.details, bridge.token if bridge else '') if isinstance(error, (BridgeError, TargetError)) else {}
         if submitting and code in ('server_unreachable','invalid_response','api_error'):
             result['status'] = 'pending' if result['run_id'] else 'unknown'
             result['error'] = {'code':result['status'],'message':tr(result['status'],run_id=result['run_id']),'details':{'cause':code}}
             exit_code = 3 if result['run_id'] else 4
         else:
             result['status'] = 'failed'
-            result['error'] = {'code':code,'message':tr(code,url=bridge.url if bridge else url,run_id=result['run_id'],code=details.get('code','')),'details':details}
+            result['error'] = {'code':code,'message':tr(code, url=details.get('url') or (bridge.url if bridge else url), run_id=result['run_id'], code=details.get('code','')),'details':details}
             exit_code = 1
     if json_mode:
         print(json.dumps(result,ensure_ascii=False))

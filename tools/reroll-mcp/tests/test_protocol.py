@@ -37,12 +37,12 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(result.isError)
 
 
-    async def test_tokenless_stdio_pairing_and_restart(self):
+    async def test_tokenless_stdio_requires_account_pairing_and_reuses_grant(self):
         import json
         import tempfile
         import threading
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-        state = {'approved': False, 'name': None, 'requests': 0}
+        state = {'approved': False, 'requests': 0}
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
@@ -55,9 +55,8 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.respond(200 if state['approved'] else 401,
                              {'models': []} if state['approved'] else {'code':'unauthorized'})
             def do_POST(self):
-                payload=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-                state['name']=payload['name']; state['requests']+=1
-                self.respond(200, {'state':'pending','code':'ABC123','expires_at':9999999999})
+                state['requests'] += 1
+                self.respond(400, {'code': 'pairing_code_required'})
         server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
         threading.Thread(target=server.serve_forever,daemon=True).start()
         try:
@@ -76,12 +75,12 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                             payload=json.loads(result.content[0].text)
                             if run == 0:
                                 self.assertEqual(payload['code'],'authorization_required')
-                                self.assertIsNotNone(state['name'])
+                                self.assertTrue(payload['details']['client_name'])
                                 state['approved']=True
                                 result=await session.call_tool('list_models',{})
                                 payload=json.loads(result.content[0].text)
                             self.assertEqual(payload,{'models':[]})
-                self.assertEqual(state['requests'],1)
+                self.assertEqual(state['requests'], 0)
         finally:
             server.shutdown(); server.server_close()
 

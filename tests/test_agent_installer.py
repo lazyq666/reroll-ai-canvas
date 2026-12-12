@@ -73,3 +73,55 @@ class DownloadTests(unittest.TestCase):
         guest=self.auth.create_user(username='guest',password='password-long',role='guest')
         self.client.cookies.set(SESSION_COOKIE,self.auth.create_session(guest['id']))
         self.assertEqual(self.client.post(path,json=options).status_code,403)
+
+
+class CliInstallerTests(unittest.TestCase):
+    def setUp(self):
+        test_agent_api.AgentApiTests.setUp(self)
+        self.client.headers.pop('Authorization')
+
+    def test_scripts_and_package_are_available_to_a_native_client(self):
+        base_url = 'http://192.168.1.25:4321'
+        for extension in ('sh', 'ps1', 'bat'):
+            with self.subTest(extension=extension):
+                response = self.client.get(base_url + '/api/agent/installer/install.' + extension)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(base_url, response.text)
+                self.assertIn('/api/agent/installer/reroll.pyz', response.text)
+                self.assertNotIn(self.token['token'], response.text)
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+        response = self.client.get('/api/agent/installer/reroll.pyz')
+        self.assertEqual(response.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            self.assertIn('__main__.py', archive.namelist())
+            self.assertIn('SKILL.md', archive.namelist())
+            self.assertIn(b'reroll doctor', archive.read('SKILL.md'))
+            self.assertFalse(any(name.endswith(('.db', '.json')) for name in archive.namelist()))
+
+    def test_script_rejects_shell_metacharacters_in_host(self):
+        for host in ('localhost$(echo)', "localhost';echo", 'localhost%VAR%', 'fake@localhost', 'localhost:65536'):
+            with self.subTest(host=host):
+                response = self.client.get('/api/agent/installer/install.sh', headers={'Host': host})
+                self.assertEqual(response.status_code, 400)
+                self.assertNotIn(host, response.text)
+
+    def test_lan_uses_listener_port_and_never_advertises_loopback(self):
+        from unittest.mock import patch
+        session = self.auth.create_session(self.other['id'])
+        self.client.cookies.set(SESSION_COOKIE, session)
+        with patch('launcher._lan_ips', return_value=['192.168.1.25']), patch.dict('os.environ', {'INFINITE_CANVAS_HOST': '0.0.0.0'}):
+            response = self.client.get('http://localhost:4321/api/account/agent-access')
+            self.assertEqual(response.json()['lan_addresses'][0], 'http://192.168.1.25:4321')
+        with patch('launcher._lan_ips', return_value=['192.168.1.25']), patch.dict('os.environ', {'INFINITE_CANVAS_HOST': '127.0.0.1'}):
+            self.assertEqual(self.client.get('/api/account/agent-access').json()['lan_addresses'], [])
+
+    def test_public_health_contains_only_service_and_workspace_metadata(self):
+        response = self.client.get('/api/agent/installer/status')
+        payload = response.json()
+        self.assertEqual(payload['service'], 'reroll')
+        self.assertEqual(payload['status'], 'ready')
+        self.assertTrue(payload['service_id'])
+        self.assertTrue(payload['boot_id'])
+        self.assertIn('workspace_id', payload)
+        self.assertNotIn('account', payload)
+        self.assertNotIn(self.token['token'], response.text)

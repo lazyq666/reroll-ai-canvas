@@ -372,6 +372,14 @@ class AgentApiTests(unittest.TestCase):
             current = next(n for n in canvas["nodes"] if n["id"] == source["id"])
             self.assertEqual((source["x"], source["y"]), (current["x"], current["y"]))
 
+    def test_explicit_canvas_id_resolves_without_listing_the_workspace(self):
+        from unittest.mock import patch
+        with patch.object(self.sync, 'list_documents', side_effect=AssertionError('unexpected full listing')):
+            response = self.client.get('/api/agent/v1/context/resolve-canvas', params={'value': 'canvas-test'})
+        self.assertEqual(response.json(), {'canvas': {'id': 'canvas-test', 'name': 'Test'}})
+        response = self.client.get('/api/agent/v1/context/resolve-canvas', params={'value': 'tes'})
+        self.assertEqual(response.json(), {'canvas': {'id': 'canvas-test', 'name': 'Test'}})
+
     def test_auth_disable_revoke_role_and_non_agent(self):
         self.assertEqual(200, self.client.get("/api/agent/v1/info").status_code)
         self.assertEqual(401, self.client.get("/api/private").status_code)

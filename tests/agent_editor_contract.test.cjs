@@ -142,121 +142,75 @@ test('validation failure is reported once and stale replies cannot automatically
     assert.equal(h.sent.at(-1).submitted, true);
 });
 
-test('connection settings omit retired token controls and warnings but retain preferences', async () => {
-    let dialog;
-    const writes = [];
-    const selected = {'#agent-enabled':{checked:true}, '#agent-concurrency':{value:'3'}, '#agent-confirmation':{checked:true}};
-    const window = {StudioI18n:{t:key=>key},addEventListener(){}};
-    vm.runInNewContext(fs.readFileSync('static/js/agent-access.js','utf8'), {
-        window, location:{origin:'http://127.0.0.1:3000',hostname:'127.0.0.1'},
-        document:{createElement:()=>dialog={listeners:{},setAttribute(){},addEventListener(k,fn){this.listeners[k]=fn;},querySelector:s=>selected[s],async show(){this.open=true;}},body:{appendChild(){}}},
-        customElements:{whenDefined:async()=>{}},
-        fetch:async(path,options)=>{
-            if(options.method!=='GET') writes.push({path,body:JSON.parse(options.body)});
-            return {ok:true,json:async()=>path.endsWith('/me')?{user:{role:'admin'}}:{enabled:true,concurrency:2,confirmation:false,tokens:[{name:'Existing secret client'}]}};
+function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], enabled = true} = {}) {
+    const copied = [], reads = [], events = {}, fields = {'#agent-save-status': {innerHTML: ''}};
+    let dictionary, language = 'zh', dialog;
+    const window = {
+        location: {origin},
+        StudioI18n: {register(bundle) { dictionary = bundle; }, t(key) { return dictionary[key]?.[language] || key; },
+            format(key, values) { return this.t(key).replace(/\{([^{}]+)\}/g, (match, name) => values[name] ?? match); }},
+        addEventListener(key, listener) { events[key] = listener; },
+    };
+    const context = {
+        window, URL, navigator: {clipboard: {async writeText(value) { copied.push(value); }}},
+        document: {body: {appendChild() {}}, createElement: () => dialog = {
+            listeners: {}, setAttribute() {}, addEventListener(type, listener) { this.listeners[type] = listener; },
+            querySelector: query => fields[query] || null, async show() { this.open = true; },
+        }},
+        customElements: {get() {}, whenDefined: async () => {}}, setTimeout() {}, clearTimeout() {},
+        fetch: async (path, options) => {
+            reads.push([path, options.method]);
+            return {ok: true, json: async () => path.endsWith('/me') ? {user: {role: 'designer'}}
+                : path.endsWith('/code') ? {code: 'rp_0123456789abcdABCDEFGHIJKLMNOPQR', expires_at: Date.now() / 1000 + 300}
+                : {enabled, concurrency: 3, confirmation: false, lan_addresses: addresses, tokens: [{name: 'Private name'}]}};
         },
-    });
-    await window.openAgentAccess();
-    assert.doesNotMatch(dialog.innerHTML,/Existing secret client|agent\.tokens|agent\.network|agent\.install\.loopback|<details|data-revoke|data-action="(?:create|copy|copy-simple)"/);
-    assert.match(dialog.innerHTML,/agent.install.launchMac/);
-    assert.match(dialog.innerHTML,/agent.settings/);
-    assert.doesNotMatch(dialog.innerHTML,/agent\.install\.(title|description|notice)|agent\.(concurrencyHint|confirmationHint)/);
-    assert.match(dialog.innerHTML,/agent.enabledHint/);
-    assert.match(dialog.innerHTML,/agent.install.approve/);
-    assert.doesNotMatch(dialog.innerHTML,/data-action="(?:save|close)"|slot="footer"/);
-    await dialog.listeners.change({type:'change',target:{id:'agent-concurrency',value:'3'}});
-    assert.deepEqual(writes,[{path:'/api/account/agent-access',body:{concurrency:3}}]);
+    };
+    vm.createContext(context);
+    for (const file of ['i18n/preferences.js', 'agent-access.js']) vm.runInContext(fs.readFileSync('static/js/' + file, 'utf8'), context);
+    return {copied, reads, fields, show: window.openAgentAccess,
+        get html() { return dialog.innerHTML; },
+        lang(value) { language = value; events['studio-lang-change'](); },
+        mode(value) { return dialog.listeners['ic-change']({target: {id: 'agent-install-mode'}, detail: {value}}); },
+        click(action) { return dialog.listeners.click({target: {closest: () => ({dataset: {action}})}}); },
+    };
+}
+
+test('installation copies localized prompts for the selected local or LAN service', async () => {
+    const h = accessHarness({addresses: ['http://192.168.1.25:4317']});
+    await h.show();
+    assert.match(h.html, /复制安装 Prompt/);
+    assert.doesNotMatch(h.html, /Private name/);
+    await h.click('copy-prompt');
+    assert.match(h.copied[0], /请.*安装.*Reroll/);
+    assert.match(h.copied[0], /curl -fsSL http:\/\/127\.0\.0\.1:4317\/api\/agent\/installer\/install\.sh/);
+    assert.match(h.copied[0], /reroll doctor --target http:\/\/127\.0\.0\.1:4317/);
+    h.mode('lan');
+    h.lang('en');
+    assert.match(h.html, /LAN colleague/);
+    await h.click('copy-prompt');
+    assert.match(h.copied[1], /Install the Reroll CLI/);
+    assert.match(h.copied[1], /irm http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.ps1 \| iex/);
+    assert.match(h.copied[1], /curl\.exe -fsSLO http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.bat/);
+    assert.match(h.copied[1], /SKILL\.md/);
+    assert.match(h.copied[1], /reroll login/);
+    assert.doesNotMatch(h.copied[1], /127\.0\.0\.1|localhost|Private name/);
 });
 
-test('pairing defers behind a modal, escapes client names, localizes, and never approves twice', async () => {
-    let poll, blocker = true, language = 'zh';
-    const elements = [], writes = [], events = {};
-    class Element {
-        constructor() { this.listeners={}; this.open=false; }
-        setAttribute() {}
-        addEventListener(type, fn) { this.listeners[type]=fn; }
-        async show() { this.open=true; }
-        async hide() { this.open=false; }
-        remove() {}
-    }
-    const request={id:'request', name:'<script>bad</script>',ip:'127.0.0.1',code:'ABC123'};
-    let approved = false, resolveWrite;
-    const window={StudioI18n:{t:key=>language+':'+key},addEventListener:(name,fn)=>events[name]=fn,dispatchEvent(){}}; window.top=window;
-    vm.runInNewContext(fs.readFileSync('static/js/agent-pairing.js','utf8'),{
-        window, document:{visibilityState:'visible',querySelector:()=>blocker,addEventListener(){},createElement:()=>{const el=new Element();elements.push(el);return el;},body:{appendChild(){}}},
-        customElements:{whenDefined:async()=>{}},setInterval:fn=>poll=fn,Event,
-        fetch:async(path,options)=>{
-            if(options){writes.push(JSON.parse(options.body));await new Promise(resolve=>resolveWrite=resolve);approved=true;}
-            return {ok:true,json:async()=>options?{state:'approved'}:{requests:approved?[]:[request],account:'designer',enabled:true}};
-        },
-    });
-    await new Promise(setImmediate);
-    assert.equal(elements.length,0);
-    blocker=false;await poll();
-    const dialog=elements[0];
-    assert.equal(dialog.open,true);
-    assert.ok(dialog.innerHTML.includes('&lt;script&gt;bad&lt;/script&gt;'));
-    assert.ok(!dialog.innerHTML.includes('<script>'));
-    language='en';events['studio-lang-change']();
-    assert.ok(dialog.innerHTML.includes('en:agent.pair.yes'));
-    const click={target:{closest:()=>({dataset:{decision:'yes'}})}};
-    dialog.listeners.click(click);dialog.listeners.click(click);
-    await new Promise(setImmediate);
-    assert.deepEqual(writes,[{approve:true}]);
-    resolveWrite();await new Promise(setImmediate);
-    assert.equal(dialog.open,false);
-    await poll();assert.equal(elements.length,1);
+test('LAN mode refuses loopback fallbacks and only issues pairing codes on request', async () => {
+    const unavailable = accessHarness({addresses: ['http://127.0.0.1:4317']});
+    await unavailable.show();
+    unavailable.mode('lan');
+    assert.match(unavailable.html, /未检测到/);
+    await unavailable.click('copy-prompt');
+    assert.deepEqual(unavailable.copied, []);
+    assert.equal(unavailable.reads.some(([path]) => path.endsWith('/code')), false);
+    unavailable.mode('local');
+    await unavailable.click('pair-code');
+    assert.match(unavailable.html, /rp_0123456789abcdABCDEFGHIJKLMNOPQR/);
+    assert.equal(unavailable.reads.filter(([path, method]) => path.endsWith('/code') && method === 'POST').length, 1);
+    await unavailable.click('copy-prompt');
+    assert.doesNotMatch(unavailable.copied[0], /rp_0123456789/);
 });
-
-test('installer download preserves selection, blocks duplicate clicks and recovers from failure', async () => {
-    const elements=[], requests=[], events={}; let language='zh', fail=true, status=500, release;
-    const selected={'#agent-install-client':{getAttribute:()=> 'claude-code'},'#agent-install-platform':{getAttribute:()=> 'windows'}};
-    class Element {
-        constructor(tag){this.tag=tag;this.listeners={};elements.push(this);}
-        setAttribute(){} addEventListener(name,fn){this.listeners[name]=fn;}
-        querySelector(selector){return selected[selector] || null;}
-        async show(){this.open=true;} async hide(){this.open=false;}
-        remove(){} click(){this.clicked=true;}
-    }
-    const window={StudioI18n:{t:key=>language+':'+key,lang:()=>language},addEventListener:(key,fn)=>events[key]=fn};
-    vm.runInNewContext(fs.readFileSync('static/js/agent-access.js','utf8'),{
-        window,location:{origin:'http://192.168.1.8:3000',hostname:'192.168.1.8'},navigator:{userAgent:'Mac'},
-        document:{createElement:tag=>new Element(tag),body:{appendChild(){}}},
-        customElements:{whenDefined:async()=>{}},URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL(){}},setTimeout(){},
-        fetch:async(path,options)=>{
-            if(path.endsWith('/agent-installer')) {
-                requests.push(JSON.parse(options.body));await new Promise(resolve=>release=resolve);
-                return {ok:!fail,status,blob:async()=>({})};
-            }
-            return {ok:true,json:async()=>path.endsWith('/me')?{user:{role:'designer'}}:{enabled:true,concurrency:2,tokens:[]}};
-        },
-    });
-    await window.openAgentAccess();
-    const dialog=elements.find(el=>el.tag==='ic-dialog');
-    const event={target:{closest:selector=>selector==='[data-action]'?{dataset:{action:'download-installer'}}:null}};
-    const first=dialog.listeners.click(event);
-    await dialog.listeners.click(event);
-    assert.equal(requests.length,1);
-    assert.match(dialog.innerHTML,/zh:agent.install.downloading/);
-    assert.match(dialog.innerHTML,/<ic-tabs id="agent-install-client"/);
-    assert.match(dialog.innerHTML,/data-value="claude-code" disabled/);
-    assert.doesNotMatch(dialog.innerHTML,/<ic-select/);
-    release();await first;
-    assert.match(dialog.innerHTML,/zh:agent.install.downloadFailed/);
-    assert.equal(elements.filter(el=>el.tag==='a').length,0);
-    language='en';events['studio-lang-change']();
-    assert.match(dialog.innerHTML,/en:agent.install.downloadFailed/);
-    status=404;const missing=dialog.listeners.click(event);release();await missing;
-    assert.match(dialog.innerHTML,/en:agent.install.serverOutdated/);
-    fail=false;status=200;const retry=dialog.listeners.click(event);release();await retry;
-    assert.match(dialog.innerHTML,/en:agent.install.downloaded/);
-    assert.ok(!dialog.innerHTML.includes('en:agent.install.downloadFailed'));
-    assert.equal(requests[1].client,'claude-code');assert.equal(requests[1].platform,'windows');
-    assert.equal(requests[1].language,'en');assert.equal(requests[1].url,'http://192.168.1.8:3000');
-    const link=elements.find(el=>el.tag==='a');assert.equal(link.clicked,true);
-    assert.equal(link.download,'Reroll-MCP-claude-code-windows.zip');
-});
-
 
 test('autosave serializes edits, retains failed changes across closing, and retries the latest values', async () => {
     const writes=[], releases=[];

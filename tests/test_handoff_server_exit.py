@@ -38,7 +38,7 @@ class HandoffProcessTests(unittest.TestCase):
                     async def close_handoff_connections(self): pass
                     async def prepare_handoff(self): return {'state':'sealed','automatic':True,'exit_server':True}
                 app = create_app(runtime,runtime_authorization=Auth(),workspace_handoff=Controller())
-                entry.create_default_application = lambda: (app,runtime,threading.Event())
+                entry.create_default_application = lambda **_options: (app,runtime,threading.Event())
                 raise SystemExit(entry.main())
             ''')
             env = {**os.environ, 'PYTHONPATH':str(root / 'backend'), 'PROBE_STATE':temporary,
