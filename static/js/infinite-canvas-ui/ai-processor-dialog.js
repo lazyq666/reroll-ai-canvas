@@ -1,18 +1,18 @@
 import './text-entry/input.js?v=asset-6cf5d62d6003';
 import './text-entry/textarea.js?v=asset-f9f584b86582';
-import './selection-adjustment/switch.js?v=asset-d50ab247a61b';
-import './selection-adjustment/slider.js?v=asset-b820b5c649a2';
-import './selection-adjustment/select.js?v=asset-0d788ca54643';
+import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
+import './selection-adjustment/slider.js?v=asset-71e89d1ebd3f';
+import './selection-adjustment/select.js?v=asset-5e340297ea80';
 import './navigation-command/segmented-control.js?v=asset-d9b9a98a9a18';
-import './selection-adjustment/number-input.js?v=asset-a1ae466de208';
+import './selection-adjustment/number-input.js?v=asset-e6e148ae8cea';
 import './actions/icon-button.js?v=asset-249d39e8cfd9';
 import './icon.js?v=asset-ca9087e7a5bd';
 import './heading.js?v=asset-8d443bc38b14';
 import './generation-settings-picker.js?v=asset-54ff99b3f403';
 import './text-entry/form-field.js?v=asset-82400f498f04';
 import './containers-data.js?v=asset-aa797404de2a';
-import './selection-adjustment/color-field.js?v=asset-b7fa41d2b2c8';
-import './selection-adjustment/checkbox.js?v=asset-65130f188b89';
+import './selection-adjustment/color-field.js?v=asset-f59ce4f65784';
+import './selection-adjustment/checkbox.js?v=asset-2ec17659bb1d';
 import './actions/button.js?v=asset-c7c7f34d98f4';
 import './feedback-progress.js?v=asset-58a32bb8522f';
 import { define } from './registration.js?v=asset-8c35a8eca837';
@@ -57,8 +57,18 @@ function normalizeGroups(value) {
 function normalizeModels(value) {
   return (Array.isArray(value) ? value : []).filter(item => item?.id).map(item => ({
     id:String(item.id),
+    rawModel:String(item.rawModel || item.model || item.name || item.id),
     name:String(item.name || item.id),
+    providerId:String(item.providerId || ''),
     providerName:String(item.providerName || ''),
+    providerIconSrc:String(item.providerIconSrc || ''),
+    providerIconMonochrome:Boolean(item.providerIconMonochrome),
+    providerIconBrandMark:Boolean(item.providerIconBrandMark),
+    brandId:String(item.brandId || 'other'),
+    brandLabel:String(item.brandLabel || ''),
+    brandIconSrc:String(item.brandIconSrc || ''),
+    brandIconMonochrome:Boolean(item.brandIconMonochrome),
+    brandIconBrandMark:Boolean(item.brandIconBrandMark),
     icon:String(item.icon || ''),
     iconSrc:String(item.iconSrc || ''),
     iconMonochrome:Boolean(item.iconMonochrome),
@@ -67,14 +77,44 @@ function normalizeModels(value) {
     supportsLayerRegions:Boolean(item.supportsLayerRegions),
   }));
 }
+const GENERIC_MODEL_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.8"></rect><rect x="14" y="3" width="7" height="7" rx="1.8"></rect><rect x="8.5" y="14" width="7" height="7" rx="1.8"></rect></svg>';
 function modelOptionAttributes(model) {
-  if(model.iconSrc) return ` data-start-icon-src="${escapeHtml(model.iconSrc)}"${model.iconMonochrome ? ' data-start-icon-monochrome' : ''}`;
-  return model.icon ? ` data-start-icon="${escapeHtml(model.icon)}"` : '';
+  const attrs = [];
+  if (model.brandIconSrc) {
+    attrs.push(`data-start-icon-src="${escapeHtml(model.brandIconSrc)}"`);
+    if (model.brandIconMonochrome) attrs.push('data-start-icon-monochrome');
+    if (model.brandIconBrandMark) attrs.push('data-start-icon-brand-mark');
+  } else if (model.iconSrc) {
+    attrs.push(`data-start-icon-src="${escapeHtml(model.iconSrc)}"`);
+    if (model.iconMonochrome) attrs.push('data-start-icon-monochrome');
+  } else if (model.icon) {
+    attrs.push(`data-start-icon="${escapeHtml(model.icon)}"`);
+  }
+  if (model.rawModel) attrs.push(`data-model-raw="${escapeHtml(model.rawModel)}"`);
+  attrs.push(`data-brand-id="${escapeHtml(model.brandId || 'other')}"`);
+  if (model.brandLabel) attrs.push(`data-brand-label="${escapeHtml(model.brandLabel)}"`);
+  if (model.brandIconSrc) attrs.push(`data-brand-icon-src="${escapeHtml(model.brandIconSrc)}"`);
+  if (model.brandIconMonochrome) attrs.push('data-brand-icon-monochrome');
+  if (model.brandIconBrandMark) attrs.push('data-brand-icon-brand-mark');
+  if (model.providerId) attrs.push(`data-provider-id="${escapeHtml(model.providerId)}"`);
+  if (model.providerName) attrs.push(`data-provider-name="${escapeHtml(model.providerName)}"`);
+  if (model.providerIconSrc) {
+    attrs.push(`data-provider-icon-src="${escapeHtml(model.providerIconSrc)}"`);
+    if (model.providerIconMonochrome) attrs.push('data-provider-icon-monochrome');
+    if (model.providerIconBrandMark) attrs.push('data-provider-icon-brand-mark');
+  } else {
+    attrs.push('data-provider-generic="true"');
+  }
+  return attrs.length ? ` ${attrs.join(' ')}` : '';
 }
 function selectedModelIcon(model) {
   if(!model) return '';
+  if(model.brandIconSrc) {
+    const brandMarkClass = model.brandIconBrandMark ? ' model-vendor-icon--brand-mark' : '';
+    return `<span slot="start" aria-hidden="true"><span class="model-vendor-icon model-vendor-icon--filled${brandMarkClass}"><img src="${escapeHtml(model.brandIconSrc)}" alt=""${model.brandIconMonochrome ? ' data-monochrome="true"' : ''}></span></span>`;
+  }
   if(model.iconSrc) return `<span slot="start" aria-hidden="true"><img src="${escapeHtml(model.iconSrc)}" alt=""${model.iconMonochrome ? ' data-monochrome="true"' : ''}></span>`;
-  return model.icon ? `<ic-icon name="${escapeHtml(model.icon)}" slot="start" aria-hidden="true"></ic-icon>` : '';
+  return `<span slot="start" aria-hidden="true"><span class="model-vendor-icon model-vendor-icon--fallback">${GENERIC_MODEL_ICON_SVG}</span></span>`;
 }
 function reverseGroup(group) {
   const name = String(group?.name || '').replace(/[\s_-]+/g, '').toLowerCase();
@@ -336,8 +376,8 @@ export class IcAiProcessorDialog extends IcDialog {
   modelMarkup(label){
     const selected=this.models.find(model=>model.id===this.selectedModel)||this.models[0];
     if(!this.models.length) return `<ic-empty-state data-ai-processor-empty title="${escapeHtml(this.processor==='layer-decomposition'?this.message('noModels'):'暂无可用模型')}" label="${escapeHtml(this.processor==='layer-decomposition'?this.message('noModelsHint'):'请前往模型设置添加可用模型')}"></ic-empty-state>`;
-    return `<div class="ai-processor-field"><ic-select name="ai-processor-model" label="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" hierarchy="quiet" placement="top" value="${escapeHtml(this.selectedModel)}" data-component-variant="model-picker">
-      ${this.models.map(model=>`<option value="${escapeHtml(model.id)}"${modelOptionAttributes(model)}${model.id===this.selectedModel?' selected':''}>${escapeHtml(model.providerName?`${model.name} · ${model.providerName}`:model.name)}</option>`).join('')}
+    return `<div class="ai-processor-field"><ic-select name="ai-processor-model" label="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" hierarchy="quiet" placement="top" value="${escapeHtml(this.selectedModel)}" data-component-variant="model-picker" data-model-picker-split>
+      ${this.models.map(model=>`<option value="${escapeHtml(model.id)}"${modelOptionAttributes(model)}${model.id===this.selectedModel?' selected':''}>${escapeHtml(model.name)}</option>`).join('')}
       ${selectedModelIcon(selected)}<ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select></div>`;
   }

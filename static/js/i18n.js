@@ -6,7 +6,7 @@
         '/static/js/i18n/onboarding.js?v=asset-c0905b266684',
         '/static/js/i18n/workspace.js?v=asset-0d228a852242',
         '/static/js/i18n/model-management.js?v=asset-29b118c81017',
-        '/static/js/i18n/preferences.js?v=asset-2748260c5222',
+        '/static/js/i18n/preferences.js?v=asset-d7f6baeaa22e',
         '/static/js/i18n/cloud-storage.js?v=asset-d576e6096d48',
         '/static/js/cloud-records.js?v=asset-672387e62ee0',
         '/static/js/i18n/batch-generation.js?v=asset-b6f038c1cbd0',
@@ -15,7 +15,7 @@
         '/static/js/i18n/studio.js?v=asset-1b9c7049dc10',
         '/static/js/i18n/api-settings.js?v=asset-07193535dac5',
         '/static/js/i18n/canvas.js?v=asset-197b01d4bae0',
-        '/static/js/i18n/smart-canvas.js?v=asset-6b90cf605ccc',
+        '/static/js/i18n/smart-canvas.js?v=asset-e8c36041122a',
     ];
     const tags = scripts.map(src => '<script src="' + src + '"></script>').join('');
     if(document.readyState === 'loading' && document.currentScript){

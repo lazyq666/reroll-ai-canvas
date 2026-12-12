@@ -168,11 +168,15 @@
     }
     function renderTaskModel(task) {
         const name = String(task?.model_name || task?.model || '');
-        return `<span class="batch-model-display" title="${escape(name)}">${modelVendorIconMarkup(task)}<span>${escape(name)}</span></span>`;
+        const providerName = String(task?.provider_name || task?.provider_id || '').trim();
+        const providerTag = providerName ? `<span class="model-provider-outline-tag">${escape(providerName)}</span>` : '';
+        return `<span class="batch-model-display" title="${escape(providerName ? `${name} (${providerName})` : name)}">${modelVendorIconMarkup(task)}<span>${escape(name)}</span>${providerTag}</span>`;
     }
     function renderSnapshotModel(model) {
         const entry = typeof model === 'string' ? {model, name:model} : model;
-        return `<span class="batch-model-display">${modelVendorIconMarkup(entry)}<span>${escape(entry?.name || entry?.model)}</span></span>`;
+        const providerName = String(entry?.provider_name || entry?.provider_id || '').trim();
+        const providerTag = providerName ? `<span class="model-provider-outline-tag">${escape(providerName)}</span>` : '';
+        return `<span class="batch-model-display">${modelVendorIconMarkup(entry)}<span>${escape(entry?.name || entry?.model)}</span>${providerTag}</span>`;
     }
 
     function parseText(module) {

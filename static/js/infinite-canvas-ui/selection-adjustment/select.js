@@ -1,5 +1,5 @@
 import '../icon.js?v=asset-ca9087e7a5bd';
-import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-4f35a3ff7069';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-56efdd541a22';
 ensureSelectionAdjustmentStyles();
 import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaSelect from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/select/select.js';
@@ -11,6 +11,11 @@ import {
   SELECT_SIZES,
   withProjectEvents,
 } from './shared.js?v=asset-15b3b74e35cb';
+import {
+  GENERIC_MODEL_SVG,
+  isSplitModelPickerSelect,
+  ModelPickerPanel,
+} from './model-picker-panel.js?v=asset-f1154bf1f7e0';
 
 
 export class IcSelect extends withProjectEvents(WaSelect, {
@@ -33,6 +38,7 @@ export class IcSelect extends withProjectEvents(WaSelect, {
     super();
     this.hierarchy = 'default';
     this.ownedWheelListbox = null;
+    this.modelPickerPanel = null;
     this.handleListboxWheel = event => event.stopPropagation();
     this.handleExclusiveOverlayRequest = event => {
       const source = event.detail?.source || event.target;
@@ -46,6 +52,20 @@ export class IcSelect extends withProjectEvents(WaSelect, {
         composed: true,
         detail: { source: this },
       }));
+      if (isSplitModelPickerSelect(this)) {
+        const popup = this.shadowRoot?.querySelector('wa-popup');
+        if (popup) {
+          const desiredPlacement = this.placement === 'top' ? 'top-start' : this.placement === 'bottom' ? 'bottom-start' : this.placement;
+          if (popup.placement !== desiredPlacement) popup.placement = desiredPlacement;
+          if (popup.sync) {
+            popup.sync = undefined;
+            popup.removeAttribute('sync');
+          }
+          popup.reposition?.();
+        }
+        if (!this.modelPickerPanel) this.modelPickerPanel = new ModelPickerPanel(this);
+        this.modelPickerPanel.onShow();
+      }
     });
     const renderEngineTag = this.getTag;
     this.getTag = (option, index) => (
@@ -72,6 +92,7 @@ export class IcSelect extends withProjectEvents(WaSelect, {
   selectionChanged() {
     super.selectionChanged();
     this.syncQuietMultipleSummary();
+    this.syncModelPickerTrigger();
   }
 
   syncQuietMultipleSummary() {
@@ -93,6 +114,8 @@ export class IcSelect extends withProjectEvents(WaSelect, {
     document.removeEventListener(EXCLUSIVE_OVERLAY_REQUEST_EVENT, this.handleExclusiveOverlayRequest);
     this.ownedWheelListbox?.removeEventListener('wheel', this.handleListboxWheel);
     this.ownedWheelListbox = null;
+    this.modelPickerPanel?.unmount();
+    this.modelPickerPanel = null;
     super.disconnectedCallback();
   }
 
@@ -121,6 +144,25 @@ export class IcSelect extends withProjectEvents(WaSelect, {
   }
 
   syncOptionListLayout() {
+    const splitMode = isSplitModelPickerSelect(this);
+    const popup = this.shadowRoot?.querySelector('wa-popup');
+    if (splitMode) {
+      if (popup) {
+        const desiredPlacement = this.placement === 'top' ? 'top-start' : this.placement === 'bottom' ? 'bottom-start' : this.placement;
+        if (popup.placement !== desiredPlacement) popup.placement = desiredPlacement;
+        if (popup.sync) {
+          popup.sync = undefined;
+          popup.removeAttribute('sync');
+        }
+        popup.reposition?.();
+      }
+      if (!this.modelPickerPanel) this.modelPickerPanel = new ModelPickerPanel(this);
+      this.modelPickerPanel.mount();
+    } else if (this.modelPickerPanel) {
+      this.modelPickerPanel.unmount();
+      this.modelPickerPanel = null;
+    }
+
     let style = this.shadowRoot?.querySelector('style[data-ic-select-option-list-layout]');
     if (this.dataset.componentVariant !== 'generation-count') {
       style?.remove();
@@ -139,6 +181,67 @@ export class IcSelect extends withProjectEvents(WaSelect, {
         gap: var(--ui-space-1);
       }
     `;
+  }
+
+  syncModelPickerTrigger() {
+    const existingTag = this.querySelector(':scope > [data-ic-model-picker-provider-tag]');
+    if (!isSplitModelPickerSelect(this)) {
+      existingTag?.remove();
+      return;
+    }
+    const currentValue = Array.isArray(this.value) ? this.value[0] : this.value;
+    const options = this.authoredOptions;
+    const selected = options.find(option => option.value === currentValue)
+      || options.find(option => option.selected || option.hasAttribute('selected'))
+      || null;
+    const providerName = selected?.dataset.providerName?.trim() || '';
+    if (providerName) {
+      let tag = existingTag;
+      if (!tag) {
+        tag = document.createElement('span');
+        tag.setAttribute('slot', 'end');
+        tag.setAttribute('data-ic-model-picker-provider-tag', '');
+        tag.setAttribute('aria-hidden', 'true');
+        this.append(tag);
+      }
+      if (tag.textContent !== providerName) tag.textContent = providerName;
+      tag.title = providerName;
+      tag.hidden = false;
+    } else if (existingTag) {
+      existingTag.hidden = true;
+      existingTag.textContent = '';
+    }
+
+    const startSlot = this.querySelector(':scope > [slot="start"]');
+    if (startSlot && selected && (selected.hasAttribute('data-brand-id') || selected.hasAttribute('data-brand-icon-src'))) {
+      const src = selected.dataset.brandIconSrc?.trim() || '';
+      const monochrome = selected.hasAttribute('data-brand-icon-monochrome');
+      const brandMark = selected.hasAttribute('data-brand-icon-brand-mark');
+      const brandLabel = selected.dataset.brandLabel?.trim() || '';
+      const signature = `${src}\u0000${monochrome}\u0000${brandMark}\u0000${brandLabel}`;
+      if (startSlot.dataset.icBrandIconSignature !== signature) {
+        startSlot.dataset.icBrandIconSignature = signature;
+        if (src) {
+          const wrapper = document.createElement('span');
+          wrapper.className = `model-vendor-icon model-vendor-icon--filled${brandMark ? ' model-vendor-icon--brand-mark' : ''}`;
+          if (brandLabel) wrapper.title = brandLabel;
+          wrapper.setAttribute('aria-hidden', 'true');
+          const img = document.createElement('img');
+          img.src = src;
+          img.alt = '';
+          if (monochrome) img.dataset.monochrome = 'true';
+          wrapper.append(img);
+          startSlot.replaceChildren(wrapper);
+        } else {
+          const wrapper = document.createElement('span');
+          wrapper.className = 'model-vendor-icon model-vendor-icon--fallback';
+          if (brandLabel) wrapper.title = brandLabel;
+          wrapper.setAttribute('aria-hidden', 'true');
+          wrapper.innerHTML = GENERIC_MODEL_SVG;
+          startSlot.replaceChildren(wrapper);
+        }
+      }
+    }
   }
 
   get authoredOptions() {
@@ -210,6 +313,10 @@ export class IcSelect extends withProjectEvents(WaSelect, {
       }
     }
     this.cachedOptions = null;
+    this.syncModelPickerTrigger();
+    if (this.modelPickerPanel && isSplitModelPickerSelect(this)) {
+      this.modelPickerPanel.renderLists();
+    }
   }
 
   validateContract() {
@@ -239,6 +346,7 @@ export class IcSelect extends withProjectEvents(WaSelect, {
     this.syncListboxWheelOwnership();
     if (changedProperties.has('hierarchy') || changedProperties.has('multiple')) this.syncQuietMultipleSummary();
     this.syncOptionListLayout();
+    this.syncModelPickerTrigger();
     this.syncAccessibleName();
     applyContractState(this, this.validateContract());
   }

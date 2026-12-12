@@ -246,7 +246,7 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-5bec3027fc59">
   <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-944adeecc527">
-  <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
+  <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
 </head>
 <body class="runtime-page">
   {page_content}
@@ -304,7 +304,7 @@ def _recovery_page() -> str:
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-5bec3027fc59">
-  <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
+  <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
 </head>
 <body class="runtime-page recovery-page">
   <main class="runtime-shell recovery-shell">
@@ -496,7 +496,7 @@ def _workspace_move_page() -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
   <title data-i18n="runtime.movePageTitle">工作区搬家进度 · Reroll</title>
-  <script src="/static/js/i18n.js?v=asset-ab52ff36391e"></script>
+  <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">

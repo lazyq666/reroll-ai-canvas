@@ -19,9 +19,81 @@
     if (/(?:gemini|nano[-_ ]?banana|imagen|veo|google[/:])/.test(value)) return 'gemini';
     if (/(?:grok|x[-_ ]?ai)/.test(value)) return 'grok';
     if (/(?:flux|black[-_ ]forest)/.test(value)) return 'flux';
-    if (/(?:gpt|chatgpt|dall[-_ ]?e|openai|codex|(?:^|[/._:-])o[134](?:$|[/._:-]))/.test(value)) return 'openai';
+    if (/(?:gpt|chatgpt|dall[-_ ]?e|sora|openai|codex|(?:^|[/._:-])o[134](?:$|[/._:-]))/.test(value)) return 'openai';
     if (/(?:volcengine|火山引擎)/.test(value)) return 'volcengine';
     return '';
+  };
+
+  const matchProviderBrand = (value) => {
+    if (!value) return '';
+    if (/(?:volcengine|火山引擎|ark\.cn-beijing|volces)/.test(value)) return 'volcengine';
+    if (/(?:^|[\s/._:-])(jimeng|即梦|dreamina)(?:$|[\s/._:-])/.test(value)) return 'jimeng';
+    if (/(?:mid[-_ ]?journey)/.test(value)) return 'midjourney';
+    if (/(?:doubao|豆包)/.test(value)) return 'doubao';
+    if (/(?:google|gemini|vertex|aistudio)/.test(value)) return 'gemini';
+    if (/(?:grok|x[-_ ]?ai)/.test(value)) return 'grok';
+    if (/(?:black[-_ ]?forest|bfl\b|flux)/.test(value)) return 'flux';
+    if (/(?:openai|chatgpt)/.test(value)) return 'openai';
+    return '';
+  };
+
+  const genericProviderSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6.5" rx="2"></rect><rect x="3" y="13.5" width="18" height="6.5" rx="2"></rect><circle cx="7.5" cy="7.25" r="1" fill="currentColor" stroke="none"></circle><circle cx="7.5" cy="16.75" r="1" fill="currentColor" stroke="none"></circle></svg>';
+  const genericModelSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.8"></rect><rect x="14" y="3" width="7" height="7" rx="1.8"></rect><rect x="8.5" y="14" width="7" height="7" rx="1.8"></rect></svg>';
+
+  const resolveBrand = (model = '', providerId = '', providerName = '') => {
+    const modelKey = String(model || '').trim().toLowerCase();
+    const providerKey = `${providerId || ''} ${providerName || ''}`.trim().toLowerCase();
+    const brandId = matchVendor(modelKey) || matchVendor(providerKey);
+    if (brandId && icons[brandId]) {
+      return { id: brandId, ...icons[brandId], fallback: false };
+    }
+    const i18n = typeof window !== 'undefined' ? (window.StudioI18n || window.I18n) : null;
+    const translatedOther = i18n && typeof i18n.t === 'function'
+      ? i18n.t('smart.modelPickerOtherModels')
+      : '';
+    return {
+      id: 'other',
+      label: translatedOther && translatedOther !== 'smart.modelPickerOtherModels' ? translatedOther : 'Other models',
+      src: '',
+      monochrome: false,
+      brandMark: false,
+      fallback: true,
+    };
+  };
+
+  const resolveProvider = (providerId = '', providerName = '') => {
+    const providerKey = `${providerId || ''} ${providerName || ''}`.trim().toLowerCase();
+    const matched = matchProviderBrand(providerKey);
+    const displayLabel = String(providerName || providerId || '').trim();
+    if (matched && icons[matched]) {
+      return {
+        id: String(providerId || matched).trim(),
+        label: displayLabel || icons[matched].label,
+        src: icons[matched].src,
+        monochrome: Boolean(icons[matched].monochrome),
+        brandMark: Boolean(icons[matched].brandMark),
+        isGeneric: false,
+      };
+    }
+    return {
+      id: String(providerId || 'custom').trim(),
+      label: displayLabel,
+      src: '',
+      monochrome: false,
+      brandMark: false,
+      isGeneric: true,
+    };
+  };
+
+  const providerIconMarkup = (providerId = '', providerName = '') => {
+    const info = resolveProvider(providerId, providerName);
+    const titleAttr = info.label ? ` title="${escapeAttribute(info.label)}"` : '';
+    if (info.isGeneric || !info.src) {
+      return `<span class="model-vendor-icon model-provider-icon model-vendor-icon--fallback" data-provider-generic="true"${titleAttr} aria-hidden="true">${genericProviderSvg}</span>`;
+    }
+    const classes = `model-vendor-icon model-provider-icon model-vendor-icon--filled${info.brandMark ? ' model-vendor-icon--brand-mark' : ''}`;
+    const art = `<img src="${escapeAttribute(info.src)}" alt=""${info.monochrome ? ' data-monochrome="true"' : ''}>`;
+    return `<span class="${classes}"${titleAttr} aria-hidden="true">${art}</span>`;
   };
 
   const resolve = (model = '', providerId = '', providerName = '') => {
@@ -57,4 +129,11 @@
   };
 
   window.ModelVendorIcons = Object.freeze({ icons, styles, normalizeStyle, resolve, markup });
+  window.ModelProviderTaxonomy = Object.freeze({
+    genericProviderSvg,
+    genericModelSvg,
+    resolveBrand,
+    resolveProvider,
+    providerIconMarkup,
+  });
 })();

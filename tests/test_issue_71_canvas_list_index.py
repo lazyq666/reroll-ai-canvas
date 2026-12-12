@@ -290,7 +290,13 @@ class CanvasListIndexContractTests(unittest.TestCase):
         self.assertEqual(len(second.records), 40)
 
     def test_acceptance_corpus_routes_grouped_project_before_full_rebuild(self):
-        self._exercise_grouped_project_acceptance_corpus()
+        from unittest.mock import patch
+        with patch("infinite_canvas.canvas_list_index.INDEX_PROJECT_PARSE_BUDGET", 50):
+            self._exercise_grouped_project_acceptance_corpus(
+                project_count=3,
+                canvases_per_project=90,
+                node_count=10,
+            )
 
     @unittest.skipIf(
         os.environ.get("IC_SKIP_PERFORMANCE_TESTS") == "1",
@@ -301,11 +307,17 @@ class CanvasListIndexContractTests(unittest.TestCase):
         self.assertLess(first_batch_seconds, 2.0)
         self.assertLess(next_page_seconds, 3.0)
 
-    def _exercise_grouped_project_acceptance_corpus(self):
-        nodes = [{"id": f"node-{index}"} for index in range(200)]
-        for project_index in range(10):
+    def _exercise_grouped_project_acceptance_corpus(
+        self,
+        project_count=10,
+        canvases_per_project=1000,
+        node_count=200,
+    ):
+        nodes = [{"id": f"node-{index}"} for index in range(node_count)]
+        target_project = f"project-{project_count - 1}"
+        for project_index in range(project_count):
             project = f"project-{project_index}"
-            for canvas_index in range(1000):
+            for canvas_index in range(canvases_per_project):
                 canvas_id = f"{project}-{canvas_index:04d}"
                 (self.directory / f"{canvas_id}.json").write_text(
                     json.dumps(
@@ -326,20 +338,20 @@ class CanvasListIndexContractTests(unittest.TestCase):
         started = time.perf_counter()
         first = self.index.list_records(
             {"id": "admin", "role": "admin", "status": "active"},
-            project="project-9",
+            project=target_project,
             limit=40,
         )
         first_batch_seconds = time.perf_counter() - started
         second = self.index.list_records(
             {"id": "admin", "role": "admin", "status": "active"},
-            project="project-9",
+            project=target_project,
             limit=40,
         )
         parse_count = self.index.document_parse_count
         next_started = time.perf_counter()
         next_page = self.index.list_records(
             {"id": "admin", "role": "admin", "status": "active"},
-            project="project-9",
+            project=target_project,
             cursor=second.next_cursor,
             limit=40,
         )
@@ -350,8 +362,8 @@ class CanvasListIndexContractTests(unittest.TestCase):
         self.assertFalse(second.rebuilding)
         self.assertEqual(second.next_cursor, "40")
         self.assertEqual(len(next_page.records), 40)
-        self.assertTrue(all(item["project"] == "project-9" for item in next_page.records))
-        self.assertEqual(parse_count, 1000)
+        self.assertTrue(all(item["project"] == target_project for item in next_page.records))
+        self.assertEqual(parse_count, canvases_per_project)
         self.assertEqual(self.index.document_parse_count, parse_count)
         return first_batch_seconds, next_page_seconds
 

@@ -266,7 +266,7 @@ class CanvasListIndex:
     def _sync(
         self,
         *,
-        parse_budget: int = INDEX_PARSE_BUDGET,
+        parse_budget: Optional[int] = None,
         project: str = "",
         target_count: int = 0,
     ) -> Dict[str, Any]:

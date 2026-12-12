@@ -50,11 +50,7 @@ npm ci
 npm test
 ```
 
-## Local tool retirement
-
-```bash
-.venv/bin/python -m unittest tests.test_local_tools_retirement
-```
+## Shell navigation
 
 Shell navigation is covered by the T30 server/test pair below and the full-stack E2E suite.
 

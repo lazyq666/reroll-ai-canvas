@@ -53,7 +53,7 @@
   "surfaces": {
     "legacy": {
       "label": "Legacy Inventory",
-      "manifest": "/static/design-system/live-catalog/manifest.json?v=asset-42fd1da16780",
+      "manifest": "/static/design-system/live-catalog/manifest.json?v=asset-24f2d61e03c3",
       "sourceRevision": "sha256:bd91c5975e2c367e2aa7dd96f20bb9972b308fb5c8a2572ca9c96ca30c8335a2",
       "candidateCount": 573,
       "instanceCount": 1144,
@@ -153,7 +153,7 @@
         ]
       },
       "selectionAdjustment": {
-        "contract": "/static/design-system/infinite-canvas-ui/ic-selection-adjustment-v1.json?v=asset-c84ec212d4a7",
+        "contract": "/static/design-system/infinite-canvas-ui/ic-selection-adjustment-v1.json?v=asset-358d6680f966",
         "fixture": "/static/design-system/infinite-canvas-ui/selection-adjustment.html",
         "caseFixture": "/static/design-system/infinite-canvas-ui/selection-adjustment-case.html",
         "contractReview": "/static/design-system/infinite-canvas-ui/selection-adjustment-contract.html",
@@ -308,7 +308,7 @@
         ]
       },
       "fileMediaInput": {
-        "contract": "/static/design-system/infinite-canvas-ui/ic-file-media-input-v1.json?v=asset-f9d7aa69ca87",
+        "contract": "/static/design-system/infinite-canvas-ui/ic-file-media-input-v1.json?v=asset-19314ae7becf",
         "fixture": "/static/design-system/infinite-canvas-ui/file-media-input.html",
         "caseFixture": "/static/design-system/infinite-canvas-ui/file-media-input-case.html",
         "contractReview": "/static/design-system/infinite-canvas-ui/file-media-input-contract.html",
@@ -514,7 +514,7 @@
       "semanticBaseline": "/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-34ac7e8b77f8",
       "classificationStatus": "pending-human-confirmation",
       "classifiedInstanceCount": 1712,
-      "instanceSource": "/static/design-system/live-catalog/manifest.json?v=asset-42fd1da16780",
+      "instanceSource": "/static/design-system/live-catalog/manifest.json?v=asset-24f2d61e03c3",
       "instanceIdentity": "candidate-id plus stable file, source kind and DOM path; display line is diagnostic only",
       "outcomes": [
         {

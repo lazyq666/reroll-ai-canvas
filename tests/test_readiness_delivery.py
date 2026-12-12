@@ -273,7 +273,7 @@ class SnapshotTests(unittest.TestCase):
             + f' code = {child_code!r}.replace("STATE", repr(state))\n'
             + ' r.execute([sys.executable,"-c",code],root,r.clean_environment(root/"env"),60)\n')
         result = readiness.execute([sys.executable, str(script)], self.root,
-                                   readiness.clean_environment(Path(self.temp.name) / 'outer'), 2, shutdown_grace=15)
+                                   readiness.clean_environment(Path(self.temp.name) / 'outer'), 0.6, shutdown_grace=15)
         self.assertEqual(result['exit_code'], 124)
         pid, state = json.loads(marker.read_text())
         self.assertFalse(Path(state).exists())

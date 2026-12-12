@@ -63,6 +63,7 @@ def clean_environment(scratch):
                GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, GIT_NO_REPLACE_OBJECTS='1',
                PIP_CONFIG_FILE=os.devnull, PIP_DISABLE_PIP_VERSION_CHECK='1',
                UV_NO_CONFIG='1', IC_SKIP_PERFORMANCE_TESTS='1',
+               INFINITE_CANVAS_FAST_TEST_KDF='1',
                READINESS_DOWNLOAD_CACHE=os.environ.get('READINESS_DOWNLOAD_CACHE', str(Path(tempfile.gettempdir()) / 'reroll-readiness-downloads')),
                CI='1', LANG='en_US.UTF-8')
     cache = Path(env['READINESS_DOWNLOAD_CACHE'])

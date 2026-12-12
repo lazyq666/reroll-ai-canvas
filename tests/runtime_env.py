@@ -11,6 +11,8 @@ from pathlib import Path
 
 from infinite_canvas.workspace_storage import WorkspaceStorage
 
+os.environ.setdefault("INFINITE_CANVAS_FAST_TEST_KDF", "1")
+
 
 _RUNTIME = tempfile.TemporaryDirectory(prefix="infinite-canvas-tests-")
 atexit.register(_RUNTIME.cleanup)
