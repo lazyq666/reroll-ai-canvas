@@ -187,7 +187,7 @@
             status:log.status === 'partial' ? 'partial' : 'failed',
             createdAt:number(log.createdAt), durationMs:number(log.runMs || log.durationMs),
             providerId:identifier(log.request?.provider_id || diagnostics.provider_id || summary.providerId || primary?.providerId),
-            model:text(log.model || log.request?.model),
+            model:text(diagnostics.parameters?.model) || text(log.request?.model) || text(log.model),
             outputCount:number(log.request?.n || log.totalCount),
             failedCount:number(log.failedCount ?? failedTasks.length),
             requestFingerprint:identifier(log.requestHash || diagnostics.request_fingerprint),

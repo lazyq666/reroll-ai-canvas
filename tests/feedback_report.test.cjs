@@ -79,6 +79,23 @@ test('automatic context keeps bounded actions, exact run identifiers and metadat
     assert.doesNotMatch(JSON.stringify(snapshot), /private (prompt|reference|key)|[?]id=/);
 });
 
+test('a recovered generation failure reports the model from the task diagnostics', () => {
+    const {StudioFeedbackDiagnostics:diagnostics} = loadFeedback(['feedback-diagnostics.js']);
+    const failure = diagnostics.describeFailure({
+        id:'log-recovered', generationRunId:'run-recovered', status:'failed',
+        model:'API Image', request:{model:''},
+        diagnostics:{
+            provider_id:'local-provider', http_status:422, parameters:{model:'local-image-v1'},
+            prompt:'private restored prompt',
+        },
+    });
+    const report = diagnostics.snapshot({failure}).reportedFailure;
+    assert.equal(report.runId, 'run-recovered');
+    assert.equal(report.model, 'local-image-v1');
+    assert.equal(report.httpStatus, 422);
+    assert.doesNotMatch(JSON.stringify(report), /private restored prompt/);
+});
+
 test('console-only errors share the bounded history and forward untouched console arguments', () => {
     const listeners = new Map();
     const printed = [];
