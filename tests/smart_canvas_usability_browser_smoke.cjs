@@ -79,15 +79,25 @@ test('The + button opens the create menu from either dock position', async t => 
             assert.ok(box.x >= bounds.x + bounds.width || box.y + box.height <= bounds.y);
         }
         await capture(page, `empty-${dock}-${width}-${language}`);
-        await toolbar.locator('#smartCreateNodeToggle').click();
+        const addButton = toolbar.locator('#smartCreateNodeToggle');
+        const label = await addButton.getAttribute('label');
+        const tooltip = page.locator(`ic-tooltip[open][content=${JSON.stringify(label)}]`);
+        await addButton.hover();
+        await tooltip.waitFor({state:'attached'});
+        await addButton.click();
         const menu = page.locator('#createMenu[open]');
         await menu.locator('[value="prompt"]').waitFor({state:'visible'});
+        assert.equal(await menu.locator('[value="paste"]').isVisible(), false);
+        assert.equal(await menu.locator('[value="batch-import"]').isVisible(), false);
+        assert.equal(await tooltip.count(), 0);
         if(process.env.SMART_CANVAS_USABILITY_SCREENSHOTS){
             await page.locator('#createMenu[open][data-motion-state="open"]').waitFor({state:'attached'});
             await capture(page, `create-menu-${dock}-${width}-${language}`);
         }
         await menu.locator('[value="prompt"]').click();
         await page.locator('#world .prompt-smart-node').waitFor({state:'visible'});
+        await page.mouse.click(150, 140, {button:'right'});
+        await menu.locator('[value="batch-import"]').waitFor({state:'visible'});
     }
 });
 

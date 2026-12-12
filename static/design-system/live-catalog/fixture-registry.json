@@ -40,7 +40,7 @@
         "adapter": "primary-button",
         "stylesheets": [
           "/static/css/design-tokens.css?v=asset-1b7308e2a89d",
-          "/static/css/smart-canvas.css?v=asset-b03b6ce8336f"
+          "/static/css/smart-canvas.css?v=asset-88044b6c40d5"
         ],
         "markup": "<div class=\"shell\"><div id=\"composer\" class=\"composer open\"><div class=\"composer-card\"><div class=\"composer-actions\"><button id=\"runBtn\" class=\"run-btn\" type=\"button\"><i data-lucide=\"sparkles\"></i><span>运行</span></button></div></div></div></div>",
         "rootSelector": "#runBtn",

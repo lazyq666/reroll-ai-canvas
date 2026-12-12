@@ -14,8 +14,9 @@ if(!imageStudioContainerModule) throw new Error('Smart Container Module failed t
 const imageStudioLayeredPsdModule = window.SmartCanvasModules?.layeredPsd;
 if(!imageStudioLayeredPsdModule) throw new Error('Layered PSD Module failed to load');
 const imageEditModal = document.getElementById('imageEditModal');
-/** @type {HTMLElement & {show(invoker:Element):void, hide(reason:string):void}} */
-const imageStudioDiscardChanges = document.getElementById('imageStudioDiscardChanges');
+const imageStudioDiscardChanges = /** @type {HTMLElement & {show(invoker:Element):void, hide(reason:string):void}} */ (
+    document.getElementById('imageStudioDiscardChanges')
+);
 let imageStudioPendingMode = '';
 let imageStudioReopenAfterHide = false;
 let imageStudioSourceState = 'idle';

@@ -220,7 +220,7 @@
       "dependencies": []
     },
     "static/css/smart-canvas.css": {
-      "version": "asset-b03b6ce8336f",
+      "version": "asset-88044b6c40d5",
       "dependencies": [
         "static/css/page-loading.css",
         "static/vendor/css/fonts.css"
@@ -287,7 +287,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/composer.html": {
-      "version": "asset-6f1fbf5abf00",
+      "version": "asset-b66460b12e45",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -362,7 +362,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/empty-states.html": {
-      "version": "asset-063f94e2fb08",
+      "version": "asset-777282577392",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -557,7 +557,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/image-edit-controls.html": {
-      "version": "asset-dd634d801769",
+      "version": "asset-7f18d6b9d909",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css",
@@ -732,7 +732,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/surface-manifest.json": {
-      "version": "asset-0afdfc247772",
+      "version": "asset-14401d2f1124",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/ic-actions-v1.json",
         "static/design-system/infinite-canvas-ui/ic-containers-data-v1.json",
@@ -790,14 +790,14 @@
       ]
     },
     "static/design-system/live-catalog/fixture-registry.json": {
-      "version": "asset-3ebbd3db0e82",
+      "version": "asset-2cc0a5670510",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/smart-canvas.css"
       ]
     },
     "static/design-system/live-catalog/manifest.json": {
-      "version": "asset-79fa19bddf80",
+      "version": "asset-6da8ea159179",
       "dependencies": [
         "static/css/batch-generation.css",
         "static/css/design-tokens.css",
@@ -2342,7 +2342,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas.js": {
-      "version": "asset-dbec539fee1c",
+      "version": "asset-ad265f27a3ae",
       "dependencies": [
         "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js",
         "static/js/smart-canvas/grid-gif.js",
@@ -2493,7 +2493,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/image-studio.js": {
-      "version": "asset-1310d6c7a5ac",
+      "version": "asset-d8e959b0d426",
       "dependencies": []
     },
     "static/js/smart-canvas/layer-decomposition-draft.js": {
@@ -2660,7 +2660,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/catalog-app.js": {
-      "version": "asset-52b5b06acbe6",
+      "version": "asset-aae3539b49d2",
       "dependencies": [
         "static/design-system/live-catalog/manifest.json"
       ]
@@ -2692,7 +2692,7 @@
       "dependencies": []
     },
     "static/js/ui-component-library/surface-app.js": {
-      "version": "asset-c4c5094c4938",
+      "version": "asset-1faf90ca2830",
       "dependencies": [
         "static/css/ui-component-library-preview.css",
         "static/design-system/infinite-canvas-ui/semantic-baseline-v1.json",
@@ -2815,7 +2815,7 @@
       ]
     },
     "static/share.html": {
-      "version": "asset-5ea391ae005f",
+      "version": "asset-7a1cb2863cc3",
       "dependencies": [
         "static/css/canvas-share.css",
         "static/css/design-tokens.css",
@@ -2843,7 +2843,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-2f18fb21e33a",
+      "version": "asset-96f73a97552b",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",
@@ -2941,7 +2941,7 @@
       ]
     },
     "static/ui-component-library.html": {
-      "version": "asset-2d207a685102",
+      "version": "asset-d91ef5076b2f",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/ui-component-library.css",

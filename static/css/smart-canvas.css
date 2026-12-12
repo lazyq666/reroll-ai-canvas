@@ -33,6 +33,7 @@ button { border:var(--ui-border-width-none); cursor:pointer; }
 .smart-canvas-empty-actions { position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); z-index:var(--ui-z-raised); display:flex; flex-wrap:wrap; justify-content:center; gap:var(--ui-space-2); width:max-content; max-width:calc(100% - 2 * var(--ui-space-8)); pointer-events:none; }
 .smart-canvas-empty-actions > ic-button { pointer-events:auto; }
 .smart-canvas-empty-actions[hidden], html:not([data-canvas-opening-phase="ready"]) .smart-canvas-empty-actions { display:none; }
+.create-menu > [hidden] { display:none; }
 #smartCreateNodeToggle::part(base) { background:var(--ui-color-action-primary); color:var(--ui-color-text-on-action-primary); }
 #smartCreateNodeToggle:is(:hover,[aria-expanded="true"])::part(base) { background:var(--ui-color-action-primary-hover); color:var(--ui-color-text-on-action-primary); }
 #smartCanvasDock :is(#smartPointerTool,#smartHandTool)[pressed]::part(base) { background:var(--ui-color-action-secondary-selected); color:var(--ui-color-text-primary); }

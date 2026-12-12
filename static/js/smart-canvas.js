@@ -38,8 +38,9 @@ const composerFocusToggle = document.getElementById('composerFocusToggle');
 const promptNodeFocusSurface = document.getElementById('promptNodeFocusSurface');
 const smartNodeFloatingPortal = document.getElementById('smartNodeFloatingPortal');
 const smartMultiSelectionBox = document.getElementById('smartMultiSelectionBox');
-/** @type {HTMLElement & {show(invoker:HTMLElement):void, showAt(x:number,y:number,invoker:HTMLElement):void, hide(reason:string):void}} */
-const createMenu = document.getElementById('createMenu');
+const createMenu = /** @type {HTMLElement & {show(invoker:HTMLElement):void, showAt(x:number,y:number,invoker:HTMLElement):void, hide(reason:string):void}} */ (
+    document.getElementById('createMenu')
+);
 const referenceGenerateMenu = document.getElementById('referenceGenerateMenu');
 const multiReferenceGenerateMenu = document.getElementById('multiReferenceGenerateMenu');
 const upstreamInputMenu = document.getElementById('upstreamInputMenu');
@@ -86,6 +87,7 @@ if(!canvasMutation) throw new Error('Canvas Mutation Module failed to load');
 const smartContainer = window.SmartCanvasModules?.smartContainer;
 if(!smartContainer) throw new Error('Smart Container Module failed to load');
 const canvasInteraction = window.SmartCanvasModules?.canvasInteraction;
+const canvasViewportSelection = window.SmartCanvasModules?.viewportSelection;
 const clickSparkFeedback = window.SmartCanvasModules?.clickSparkFeedback;
 if(!canvasInteraction) throw new Error('Canvas Interaction Module failed to load');
 const imageStudio = window.SmartCanvasModules?.imageStudio;
@@ -157,8 +159,9 @@ const generationFailureAlertStackReady = import('/static/js/infinite-canvas-ui/f
     });
 const generationRecovery = window.SmartCanvasModules?.generationRecovery;
 if(!generationRecovery) throw new Error('Generation Recovery Module failed to load');
-/** @type {HTMLElement & {show():Promise<void>, hide(reason:string):Promise<void>}} */
-const smartLogModal = document.getElementById('smartLogModal');
+const smartLogModal = /** @type {HTMLElement & {show():Promise<void>, hide(reason:string):Promise<void>}} */ (
+    document.getElementById('smartLogModal')
+);
 const smartLogList = document.getElementById('smartLogList');
 const smartShortcutDialog = document.getElementById('smartShortcutDialog');
 const smartShortcutSettingsAction = document.getElementById('smartShortcutSettingsAction');
@@ -2532,6 +2535,7 @@ function smartEffectiveTool(){
 function clearSmartCanvasDockShortcutHover(){
     smartCanvasDock?.classList.remove('suppress-shortcut-hover');
     smartCanvasDock?.querySelectorAll('.smart-canvas-dock-btn').forEach(button => {
+        if(button === smartCreateNodeToggle && createMenu?.hasAttribute('open')) return;
         button.removeAttribute('tooltip-disabled');
     });
 }
@@ -7116,7 +7120,7 @@ function closeSmartCanvasLog(){
 }
 async function locateSmartCanvasLogNode(nodeId){
     await smartLogModal.hide('locate');
-    const {selection,viewport:camera} = window.SmartCanvasModules.viewportSelection;
+    const {selection,viewport:camera} = canvasViewportSelection;
     const bounds = selection.bounds([nodeId]);
     if(!bounds){
         toast(tr('smart.generationLog.nodeMissing'));
@@ -15970,7 +15974,7 @@ function closeCreateMenu(){
 function openCreateMenu(event, options={}){
     if(!createMenu) return;
     closeSmartNodeContextMenu();
-    const canvasViewport = window.SmartCanvasModules.viewportSelection.viewport;
+    const canvasViewport = canvasViewportSelection.viewport;
     createMenuPoint = event ? canvasViewport.screenToWorld(event) : canvasViewport.center();
     createMenuGroupId = options.groupId || '';
     const pasteItem = createMenu.querySelector('ic-menu-item[value="paste"]');
@@ -16003,7 +16007,7 @@ function addCreatedNodeToMenuGroup(node){
     }
 }
 function createNodeFromMenu(type, {point=createMenuPoint, groupId=createMenuGroupId}={}){
-    const p = point || window.SmartCanvasModules.viewportSelection.viewport.center();
+    const p = point || canvasViewportSelection.viewport.center();
     if(type === 'batch-import'){
         createMenuGroupId = '';
         Promise.resolve(createMenu?.hide?.('selection')).then(() => {
@@ -17050,6 +17054,7 @@ fileInput?.addEventListener('ic-reject', event => {
     if(first?.message) toast(first.message, {tone:'warning'});
 });
 smartCreateNodeToggle?.addEventListener('click', event => {
+    smartCreateNodeToggle.setAttribute('tooltip-disabled', '');
     openCreateMenu(null, {invoker:event.currentTarget});
 });
 smartPointerTool?.addEventListener('click', event => {
@@ -17277,6 +17282,11 @@ upstreamInputMenu?.addEventListener('ic-hide', () => {
     if(referenceGenerateMenuState) closeReferenceGenerateMenu();
 });
 createMenu?.addEventListener('mousedown', event => event.stopPropagation());
+createMenu?.addEventListener('ic-hide', event => {
+    if(event.target === createMenu && !smartCanvasDock?.classList.contains('suppress-shortcut-hover')){
+        smartCreateNodeToggle?.removeAttribute('tooltip-disabled');
+    }
+});
 createMenu?.addEventListener('ic-select', event => {
     event.stopPropagation();
     const type = event.detail?.value;
