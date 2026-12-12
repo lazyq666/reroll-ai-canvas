@@ -14,6 +14,9 @@ if(!imageStudioContainerModule) throw new Error('Smart Container Module failed t
 const imageStudioLayeredPsdModule = window.SmartCanvasModules?.layeredPsd;
 if(!imageStudioLayeredPsdModule) throw new Error('Layered PSD Module failed to load');
 const imageEditModal = document.getElementById('imageEditModal');
+/** @type {HTMLElement & {show(invoker:Element):void, hide(reason:string):void}} */
+const imageStudioDiscardChanges = document.getElementById('imageStudioDiscardChanges');
+let imageStudioPendingMode = '';
 let imageStudioReopenAfterHide = false;
 let imageStudioSourceState = 'idle';
 const imageStudioGeometry = window.SmartCanvasModules?.imageStudioGeometry;
@@ -653,6 +656,35 @@ async function createStaticImageCopy(nodeId, imageIndex=0){
         }
     }
 }
+function imageStudioHasUnsavedEdits(){
+    if(imageEditMode === 'brush' || imageEditMode === 'mask') return editCanvasHasPixels();
+    if(imageEditMode !== 'crop' || !cropState?.w || !cropState.h) return false;
+    const {w,h} = cropBounds();
+    return Math.abs(cropState.x) > 1 || Math.abs(cropState.y) > 1
+        || Math.abs(cropState.w - w) > 1 || Math.abs(cropState.h - h) > 1;
+}
+function requestImageEditMode(mode, invoker){
+    if(mode === imageEditMode || !imageStudioDialogOpen()) return;
+    if(!imageStudioHasUnsavedEdits()){
+        setImageEditMode(mode, true);
+        return;
+    }
+    setImageStudioControlValue('imageEditModeTabs', imageEditMode);
+    imageStudioPendingMode = mode;
+    imageStudioDiscardChanges.show(invoker);
+}
+imageStudioDiscardChanges?.addEventListener('ic-hide', () => { imageStudioPendingMode = ''; });
+imageStudioDiscardChanges?.addEventListener('ic-confirm', () => {
+    const mode = imageStudioPendingMode;
+    imageStudioDiscardChanges.hide('confirm');
+    if(!mode || !imageStudioDialogOpen()) return;
+    if(imageEditMode === 'crop'){
+        cropAspectPreset = 'free';
+        cropAspectRatio = null;
+        syncCropRatioButtons();
+    }
+    setImageEditMode(mode, true);
+});
 function setImageEditMode(mode, userTouched=false){
     if(mode !== 'preview' && needsStaticImageCopy(currentEditImage().image)){
         const {node,index} = currentEditImage();
@@ -733,7 +765,7 @@ function setImageEditMode(mode, userTouched=false){
         applyBtn.style.display = '';
         setImageStudioApplyButton(tr('smart.confirmChanges'), '');
         if(imageEditMode === 'crop'){
-            resetCropBox();
+            if(prev !== 'crop') resetCropBox();
             requestAnimationFrame(() => {
                 syncImageEditOverflow();
             });
@@ -2838,12 +2870,12 @@ function closeImageEditor(options={}){
     if(textCanvas){ textCanvas.style.left = ''; textCanvas.style.top = ''; }
     updatePreviewNavButtons();
 }
-function cancelImageEdit(){
-    if(imageEditMode === 'preview') return;
-    setImageEditMode('preview', true);
+function cancelImageEdit(invoker){
+    requestImageEditMode('preview', invoker);
 }
 imageEditModal?.addEventListener('ic-hide', event => {
     if(event.target !== imageEditModal) return;
+    imageStudioDiscardChanges?.hide('editor-close');
     smartFrameCaptureOpenSequence += 1;
     if(smartFrameCapture?.fullscreen) smartFrameCapture.close(true);
 });

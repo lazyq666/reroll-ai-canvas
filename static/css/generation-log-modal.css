@@ -186,12 +186,15 @@
 .generation-log-actions {
     min-height:56px;
     display:flex;
+    flex-wrap:wrap;
     align-items:center;
     justify-content:flex-end;
+    gap:var(--ui-space-2);
     padding:var(--ui-space-4);
     background:var(--ui-color-surface);
 }
 .generation-log-copy { flex:none; }
+.generation-log-node-missing { margin-inline-end:auto; color:var(--ui-color-text-secondary); font-size:var(--ui-font-size-2); }
 .generation-log-empty { min-height:180px; display:grid; place-items:center; padding:var(--ui-space-6); color:var(--ui-color-text-tertiary); font-size:var(--ui-font-size-2); font-weight:var(--ui-font-weight-bold); text-align:center; }
 .generation-log-lightbox {
     & {

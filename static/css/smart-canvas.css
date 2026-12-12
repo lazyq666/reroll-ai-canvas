@@ -30,6 +30,22 @@ button { border:var(--ui-border-width-none); cursor:pointer; }
 .shell input[type="file"][hidden] { display:none !important; }
 .shell { position:relative; width:100vw; height:100vh; overflow:hidden; background-color:var(--ui-color-surface-canvas); cursor:default; }
 .shell:focus { outline:var(--ui-border-width-none); }
+.smart-canvas-empty-actions { position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); z-index:var(--ui-z-raised); display:flex; flex-wrap:wrap; justify-content:center; gap:var(--ui-space-2); width:max-content; max-width:calc(100% - 2 * var(--ui-space-8)); pointer-events:none; }
+.smart-canvas-empty-actions > ic-button { pointer-events:auto; }
+.smart-canvas-empty-actions[hidden], html:not([data-canvas-opening-phase="ready"]) .smart-canvas-empty-actions { display:none; }
+#smartCreateNodeToggle::part(base) { background:var(--ui-color-action-primary); color:var(--ui-color-text-on-action-primary); }
+#smartCreateNodeToggle:is(:hover,[aria-expanded="true"])::part(base) { background:var(--ui-color-action-primary-hover); color:var(--ui-color-text-on-action-primary); }
+#smartCanvasDock :is(#smartPointerTool,#smartHandTool)[pressed]::part(base) { background:var(--ui-color-action-secondary-selected); color:var(--ui-color-text-primary); }
+#smartCanvasDock[data-position="left"] .smart-brush-options { top:calc(3 * (var(--ui-control-height-s) + var(--ui-space-2)) + var(--ui-space-2)); }
+@media (max-width:360px) {
+    #smartCanvasDock[data-position="bottom"] { gap:var(--ui-space-0); }
+    #smartCanvasDock[data-position="bottom"] .smart-canvas-dock-btn {
+        --smart-dock-button-size:calc(var(--ui-control-height-s) - var(--ui-space-1));
+        width:var(--smart-dock-button-size);
+        min-width:var(--smart-dock-button-size);
+        flex-basis:var(--smart-dock-button-size);
+    }
+}
 .smart-frame-export-content { display:grid; gap:var(--ui-space-4); }
 .smart-frame-export-field { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-3); }
 .smart-frame-export-hint { color:var(--ui-color-text-tertiary); font-size:var(--ui-font-size-2); margin:0; }

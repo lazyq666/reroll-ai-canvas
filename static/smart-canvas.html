@@ -27,11 +27,11 @@
     <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
     <script src="/static/vendor/js/lucide.js?v=2026.09.01.5.1788439320"></script>
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
-    <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
+    <script src="/static/js/i18n.js?v=asset-769adee80167"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
-    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-73e2aee48e7e">
+    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-b03b6ce8336f">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-6d956892f4a3">
-    <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-cad18f23f645">
+    <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-eebc243f7841">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-d5b901d1a592">
     <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb" onerror="window.__showSmartCanvasBootError()"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-3f986509f481"></script>
@@ -44,6 +44,7 @@
     <script type="module" src="/static/js/infinite-canvas-ui/canvas-navigation.js?v=asset-5c0a237d9461"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/generation-pending.js?v=asset-9748152697ad"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/generation-recovery.js?v=asset-34fd56cf8d88"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/confirm-popover.js?v=asset-c68a541f0d21"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/mention-picker.js?v=asset-149ae11b4c12"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/nodes.js?v=asset-e4b6a397ce5c"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/prompt-composer.js?v=asset-b11daa62a7d9"></script>
@@ -73,6 +74,11 @@
     <div id="shell" class="shell" tabindex="0" aria-label="智能画布" data-i18n-aria-label="smart.title">
         <ic-canvas-grid id="smartCanvasGrid"></ic-canvas-grid>
         <div id="world" class="world"></div>
+        <div id="smartCanvasEmptyActions" class="smart-canvas-empty-actions" role="group" aria-label="开始创作" data-i18n-aria-label="smart.emptyCanvasActions" hidden>
+            <ic-button type="button" size="s" hierarchy="secondary" data-create="upload-image"><ic-icon slot="start" name="upload" aria-hidden="true"></ic-icon><span data-i18n="smart.emptyUploadImage">上传图片</span></ic-button>
+            <ic-button type="button" size="s" hierarchy="secondary" data-create="prompt"><ic-icon slot="start" name="prompt" aria-hidden="true"></ic-icon><span data-i18n="smart.emptyNewPrompt">新建提示词</span></ic-button>
+            <ic-button type="button" size="s" hierarchy="secondary" data-create="generate"><ic-icon slot="start" name="generate" aria-hidden="true"></ic-icon><span data-i18n="smart.emptyNewGeneration">新建生成</span></ic-button>
+        </div>
         <div id="presencePointerOverlay" class="presence-pointer-overlay" aria-hidden="true"></div>
         <div id="presenceMembers" class="presence-members" aria-label="在线成员" data-i18n-aria-label="smart.presenceMembers" hidden></div>
         <div id="smartNodeFloatingPortal" class="smart-node-floating-portal" aria-hidden="true"></div>
@@ -90,7 +96,7 @@
                     <div id="inputThumbsRow" class="input-thumbs-row"></div>
                     <ic-icon-button id="composerFocusToggle" class="composer-focus-toggle" type="button" size="s" hierarchy="quiet" icon="focus-editor" label="展开编辑" data-i18n-label="smart.focusEdit" tooltip-placement="block-start" data-action-combination="quiet-icon-action" aria-expanded="false"></ic-icon-button>
                     <div class="prompt-row prompt-editor-shell">
-                        <ic-prompt-composer id="promptInput" class="composer-prompt-input" contenteditable="true" aria-label="提示词编辑器" aria-describedby="promptCharacterCount" data-i18n-aria-label="smart.promptEditor" data-i18n-placeholder="smart.promptPlaceholder" data-placeholder="描述你想生成的图片、视频或文本，输入 @ 引用素材，或从提示词库开始…"></ic-prompt-composer>
+                        <ic-prompt-composer id="promptInput" class="composer-prompt-input" contenteditable="true" aria-label="提示词编辑器" aria-describedby="promptCharacterCount" data-i18n-aria-label="smart.promptEditor" data-i18n-placeholder="smart.promptPlaceholder" data-placeholder="描述你要生成的内容，用 @ 引用素材"></ic-prompt-composer>
                         <span id="promptCharacterCount" class="prompt-character-count" data-prompt-character-count>0</span>
                     </div>
                     <div class="param-row">
@@ -145,10 +151,10 @@
             <span id="smartTitle" data-i18n="smart.title">智能画布</span>
         </ic-button>
         <div id="canvasSyncStatus" class="canvas-sync-status is-idle" role="status" aria-live="polite" hidden data-i18n="smart.syncPreparing">正在准备实时协作…</div>
-        <ic-menu id="createMenu" class="create-menu" size="small" label="创建节点" data-i18n-label="smart.createNode" trigger="dropdown" selection="command" placement="block-end" alignment="start" data-legal-combination="dropdown-command-small">
+        <ic-menu id="createMenu" class="create-menu" size="small" label="新建节点" data-i18n-label="smart.createNode" trigger="dropdown" selection="command" placement="block-end" alignment="start" data-legal-combination="dropdown-command-small">
             <ic-menu-item kind="command" value="upload" icon="upload" label="上传媒体" data-i18n-label="smart.uploadMedia"></ic-menu-item>
             <ic-menu-item kind="command" value="prompt" icon="prompt" label="提示词" data-i18n-label="smart.promptNode"></ic-menu-item>
-            <ic-menu-item kind="command" value="generate" icon="generate" label="生成图片/视频" data-i18n-label="smart.action.generateMedia"></ic-menu-item>
+            <ic-menu-item kind="command" value="generate" icon="generate" label="生成" data-i18n-label="smart.generate"></ic-menu-item>
             <span data-create-menu-structure-separator role="separator" aria-hidden="true"></span>
             <ic-menu-item kind="command" value="group" icon="group" label="编组" data-i18n-label="smart.group"></ic-menu-item>
             <ic-menu-item kind="command" value="frame" icon="frame" label="分区" data-i18n-label="smart.frame"></ic-menu-item>
@@ -165,6 +171,7 @@
             <ic-icon-button slot="controls" id="smartResetView" type="button" size="s" hierarchy="quiet" icon="reset-view" label="重置视图" data-i18n-label="smart.resetView" onclick="window.SmartCanvasModules.viewportSelection.viewport.reset()"></ic-icon-button>
         </ic-smart-minimap>
         <ic-smart-canvas-dock id="smartCanvasDock" label="智能画布工具栏" data-i18n-label="smart.toolbar" orientation="vertical" data-position="left">
+            <ic-icon-button id="smartCreateNodeToggle" class="smart-canvas-dock-btn" type="button" size="s" hierarchy="primary" icon="add" label="新建节点" data-i18n-label="smart.createNode" aria-haspopup="menu" aria-controls="createMenu" aria-expanded="false"></ic-icon-button>
             <ic-icon-button id="smartPointerTool" class="smart-canvas-dock-btn active" data-value="pointer" type="button" size="s" hierarchy="quiet" icon="cursor" label="指针" data-i18n-label="smart.pointer" shortcut="V" toggle pressed></ic-icon-button>
             <ic-icon-button id="smartHandTool" class="smart-canvas-dock-btn" data-value="hand" type="button" size="s" hierarchy="quiet" icon="hand" label="抓手" data-i18n-label="smart.hand" shortcut="H" toggle></ic-icon-button>
             <ic-icon-button id="smartBrushTool" class="smart-canvas-dock-btn smart-brush-tool" data-value="brush" type="button" size="s" hierarchy="quiet" icon="brush" label="画笔" data-i18n-label="smart.brush" shortcut="P" toggle></ic-icon-button>
@@ -271,6 +278,7 @@
     <ic-prompt-node-focus-surface id="promptNodeFocusSurface" class="prompt-node-focus-surface" label="提示词编辑器" data-i18n-label="smart.promptEditor"></ic-prompt-node-focus-surface>
         <ic-dialog id="imageEditModal" class="image-edit-dialog" label="图片编辑" data-i18n-label="smart.imageEditing" size="x-large" dismiss-policy="explicit" immersive>
             <ic-image-edit-mode-toolbar id="imageEditModeToolbar" label="图片编辑模式栏" data-i18n-label="smart.imageEditModes"></ic-image-edit-mode-toolbar>
+            <ic-confirm-popover id="imageStudioDiscardChanges" label="舍弃未保存的编辑？" data-i18n-label="smart.discardImageEdits" cancel-label="继续编辑" data-i18n-cancel-label="smart.keepImageEditing" confirm-label="舍弃" data-i18n-confirm-label="smart.discardImageEditsAction" consequence="destructive" placement="block-end" alignment="center"></ic-confirm-popover>
                 <ic-image-edit-dock id="imageEditWorkbench" class="image-edit-workbench" label="图片工作栏" data-i18n-label="smart.imageEditControls" slot="footer">
                   <div class="image-edit-workbench-tools" slot="tools">
                     <ic-toolbar id="layerDecompositionEditorTools" class="image-edit-tools image-preview-tools" label="图片预览控制" data-i18n-label="smart.imagePreviewControls" appearance="plain" orientation="horizontal" hidden>
@@ -469,7 +477,7 @@
                     </ic-toolbar>
                   </div>
                   <div id="imageEditCommitActions" class="image-edit-commit-actions" slot="actions" hidden>
-                    <ic-button id="imageEditCancelBtn" type="button" size="small" hierarchy="quiet" onclick="cancelImageEdit()" data-i18n="common.cancel">取消</ic-button>
+                    <ic-button id="imageEditCancelBtn" type="button" size="small" hierarchy="quiet" onclick="cancelImageEdit(this)" data-i18n="common.cancel">取消</ic-button>
                     <ic-button id="imageEditApplyBtn" type="button" size="small" hierarchy="primary" onclick="applyImageEdit()"><ic-icon name="check" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.confirmChanges">确认修改</span></ic-button>
                   </div>
                 </ic-image-edit-dock>
@@ -651,33 +659,42 @@
             </ic-form-field>
             <div id="smartShortcutScroll" class="smart-shortcut-scroll">
                 <section class="smart-shortcut-group" data-shortcut-group><h3 data-i18n="smart.shortcutGroupGeneral">通用</h3>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutUndo">撤销上一步操作</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>Z</kbd></span></div>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutUndoAlt">恢复上一步操作</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd data-shortcut-key="shift">Shift</kbd><kbd>Z</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcuts">快捷键</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>/</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutUndo">撤销</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>Z</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutUndoAlt">重做</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd data-shortcut-key="shift">Shift</kbd><kbd>Z</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutCopy">复制选中的节点</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>C</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.contextCopyAsImage">复制为图片</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd data-shortcut-key="shift">Shift</kbd><kbd>C</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.contextCopyNodeReference">复制节点引用</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>L</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutPaste">粘贴节点或剪贴板图片</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>V</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutDuplicate">创建节点副本</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>D</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutDelete">删除选中节点</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="delete">Del</kbd></span></div>
                 </section>
                 <section class="smart-shortcut-group" data-shortcut-group><h3 data-i18n="smart.shortcutGroupNavigation">画布导航</h3>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutPointer">切换到指针模式</span><span class="smart-shortcut-keys"><kbd>V</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutHand">切换到抓手模式</span><span class="smart-shortcut-keys"><kbd>H</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutTemporaryHand">按住临时抓手</span><span class="smart-shortcut-keys"><kbd>Space</kbd></span></div>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutOverview">缩小画布视图</span><span class="smart-shortcut-keys"><kbd>Z</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutOverview">切换画布总览</span><span class="smart-shortcut-keys"><kbd>Z</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutZoomIn">放大画布</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>+</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutZoomOut">缩小画布</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>−</kbd></span></div>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutZoom">缩放画布或预览图片</span><span class="smart-shortcut-keys"><kbd data-i18n="smart.shortcutWheel">滚轮</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutPan">平移画布</span><span class="smart-shortcut-keys"><kbd data-i18n="smart.shortcutWheel">滚轮</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutZoom">缩放画布</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd data-i18n="smart.shortcutWheel">滚轮</kbd></span></div>
                 </section>
-                <section class="smart-shortcut-group" data-shortcut-group><h3 data-i18n="smart.shortcutGroupNodes">节点与编组</h3>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutBoxSelect">按住并拖拽框选节点</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd></span></div>
+                <section class="smart-shortcut-group" data-shortcut-group><h3 data-i18n="smart.shortcutGroupNodes">节点与连线</h3>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutSelectAll">全选节点</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>A</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutToggleSelection">加选或取消选择</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="shift">Shift</kbd><kbd data-i18n="smart.shortcutClick">点击</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutBoxSelect">框选节点</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd data-i18n="smart.shortcutBlankDrag">拖动空白处</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutGroup">将选中节点创建为编组</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd>G</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutUngroup">释放选中的编组</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd data-shortcut-key="shift">Shift</kbd><kbd>G</kbd></span></div>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutAltCopy">按住并拖动复制节点</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="alternate">Alt</kbd></span></div>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutFrameCompact">绘制分区并包裹选区</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="shift">Shift</kbd><kbd>S</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutDuplicate">创建节点副本</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="alternate">Alt</kbd><kbd data-i18n="smart.shortcutDrag">拖动</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutFrameCompact">绘制分区或包裹选区</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="shift">Shift</kbd><kbd>S</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutConnectDrag">连接节点或将批量运行插入连线</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="primary">Ctrl</kbd><kbd data-i18n="smart.shortcutDrag">拖动</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutCutConnection">划过连线断开</span><span class="smart-shortcut-keys"><kbd data-shortcut-key="shift">Shift</kbd><kbd data-i18n="smart.shortcutDrag">拖动</kbd></span></div>
                 </section>
                 <section class="smart-shortcut-group" data-shortcut-group><h3 data-i18n="smart.shortcutGroupCreation">创建工具</h3>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutBrush">切换到画笔模式</span><span class="smart-shortcut-keys"><kbd>P</kbd></span></div>
                     <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutText">切换到文本模式</span><span class="smart-shortcut-keys"><kbd>T</kbd></span></div>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutCreateMenuCompact">双击打开快捷菜单</span><span class="smart-shortcut-keys"><kbd data-i18n="smart.shortcutDoubleClick">双击</kbd></span></div>
-                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutBoxSelectPointer">框选节点</span><span class="smart-shortcut-keys"><kbd data-i18n="smart.shortcutPointerKey">指针</kbd><kbd data-i18n="smart.shortcutBlankDrag">空白拖动</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutCreateMenuCompact">打开新建菜单</span><span class="smart-shortcut-keys"><kbd data-i18n="smart.shortcutBlankDoubleClick">双击空白处</kbd></span></div>
+                    <div class="smart-shortcut-row" data-shortcut-row><span data-i18n="smart.shortcutBoxSelectPointer">框选节点</span><span class="smart-shortcut-keys"><kbd data-i18n="smart.shortcutPointerKey">指针</kbd><kbd data-i18n="smart.shortcutBlankDrag">拖动空白处</kbd></span></div>
                 </section>
                 <div id="smartShortcutEmpty" class="smart-shortcut-empty" hidden data-i18n="smart.shortcutNoResults">没有匹配的快捷键</div>
             </div>
@@ -751,9 +768,9 @@
     <script src="/static/js/smart-canvas/realtime-presence.js?v=asset-582e326a9e7f"></script>
     <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-d6c95b230a90"></script>
     <script src="/static/js/smart-canvas/smart-container.js?v=asset-5877cb2e6d5f"></script>
-    <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-fcdd30412d5e"></script>
+    <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-fa93727ab06d"></script>
     <script src="/static/js/smart-canvas/layered-psd.js?v=asset-a58dda539415"></script>
-    <script src="/static/js/smart-canvas/image-studio.js?v=asset-a6eb06c91785"></script>
+    <script src="/static/js/smart-canvas/image-studio.js?v=asset-1310d6c7a5ac"></script>
     <script src="/static/js/smart-canvas/image-repair-presets.js?v=asset-1ce4c133ec11"></script>
 <script src="/static/js/smart-canvas/image-repair-geometry.js?v=asset-35a0780a846a"></script>
     <script src="/static/js/smart-canvas/model-capabilities.js?v=asset-354b04cd9d64"></script>
@@ -769,7 +786,7 @@
     <script src="/static/js/smart-canvas/local-generation-submissions.js?v=asset-956efdbe8e98"></script>
     <script src="/static/js/smart-canvas/generation-provider.js?v=asset-0407279b1fc3"></script>
     <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-8226f395cbe3"></script>
-    <script src="/static/js/smart-canvas/generation-log-modal.js?v=asset-ad3879b87435"></script>
+    <script src="/static/js/smart-canvas/generation-log-modal.js?v=asset-8997a666f600"></script>
     <script src="/static/js/smart-canvas/task-modals.js?v=asset-8bc6ed0be4cd"></script>
     <script src="/static/js/smart-canvas/generation-pending.js?v=asset-f561b4324022"></script>
     <script src="/static/js/smart-canvas/generation-output.js?v=asset-dbef6a08ffdf"></script>
@@ -785,7 +802,7 @@
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-7968741f0567" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-dbec539fee1c" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>

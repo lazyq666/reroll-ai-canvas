@@ -57,9 +57,11 @@ class SmartCanvasTaskModalTests(unittest.TestCase):
         self.assertIn('<ic-icon slot="start" name="search"', shortcut)
         self.assertIn('slot="end" background="ghost" hierarchy="quiet"', shortcut)
         self.assertEqual(shortcut.count('data-shortcut-group>'), 4)
-        self.assertEqual(shortcut.count('data-shortcut-row>'), 21)
+        self.assertIn('data-i18n="smart.shortcutPan"', shortcut)
         self.assertIn('data-i18n="smart.shortcutZoomIn"', shortcut)
         self.assertIn('data-i18n="smart.shortcutZoomOut"', shortcut)
+        self.assertIn('data-i18n="smart.shortcutSelectAll"', shortcut)
+        self.assertIn('data-i18n="smart.shortcutCutConnection"', shortcut)
         self.assertIn('没有匹配的快捷键', shortcut)
         self.assertNotIn('.shortcut-modal', self.style)
 

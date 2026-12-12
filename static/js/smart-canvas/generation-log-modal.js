@@ -64,8 +64,12 @@
             return options.getNodes?.() || [];
         }
 
+        function nodeIdFor(log){
+            return String(log?.nodeId || log?.node_id || '').trim();
+        }
+
         function nodeFor(log){
-            const nodeId = String(log?.nodeId || log?.node_id || '');
+            const nodeId = nodeIdFor(log);
             return nodes().find(node => String(node?.id || '') === nodeId) || null;
         }
 
@@ -115,7 +119,7 @@
 
         function nodeLabel(log){
             const node = nodeFor(log);
-            const id = String(log?.nodeId || log?.node_id || node?.id || '').trim();
+            const id = nodeIdFor(log);
             const shortId = id ? `…${id.slice(-4).toUpperCase()}` : tr('smart.generationLog.unknownNode');
             return `${nodeTypeLabel(log, node)} · ${shortId}`;
         }
@@ -330,6 +334,12 @@
             if(!log) return `<div class="generation-log-empty">${escapeHtml(tr('canvas.noLogs'))}</div>`;
             const current = status(log);
             const failure = errorDetail(log);
+            let locateAction = '';
+            if(options.onLocateNode && nodeIdFor(log)){
+                locateAction = nodeFor(log)
+                    ? `<ic-button type="button" size="s" hierarchy="secondary" data-generation-log-locate="${escapeHtml(log.id)}"><ic-icon slot="start" name="fit" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.generationLog.locateNode'))}</span></ic-button>`
+                    : `<span class="generation-log-node-missing">${escapeHtml(tr('smart.generationLog.nodeMissing'))}</span>`;
+            }
             const facts = [
                 outputSettings(log),
                 log?.model || '-',
@@ -347,6 +357,7 @@
                 ${technicalDetail(log)}
             </article>
             <footer class="generation-log-actions">
+                ${locateAction}
                 <ic-button class="generation-log-copy" data-component-name="ic-button-primary" type="button" size="s" hierarchy="primary" data-generation-log-copy="${escapeHtml(log?.id || '')}"><ic-icon slot="start" name="duplicate"></ic-icon><span>${escapeHtml(tr('smart.copyDiagnostics'))}</span></ic-button>
             </footer>`;
         }
@@ -460,6 +471,17 @@
             const copyButton = event.target.closest('[data-generation-log-copy]');
             if(copyButton){
                 void copyDiagnostics(copyButton.dataset.generationLogCopy);
+                return;
+            }
+            const locateButton = event.target.closest('[data-generation-log-locate]');
+            if(locateButton){
+                const log = logs().find(item => String(item.id || '') === locateButton.dataset.generationLogLocate);
+                const node = nodeFor(log);
+                if(node) options.onLocateNode(node.id);
+                else {
+                    render();
+                    detailRoot.querySelector('[data-generation-log-copy]')?.focus();
+                }
                 return;
             }
             const previewButton = event.target.closest('[data-generation-log-preview]');
