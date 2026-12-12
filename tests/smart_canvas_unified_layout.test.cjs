@@ -100,6 +100,69 @@ test('a repeated paste clears the same pointer in its chosen direction and keeps
     assert.deepEqual(right.placements.map(({x,y})=>[x,y]),[[328,0],[492,0]]);
     assert.deepEqual(down.placements.map(({x,y})=>[x,y]),[[0,164],[164,164]]);
 });
+function columnBatch(nodes, sourceId, batchId, widths) {
+    const drafts = widths.map((width,index)=>({
+        ...source(`${sourceId}-${batchId}-${index}`),w:width,
+        generationBatchId:batchId,generationBatchSourceNodeId:sourceId
+    }));
+    const result = plan(nodes,drafts,{
+        anchor:{kind:'source',sourceNodeId:sourceId},relation:'downstream',
+        batchPlacement:'down-right',viewport:{x:0,y:0,width:400,height:300}
+    });
+    assert.equal(result.ok,true);
+    return drafts.map((draft,index)=>({...draft,...result.placements[index]}));
+}
+test('down-right uses one column per batch and starts the next at the actual right edge',()=>{
+    const b = source('b',0,20);
+    const upstream = source('a',-600,-400);
+    const nodes = [upstream,b];
+    const first = columnBatch(nodes,'b','first',[100,180,120,80]);
+    assert.deepEqual(first.map(({x,y})=>[x,y]),[[164,20],[164,184],[164,348],[164,512]]);
+    const second = columnBatch([...nodes,...first],'b','second',[100,100,100,100]);
+    assert.deepEqual(second.map(({x,y})=>[x,y]),[[408,20],[408,184],[408,348],[408,512]]);
+    const [third] = columnBatch([...nodes,...first,...second],'b','third',[100]);
+    assert.deepEqual([third.x,third.y],[572,20]);
+    const singleAfterFour = columnBatch([...nodes,...first],'b','single',[100]);
+    assert.deepEqual(singleAfterFour.map(({x,y})=>[x,y]),[[408,20]]);
+    const afterSingles = [1,2,3].reduce((created,id)=>[
+        ...created,...columnBatch([...nodes,...created],'b','single-'+id,[100])
+    ],[]);
+    assert.deepEqual(afterSingles.map(({x,y})=>[x,y]),[[164,20],[328,20],[492,20]]);
+});
+test('down-right clears adjacent source output columns by moving whole columns vertically',()=>{
+    const b = source('b',120,0), c = source('c',56,164), d = source('d',0,344);
+    const nodes = [b,c,d];
+    const first = columnBatch(nodes,'b','joint',[100,100]);
+    assert.deepEqual(first.map(({x,y})=>[x,y]),[[284,0],[284,164]]);
+    const second = columnBatch([...nodes,...first],'c','joint',[100]);
+    assert.deepEqual(second.map(({x,y})=>[x,y]),[[220,328]]);
+    const third = columnBatch([...nodes,...first,...second],'d','joint',[100,100]);
+    assert.deepEqual(third.map(({x,y})=>[x,y]),[[164,492],[164,656]]);
+    const obstruction = {...source('tall',164,60),h:400,
+        generationBatchId:'other',generationBatchSourceNodeId:'different-source'};
+    const above = columnBatch([source('b',0,100),obstruction],'b','upward',[100,100]);
+    assert.deepEqual(above.map(({x,y})=>[x,y]),[[164,-268],[164,-104]]);
+});
+test('down-right moves a rigid paste to the right and preserves fractional offsets',()=>{
+    const drafts = [source('one',.25,.75),source('two',164.75,35.25)];
+    const intent = {anchor:{kind:'near-point',x:0,y:0,attachment:'top-left'},arrangement:'rigid',batchPlacement:'down-right'};
+    const snapshot = [];
+    for(let batch=0;batch<3;batch++){
+        const copies = drafts.map(draft=>({...draft,id:draft.id+'-'+batch}));
+        const {placements} = plan(snapshot,copies,intent);
+        assert.deepEqual(placements.map(({x,y})=>[x,y]),[[328.5*batch,0],[328.5*batch+164.5,34.5]]);
+        snapshot.push(...copies.map((node,index)=>({...node,...placements[index]})));
+    }
+});
+test('without a batch placement option, the same draft collection wraps as before',()=>{
+    const nodes = [source('p')];
+    const drafts = ['a','b','c','d'].map(id=>source(id));
+    const intent = {...downstream,arrangement:'horizontal-batch',viewport:{x:0,y:0,width:500,height:500}};
+    assert.deepEqual(plan(nodes,drafts,intent).placements.map(({x,y})=>[x,y]),
+        [[164,0],[328,0],[164,164],[328,164]]);
+    assert.deepEqual(plan(nodes,drafts,{...intent,batchPlacement:'down-right'}).placements.map(({x,y})=>[x,y]),
+        [[164,0],[164,164],[164,328],[164,492]]);
+});
 test('input order does not alter multi-parent bounds or deterministic placement',()=>{
     const nodes=[source('p',0),source('q',300,50)];
     const intent={...downstream,anchor:{kind:'source',sourceNodeIds:['p','q']}};

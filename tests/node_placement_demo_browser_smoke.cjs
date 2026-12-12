@@ -7,16 +7,23 @@ const {chromium} = require('playwright');
 
 const entry = pathToFileURL(path.resolve(__dirname,'../static/node-placement-demo.html')).href;
 const gap = 64;
+const defaultMode = 'down-right';
+const modeLabels = {
+    [defaultMode]:'Down in batch / Right across batches',right:'All right',down:'All down'
+};
 const sizes = [{width:1440,height:900},{width:900,height:700},{width:390,height:780}];
 const cases = [
+    {scenario:'repair',name:'Three single repairs',steps:Array(3).fill(['Generate repair',1]),parents:{b:1}},
     {scenario:'repair',name:'Parallel generation',steps:[['Generate 4',4],['Generate 6',6]],parents:{b:1}},
     {scenario:'repair',name:'Two batches',steps:[['Generate 4 + 4',4],[null,4]],parents:{b:1}},
+    {scenario:'repair',name:'Four then one',steps:[['Generate 4',4],['Generate repair',1]],parents:{b:1}},
     {scenario:'sources',name:'Three sources',steps:[['Generate from all 3',5]],parents:{b:2,c:1,d:2}},
     {scenario:'layers',name:'Layer split',steps:[['Split into 4',4]],parents:{b:1}},
     {scenario:'obstacles',name:'Dense obstacles',steps:[['Generate repair',1],['Generate 4',4]],parents:{b:1}},
     {scenario:'frame',name:'Smart Frame',steps:[['Generate repair',1],['Generate 4',4]],parents:{b:1}},
     {scenario:'mixed',name:'Mixed aspect ratios',steps:[['Generate 6',6]],parents:{b:1}},
-    {scenario:'paste',name:'Repeated paste',steps:[['Paste 3',3],['ControlOrMeta+v',3]]},
+    {scenario:'paste',name:'Three single pastes',steps:Array(3).fill(['Paste node',1])},
+    {scenario:'paste',name:'Three rigid pastes',steps:[['Paste 3',3],['ControlOrMeta+v',3],['ControlOrMeta+v',3]]},
     {scenario:'upload',name:'Upload from blank canvas',steps:[['Upload 5',5]]},
     {scenario:'zoomed',name:'Create while zoomed in',steps:[['Create 4',4],['Create 6',6]]}
 ];
@@ -113,37 +120,58 @@ function checkScene(state,initial,scenario,step,direction) {
     const allEdges = state.links.map(({from,to})=>({from,to}));
     assert.deepEqual(allEdges.slice(0,initialEdges.length),initialEdges);
     assert.ok(state.links.every(edge=>edge.path.startsWith('M ') && !edge.path.includes('NaN')));
+    const outputSources = new Map(allEdges.map(edge=>[edge.to,edge.from]));
     for(let index=1;index<=batchNumber;index++) {
         const current = results.filter(node=>node.batch===index);
         if(scenario.parents) {
-            const incoming = Object.fromEntries(current.map(node=>{
+            for(const node of current) {
                 const edges = state.links.filter(edge=>edge.to===node.id);
                 assert.equal(edges.length,1,`${node.id} should have exactly one source`);
-                return [node.id,edges[0].from];
-            }));
+            }
             for(const [id,multiplicity] of Object.entries(scenario.parents)){
                 const parent = state.nodes.find(node=>node.id===id);
-                const group = current.filter(node=>incoming[node.id]===id);
+                const group = current.filter(node=>outputSources.get(node.id)===id);
                 assert.equal(group.length,scenario.scenario==='sources' ? multiplicity : current.length);
-                checkDirection(group,direction,parent);
+                const previous = results.filter(node=>node.batch<index && outputSources.get(node.id)===id);
+                checkDirection(group,direction,parent,previous);
             }
         } else if(scenario.scenario==='paste') {
             const [first,second,third] = current;
-            assert.deepEqual([second.x-first.x,second.y-first.y,third.x-first.x,third.y-first.y],[208,0,208,168]);
-            assert.deepEqual(allEdges.filter(edge=>current.some(node=>node.id===edge.to)),
-                [{from:first.id,to:second.id},{from:first.id,to:third.id}]);
-            const previous = results.find(node=>node.batch===index-1);
-            const origin = previous || state.anchor;
-            if(direction==='right'){
-                assert.equal(first.y,origin.y);
-                assert.ok(previous ? first.x>origin.x : first.x===origin.x);
+            let expectedLinks = [];
+            if(second) {
+                assert.deepEqual([second.x-first.x,second.y-first.y,third.x-first.x,third.y-first.y],[208,0,208,168]);
+                expectedLinks = [{from:first.id,to:second.id},{from:first.id,to:third.id}];
+            }
+            assert.deepEqual(allEdges.filter(edge=>current.some(node=>node.id===edge.to)),expectedLinks);
+            const previous = results.filter(node=>node.batch===index-1);
+            if(direction==='down'){
+                assert.equal(first.x,state.anchor.x);
+                assert.equal(first.y,previous.length ? Math.max(...previous.map(node=>node.y+node.height))+gap : state.anchor.y);
             } else {
-                assert.equal(first.x,origin.x);
-                assert.ok(previous ? first.y>origin.y : first.y===origin.y);
+                assert.equal(first.y,state.anchor.y);
+                assert.equal(first.x,previous.length ? Math.max(...previous.map(node=>node.x+node.width))+gap : state.anchor.x);
             }
         } else {
             checkDirection(current,direction);
             assert.deepEqual(state.links,[]);
+            if(direction===defaultMode) {
+                const previous = results.filter(node=>node.batch===index-1);
+                assert.equal(current[0].y,state.anchor.y);
+                assert.equal(current[0].x,previous.length ? Math.max(...previous.map(node=>node.x+node.width))+gap : state.anchor.x);
+            }
+        }
+    }
+    const shiftedColumns = [];
+    if(scenario.scenario==='sources' && direction===defaultMode) {
+        for(const [sourceId, earlierSources] of [['c',['b']],['d',['b','c']]]) {
+            const parent = state.nodes.find(node=>node.id===sourceId);
+            const column = newBatch.filter(node=>outputSources.get(node.id)===sourceId);
+            const earlierOutputs = newBatch.filter(node=>earlierSources.includes(outputSources.get(node.id)));
+            assert.ok(column.some(node=>earlierOutputs.some(other=>
+                cleared({...node,y:parent.y+node.y-column[0].y},other)<gap)),
+                'the preferred column must collide with another source output');
+            assert.notEqual(column[0].y,parent.y,'the entire column should move vertically');
+            shiftedColumns.push({sourceId,x:column[0].x,fromY:parent.y,toY:column[0].y});
         }
     }
     if(scenario.scenario==='frame'){
@@ -164,17 +192,22 @@ function checkScene(state,initial,scenario,step,direction) {
     return {
         batch:batchNumber,count:newBatch.length,connections:allEdges,
         viewport:state.viewport,board:state.board,smallestGap,smallestMargin,
-        nodes:positions(newBatch),frames:state.frames
+        nodes:positions(newBatch),frames:state.frames,shiftedColumns
     };
 }
 
-function checkDirection(group,direction,source) {
+function checkDirection(group,direction,source,previous=[]) {
     const first = group[0];
     if(source) {
-        assert.ok(first.x>=source.x+source.width+gap);
-        assert.ok(first.y>=source.y);
-        if(direction==='right') assert.equal(first.y,source.y);
-        else assert.equal(first.x,source.x+source.width+gap);
+        const sourceRight = source.x+source.width;
+        if(direction===defaultMode) {
+            assert.equal(first.x,Math.max(sourceRight,...previous.map(node=>node.x+node.width))+gap);
+        } else {
+            assert.ok(first.x>=sourceRight+gap);
+            assert.ok(first.y>=source.y);
+            if(direction==='right') assert.equal(first.y,source.y);
+            else assert.equal(first.x,sourceRight+gap);
+        }
     }
     if(direction==='right'){
         assert.ok(group.every((node,i)=>node.y===first.y && (!i || node.x>group[i-1].x)));
@@ -186,12 +219,12 @@ function checkDirection(group,direction,source) {
 async function exercise(page,scenario,evidence) {
     const select = page.getByRole('combobox',{name:'Scenario'});
     await select.selectOption(scenario.scenario);
-    const right = page.getByRole('button',{name:'Right',exact:true});
-    const down = page.getByRole('button',{name:'Down',exact:true});
+    const chooseMode = direction => page.getByRole('button',{name:modeLabels[direction],exact:true}).click();
     const reset = page.getByRole('button',{name:'Reset'});
     await settle(page,0);
     const initial = await capture(page);
     const recorded = {scenario:scenario.name,initialViewport:initial.viewport};
+    assert.equal(initial.pressed,defaultMode);
     if(scenario.scenario==='zoomed') assert.ok(initial.viewport.scale>1.6);
     if(['paste','upload'].includes(scenario.scenario)) assert.equal(initial.nodes.length,0);
     if(scenario.scenario==='sources') assert.equal(new Set(initial.nodes.map(node=>node.image)).size,3);
@@ -217,26 +250,32 @@ async function exercise(page,scenario,evidence) {
         assert.deepEqual(pristine.frames,initial.frames);
         assert.deepEqual(pristine.links,initial.links);
         assert.deepEqual(pristine.viewport,initial.viewport);
-        assert.equal(pristine.pressed,'right');
+        assert.equal(pristine.pressed,defaultMode);
     };
 
-    recorded.right = await runSteps('right');
-    const row = await capture(page);
-    await down.click();
+    recorded[defaultMode] = await runSteps(defaultMode);
+    const defaultLayout = await capture(page);
+    const renderedInputs = state => state.nodes.map(({id,title,batch,image,width,height})=>({id,title,batch,image,width,height}));
+    const links = state => state.links.map(({from,to})=>({from,to}));
+    const replays = new Map();
+    for(const direction of ['right','down']){
+        await chooseMode(direction);
+        await settle(page,total);
+        const replay = await capture(page);
+        checkScene(replay,initial,scenario,scenario.steps.length-1,direction);
+        assert.deepEqual(renderedInputs(replay),renderedInputs(defaultLayout));
+        assert.deepEqual(links(replay),links(defaultLayout));
+        replays.set(direction,positions(replay.nodes));
+    }
+    await chooseMode(defaultMode);
     await settle(page,total);
-    const column = await capture(page);
-    recorded.switchedDown = checkScene(column,initial,scenario,scenario.steps.length-1,'down');
-    assert.deepEqual(row.nodes.map(({id,title,batch,image})=>({id,title,batch,image})),
-        column.nodes.map(({id,title,batch,image})=>({id,title,batch,image})));
-    assert.notDeepEqual(positions(row.nodes),positions(column.nodes));
-    assert.deepEqual(row.links.map(({from,to})=>({from,to})),column.links.map(({from,to})=>({from,to})));
-    await right.click();
-    await settle(page,total);
-    assert.deepEqual(positions((await capture(page)).nodes),positions(row.nodes));
-    await checkReset();
-    await down.click();
-    recorded.down = await runSteps('down');
-    assert.deepEqual(positions((await capture(page)).nodes),positions(column.nodes));
+    assert.deepEqual(positions((await capture(page)).nodes),positions(defaultLayout.nodes));
+    for(const direction of ['right','down']){
+        await checkReset();
+        await chooseMode(direction);
+        recorded[direction] = await runSteps(direction);
+        assert.deepEqual(positions((await capture(page)).nodes),replays.get(direction));
+    }
     await checkReset();
     evidence.push(recorded);
 }
@@ -274,12 +313,19 @@ async function interruptMotion(page) {
         assert.ok(group.every(node=>nodeGroups.slice(0,index).flat().every(other=>cleared(node,other)>=gap)));
     }
     assert.ok(nodeGroups[3].every(node=>node.uncovered && contains(finished.board,node.screen)));
+    await page.getByRole('button',{name:modeLabels[defaultMode],exact:true}).click();
+    await settle(page,16);
+    const columns = await capture(page);
+    const latest = columns.nodes.filter(node=>node.batch===4);
+    checkDirection(latest,defaultMode,columns.nodes.find(node=>node.id==='b'),
+        columns.nodes.filter(node=>node.batch>0 && node.batch<4));
+    assert.ok(latest.every(node=>node.uncovered && contains(columns.board,node.screen)));
     await page.getByRole('button',{name:'Generate 4 + 4',exact:true}).click();
     await page.getByRole('button',{name:'Reset'}).click();
     await settle(page,0);
     await page.waitForTimeout(450);
     assert.equal(await page.locator('[data-result]').count(),0,'Reset cancels the delayed second batch');
-    return {...state,batches:nodeGroups.map(group=>group.length),finalViewport:finished.viewport};
+    return {...state,batches:nodeGroups.map(group=>group.length),finalViewport:columns.viewport};
 }
 
 test('file URL placement scenarios retain their batches and fit the latest result at three window sizes',async t=>{
@@ -303,6 +349,14 @@ test('file URL placement scenarios retain their batches and fit the latest resul
                     await exercise(page,scenario,windowReport.cases).catch(error=>{
                         throw new Error(scenario.name+': '+error.message,{cause:error});
                     });
+                }
+                if(size.width===390) {
+                    for(const name of ['Two batches','Parallel generation']){
+                        const comparison = windowReport.cases.find(item=>item.scenario===name);
+                        const scale = comparison[defaultMode].at(-1).viewport.scale;
+                        assert.ok(scale >= .3 && scale > comparison.right.at(-1).viewport.scale,
+                            `${name} should use a larger scale than All right on a narrow canvas`);
+                    }
                 }
                 if(size.width===900) windowReport.interruption = await interruptMotion(page);
                 assert.deepEqual(errors,[]);

@@ -293,8 +293,8 @@ test('standalone demo switches the same repairs with smooth viewport follow',asy
     await page.goto(demoUrl);
     await page.waitForFunction(()=>document.querySelector('[data-id="b"] img')?.naturalWidth);
     const generate = page.getByRole('button',{name:'Generate repair'});
-    const right = page.getByRole('button',{name:'Right'});
-    const down = page.getByRole('button',{name:'Down'});
+    const right = page.getByRole('button',{name:'All right',exact:true});
+    const down = page.getByRole('button',{name:'All down',exact:true});
     const reset = page.getByRole('button',{name:'Reset'});
     const scene = () => page.locator('#nodes .node').evaluateAll(cards=>cards.map(card=>({
         id:card.dataset.id,x:parseFloat(card.style.left),y:parseFloat(card.style.top)
@@ -315,6 +315,8 @@ test('standalone demo switches the same repairs with smooth viewport follow',asy
     const home = await camera();
     assert.deepEqual(initial.map(node=>node.id),['a','b']);
     assert.equal(await page.locator('path[data-from="a"][data-to="b"]').count(),1);
+    assert.equal(await page.getByRole('button',{name:'Down in batch / Right across batches'}).getAttribute('aria-pressed'),'true');
+    await right.click();
     await generate.click();
     await generate.click();
     await settled();

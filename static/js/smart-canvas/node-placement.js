@@ -5,6 +5,7 @@
  * provide an immutable Smart Canvas snapshot, draft Nodes and semantic intent;
  * candidate generation, interaction clearance, collection layout, Frame
  * policy and tie-breaking remain private implementation details.
+ * batchPlacement:'down-right' opts fresh, automatic placements into columns.
  */
 (function installNodePlacement(root, factory) {
     const geometry = root.SmartCanvasModules?.nodeGeometry
@@ -194,6 +195,19 @@
             : {x:right(bounds)+GAP,y:bounds.y,horizontal:false};
     }
 
+    function nextBatchColumnX(measured, drafts, anchor, start) {
+        const draft = drafts[0].node;
+        const sourceId = String(draft.generationBatchSourceNodeId
+            || (anchor.sourceNodeIds.length===1 ? anchor.sourceNodeIds[0] : ''));
+        if(!sourceId) return start;
+        // Keep progressing right of this source's existing batches even if a
+        // user has since moved one of the columns.
+        return measured.reduce((edge,{node,measurement})=>
+            node.generationBatchId && node.generationBatchId!==draft.generationBatchId
+                && String(node.generationBatchSourceNodeId)===sourceId
+                ? Math.max(edge,right(measurement.footprint)+GAP) : edge,start);
+    }
+
     function preferredPosition(value, measured, intent) {
         const anchor = intent.anchor || {};
         if (anchor.kind==='source') {
@@ -238,12 +252,13 @@
             && !obstacles.some(obstacle=>overlaps(translated(local,candidate.x,candidate.y),obstacle));
         if (collisionDirection) {
             const horizontal = collisionDirection === 'right';
+            const bothWays = collisionDirection === 'vertical';
             const start = horizontal ? preferred.x : preferred.y;
-            // Advance on the preferred row or column. Earlier coordinates
-            // cannot win even if they are closer or more visible.
+            // A new batch column keeps its x coordinate while passing an
+            // obstacle. One-way placement still advances on its chosen axis.
             return [...(horizontal ? xs : ys)]
-                .filter(position=>position>=start)
-                .sort((a,b)=>a-b)
+                .filter(position=>bothWays || position>=start)
+                .sort(bothWays ? (a,b)=>Math.abs(a-start)-Math.abs(b-start) || b-a : (a,b)=>a-b)
                 .map(position=>horizontal ? {x:position,y:preferred.y} : {x:preferred.x,y:position})
                 .find(legal);
         }
@@ -361,8 +376,11 @@
                 || [intent.anchor.sourceNodeId]).filter(Boolean).map(resolve))];
         }
         snapshotNodes=snapshotNodes.filter(node=>!owners.has(String(node.id)));
-        const arrangement=['single','horizontal-batch','vertical-batch','rigid'].includes(intent.arrangement)
+        const downRight = intent.batchPlacement==='down-right' && !intent.fixedNodeId
+            && intent.relation!=='upstream' && intent.anchor?.kind!=='point';
+        const requestedArrangement=['single','horizontal-batch','vertical-batch','rigid'].includes(intent.arrangement)
             ? intent.arrangement : drafts.length>1 ? 'rigid' : 'single';
+        const arrangement=downRight && intent.arrangement!=='rigid' ? 'vertical-batch' : requestedArrangement;
         const {measuredSnapshot,measuredDrafts}=measureNodes(snapshotNodes,drafts);
         const diagnostics=diagnosticsFor(measuredSnapshot,measuredDrafts);
         if(diagnostics.length) return Object.freeze({ok:false,placements:[],bounds:null,diagnostics});
@@ -383,8 +401,11 @@
             .map(item=>rect(item.measurement.interactionFootprint));
         const viewport=intent.viewport && Number(intent.viewport.width)>0 && Number(intent.viewport.height)>0
             ? rect(intent.viewport) : null;
-        const collisionDirection = !preferred.upstream && ['right','down'].includes(intent.collisionDirection)
-            ? intent.collisionDirection : null;
+        const sourceColumn = downRight && arrangement!=='rigid' && Boolean(preferred.sourceRect);
+        if(sourceColumn) preferred.x = nextBatchColumnX(measuredSnapshot,outerDrafts,intent.anchor,preferred.x);
+        const collisionDirection = downRight
+            ? (sourceColumn ? 'vertical' : 'right')
+            : !preferred.upstream && ['right','down'].includes(intent.collisionDirection) ? intent.collisionDirection : null;
         // An explicit row or column can extend beyond the current view. The
         // viewport follows the collection without changing its direction.
         const wrapViewport = collisionDirection ? null : viewport;
@@ -400,7 +421,8 @@
             return Object.freeze({ok:true,...result,frameUpdates,frameId:String(frame?.node.id || ''),diagnostics:[]});
         }
         const chosen=intent.anchor?.kind==='point' ? preferred
-            : search(value,obstacles,preferred,viewport,previousGenerationBatch(measuredSnapshot,measuredDrafts,intent),
+            : search(value,obstacles,preferred,downRight ? null : viewport,
+                downRight ? null : previousGenerationBatch(measuredSnapshot,measuredDrafts,intent),
                 collisionDirection);
         if(!chosen) return Object.freeze({ok:false,placements:[],bounds:null,diagnostics:[{code:'invalid-node-dimensions'}]});
         // Do not round away the clearance or the user's exact attachment point.

@@ -2551,11 +2551,11 @@
       "dependencies": []
     },
     "static/js/smart-canvas/node-placement-demo.js": {
-      "version": "asset-582ef195cd0c",
+      "version": "asset-5b1468664ff8",
       "dependencies": []
     },
     "static/js/smart-canvas/node-placement.js": {
-      "version": "asset-524d24dc77e5",
+      "version": "asset-f7b7595c4ec8",
       "dependencies": []
     },
     "static/js/smart-canvas/node-reference.js": {
@@ -2762,7 +2762,7 @@
       ]
     },
     "static/node-placement-demo.html": {
-      "version": "asset-838c6f18178a",
+      "version": "asset-4d4605a0476c",
       "dependencies": [
         "static/images/avatars/bear.png",
         "static/images/avatars/fox.png",
@@ -2868,7 +2868,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-17de105811c8",
+      "version": "asset-232da03269fb",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",

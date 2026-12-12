@@ -85,6 +85,7 @@
         button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
         .directions button { color: var(--muted); }
         .directions button[aria-pressed="true"] { color: CanvasText; background: var(--line); }
+        .batch-direction-label { display: flex; align-items: center; gap: 4px; }
         .action-list button { border-color: var(--line); }
         .action-list button.primary { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
         .action-list button.primary:hover { filter: brightness(1.13); }
@@ -182,8 +183,12 @@
             header { padding: 12px; }
             button { padding-inline: 8px; }
             .toolbar, .action-row, .controls, .action-list { gap: 4px; }
-            .controls { width: 100%; flex-wrap: nowrap; }
+            .controls { width: 100%; }
             .controls select { flex: 1; min-width: 0; }
+            .directions { order: 1; flex-basis: 100%; }
+            .directions button { flex: 1; }
+            .batch-direction-label { flex-direction: column; gap: 0; font-size: .75rem; }
+            .batch-direction-divider { display: none; }
         }
     </style>
 </head>
@@ -204,8 +209,11 @@
                     <option value="zoomed">Zoomed canvas</option>
                 </select>
                 <div class="directions" role="group" aria-label="Placement direction">
-                    <button type="button" data-direction="right" aria-pressed="true">Right <span aria-hidden="true">→</span></button>
-                    <button type="button" data-direction="down" aria-pressed="false">Down <span aria-hidden="true">↓</span></button>
+                    <button type="button" data-direction="down-right" aria-pressed="true" aria-label="Down in batch / Right across batches">
+                        <span class="batch-direction-label"><span>Down in batch ↓</span><span class="batch-direction-divider">/</span><span>Right across batches →</span></span>
+                    </button>
+                    <button type="button" data-direction="right" aria-pressed="false">All right <span aria-hidden="true">→</span></button>
+                    <button type="button" data-direction="down" aria-pressed="false">All down <span aria-hidden="true">↓</span></button>
                 </div>
                 <button type="button" id="reset">Reset</button>
             </div>
@@ -235,8 +243,8 @@
         <img data-sample="bear" src="./images/avatars/bear.png?v=asset-3a81d0d7e913" alt="">
     </template>
     <script src="./js/smart-canvas/node-geometry.js?v=asset-5adccef4e544"></script>
-    <script src="./js/smart-canvas/node-placement.js?v=asset-524d24dc77e5"></script>
+    <script src="./js/smart-canvas/node-placement.js?v=asset-f7b7595c4ec8"></script>
     <script src="./js/smart-canvas/viewport-reveal.js?v=asset-5a9d809abf88"></script>
-    <script src="./js/smart-canvas/node-placement-demo.js?v=asset-582ef195cd0c"></script>
+    <script src="./js/smart-canvas/node-placement-demo.js?v=asset-5b1468664ff8"></script>
 </body>
 </html>

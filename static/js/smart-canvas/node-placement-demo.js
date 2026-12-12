@@ -1,5 +1,6 @@
 (() => {
     const {nodeGeometry, nodePlacement, viewportReveal} = window.SmartCanvasModules;
+    const DEFAULT_DIRECTION = 'down-right';
     const board = document.getElementById('board');
     const world = document.getElementById('world');
     const frames = document.getElementById('frames');
@@ -24,9 +25,9 @@
     ];
     const repairEdges = [{from:'a',to:'b'}];
     const sourcePhotos = [
-        image('b','B · Fox',0,0,168,132,'source','fox'),
-        image('c','C · Owl',212,200,168,132,'source','owl'),
-        image('d','D · Otter',424,400,168,132,'source','otter')
+        image('b','B · Fox',120,0,168,132,'source','fox'),
+        image('c','C · Owl',56,200,168,132,'source','owl'),
+        image('d','D · Otter',0,400,168,132,'source','otter')
     ];
     const repair = {w:248,h:168,photo:'scene'};
     const mixedImages = [
@@ -92,8 +93,10 @@
         },
         paste:{
             nodes:[],point:{x:240,y:180},
-            actions:[{label:'Paste 3',primary:true}],
-            create:() => [{items:clipboard,arrangement:'rigid',connections:[[0,1],[0,2]]}]
+            actions:[{label:'Paste 3',count:3,primary:true},{label:'Paste node',count:1}],
+            create:count => [{
+                items:clipboard.slice(0,count),arrangement:'rigid',connections:count>1 ? [[0,1],[0,2]] : []
+            }]
         },
         upload:{
             nodes:[],point:{x:240,y:180},
@@ -112,7 +115,7 @@
     let preset = presets.repair;
     let history = [];
     let scene;
-    let direction = 'right';
+    let direction = DEFAULT_DIRECTION;
     let viewport;
     let nextId = 0;
 
@@ -138,12 +141,13 @@
         let nodes = snapshot.nodes;
         const edges = snapshot.edges.slice();
         const layout = direction==='right' ? 'horizontal' : 'vertical';
+        const placement = direction===DEFAULT_DIRECTION ? {batchPlacement:direction} : {collisionDirection:direction};
         for(const packet of batch.packets) {
             const drafts = packet.drafts.map(draft=>({...draft,generationBatchLayout:layout}));
             const arrangement = packet.arrangement || (drafts.length===1 ? 'single' : layout+'-batch');
             const planned = nodePlacement.plan({
                 snapshot:{nodes},drafts,intent:{
-                    anchor:packet.anchor,arrangement,collisionDirection:direction,viewport:batch.viewport,
+                    anchor:packet.anchor,arrangement,...placement,viewport:batch.viewport,
                     relation:packet.source ? 'downstream' : 'free'
                 }
             });
@@ -353,7 +357,7 @@
         history = [];
         nextId = 0;
         scene = initialScene();
-        selectDirection('right');
+        selectDirection(DEFAULT_DIRECTION);
         draw();
         showScene({rebase:true,smooth});
     }
