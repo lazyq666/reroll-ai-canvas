@@ -123,6 +123,7 @@ const aiProcessorGeometry = window.SmartCanvasModules?.aiProcessorGeometry;
 if(!aiProcessorGeometry) throw new Error('AI Processor Geometry Module failed to load');
 const generationFailureFeedback = window.SmartCanvasModules?.generationFailureFeedback;
 if(!generationFailureFeedback) throw new Error('Generation Failure Feedback Module failed to load');
+const feedbackDiagnostics = window.StudioFeedbackDiagnostics;
 const generationLogModal = window.SmartCanvasModules?.generationLogModal;
 if(!generationLogModal) throw new Error('Generation Log Modal Module failed to load');
 const generationFailureAlertQueue = document.getElementById('generationFailureAlertQueue');
@@ -453,6 +454,12 @@ const smartGenerationLogModal = generationLogModal.create({
     },
     onClose:() => closeSmartCanvasLog(),
     onRetry:(logId, runId) => openSmartCanvasLog(logId, runId),
+    onFeedback:async log => {
+        const failure = feedbackDiagnostics?.describeFailure(log);
+        await smartLogModal.hide('programmatic');
+        document.getElementById('smartLogToggle')?.focus();
+        openSmartCanvasFeedback(failure);
+    },
 });
 smartLogModal?.addEventListener('ic-hide', () => { smartCanvasLogOpenSequence += 1; });
 smartLogModal?.addEventListener('ic-after-hide', () => smartGenerationLogModal.onClosed());
@@ -828,7 +835,7 @@ function closeSmartCanvasSettings(){
     refreshSmartCanvasSettings();
 }
 function smartCanvasTaskDialogOpen(){
-    return Boolean(smartShortcutDialog?.hasAttribute('open') || smartNodePackageImportDialog?.hasAttribute('open') || document.getElementById('smartFrameExportDialog')?.hasAttribute('open'));
+    return Boolean(smartShortcutDialog?.hasAttribute('open') || smartNodePackageImportDialog?.hasAttribute('open') || document.getElementById('smartFrameExportDialog')?.hasAttribute('open') || document.getElementById('rerollFeedbackDialog')?.hasAttribute('open'));
 }
 function setSmartImagePerformanceOptimization(value){
     const enabled = Boolean(value);
@@ -1447,9 +1454,29 @@ function toast(text, options={}){
         const detailLogId = String(options.detailLogId || '');
         const detailRunId = String(options.detailRunId || '');
         const alert = document.createElement('ic-alert');
+        const message = document.createTextNode('');
+        const feedback = document.createElement('ic-button');
+        feedback.slot = 'action';
+        feedback.setAttribute('size', 'small');
+        feedback.setAttribute('type', 'button');
+        feedback.setAttribute('hierarchy', 'quiet');
+        feedback.dataset.i18n = 'feedback.reportIssue';
+        feedback.textContent = tr(feedback.dataset.i18n);
+        const matchingLog = () => {
+            const logs = canvas?.logs || [];
+            return (detailLogId && logs.find(log => log.id === detailLogId))
+                || (detailRunId && logs.find(log => (log.generationRunId || log.runId) === detailRunId));
+        };
+        const failure = feedbackDiagnostics?.describeFailure(matchingLog() || {
+            id:detailLogId, generationRunId:detailRunId, errorDetail:options.feedbackError,
+        });
+        feedback.addEventListener('click', () => {
+            openSmartCanvasFeedback(feedbackDiagnostics?.describeFailure(matchingLog()) || failure);
+        });
         const state = {
             detailLogId,
             detailRunId,
+            message,
             headingFactory:typeof options.headingFactory === 'function'
                 ? options.headingFactory
                 : () => String(options.heading || tr('smart.error.unknown.title')),
@@ -1462,7 +1489,8 @@ function toast(text, options={}){
         alert.setAttribute('heading', state.headingFactory());
         if(state.actionLabelFactory()) alert.setAttribute('action-label', state.actionLabelFactory());
         alert.setAttribute('dismissible', '');
-        alert.textContent = String(state.textFactory() || '');
+        message.data = String(state.textFactory() || '');
+        alert.append(message, feedback);
         generationFailureAlertStates.set(alert, state);
         generationFailureAlertQueue.append(alert);
         generationFailureAlertQueue.dataset.queueLength = String(generationFailureAlertStates.size);
@@ -1498,7 +1526,7 @@ function refreshPersistentToastLanguage(){
         alert.setAttribute('heading', state.headingFactory());
         if(state.actionLabelFactory()) alert.setAttribute('action-label', state.actionLabelFactory());
         else alert.removeAttribute('action-label');
-        alert.textContent = String(state.textFactory() || '');
+        state.message.data = String(state.textFactory() || '');
     });
 }
 let generationCompleteSoundAt = 0;
@@ -7108,6 +7136,18 @@ async function openSmartCanvasLog(logId='', generationRunId=''){
 function closeSmartCanvasLog(){
     if(!smartLogModal?.hasAttribute('open')) return;
     void smartLogModal.hide('programmatic');
+}
+function openSmartCanvasFeedback(failure){
+    const ids = new Set(window.SmartCanvasModules.viewportSelection.selection.ids());
+    const selectedNodeTypes = [...new Set(nodes.filter(node => ids.has(node.id)).map(node => node.type))];
+    const recentFailures = (canvas?.logs || []).filter(log => log.status === 'failed' || log.status === 'partial')
+        .filter(log => !failure || (log.id !== failure.logId
+            && (!failure.runId || (log.generationRunId || log.runId) !== failure.runId)))
+        .slice(0, 6).map(log => feedbackDiagnostics?.describeFailure(log)).filter(Boolean);
+    void window.StudioFeedback?.open({
+        canvas:{canvasId, sync:canvasPersistence.status(), nodeCount:nodes.length, selectedNodeTypes},
+        failure, recentFailures,
+    });
 }
 let smartCanvasTaskDialogController = null;
 function importedNodeBounds(ids){
@@ -16679,6 +16719,7 @@ window.addEventListener('copy', e => {
 });
 window.addEventListener('cut', invalidateNodeClipboard);
 window.addEventListener('paste', e => {
+    if(document.getElementById('rerollFeedbackDialog')?.open) return;
     const files = [...(e.clipboardData?.files || [])].filter(isSupportedUploadFile);
     if(files.length){
         e.preventDefault();
@@ -17015,6 +17056,11 @@ smartSettingsToggle?.addEventListener('click', event => {
     smartAnnotationOptionsOpen = false;
     refreshSmartAnnotationToolbar();
     refreshSmartCanvasSettings();
+});
+document.getElementById('smartFeedbackAction')?.addEventListener('click', () => {
+    closeSmartCanvasSettings();
+    smartSettingsToggle?.focus();
+    openSmartCanvasFeedback();
 });
 smartCanvasThemeToggle?.addEventListener('click', event => {
     event.stopPropagation();
@@ -17361,7 +17407,8 @@ var composerPromptOptimizer = window.SmartCanvasModules.promptOptimize.mount({
     error:error => toast('',{
         persistent:true,tone:'danger',actionLabel:'',
         headingFactory:() => tr('smart.optimize.failedTitle'),
-        textFactory:() => promptOptimizationErrorMessage(error)
+        textFactory:() => promptOptimizationErrorMessage(error),
+        feedbackError:{httpStatus:error.httpStatus, errorCode:error.optimizationCode},
     })
 });
 new MutationObserver(() => composerPromptOptimizer.refresh()).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});

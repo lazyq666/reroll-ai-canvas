@@ -1,0 +1,142 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {spawnSync} = require('node:child_process');
+const {test} = require('node:test');
+
+function loadFeedback(...scripts){
+    const context = vm.createContext({
+        Blob, TextEncoder, URL, AbortController, setTimeout, clearTimeout,
+        location:new URL('http://reroll.test/static/smart-canvas.html?id=canvas-7'),
+        document:{addEventListener(){}, documentElement:{dataset:{uiTheme:'dark'}, lang:'en'}},
+        addEventListener(){},
+        navigator:{platform:'MacIntel', userAgent:'Macintosh AppleWebKit/537.36 Chrome/150.0.0.0'},
+        screen:{width:1440, height:900}, innerWidth:1200, innerHeight:800, devicePixelRatio:2,
+    });
+    context.window = context;
+    for(const script of ['smart-canvas/generation-failure-feedback.js', ...scripts]){
+        const file = path.join(__dirname, '../static/js', script);
+        vm.runInContext(fs.readFileSync(file, 'utf8'), context, {filename:file});
+    }
+    return context;
+}
+
+test('shared redaction removes secrets from nested diagnostics and handwritten text', () => {
+    const {safeText, safeObject} = loadFeedback().SmartCanvasModules.generationFailureFeedback;
+    const text = [
+        'HTTP 429. Bearer demo-bearer-value',
+        '{"x-api-key":"demo-header-value", "accessToken":"demo-access-value"}',
+        'Cookie: session=demo-session-value; another=demo-second-cookie',
+        'Set-Cookie: app=demo-set-cookie; Path=/; HttpOnly',
+        'Cookie: "pref"=demo-quoted-cookie;\n  another=demo-folded-cookie',
+        'Bearer "demo-quoted-bearer"',
+        'Authorization: Basic demo-basic-value',
+        'GET /api/demo?%61pi_key=demo-query-value&sig=demo-signature-value',
+        'GET /api/demo?flag&%61pi_key%3Ddemo-encoded-key',
+        'For url https://name:demo-url-value@example.invalid/task?secret=demo-url-secret',
+        'Open /Volumes/Private Workspace/demo-mac-file.png',
+        'Open C:/Users/Test User/demo-windows-file.jpg',
+        'Open \\\\server\\share\\demo-network-file.webp',
+    ].join('\n');
+    const redacted = safeText(text);
+    assert.doesNotMatch(redacted, /demo-[\w-]+/);
+    assert.match(redacted, /HTTP 429/);
+    assert.match(redacted, /GET \/api\/demo/);
+    assert.equal(safeText(redacted), redacted);
+    const diagnostic = JSON.stringify(safeObject({
+        connection: {cookie:'demo-structured-cookie', password:'demo-password', error:text},
+        request: {url:'https://example.invalid/?test=demo-structured-url', status:429},
+    }));
+    assert.doesNotMatch(diagnostic, /demo-[\w-]+/);
+    assert.match(diagnostic, /"status":429/);
+});
+
+test('automatic context keeps bounded actions, exact run identifiers and metadata only', async () => {
+    const page = loadFeedback('feedback-diagnostics.js');
+    const observer = page.StudioFeedbackDiagnostics;
+    for(let index = 1; index <= 50; index++) observer.record('canvas', 'action ' + index);
+    const failure = observer.describeFailure({
+        id:'log-current', generationRunId:'run-current', status:'partial',
+        prompt:'private prompt', request:{prompt:'private prompt', n:2, api_key:'private key'},
+        refs:[{name:'private reference'}],
+        tasks:[{status:'failed', localTaskId:'current-task', errorDetail:{
+            httpStatus:429, errorCode:'rate_limit', technicalError:'private prompt',
+        }}],
+    });
+    const snapshot = observer.snapshot({failure, canvas:{canvasId:'canvas-7', nodeCount:3}});
+    assert.equal(snapshot.environment.path, '/static/smart-canvas.html');
+    assert.equal(snapshot.environment.browser.engine, 'Blink 150');
+    assert.equal(snapshot.canvas.canvasId, 'canvas-7');
+    assert.equal(snapshot.recentActions.length, 40);
+    assert.equal(snapshot.recentActions.at(0).action, 'action 11');
+    assert.equal(snapshot.recentActions.at(-1).action, 'action 50');
+    assert.equal(snapshot.reportedFailure.runId, 'run-current');
+    assert.equal(snapshot.reportedFailure.tasks[0].localTaskId, 'current-task');
+    assert.equal(snapshot.reportedFailure.tasks[0].httpStatus, 429);
+    assert.equal(snapshot.reportedFailure.httpStatus, 429);
+    assert.doesNotMatch(JSON.stringify(snapshot), /private (prompt|reference|key)|[?]id=/);
+});
+
+const labels = {
+    'feedback.bug':'Bug report', 'feedback.suggestion':'Feature suggestion',
+    'feedback.type':'Type', 'feedback.diagnostics':'Diagnostics',
+    'feedback.screenshots':'Screenshots', 'feedback.screenshot':'Screenshot {number}',
+};
+const tr = key => labels[key] || key;
+
+test('diagnostics are redacted in preview and excluded from opt-out Markdown', async () => {
+    const report = loadFeedback('feedback-report.js').StudioFeedbackReport;
+    const request = {
+        kind:'suggestion', title:'A shorter workflow', body:'Please keep the menu open.\nAPI key: demo-manual-key',
+        diagnostics:{app:{version:'demo-private-version'}, events:[{error:'Bearer demo-diagnostic-token', status:403}]},
+    };
+    const preview = report.previewDiagnostics(request.diagnostics);
+    assert.match(preview, /"status": 403/);
+    assert.doesNotMatch(preview, /demo-diagnostic-token/);
+    const copy = report.markdown(request, tr);
+    assert.match(copy, /^# A shorter workflow\n/);
+    assert.match(copy, /Feature suggestion/);
+    assert.ok(copy.includes(preview));
+    assert.doesNotMatch(copy, /demo-manual-key|demo-diagnostic-token/);
+
+    request.includeDiagnostics = false;
+    const download = await report.downloadFile(request, tr, new Date('2026-12-12T02:03:04Z'));
+    assert.equal(download.filename, 'reroll-feedback-2026-12-12T02-03-04Z.md');
+    assert.equal(await download.blob.text(), report.markdown(request, tr));
+    assert.doesNotMatch(await download.blob.text(), /Diagnostics|demo-private-version|403|demo-manual-key/);
+});
+
+test('ZIP downloads contain readable Markdown and image files matching their bytes', async () => {
+    const report = loadFeedback('feedback-report.js').StudioFeedbackReport;
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jffkAAAAASUVORK5CYII=', 'base64');
+    const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    const screenshots = await Promise.all([
+        report.readScreenshot(new Blob([png], {type:'image/jpeg'})),
+        report.readScreenshot(new Blob([gif])),
+    ]);
+    assert.equal(screenshots[0].blob.type, 'image/png');
+    assert.equal(await report.readScreenshot(new Blob(['<svg/>'], {type:'image/png'})), null);
+    const download = await report.downloadFile({
+        title:'中文标题', body:'A local export', screenshots, includeDiagnostics:false,
+        diagnostics:{canvasId:'demo-excluded-canvas'},
+    }, tr, new Date('2026-12-12T02:03:04Z'));
+    assert.equal(download.filename, 'reroll-feedback-2026-12-12T02-03-04Z.zip');
+    const archive = Buffer.from(await download.blob.arrayBuffer());
+    const extract = spawnSync(process.env.PYTHON || 'python3', ['-c', `
+import base64, io, json, sys, zipfile
+with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as report:
+    assert report.testzip() is None
+    print(json.dumps({name: base64.b64encode(report.read(name)).decode() for name in report.namelist()}))
+`], {input:archive, encoding:'utf8'});
+    assert.equal(extract.status, 0, extract.error?.message || extract.stderr);
+    const files = JSON.parse(extract.stdout);
+    assert.deepEqual(Object.keys(files), ['report.md', 'screenshots/1.png', 'screenshots/2.gif']);
+    assert.deepEqual(Buffer.from(files['screenshots/1.png'], 'base64'), png);
+    assert.deepEqual(Buffer.from(files['screenshots/2.gif'], 'base64'), gif);
+    const markdown = Buffer.from(files['report.md'], 'base64').toString('utf8');
+    assert.match(markdown, /中文标题/);
+    assert.match(markdown, /!\[Screenshot 1\]\(screenshots\/1\.png\)/);
+    assert.match(markdown, /!\[Screenshot 2\]\(screenshots\/2\.gif\)/);
+    assert.doesNotMatch(markdown, /Diagnostics|demo-excluded-canvas/);
+});

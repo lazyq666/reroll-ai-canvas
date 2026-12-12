@@ -186,8 +186,10 @@
 .generation-log-actions {
     min-height:56px;
     display:flex;
+    flex-wrap:wrap;
     align-items:center;
     justify-content:flex-end;
+    gap:var(--ui-space-2);
     padding:var(--ui-space-4);
     background:var(--ui-color-surface);
 }

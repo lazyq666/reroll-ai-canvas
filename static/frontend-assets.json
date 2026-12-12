@@ -153,6 +153,10 @@
         "static/css/foundation.css"
       ]
     },
+    "static/css/feedback-dialog.css": {
+      "version": "asset-12719baa12dc",
+      "dependencies": []
+    },
     "static/css/foundation.css": {
       "version": "asset-6519717bb034",
       "dependencies": []
@@ -162,7 +166,7 @@
       "dependencies": []
     },
     "static/css/generation-log-modal.css": {
-      "version": "asset-cad18f23f645",
+      "version": "asset-f66376bab4a1",
       "dependencies": []
     },
     "static/css/infinite-canvas-ui-component-surfaces.css": {
@@ -337,7 +341,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/dialog-case.html": {
-      "version": "asset-9b94741306c2",
+      "version": "asset-0d52d9f16640",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/css/generation-log-modal.css",
@@ -425,7 +429,7 @@
       ]
     },
     "static/design-system/infinite-canvas-ui/generation-failure-feedback.html": {
-      "version": "asset-83255cfea704",
+      "version": "asset-c9593169c9f4",
       "dependencies": [
         "static/css/design-tokens.css",
         "static/js/i18n-core.js",
@@ -1028,11 +1032,12 @@
       "dependencies": []
     },
     "static/index.html": {
-      "version": "asset-a2d38fa8c9c3",
+      "version": "asset-d805dde26ed9",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/cli-updates.css",
         "static/css/design-tokens.css",
+        "static/css/feedback-dialog.css",
         "static/css/frontend-update.css",
         "static/css/page-loading.css",
         "static/css/preferences.css",
@@ -1048,19 +1053,26 @@
         "static/js/agent-access.js",
         "static/js/agent-pairing.js",
         "static/js/cli-updates.js",
+        "static/js/feedback-diagnostics.js",
+        "static/js/feedback-dialog.js",
+        "static/js/feedback-report.js",
         "static/js/frontend-update.js",
         "static/js/i18n.js",
+        "static/js/i18n/feedback.js",
         "static/js/infinite-canvas-ui/canvas-navigation.js",
         "static/js/infinite-canvas-ui/containers-data.js",
         "static/js/infinite-canvas-ui/core.js",
         "static/js/infinite-canvas-ui/navigation-command/nav-item.js",
+        "static/js/infinite-canvas-ui/navigation-command/segmented-control.js",
         "static/js/infinite-canvas-ui/navigation-command/tabs.js",
         "static/js/infinite-canvas-ui/navigation-command/toolbar.js",
+        "static/js/infinite-canvas-ui/selection-adjustment/checkbox.js",
         "static/js/infinite-canvas-ui/selection-adjustment/number-input.js",
         "static/js/infinite-canvas-ui/selection-adjustment/select.js",
         "static/js/infinite-canvas-ui/selection-adjustment/switch.js",
         "static/js/page-zoom-guard.js",
         "static/js/preferences.js",
+        "static/js/smart-canvas/generation-failure-feedback.js",
         "static/js/studio-entry-motion.js",
         "static/js/studio-shell.js",
         "static/js/theme.js"
@@ -1188,6 +1200,18 @@
       "version": "asset-672387e62ee0",
       "dependencies": []
     },
+    "static/js/feedback-diagnostics.js": {
+      "version": "asset-c062ad22700b",
+      "dependencies": []
+    },
+    "static/js/feedback-dialog.js": {
+      "version": "asset-671a71f91777",
+      "dependencies": []
+    },
+    "static/js/feedback-report.js": {
+      "version": "asset-6ce6ec1d55f0",
+      "dependencies": []
+    },
     "static/js/frontend-update.js": {
       "version": "asset-01a1219e75dd",
       "dependencies": []
@@ -1239,6 +1263,10 @@
     },
     "static/js/i18n/common.js": {
       "version": "asset-a4916691b269",
+      "dependencies": []
+    },
+    "static/js/i18n/feedback.js": {
+      "version": "asset-516ef9549902",
       "dependencies": []
     },
     "static/js/i18n/model-management.js": {
@@ -1592,7 +1620,7 @@
       ]
     },
     "static/js/infinite-canvas-ui/dialog-case.js": {
-      "version": "asset-e97129c52d4c",
+      "version": "asset-dd67fe1b3915",
       "dependencies": [
         "static/design-system/infinite-canvas-ui/reverse-prompt-dialog-fixture.svg",
         "static/images/providers/chatgpt.svg",
@@ -2342,7 +2370,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas.js": {
-      "version": "asset-7968741f0567",
+      "version": "asset-32b295fa78ec",
       "dependencies": [
         "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js",
         "static/js/smart-canvas/grid-gif.js",
@@ -2371,7 +2399,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-mutation.js": {
-      "version": "asset-d6c95b230a90",
+      "version": "asset-b923a6e58050",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-opening.js": {
@@ -2411,11 +2439,11 @@
       "dependencies": []
     },
     "static/js/smart-canvas/generation-failure-feedback.js": {
-      "version": "asset-8226f395cbe3",
+      "version": "asset-19bf100ad085",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-log-modal.js": {
-      "version": "asset-ad3879b87435",
+      "version": "asset-6f9e2a7bb1f1",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-output.js": {
@@ -2648,7 +2676,7 @@
       ]
     },
     "static/js/studio-shell.js": {
-      "version": "asset-31153dab2ec4",
+      "version": "asset-b56ca39fbd46",
       "dependencies": []
     },
     "static/js/theme.js": {
@@ -2843,10 +2871,11 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-11ba616f6955",
+      "version": "asset-428de78b1ef7",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/design-tokens.css",
+        "static/css/feedback-dialog.css",
         "static/css/frontend-update.css",
         "static/css/generation-log-modal.css",
         "static/css/model-vendor-icons.css",
@@ -2855,8 +2884,12 @@
         "static/images/brand/favicon.png",
         "static/js/account-avatar.js",
         "static/js/agent-pairing.js",
+        "static/js/feedback-diagnostics.js",
+        "static/js/feedback-dialog.js",
+        "static/js/feedback-report.js",
         "static/js/frontend-update.js",
         "static/js/i18n.js",
+        "static/js/i18n/feedback.js",
         "static/js/image-dimensions.js",
         "static/js/infinite-canvas-ui/actions/video-play-button.js",
         "static/js/infinite-canvas-ui/ai-processor-dialog.js",
@@ -2874,6 +2907,7 @@
         "static/js/infinite-canvas-ui/nodes.js",
         "static/js/infinite-canvas-ui/prompt-composer.js",
         "static/js/infinite-canvas-ui/prompt-template-library.js",
+        "static/js/infinite-canvas-ui/selection-adjustment/checkbox.js",
         "static/js/infinite-canvas-ui/workspace-asset-library.js",
         "static/js/model-vendor-icons.js",
         "static/js/page-zoom-guard.js",
