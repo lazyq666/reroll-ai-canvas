@@ -504,6 +504,11 @@ class LauncherSupervisionTests(unittest.TestCase):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                preexec_fn=(
+                    (lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL))
+                    if hasattr(signal, "SIGHUP")
+                    else None
+                ),
             )
             child_pid = 0
             try:
