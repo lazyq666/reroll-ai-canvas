@@ -2371,7 +2371,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch-panel.js": {
-      "version": "asset-f26e1a1a8024",
+      "version": "asset-a2de547e06a9",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-batch.js": {
@@ -2878,7 +2878,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-b5702f310507",
+      "version": "asset-f06b75db6850",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-batch.css",

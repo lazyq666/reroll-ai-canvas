@@ -31,8 +31,12 @@ class ImageCapabilityTests(unittest.TestCase):
 
         self.assertIn("21:9", nano.aspect_ratios)
         self.assertNotIn("9:21", nano.aspect_ratios)
+        self.assertEqual(14, nano.image_input_maximum)
+        self.assertEqual(1, nano.output_count_maximum)
         self.assertIn("21:9", gpt.aspect_ratios)
         self.assertIn("9:21", gpt.aspect_ratios)
+        self.assertEqual(15, gpt.image_input_maximum)
+        self.assertEqual(1, gpt.output_count_maximum)
         self.assertFalse(gpt.supports_transparent_png)
         self.assertTrue(gpt_official.supports_transparent_png)
         self.assertIn("21:9", jimeng.aspect_ratios)

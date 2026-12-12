@@ -233,7 +233,14 @@ test('the create menu can cancel text-only work and group successful results', {
     await page.locator('[data-batch-layout]').selectOption('group');
     await page.locator('[data-batch-action="start"]').click();
     await waitRequestCount(page,mock.requests,3);
-    await page.locator('[data-batch-action="cancel"]').click();
+    const cancel = page.locator('[data-batch-action="cancel"]');
+    assert.equal(await page.getByText("Cannot read properties of null (reading 'focus')",{exact:true}).count(),0);
+    assert.equal(await cancel.evaluate(button => button.matches(':focus-within')),true);
+    const close = page.locator('[data-batch-action="close"]');
+    await close.click();
+    await page.locator('[data-batch-action="resume"]').click();
+    assert.equal(await close.evaluate(button => button.matches(':focus-within')),true);
+    await cancel.click();
     await status(page,'0 / 5 complete · 2 cancelled');
     mock.finish();
     await status(page,'3 / 5 complete · 2 cancelled');

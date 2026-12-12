@@ -168,11 +168,11 @@ class ImageRepairHttpTests(unittest.TestCase):
             payload.local_repair['crop']['x'] = 99
             self.assertEqual(20, run.settings['local_repair']['crop']['x'])
             payload.n = 2
-            self.assertEqual(2, self.main._online_image_run(payload).count)
-            payload.n = 9
             with self.assertRaises(HTTPException) as rejected:
                 self.main._online_image_run(payload)
             self.assertEqual(422, rejected.exception.status_code)
+            self.assertEqual('count', rejected.exception.detail['field'])
+            self.assertEqual(1, rejected.exception.detail['maximum'])
             payload.n = 1
             payload.reference_images = payload.reference_images * 2
             run = self.main._online_image_run(payload)

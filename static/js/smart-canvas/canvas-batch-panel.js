@@ -263,6 +263,14 @@
             if(run) paintProgress();
             else paintDraft();
         }
+        async function focusRunControl(preferCancel=false) {
+            const closeButton = find('[data-batch-action="close"]');
+            const cancelButton = find('[data-batch-action="cancel"]');
+            await Promise.all([closeButton.updateComplete,cancelButton.updateComplete]);
+            if(!closeButton.isConnected || root.hidden || collapsed) return;
+            const target = preferCancel && !cancelButton.hidden ? cancelButton : closeButton;
+            target.focus({preventScroll:true});
+        }
         function close() {
             if(run?.snapshot().active){
                 collapsed = true;
@@ -305,10 +313,7 @@
             try {
                 run = host.start(batch,draft,() => { if(run) paintProgress(); });
                 updateView();
-                const pending = run.start();
-                (find('[data-batch-action="cancel"]').hidden
-                    ? find('[data-batch-action="close"]') : find('[data-batch-action="cancel"]')).focus();
-                await pending;
+                await Promise.all([run.start(),focusRunControl(true)]);
             } catch(error) {
                 if(run) {
                     host.reportError(error);
@@ -339,7 +344,7 @@
                 case 'resume':
                     collapsed = false;
                     updateView();
-                    find('[data-batch-action="close"]').focus();
+                    void focusRunControl();
                     break;
                 case 'new': showDraft(); find('[data-batch-prompt]').focus(); break;
                 case 'add-prompt': {

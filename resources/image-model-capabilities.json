@@ -5,23 +5,23 @@
       "provider_id": "apimart",
       "model_id": "gemini-3.1-flash-image-preview",
       "operations": ["image.generate", "image.edit"],
-      "image_input_maximum": 20,
-      "output_count_maximum": 4,
+      "image_input_maximum": 14,
+      "output_count_maximum": 1,
       "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
       "resolution_tiers": ["1K", "2K", "4K"],
       "default_resolution_tier": "1K",
-      "confirmed_at": "2026-08-14"
+      "confirmed_at": "2026-12-12"
     },
     {
       "provider_id": "apimart",
       "model_id": "gpt-image-2",
       "operations": ["image.generate", "image.edit"],
-      "image_input_maximum": 20,
-      "output_count_maximum": 4,
+      "image_input_maximum": 15,
+      "output_count_maximum": 1,
       "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
       "resolution_tiers": ["1K", "2K", "4K"],
       "default_resolution_tier": "1K",
-      "confirmed_at": "2026-08-14"
+      "confirmed_at": "2026-12-12"
     },
     {
       "provider_id": "apimart",
