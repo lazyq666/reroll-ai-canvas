@@ -28,7 +28,8 @@ body.smart-canvas-node-review [data-node-review-hidden] { display:none !importan
 button,input,select,textarea { font:inherit; }
 button { border:var(--ui-border-width-none); cursor:pointer; }
 .shell input[type="file"][hidden] { display:none !important; }
-.shell { position:relative; width:100vw; height:100vh; overflow:clip; background-color:var(--ui-color-surface-canvas); cursor:default; }
+.shell { position:relative; width:100vw; height:100vh; overflow:hidden; background-color:var(--ui-color-surface-canvas); cursor:default; }
+#shell:has(.smart-node-floating-portal [data-smart-multi-menu]) { overflow:clip; }
 .shell:focus { outline:var(--ui-border-width-none); }
 .smart-canvas-empty-actions { position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); z-index:var(--ui-z-raised); display:flex; flex-wrap:wrap; justify-content:center; gap:var(--ui-space-2); width:max-content; max-width:calc(100% - 2 * var(--ui-space-8)); pointer-events:none; }
 .smart-canvas-empty-actions > ic-button { pointer-events:auto; }
@@ -1465,7 +1466,8 @@ body.smart-frame-tool .shell, body.smart-frame-tool .world { cursor:crosshair; }
 #imageEditModal:is(.local-repair-mode, .layer-decomposition-edit-mode) #imageStudioLoading { display:none; }
 .image-studio-loading-placeholder { width:min(1300px, calc(100vw - 100px), calc((100vh - 200px) * var(--image-studio-source-ratio, 1))); max-width:100%; max-height:100%; aspect-ratio:var(--image-studio-source-ratio, 1); }
 .image-studio-loading-placeholder > ic-skeleton { width:100%; height:100%; }
-#imageEditModal[data-source-state="loading"] .image-edit-stage-inner { visibility:hidden; pointer-events:none; }
+#imageEditModal[data-source-state="loading"] .image-edit-stage-inner,
+#imageEditModal[data-source-state="failed"]:not(.image-preview-mode) .image-edit-stage-inner { visibility:hidden; pointer-events:none; }
 .image-studio-resolution-notice { left:50%; top:var(--ui-space-3); z-index:var(--ui-z-sticky); display:flex; align-items:center; gap:var(--ui-space-2); width:max-content; max-width:calc(100% - 2 * var(--ui-space-3)); transform:translateX(-50%); padding:var(--ui-space-1) var(--ui-space-3); background:color-mix(in srgb,var(--ui-color-mask) 84%,transparent); box-shadow:var(--ui-shadow-overlay); }
 .image-studio-resolution-notice[hidden] { display:none; }
 .image-studio-resolution-notice.is-failed { background:var(--ui-color-surface-danger); color:var(--ui-color-text-danger); }

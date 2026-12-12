@@ -212,6 +212,7 @@ test('Image Studio retries a failed original without accepting an older image re
     await retry.waitFor({state:'visible'});
     await studio.locator('[data-image-edit-mode="crop"]').click();
     assert.ok(await apply.isDisabled());
+    assert.equal(await studio.locator('#cropBox').isVisible(),false);
     await capture(page,'p1-retry-original');
     failure = false;
     await retry.click();
@@ -474,7 +475,10 @@ test('Dragging a wire names its input and opens the destination Composer with th
         await capture(page, `p1-connect-${kind}`);
         await page.mouse.up();
         await hint.waitFor({state:'detached'});
-        await page.locator('#composer.open #inputThumbsRow').locator(kind === 'image' ? 'img' : '.input-text-reference').first().waitFor({state:'visible'});
+        const reference = kind === 'image'
+            ? 'ic-reference-thumbnail[kind="image"][original-src*="studio-fixture.png"]'
+            : '.input-text-reference[data-reference-text="First prompt"]';
+        await page.locator('#composer.open #inputThumbsRow').locator(reference).waitFor({state:'visible'});
         assert.equal(await target.evaluate(el => el.classList.contains('selected')), true);
     }
     await capture(page, 'p1-connected-inputs');
@@ -485,9 +489,10 @@ test('A blocked Run offers the next action without submitting or losing the prom
     const page = await openCanvas(t, {language:'en',nodes:[target],mock:url => url.pathname === '/static/available-model-management.html'
         ? {contentType:'text/html',body:'<!doctype html><title>Test settings</title>'} : null});
     const requests = [];
-    page.on('request', request => {
+    const recordSubmission = request => {
         if(request.method() === 'POST' && /canvas-(image|video|llm)-tasks/.test(request.url())) requests.push(request.url());
-    });
+    };
+    page.on('request',recordSubmission);
     await page.locator('[data-reference-generation-target="image"]').click();
     const run = page.locator('#runBtn');
     const action = page.locator('#smartRunResolution');
@@ -512,6 +517,7 @@ test('A blocked Run offers the next action without submitting or losing the prom
         config:{available_models:{image:[{id:'mock|sample',provider_id:'mock',provider_name:'Mock',model:'sample',name:'Sample'}]}},
         onSocket(value){ socket = value; socketCount++; },
     });
+    other.on('request',recordSubmission);
     await other.locator('[data-reference-generation-target="image"]').click();
     const resolve = other.locator('#smartRunResolution');
     await resolve.getByText('Choose a model').click();
@@ -523,6 +529,7 @@ test('A blocked Run offers the next action without submitting or losing the prom
     await other.waitForFunction(() => document.querySelector('#canvasSyncStatus').classList.contains('is-connecting'));
     assert.ok(socketCount >= 2);
     assert.equal(await other.locator('#promptInput').textContent(), 'Preserved prompt');
+    assert.deepEqual(requests, []);
 });
 
 test('Image Studio preserves an edited drawing, mask or crop when the mode switch is cancelled', async t => {
@@ -644,6 +651,9 @@ test('Copy and undo feedback can appear while a generation failure stays visible
     assert.equal(await failure.getAttribute('heading'), heading);
     assert.ok(await failure.isVisible());
     await page.locator('ic-toast').filter({hasText:/\bNodes copied: 2\b/}).waitFor({state:'hidden'});
+    assert.ok(await failure.isVisible());
+    await page.locator('#smartNodeFloatingPortal [data-smart-multi-layout="horizontal"]').click();
+    await page.locator('ic-toast').filter({hasText:'Arranged selected nodes in a horizontal layout'}).waitFor({state:'visible'});
     assert.ok(await failure.isVisible());
 });
 

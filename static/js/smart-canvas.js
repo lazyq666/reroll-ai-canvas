@@ -5232,16 +5232,21 @@ function resolveComposerRunAction(action){
     if(action === 'settings'){ openSmartGenerationSettings(); return; }
     if(action === 'model'){
         const field = settings.apiKind === 'video' ? 'videoModelChoice' : 'modelChoice';
-        dynamicParams.querySelector(`[data-smart-select-param="${field}"]`)?.show();
+        const picker = /** @type {(HTMLElement & {show?: () => void}) | null} */ (dynamicParams.querySelector(`[data-smart-select-param="${field}"]`));
+        picker?.show?.();
         return;
     }
     if(action === 'output'){
-        const control = dynamicParams.querySelector('[data-smart-generation-settings]');
+        const control = /** @type {(HTMLElement & {show?: () => void}) | null} */ (dynamicParams.querySelector('[data-smart-generation-settings]'));
         if(control?.show) control.show();
         else control?.focus();
         return;
     }
-    if(action === 'references') inputThumbsRow.querySelector('ic-reference-thumbnail, [data-input-add-reference]')?.focus();
+    if(action === 'references'){
+        const reference = inputThumbsRow.querySelector('ic-reference-thumbnail.is-invalid[tabindex]')
+            || inputThumbsRow.querySelector('ic-reference-thumbnail[tabindex], [data-input-add-reference]');
+        if(reference instanceof HTMLElement) reference.focus();
+    }
 }
 function canvasImageDragPayload(node, index=0){
     const img = node?.images?.[index];
@@ -16935,7 +16940,7 @@ window.addEventListener('keydown', e => {
     if(e.composedPath().some(element => element?.classList?.contains('smart-frame-capture'))) return;
     if(!imageStudio.isOpen() || imageStudioDiscardChanges?.hasAttribute('open') || e.defaultPrevented
         || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)
-        || e.target.closest?.('#imageEditModeTabs')) return;
+        || (e.target instanceof Element && e.target.closest('#imageEditModeTabs'))) return;
     if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if(imageEditMode !== 'preview' && (!['crop','brush','mask','resize','grid'].includes(imageEditMode) || previewNavState.count <= 1)) return;
     e.preventDefault();

@@ -9,7 +9,7 @@ const smartConnectionLayerSvgNamespace = 'http://www.w3.org/2000/svg';
 
 function createSmartConnectionLayerModule(dependencies={}){
     let dropPreview = null;
-    function previewDrop({node,port,kind='',label='',icon=''}={}){
+    function previewDrop({node=null,port=null,kind='',label='',icon=''}={}){
         if(dropPreview?.node === node && dropPreview?.port === port && dropPreview?.label === label) return;
         dropPreview?.node.classList.remove('port-hover');
         dropPreview?.port.classList.remove('is-active');

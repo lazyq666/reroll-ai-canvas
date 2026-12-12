@@ -2779,8 +2779,8 @@ function openImageEditor(nodeId, imageIndex=0, options={}){
 }
 function loadImageStudioOriginal(imageIndex,image,{previewSwitch=false}={}){
     const state = cropState;
-    const previous = document.getElementById('cropImage');
-    const img = previous.cloneNode(false);
+    const previous = /** @type {HTMLImageElement} */ (document.getElementById('cropImage'));
+    const img = /** @type {HTMLImageElement} */ (previous.cloneNode(false));
     img.removeAttribute('src');
     img.removeAttribute('crossorigin');
     previous.onload = null;
@@ -2901,9 +2901,10 @@ function cancelImageEdit(invoker){
 }
 imageEditModal?.addEventListener('ic-hide', event => {
     if(event.target !== imageEditModal) return;
-    const source = event.detail?.source;
+    const detail = event instanceof CustomEvent ? event.detail : null;
+    const source = detail?.source;
     const invoker = source === imageEditModal ? imageEditModal.shadowRoot?.querySelector('[part~="close-button"]') : source;
-    if(event.detail?.reason !== 'accepted' && confirmImageStudioDiscard(() => closeImageEditor({confirmed:true}), invoker)){
+    if(detail?.reason !== 'accepted' && confirmImageStudioDiscard(() => closeImageEditor({confirmed:true}), invoker)){
         event.preventDefault();
         return;
     }
