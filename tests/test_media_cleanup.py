@@ -10,7 +10,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 from infinite_canvas.media_cleanup import (
-    MediaCleanupError, MediaCleanupGate, WorkspaceMediaCleanup,
+    AutomaticMediaCleanupScheduler,
+    AutomaticMediaCleanupStore,
+    DEFAULT_AUTO_CLEANUP_DAYS,
+    MediaCleanupError,
+    MediaCleanupGate,
+    WorkspaceMediaCleanup,
 )
 from infinite_canvas.canvas_store import CanvasIntent, SqliteCanvasStore
 from infinite_canvas.generation_run_store import SqliteGenerationRunStore
@@ -477,6 +482,286 @@ class MediaCleanupGateTests(unittest.IsolatedAsyncioTestCase):
                 raise RuntimeError()
         async with gate.activity():
             pass
+
+    async def test_skip_if_active_raises_busy_without_blocking(self):
+        gate = MediaCleanupGate()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def active_work():
+            async with gate.activity():
+                entered.set()
+                await release.wait()
+
+        worker = asyncio.create_task(active_work())
+        await entered.wait()
+        try:
+            with self.assertRaises(MediaCleanupError) as ctx:
+                async with gate.exclusive(timeout=1.0, skip_if_active=True):
+                    pass
+            self.assertEqual('busy', ctx.exception.code)
+        finally:
+            release.set()
+            await worker
+
+    async def test_auto_cleanup_scheduler_runs_daily_and_retries_when_busy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            now = 1_700_000_000.0
+            store = AutomaticMediaCleanupStore(
+                Path(temporary) / 'auto.json',
+                now=lambda: now,
+                check_interval_seconds=86400.0,
+            )
+            calls = []
+            done = asyncio.Event()
+
+            async def run_once():
+                calls.append(len(calls) + 1)
+                if len(calls) == 1:
+                    return 'busy'
+                store.record_check_result('ws-1', {
+                    'checked_at': now,
+                    'tracked': {},
+                    'file_count': 0,
+                    'total_bytes': 0,
+                    'skipped_count': 0,
+                    'failed_count': 0,
+                })
+                done.set()
+                return 'ok'
+
+            scheduler = AutomaticMediaCleanupScheduler(
+                store=store,
+                workspace_id=lambda: 'ws-1',
+                run_once=run_once,
+                initial_delay_seconds=0.0,
+                retry_delay_seconds=0.02,
+                max_sleep_seconds=0.5,
+            )
+            scheduler.start()
+            try:
+                await asyncio.wait_for(done.wait(), timeout=2.0)
+            finally:
+                await scheduler.stop()
+            self.assertEqual([1, 2], calls)
+
+
+class AutomaticMediaCleanupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve() / 'workspace'
+        (self.root / 'data').mkdir(parents=True)
+        for kind in ('input', 'output', 'uploads'):
+            (self.root / 'assets' / kind).mkdir(parents=True)
+        self.now = time.time() + 60
+        self.service = WorkspaceMediaCleanup(now=lambda: self.now)
+        self.store_path = Path(self.temp.name).resolve() / 'state' / 'media-cleanup-automation.json'
+        self.store = AutomaticMediaCleanupStore(self.store_path, now=lambda: self.now)
+
+    def media(self, name='unused.png', kind='output', content=b'media'):
+        path = self.root / 'assets' / kind / name
+        path.write_bytes(content)
+        return path
+
+    def record(self, name, value):
+        path = self.root / 'data' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value))
+        return path
+
+    def test_collect_expired_starts_clock_when_unreferenced_and_deletes_after_retention_days(self):
+        path = self.media('aged.png')
+        ref = self.record('canvases/c1.json', {'url': '/assets/output/aged.png'})
+        tracked = {}
+
+        # Day 0: still referenced, not tracked.
+        res0 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=tracked, retention_days=30,
+        )
+        self.assertEqual(0, res0['tracked_count'])
+        self.assertEqual(0, res0['file_count'])
+        self.assertTrue(path.exists())
+
+        # Day 10: reference removed -> clock starts at Day 10.
+        self.now += 10 * 86400
+        ref.write_text('{}')
+        res10 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res0['tracked'], retention_days=30,
+        )
+        self.assertEqual(1, res10['tracked_count'])
+        self.assertEqual(0, res10['file_count'])
+        self.assertTrue(path.exists())
+
+        # Day 39 (29 days after becoming unreferenced): still kept.
+        self.now += 29 * 86400
+        res39 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res10['tracked'], retention_days=30,
+        )
+        self.assertEqual(1, res39['tracked_count'])
+        self.assertEqual(0, res39['file_count'])
+        self.assertTrue(path.exists())
+
+        # Day 40 (30 days after becoming unreferenced): deleted.
+        self.now += 1 * 86400
+        res40 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res39['tracked'], retention_days=30,
+        )
+        self.assertEqual(0, res40['tracked_count'])
+        self.assertEqual(1, res40['file_count'])
+        self.assertEqual(5, res40['total_bytes'])
+        self.assertFalse(path.exists())
+
+    def test_collect_expired_resets_clock_when_rereferenced_or_modified(self):
+        rerefed = self.media('rerefed.png')
+        modified = self.media('modified.png', content=b'v1')
+        ref = self.record('canvases/c1.json', {})
+
+        # Day 0: both unreferenced -> tracked.
+        res0 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked={}, retention_days=30,
+        )
+        self.assertEqual(2, res0['tracked_count'])
+
+        # Day 20: rerefed becomes referenced again; modified changes bytes.
+        self.now += 20 * 86400
+        ref.write_text(json.dumps({'url': '/assets/output/rerefed.png'}))
+        modified.write_bytes(b'version-two')
+        # Keep modified's mtime/ctime below process start so _started guard allows tracking.
+        past = self.service._started - 10
+        os.utime(modified, (past, past))
+        res20 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res0['tracked'], retention_days=30,
+        )
+        self.assertEqual(1, res20['tracked_count'])
+        self.assertEqual(0, res20['file_count'])
+
+        # Day 25: rerefed becomes unreferenced again -> fresh clock from Day 25.
+        self.now += 5 * 86400
+        ref.write_text('{}')
+        res25 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res20['tracked'], retention_days=30,
+        )
+        self.assertEqual(2, res25['tracked_count'])
+        self.assertEqual(0, res25['file_count'])
+
+        # Day 40 (only 20d for modified, 15d for rerefed): neither deleted.
+        self.now += 15 * 86400
+        res40 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res25['tracked'], retention_days=30,
+        )
+        self.assertEqual(0, res40['file_count'])
+        self.assertTrue(rerefed.exists() and modified.exists())
+
+        # Day 50 (30d for modified, 25d for rerefed): only modified deleted.
+        self.now += 10 * 86400
+        res50 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res40['tracked'], retention_days=30,
+        )
+        self.assertEqual(1, res50['file_count'])
+        self.assertFalse(modified.exists())
+        self.assertTrue(rerefed.exists())
+
+        # Day 55 (30d for rerefed): rerefed deleted.
+        self.now += 5 * 86400
+        res55 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res50['tracked'], retention_days=30,
+        )
+        self.assertEqual(1, res55['file_count'])
+        self.assertFalse(rerefed.exists())
+
+    def test_collect_expired_respects_custom_retention_days_and_fails_closed(self):
+        path = self.media('seven.png')
+        res0 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked={}, retention_days=7,
+        )
+        self.assertEqual(1, res0['tracked_count'])
+        self.now += 6 * 86400
+        res6 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res0['tracked'], retention_days=7,
+        )
+        self.assertEqual(0, res6['file_count'])
+        self.assertTrue(path.exists())
+
+        # Corrupt data fails closed even past retention.
+        self.now += 2 * 86400
+        broken = self.root / 'data/broken.json'
+        broken.write_text('{bad')
+        with self.assertRaises(MediaCleanupError) as ctx:
+            self.service.collect_expired(
+                self.root, sqlite_authority=False, tracked=res6['tracked'], retention_days=7,
+            )
+        self.assertEqual('unreadable', ctx.exception.code)
+        self.assertTrue(path.exists())
+        broken.unlink()
+
+        res8 = self.service.collect_expired(
+            self.root, sqlite_authority=False, tracked=res6['tracked'], retention_days=7,
+        )
+        self.assertEqual(1, res8['file_count'])
+        self.assertFalse(path.exists())
+
+    def test_store_defaults_validation_toggle_reset_and_pruning(self):
+        status = self.store.public_status('ws-a')
+        self.assertTrue(status['enabled'])
+        self.assertEqual(DEFAULT_AUTO_CLEANUP_DAYS, status['retention_days'])
+        self.assertEqual(0.0, self.store.seconds_until_due('ws-a'))
+
+        with self.assertRaises(ValueError):
+            self.store.update_settings('ws-a', enabled=True, retention_days=0)
+        with self.assertRaises(ValueError):
+            self.store.update_settings('ws-a', enabled=True, retention_days=366)
+        with self.assertRaises(ValueError):
+            self.store.update_settings('ws-a', enabled=True, retention_days=True)
+
+        self.store.record_check_result('ws-a', {
+            'checked_at': self.now,
+            'tracked': {
+                'assets/output/secret-name.png': {
+                    'first_unreferenced_at': self.now,
+                    'fingerprint': [1, 2, 128, 10, 10],
+                },
+            },
+            'file_count': 0,
+            'total_bytes': 0,
+            'skipped_count': 0,
+            'failed_count': 0,
+        })
+        public = self.store.public_status('ws-a')
+        self.assertEqual(1, public['tracked_count'])
+        self.assertEqual(128, public['tracked_bytes'])
+        self.assertNotIn('secret-name.png', json.dumps(public))
+        self.assertAlmostEqual(86400.0, self.store.seconds_until_due('ws-a'), delta=1.0)
+
+        # Manual deletion prunes tracked paths immediately.
+        self.store.prune_paths('ws-a', {'assets/output/secret-name.png'})
+        self.assertEqual(0, self.store.public_status('ws-a')['tracked_count'])
+
+        # Disabling clears tracked entries and returns None for seconds_until_due.
+        self.store.record_check_result('ws-a', {
+            'checked_at': self.now,
+            'tracked': {
+                'assets/output/old.png': {
+                    'first_unreferenced_at': self.now - 90 * 86400,
+                    'fingerprint': [1, 2, 64, 10, 10],
+                },
+            },
+            'file_count': 0,
+            'total_bytes': 0,
+            'skipped_count': 0,
+            'failed_count': 0,
+        })
+        disabled = self.store.update_settings('ws-a', enabled=False, retention_days=14)
+        self.assertFalse(disabled['enabled'])
+        self.assertEqual(14, disabled['retention_days'])
+        self.assertEqual(0, disabled['tracked_count'])
+        self.assertIsNone(self.store.seconds_until_due('ws-a'))
+
+        # Re-enabling starts fresh observation instead of deleting stale entries.
+        reenabled = self.store.update_settings('ws-a', enabled=True, retention_days=14)
+        self.assertTrue(reenabled['enabled'])
+        self.assertEqual(0, reenabled['tracked_count'])
+        self.assertIsNone(reenabled['last_checked_at'])
+        self.assertEqual(0.0, self.store.seconds_until_due('ws-a'))
 
 
 if __name__ == '__main__':

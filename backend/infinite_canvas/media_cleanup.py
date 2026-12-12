@@ -1,16 +1,21 @@
-"""Manual, conservative collection of unreferenced Workspace media.
+"""Conservative manual and scheduled collection of unreferenced Workspace media.
 
 The application freezes HTTP work and realtime mutations during collection.
-Manual cleanup removes only a previously previewed set; confirmed record erasure
-removes only that record's released files. Both recheck references, and media
-used during this service session is temporarily pinned.
+Manual cleanup removes only a previously previewed set; scheduled cleanup
+tracks when unreferenced files are first observed and removes them only after
+they remain continuously unreferenced for the configured retention period;
+confirmed record erasure removes only that record's released files. All paths
+recheck references, and media used during this service session is temporarily
+pinned.
 """
 
 from __future__ import annotations
 
 import asyncio
+import datetime
 import html
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -22,6 +27,7 @@ import unicodedata
 from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Awaitable, Callable
 from urllib.parse import unquote, urlsplit
 
 from .media import _MEDIA_EXTENSIONS
@@ -33,6 +39,11 @@ _LEGACY_MATTING_MODELS = {
     ('models', 'matting', 'birefnet-general.onnx'),
     ('models', 'matting', 'birefnet-general-lite.onnx'),
 }
+DEFAULT_AUTO_CLEANUP_DAYS = 30
+MIN_AUTO_CLEANUP_DAYS = 1
+MAX_AUTO_CLEANUP_DAYS = 365
+AUTO_CLEANUP_CHECK_INTERVAL_SECONDS = 86400
+_AUTO_CLEANUP_STATE_VERSION = 1
 
 
 class MediaCleanupError(Exception):
@@ -62,16 +73,16 @@ class MediaCleanupGate:
                 self._condition.notify_all()
 
     @asynccontextmanager
-    async def exclusive(self):
+    async def exclusive(self, *, timeout: float = 10.0, skip_if_active: bool = False):
         async with self._condition:
-            if self._exclusive:
+            if self._exclusive or (skip_if_active and self._active > 0):
                 raise MediaCleanupError("busy")
             self._exclusive = True
         try:
             async with self._condition:
                 try:
                     await asyncio.wait_for(
-                        self._condition.wait_for(lambda: self._active == 0), 10
+                        self._condition.wait_for(lambda: self._active == 0), timeout
                     )
                 except TimeoutError as exc:
                     raise MediaCleanupError("busy") from exc
@@ -377,7 +388,9 @@ class WorkspaceMediaCleanup:
             return None
         return resolved
 
-    def remove_record_files(self, root: Path, run_id: str, urls: list[str], *, sqlite_authority: bool) -> dict:
+    def remove_record_files(self, root: Path, run_id: str, urls: list[str], *,
+                            sqlite_authority: bool,
+                            on_removed: Callable[[set[str]], None] | None = None) -> dict:
         """Reclaim only the terminal record's released, unshared local media.
 
         Called under the same traffic/generation exclusion as manual cleanup.
@@ -403,6 +416,7 @@ class WorkspaceMediaCleanup:
             eligible = {item.relative: item for item in self._candidates(root, **options)}
             present = {relative for relative in paths if (root / relative).exists()}
             removed = total = failed = 0
+            removed_paths: set[str] = set()
             for item in candidates:
                 if eligible.get(item.relative) != item:
                     continue
@@ -413,8 +427,11 @@ class WorkspaceMediaCleanup:
                     target.unlink()
                     removed += 1
                     total += item.size
+                    removed_paths.add(item.relative)
                 except (OSError, MediaCleanupError):
                     failed += 1
+            if removed_paths and on_removed is not None:
+                on_removed(removed_paths)
             if failed:
                 raise MediaCleanupError("delete_failed")
             return {"file_count": removed, "total_bytes": total, "retained_count": len(present) - removed}
@@ -435,7 +452,9 @@ class WorkspaceMediaCleanup:
         return {"scan_id": token, "file_count": len(candidates),
                 "total_bytes": sum(item.size for item in candidates)}
 
-    def confirm(self, root: Path, owner: str, scan_id: str, *, sqlite_authority: bool) -> dict:
+    def confirm(self, root: Path, owner: str, scan_id: str, *,
+                sqlite_authority: bool,
+                on_removed: Callable[[set[str]], None] | None = None) -> dict:
         plan = self._plans.get(scan_id)
         if not plan or plan[0] <= self._now() or plan[1:3] != (str(root), owner):
             raise MediaCleanupError("expired")
@@ -447,6 +466,7 @@ class WorkspaceMediaCleanup:
             raise MediaCleanupError() from exc
         self._plans.pop(scan_id)
         removed = total = failed = skipped = 0
+        removed_paths: set[str] = set()
         for item in plan[3]:
             if eligible.get(item.relative) != item:
                 skipped += 1
@@ -461,7 +481,450 @@ class WorkspaceMediaCleanup:
                 target.unlink()
                 removed += 1
                 total += item.size
+                removed_paths.add(item.relative)
             except (OSError, MediaCleanupError):
                 failed += 1
+        if removed_paths and on_removed is not None:
+            on_removed(removed_paths)
         return {"file_count": removed, "total_bytes": total,
                 "skipped_count": skipped, "failed_count": failed}
+
+    def collect_expired(
+        self,
+        root: Path,
+        *,
+        sqlite_authority: bool,
+        tracked: dict[str, dict],
+        retention_days: int,
+        delete_expired: bool = True,
+    ) -> dict:
+        """Update unreferenced-since ledger and remove files past retention_days."""
+        try:
+            candidates = self._candidates(root, sqlite_authority=sqlite_authority)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            raise MediaCleanupError() from exc
+        now = float(self._now())
+        retention_seconds = max(MIN_AUTO_CLEANUP_DAYS, int(retention_days)) * 86400.0
+        next_tracked: dict[str, dict] = {}
+        expired: list[Candidate] = []
+        for item in candidates:
+            fp = list(item.fingerprint)
+            previous = tracked.get(item.relative)
+            if (
+                isinstance(previous, dict)
+                and previous.get("fingerprint") == fp
+                and isinstance(previous.get("first_unreferenced_at"), (int, float))
+                and not isinstance(previous.get("first_unreferenced_at"), bool)
+            ):
+                first_seen = float(previous["first_unreferenced_at"])
+            else:
+                first_seen = now
+            next_tracked[item.relative] = {
+                "first_unreferenced_at": first_seen,
+                "fingerprint": fp,
+            }
+            if delete_expired and (now - first_seen) >= retention_seconds:
+                expired.append(item)
+
+        removed = total = failed = skipped = 0
+        if expired:
+            try:
+                eligible = {
+                    item.relative: item
+                    for item in self._candidates(root, sqlite_authority=sqlite_authority)
+                }
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                raise MediaCleanupError() from exc
+            for item in expired:
+                current = eligible.get(item.relative)
+                if current != item:
+                    skipped += 1
+                    if current is None:
+                        next_tracked.pop(item.relative, None)
+                    else:
+                        next_tracked[item.relative] = {
+                            "first_unreferenced_at": now,
+                            "fingerprint": list(current.fingerprint),
+                        }
+                    continue
+                try:
+                    target = self._safe_unlink_target(root, item.relative)
+                    if target is None or self._fingerprint(target) != item.fingerprint:
+                        skipped += 1
+                        continue
+                    target.unlink()
+                    removed += 1
+                    total += item.size
+                    next_tracked.pop(item.relative, None)
+                except (OSError, MediaCleanupError):
+                    failed += 1
+
+        tracked_bytes = sum(int(entry["fingerprint"][2]) for entry in next_tracked.values())
+        return {
+            "checked_at": now,
+            "tracked": next_tracked,
+            "tracked_count": len(next_tracked),
+            "tracked_bytes": tracked_bytes,
+            "file_count": removed,
+            "total_bytes": total,
+            "skipped_count": skipped,
+            "failed_count": failed,
+        }
+
+
+def _iso_utc(timestamp: float | int | None) -> str | None:
+    if timestamp is None or isinstance(timestamp, bool):
+        return None
+    try:
+        value = float(timestamp)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return None
+    return datetime.datetime.fromtimestamp(value, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def normalize_auto_cleanup_days(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("retention_days must be an integer")
+    if value < MIN_AUTO_CLEANUP_DAYS or value > MAX_AUTO_CLEANUP_DAYS:
+        raise ValueError(
+            f"retention_days must be between {MIN_AUTO_CLEANUP_DAYS} and {MAX_AUTO_CLEANUP_DAYS}"
+        )
+    return value
+
+
+class AutomaticMediaCleanupStore:
+    """Persist per-workspace automatic media cleanup policy and unreferenced ledger."""
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        now: Callable[[], float] = time.time,
+        check_interval_seconds: float = AUTO_CLEANUP_CHECK_INTERVAL_SECONDS,
+    ) -> None:
+        self._path = Path(path)
+        self._now = now
+        self._check_interval_seconds = float(check_interval_seconds)
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _default_entry() -> dict:
+        return {
+            "enabled": True,
+            "retention_days": DEFAULT_AUTO_CLEANUP_DAYS,
+            "last_checked_at": None,
+            "last_cleaned_at": None,
+            "last_cleanup": None,
+            "last_error": "",
+            "tracked": {},
+        }
+
+    @classmethod
+    def _sanitize_entry(cls, raw: object) -> dict:
+        entry = cls._default_entry()
+        if not isinstance(raw, dict):
+            return entry
+        if isinstance(raw.get("enabled"), bool):
+            entry["enabled"] = raw["enabled"]
+        try:
+            entry["retention_days"] = normalize_auto_cleanup_days(raw.get("retention_days"))
+        except ValueError:
+            pass
+        for key in ("last_checked_at", "last_cleaned_at"):
+            val = raw.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+                entry[key] = float(val)
+        last_cleanup = raw.get("last_cleanup")
+        if isinstance(last_cleanup, dict):
+            cleaned: dict[str, int] = {}
+            valid = True
+            for field in ("file_count", "total_bytes", "skipped_count", "failed_count"):
+                val = last_cleanup.get(field, 0)
+                if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                    valid = False
+                    break
+                cleaned[field] = val
+            if valid:
+                entry["last_cleanup"] = cleaned
+        if isinstance(raw.get("last_error"), str):
+            entry["last_error"] = raw["last_error"]
+        tracked_raw = raw.get("tracked")
+        if isinstance(tracked_raw, dict):
+            tracked: dict[str, dict] = {}
+            for rel, item in tracked_raw.items():
+                if not isinstance(rel, str) or not isinstance(item, dict):
+                    continue
+                first_seen = item.get("first_unreferenced_at")
+                fp = item.get("fingerprint")
+                if (
+                    isinstance(first_seen, (int, float))
+                    and not isinstance(first_seen, bool)
+                    and isinstance(fp, list)
+                    and len(fp) == 5
+                    and all(isinstance(part, int) and not isinstance(part, bool) for part in fp)
+                ):
+                    tracked[rel] = {
+                        "first_unreferenced_at": float(first_seen),
+                        "fingerprint": fp,
+                    }
+            entry["tracked"] = tracked
+        return entry
+
+    def _read_locked(self) -> dict[str, dict]:
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError, TypeError):
+            return {}
+        workspaces = raw.get("workspaces") if isinstance(raw, dict) else None
+        if not isinstance(workspaces, dict):
+            return {}
+        return {
+            str(wid): self._sanitize_entry(value)
+            for wid, value in workspaces.items()
+            if isinstance(wid, str) and wid
+        }
+
+    def _write_locked(self, workspaces: dict[str, dict]) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._path.parent.chmod(0o700)
+        except OSError:
+            pass
+        temporary = self._path.with_name(f".{self._path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            temporary.write_text(
+                json.dumps(
+                    {"version": _AUTO_CLEANUP_STATE_VERSION, "workspaces": workspaces},
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            try:
+                temporary.chmod(0o600)
+            except OSError:
+                pass
+            os.replace(temporary, self._path)
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _entry_locked(self, workspace_id: str) -> tuple[dict[str, dict], dict]:
+        workspaces = self._read_locked()
+        entry = workspaces.get(workspace_id) or self._default_entry()
+        return workspaces, entry
+
+    def _public_from_entry(self, entry: dict) -> dict:
+        tracked = entry.get("tracked") or {}
+        tracked_bytes = sum(int(item["fingerprint"][2]) for item in tracked.values())
+        return {
+            "enabled": bool(entry["enabled"]),
+            "retention_days": int(entry["retention_days"]),
+            "min_retention_days": MIN_AUTO_CLEANUP_DAYS,
+            "max_retention_days": MAX_AUTO_CLEANUP_DAYS,
+            "check_interval_hours": max(1, int(round(self._check_interval_seconds / 3600.0))),
+            "tracked_count": len(tracked),
+            "tracked_bytes": tracked_bytes,
+            "last_checked_at": _iso_utc(entry.get("last_checked_at")),
+            "last_cleaned_at": _iso_utc(entry.get("last_cleaned_at")),
+            "last_cleanup": dict(entry["last_cleanup"]) if entry.get("last_cleanup") else None,
+            "last_error": str(entry.get("last_error") or ""),
+        }
+
+    def get_entry(self, workspace_id: str) -> dict:
+        with self._lock:
+            _, entry = self._entry_locked(workspace_id)
+            return json.loads(json.dumps(entry))
+
+    def public_status(self, workspace_id: str) -> dict:
+        with self._lock:
+            _, entry = self._entry_locked(workspace_id)
+            return self._public_from_entry(entry)
+
+    def update_settings(self, workspace_id: str, *, enabled: bool, retention_days: int) -> dict:
+        normalized_days = normalize_auto_cleanup_days(retention_days)
+        normalized_enabled = bool(enabled)
+        with self._lock:
+            workspaces, entry = self._entry_locked(workspace_id)
+            previously_enabled = bool(entry["enabled"])
+            entry["enabled"] = normalized_enabled
+            entry["retention_days"] = normalized_days
+            if not normalized_enabled:
+                entry["tracked"] = {}
+                entry["last_error"] = ""
+            elif not previously_enabled:
+                entry["tracked"] = {}
+                entry["last_checked_at"] = None
+                entry["last_error"] = ""
+            workspaces[workspace_id] = entry
+            self._write_locked(workspaces)
+            return self._public_from_entry(entry)
+
+    def seconds_until_due(self, workspace_id: str, *, now: float | None = None) -> float | None:
+        current = float(self._now() if now is None else now)
+        with self._lock:
+            _, entry = self._entry_locked(workspace_id)
+            if not entry["enabled"]:
+                return None
+            last_checked = entry.get("last_checked_at")
+            if last_checked is None:
+                return 0.0
+            return max(0.0, (float(last_checked) + self._check_interval_seconds) - current)
+
+    def record_check_result(self, workspace_id: str, result: dict) -> dict:
+        with self._lock:
+            workspaces, entry = self._entry_locked(workspace_id)
+            if not entry["enabled"]:
+                return self._public_from_entry(entry)
+            checked_at = float(result["checked_at"])
+            entry["tracked"] = dict(result.get("tracked") or {})
+            entry["last_checked_at"] = checked_at
+            entry["last_error"] = ""
+            removed = int(result.get("file_count") or 0)
+            if removed > 0:
+                entry["last_cleaned_at"] = checked_at
+                entry["last_cleanup"] = {
+                    "file_count": removed,
+                    "total_bytes": int(result.get("total_bytes") or 0),
+                    "skipped_count": int(result.get("skipped_count") or 0),
+                    "failed_count": int(result.get("failed_count") or 0),
+                }
+            workspaces[workspace_id] = entry
+            self._write_locked(workspaces)
+            return self._public_from_entry(entry)
+
+    def record_check_error(self, workspace_id: str, error_code: str, *, checked_at: float | None = None) -> dict:
+        when = float(self._now() if checked_at is None else checked_at)
+        with self._lock:
+            workspaces, entry = self._entry_locked(workspace_id)
+            if not entry["enabled"]:
+                return self._public_from_entry(entry)
+            entry["last_checked_at"] = when
+            entry["last_error"] = str(error_code or "unreadable")
+            workspaces[workspace_id] = entry
+            self._write_locked(workspaces)
+            return self._public_from_entry(entry)
+
+    def prune_paths(self, workspace_id: str, removed_paths: set[str]) -> None:
+        if not removed_paths or not workspace_id:
+            return
+        with self._lock:
+            workspaces = self._read_locked()
+            entry = workspaces.get(workspace_id)
+            if not entry or not entry.get("tracked"):
+                return
+            tracked = entry["tracked"]
+            changed = False
+            for path in removed_paths:
+                if path in tracked:
+                    tracked.pop(path, None)
+                    changed = True
+            if changed:
+                workspaces[workspace_id] = entry
+                self._write_locked(workspaces)
+
+
+class AutomaticMediaCleanupScheduler:
+    """Daily background scheduler for automatic workspace media cleanup."""
+
+    def __init__(
+        self,
+        *,
+        store: AutomaticMediaCleanupStore,
+        workspace_id: Callable[[], str],
+        run_once: Callable[[], Awaitable[str]],
+        initial_delay_seconds: float = 60.0,
+        retry_delay_seconds: float = 900.0,
+        max_sleep_seconds: float = 3600.0,
+    ) -> None:
+        self._store = store
+        self._workspace_id = workspace_id
+        self._run_once = run_once
+        self._initial_delay_seconds = max(0.0, float(initial_delay_seconds))
+        self._retry_delay_seconds = max(0.01, float(retry_delay_seconds))
+        self._max_sleep_seconds = max(0.01, float(max_sleep_seconds))
+        self._task: asyncio.Task | None = None
+        self._stop_event: asyncio.Event | None = None
+        self._wake_event: asyncio.Event | None = None
+
+    def start(self) -> None:
+        if self._task is not None and not self._task.done():
+            return
+        self._stop_event = asyncio.Event()
+        self._wake_event = asyncio.Event()
+        self._task = asyncio.create_task(self._loop(), name="infinite-canvas-auto-media-cleanup")
+
+    def notify(self) -> None:
+        if self._wake_event is not None:
+            self._wake_event.set()
+
+    async def stop(self) -> None:
+        task = self._task
+        self._task = None
+        if self._stop_event is not None:
+            self._stop_event.set()
+        if self._wake_event is not None:
+            self._wake_event.set()
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def _sleep_until(self, seconds: float, *, wake_on_notify: bool) -> bool:
+        stop_event = self._stop_event
+        wake_event = self._wake_event
+        if stop_event is None or stop_event.is_set():
+            return False
+        waiters = [asyncio.create_task(stop_event.wait())]
+        if wake_on_notify and wake_event is not None:
+            waiters.append(asyncio.create_task(wake_event.wait()))
+        try:
+            done, pending = await asyncio.wait(
+                waiters, timeout=max(0.0, seconds), return_when=asyncio.FIRST_COMPLETED
+            )
+            for item in pending:
+                item.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            for item in done:
+                item.result()
+        except asyncio.CancelledError:
+            for item in waiters:
+                item.cancel()
+            await asyncio.gather(*waiters, return_exceptions=True)
+            raise
+        return not stop_event.is_set()
+
+    async def _loop(self) -> None:
+        if self._initial_delay_seconds > 0:
+            if not await self._sleep_until(self._initial_delay_seconds, wake_on_notify=False):
+                return
+        while self._stop_event is not None and not self._stop_event.is_set():
+            if self._wake_event is not None:
+                self._wake_event.clear()
+            wid = self._workspace_id()
+            wait = self._store.seconds_until_due(wid) if wid else None
+            if wait is None:
+                if not await self._sleep_until(self._max_sleep_seconds, wake_on_notify=True):
+                    return
+                continue
+            if wait > 0:
+                if not await self._sleep_until(min(wait, self._max_sleep_seconds), wake_on_notify=True):
+                    return
+                continue
+            try:
+                outcome = await self._run_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logging.exception("Automatic workspace media cleanup check failed")
+                outcome = "error"
+            if outcome == "busy":
+                if not await self._sleep_until(self._retry_delay_seconds, wake_on_notify=True):
+                    return
+            elif outcome in {"skipped", "error"}:
+                if not await self._sleep_until(self._max_sleep_seconds, wake_on_notify=True):
+                    return

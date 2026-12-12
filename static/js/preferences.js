@@ -20,6 +20,23 @@
         cleanupBusy: "",
         cleanupError: "",
         cleanupResult: null,
+        autoCleanup: {
+            enabled: true,
+            retention_days: 30,
+            min_retention_days: 1,
+            max_retention_days: 365,
+            check_interval_hours: 24,
+            tracked_count: 0,
+            tracked_bytes: 0,
+            last_checked_at: null,
+            last_cleaned_at: null,
+            last_cleanup: null,
+            last_error: "",
+        },
+        autoCleanupDaysDraft: "30",
+        autoCleanupSaving: false,
+        autoCleanupSaved: false,
+        autoCleanupError: "",
     };
 
     function escapeHtml(value = "") {
@@ -157,7 +174,7 @@
             dialog.setAttribute("size", "medium");
             dialog.setAttribute("dismiss-policy", "explicit");
             dialog.addEventListener('ic-hide', event => {
-                if (state.cleanupBusy || state.cloudBusy) event.preventDefault();
+                if (state.cleanupBusy || state.cloudBusy || state.autoCleanupSaving) event.preventDefault();
             });
             dialog.addEventListener("ic-after-hide", () => {
                 if (state.open) closePreferencesModal();
@@ -166,6 +183,13 @@
         }
         dialog.setAttribute("label", tr("preferences.title"));
         const busy = state.loading || state.saving || state.cloudBusy || Boolean(state.cleanupBusy);
+        const autoCleanup = state.autoCleanup || {};
+        const autoDays = Number.isInteger(autoCleanup.retention_days) ? autoCleanup.retention_days : 30;
+        const autoMinDays = Number.isInteger(autoCleanup.min_retention_days) ? autoCleanup.min_retention_days : 1;
+        const autoMaxDays = Number.isInteger(autoCleanup.max_retention_days) ? autoCleanup.max_retention_days : 365;
+        const autoControlsDisabled = busy || state.autoCleanupSaving || Boolean(state.cloud.enabled);
+        const autoRuleKey = autoDays === 1 ? "preferences.autoCleanupNoteSingle" : "preferences.autoCleanupNote";
+        const autoDaysDirty = String(state.autoCleanupDaysDraft ?? autoDays).trim() !== String(autoDays);
         const selectedDirectory = state.selected.workspace_directory || "";
         const confirmLabel =
             state.intent === "move"
@@ -198,6 +222,36 @@
                         <h3>${tr('preferences.cleanupTitle')}</h3>
                         <p class="preferences-note">${tr('preferences.cleanupNote')}</p>
                         ${state.cloud.enabled ? `<p class="preferences-note">${tr('cloudStorage.cleanupDisabled')}</p>` : ''}
+                        <div class="preferences-auto-cleanup">
+                            <div class="preferences-setting-row">
+                                <div class="preferences-setting-copy">
+                                    <span id="autoCleanupEnableLabel" class="preferences-setting-label">${tr('preferences.autoCleanupEnable')}</span>
+                                    <p class="preferences-note">${tf(autoRuleKey, { days: autoDays })}</p>
+                                </div>
+                                <ic-switch data-cleanup-auto-enabled label="${tr('preferences.autoCleanupEnable')}" aria-labelledby="autoCleanupEnableLabel" ${autoCleanup.enabled ? 'checked' : ''} ${autoControlsDisabled ? 'disabled' : ''}></ic-switch>
+                            </div>
+                            <div class="preferences-setting-row">
+                                <div class="preferences-setting-copy">
+                                    <span id="autoCleanupDaysLabel" class="preferences-setting-label">${tr('preferences.autoCleanupDaysLabel')}</span>
+                                    <p class="preferences-note">${tf('preferences.autoCleanupDaysHint', { min: autoMinDays, max: autoMaxDays })}</p>
+                                </div>
+                                <div class="preferences-setting-controls">
+                                    <ic-number-input data-cleanup-auto-days name="auto_cleanup_retention_days" label="${tr('preferences.autoCleanupDaysLabel')}" label-hidden aria-labelledby="autoCleanupDaysLabel" min="${autoMinDays}" max="${autoMaxDays}" step="1" value="${autoDays}" ${autoControlsDisabled || !autoCleanup.enabled ? 'disabled' : ''}></ic-number-input>
+                                    <ic-button type="button" hierarchy="secondary" data-cleanup-auto-save ${autoControlsDisabled || !autoCleanup.enabled || !autoDaysDirty ? 'disabled' : ''}>${tr('preferences.autoCleanupSave')}</ic-button>
+                                </div>
+                            </div>
+                            <div class="preferences-auto-cleanup-status" role="status" aria-live="polite">
+                                ${state.autoCleanupSaving ? `<p class="preferences-note">${tr('preferences.autoCleanupSaving')}</p>` : ''}
+                                ${!state.autoCleanupSaving && state.autoCleanupSaved ? `<p class="preferences-note">${tr('preferences.autoCleanupSaved')}</p>` : ''}
+                                ${state.autoCleanupError ? `<ic-alert tone="danger">${escapeHtml(state.autoCleanupError)}</ic-alert>` : ''}
+                                ${!state.cloud.enabled && autoCleanup.enabled ? `
+                                    <p class="preferences-note">${autoCleanup.last_checked_at ? tf('preferences.autoCleanupLastChecked', { time: formatDate(autoCleanup.last_checked_at) }) : tr('preferences.autoCleanupNotChecked')}</p>
+                                    ${autoCleanup.tracked_count ? `<p class="preferences-note">${tf('preferences.autoCleanupTracked', { count: autoCleanup.tracked_count, size: formatBytes(autoCleanup.tracked_bytes) })}</p>` : ''}
+                                    ${autoCleanup.last_cleanup?.file_count ? `<p class="preferences-note">${tf('preferences.autoCleanupLastCleaned', { time: formatDate(autoCleanup.last_cleaned_at), count: autoCleanup.last_cleanup.file_count, size: formatBytes(autoCleanup.last_cleanup.total_bytes) })}</p>` : ''}
+                                    ${autoCleanup.last_error === 'unreadable' ? `<ic-alert tone="warning">${tr('preferences.autoCleanupErrorUnreadable')}</ic-alert>` : ''}
+                                ` : ''}
+                            </div>
+                        </div>
                         <div role="status" aria-live="polite">
                             ${state.cleanupBusy ? `<p>${tr('preferences.cleanup' + state.cleanupBusy)}</p>` : ''}
                             ${state.cleanup && !state.cleanupBusy ? `<p>${state.cleanup.file_count
@@ -247,7 +301,7 @@
                         ${state.message ? `<ic-alert class="preferences-message" tone="info">${escapeHtml(state.message)}</ic-alert>` : ""}
                     </section>
                 </div>
-                <ic-button slot="footer" hierarchy="secondary" type="button" data-preferences-close ${state.cleanupBusy || state.cloudBusy ? 'disabled' : ''}>${state.summary ? tr("preferences.exitNoChanges") : tr("common.close")}</ic-button>
+                <ic-button slot="footer" hierarchy="secondary" type="button" data-preferences-close ${state.cleanupBusy || state.cloudBusy || state.autoCleanupSaving ? 'disabled' : ''}>${state.summary ? tr("preferences.exitNoChanges") : tr("common.close")}</ic-button>
                     ${
                         state.summary
                             ? `<ic-button slot="footer" hierarchy="primary" type="button" data-preferences-confirm ${busy || !state.summary.can_continue ? "disabled" : ""}>${confirmLabel}</ic-button>`
@@ -261,6 +315,15 @@
         }
     }
 
+    function applyAutoCleanupState(data) {
+        if (!data || typeof data !== "object") return;
+        state.autoCleanup = {
+            ...state.autoCleanup,
+            ...data,
+        };
+        state.autoCleanupDaysDraft = String(state.autoCleanup.retention_days ?? 30);
+    }
+
     async function loadPreferences() {
         state.loading = true;
         state.error = "";
@@ -271,10 +334,77 @@
             state.configured = data.configured || {};
             state.cloud = data.cloud_records || {};
             state.automaticHandoff = Boolean(data.automatic_handoff);
+            applyAutoCleanupState(data.auto_cleanup);
         } catch (error) {
             state.error = error.message || tr("preferences.readFailed");
         } finally {
             state.loading = false;
+            render();
+        }
+    }
+
+    function parseAutoCleanupDays(rawValue) {
+        const min = Number.isInteger(state.autoCleanup?.min_retention_days) ? state.autoCleanup.min_retention_days : 1;
+        const max = Number.isInteger(state.autoCleanup?.max_retention_days) ? state.autoCleanup.max_retention_days : 365;
+        const text = String(rawValue ?? "").trim();
+        if (!/^\d+$/.test(text)) return null;
+        const parsed = Number(text);
+        if (!Number.isInteger(parsed) || parsed < min || parsed > max) return null;
+        return parsed;
+    }
+
+    function syncAutoCleanupSaveButton() {
+        const button = document.querySelector("[data-cleanup-auto-save]");
+        if (!button) return;
+        const busy = state.loading || state.saving || state.cloudBusy || Boolean(state.cleanupBusy) || state.autoCleanupSaving || Boolean(state.cloud.enabled);
+        const savedDays = Number.isInteger(state.autoCleanup?.retention_days) ? state.autoCleanup.retention_days : 30;
+        const dirty = String(state.autoCleanupDaysDraft ?? savedDays).trim() !== String(savedDays);
+        button.disabled = busy || !state.autoCleanup?.enabled || !dirty;
+    }
+
+    async function saveAutoCleanupSettings({ enabled, retentionDays }) {
+        if (state.autoCleanupSaving || state.loading || state.saving || state.cloudBusy || state.cleanupBusy || state.cloud.enabled) {
+            return;
+        }
+        const min = Number.isInteger(state.autoCleanup?.min_retention_days) ? state.autoCleanup.min_retention_days : 1;
+        const max = Number.isInteger(state.autoCleanup?.max_retention_days) ? state.autoCleanup.max_retention_days : 365;
+        const parsedDays = parseAutoCleanupDays(retentionDays);
+        if (parsedDays === null) {
+            state.autoCleanupSaved = false;
+            state.autoCleanupError = tf("preferences.autoCleanupInvalidDays", { min, max });
+            state.autoCleanupDaysDraft = String(state.autoCleanup?.retention_days ?? 30);
+            render();
+            return;
+        }
+        state.autoCleanupSaving = true;
+        state.autoCleanupSaved = false;
+        state.autoCleanupError = "";
+        render();
+        try {
+            const response = await fetch("/api/workspace-storage-settings/cleanup/auto", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    enabled: Boolean(enabled),
+                    retention_days: parsedDays,
+                }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const code = data.detail?.code;
+                if (code === "media_cleanup_invalid_days" || response.status === 422) {
+                    state.autoCleanupError = tf("preferences.autoCleanupInvalidDays", { min, max });
+                } else {
+                    state.autoCleanupError = tr("preferences.autoCleanupSaveFailed");
+                }
+            } else {
+                applyAutoCleanupState(data.auto_cleanup);
+                state.autoCleanupSaved = true;
+            }
+        } catch (_) {
+            state.autoCleanupError = tr("preferences.autoCleanupSaveFailed");
+        } finally {
+            state.autoCleanupSaving = false;
             render();
         }
     }
@@ -304,6 +434,7 @@
                 state.cleanupError = errors[data.detail?.code] || 'cleanupFailed';
             } else if (confirm) {
                 state.cleanupResult = data;
+                if (data.auto_cleanup) applyAutoCleanupState(data.auto_cleanup);
             } else {
                 state.cleanup = data;
             }
@@ -449,7 +580,7 @@
     }
 
     function closePreferencesModal() {
-        if (state.cleanupBusy || state.cloudBusy) return;
+        if (state.cleanupBusy || state.cloudBusy || state.autoCleanupSaving) return;
         state.open = false;
         state.intent = "";
         state.selected = {};
@@ -459,6 +590,9 @@
         state.cleanup = null;
         state.cleanupError = '';
         state.cleanupResult = null;
+        state.autoCleanupSaved = false;
+        state.autoCleanupError = "";
+        state.autoCleanupDaysDraft = String(state.autoCleanup?.retention_days ?? 30);
         render();
     }
 
@@ -501,9 +635,28 @@
         }
     }
 
+    document.addEventListener("input", (event) => {
+        const path = event.composedPath ? event.composedPath() : [event.target];
+        const daysInput = path.find((node) => node instanceof Element && node.matches?.("[data-cleanup-auto-days]"));
+        if (!daysInput) return;
+        state.autoCleanupDaysDraft = String(daysInput.value ?? "");
+        syncAutoCleanupSaveButton();
+    });
+
     document.addEventListener('change', event => {
-        if (event.target instanceof Element && event.target.closest('[data-cloud-storage]')) {
-            void switchCloudStorage(event.target.checked);
+        const path = event.composedPath ? event.composedPath() : [event.target];
+        const cloudSwitch = path.find((node) => node instanceof Element && node.matches?.('[data-cloud-storage]'));
+        if (cloudSwitch) {
+            void switchCloudStorage(cloudSwitch.checked);
+            return;
+        }
+        const autoSwitch = path.find((node) => node instanceof Element && node.matches?.('[data-cleanup-auto-enabled]'));
+        if (autoSwitch) {
+            const draftDays = parseAutoCleanupDays(state.autoCleanupDaysDraft) ?? state.autoCleanup?.retention_days ?? 30;
+            void saveAutoCleanupSettings({
+                enabled: Boolean(autoSwitch.checked),
+                retentionDays: draftDays,
+            });
         }
     });
 
@@ -547,6 +700,14 @@
             })();
             return;
         }
+        if (target.closest('[data-cleanup-auto-save]')) {
+            const daysInput = document.querySelector('[data-cleanup-auto-days]');
+            void saveAutoCleanupSettings({
+                enabled: Boolean(state.autoCleanup?.enabled),
+                retentionDays: daysInput ? daysInput.value : state.autoCleanupDaysDraft,
+            });
+            return;
+        }
         if (target.closest('[data-cleanup-scan]')) { cleanupMedia(); return; }
         if (target.closest('[data-cleanup-confirm]')) { cleanupMedia(true); return; }
         if (target.closest("[data-preferences-close]")) {
@@ -568,6 +729,18 @@
     });
 
     document.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && state.open) {
+            const path = event.composedPath ? event.composedPath() : [event.target];
+            const daysInput = path.find((node) => node instanceof Element && node.matches?.("[data-cleanup-auto-days]"));
+            if (daysInput) {
+                event.preventDefault();
+                void saveAutoCleanupSettings({
+                    enabled: Boolean(state.autoCleanup?.enabled),
+                    retentionDays: daysInput.value,
+                });
+                return;
+            }
+        }
         if (event.key === "Escape" && state.open) {
             event.preventDefault();
             closePreferencesModal();

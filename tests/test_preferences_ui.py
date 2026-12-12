@@ -99,6 +99,15 @@ class PreferencesUiTests(unittest.TestCase):
         self.assertNotIn("'asset-manager'", self.shell)
         self.assertNotIn(">素材库</span>", self.shell)
 
+    def test_auto_cleanup_controls_and_copy(self):
+        self.assertIn("/api/workspace-storage-settings/cleanup/auto", self.script)
+        self.assertIn("data-cleanup-auto-enabled", self.script)
+        self.assertIn("data-cleanup-auto-days", self.script)
+        self.assertIn("data-cleanup-auto-save", self.script)
+        self.assertIn("preferences.autoCleanupEnable", self.i18n)
+        self.assertIn("preferences.autoCleanupDaysLabel", self.i18n)
+        self.assertIn("preferences.autoCleanupNote", self.i18n)
+
 
 if __name__ == "__main__":
     unittest.main()
