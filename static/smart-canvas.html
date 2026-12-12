@@ -28,8 +28,10 @@
     <script src="/static/vendor/js/lucide.js?v=2026.09.01.5.1788439320"></script>
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
     <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
+    <script src="/static/js/i18n/canvas-batch.js?v=asset-9c23fe924cd9"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
     <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-73e2aee48e7e">
+    <link rel="stylesheet" href="/static/css/canvas-batch.css?v=asset-735acf14a39d">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-6d956892f4a3">
     <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-cad18f23f645">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-d5b901d1a592">
@@ -149,6 +151,7 @@
             <ic-menu-item kind="command" value="upload" icon="upload" label="上传媒体" data-i18n-label="smart.uploadMedia"></ic-menu-item>
             <ic-menu-item kind="command" value="prompt" icon="prompt" label="提示词" data-i18n-label="smart.promptNode"></ic-menu-item>
             <ic-menu-item kind="command" value="generate" icon="generate" label="生成图片/视频" data-i18n-label="smart.action.generateMedia"></ic-menu-item>
+            <ic-menu-item kind="command" value="canvas-batch" icon="layout-grid" label="批量生成图片" data-i18n-label="smart.batch.title"></ic-menu-item>
             <span data-create-menu-structure-separator role="separator" aria-hidden="true"></span>
             <ic-menu-item kind="command" value="group" icon="group" label="编组" data-i18n-label="smart.group"></ic-menu-item>
             <ic-menu-item kind="command" value="frame" icon="frame" label="分区" data-i18n-label="smart.frame"></ic-menu-item>
@@ -158,6 +161,7 @@
             <ic-menu-item kind="command" value="paste" icon="paste" label="粘贴节点" data-i18n-label="smart.contextPaste" hidden disabled><kbd></kbd></ic-menu-item>
             <ic-menu-item kind="command" value="batch-import" icon="upload" label="批量导入节点" data-i18n-label="smart.batchImportNodes" hidden></ic-menu-item>
         </ic-menu>
+        <section id="smartCanvasBatch" class="canvas-batch" aria-labelledby="smartCanvasBatchTitle" hidden></section>
         <ic-file-input id="fileInput" label="上传媒体" data-i18n-label="smart.uploadMedia" accept="image/*,video/*,audio/*,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov,.m4v,.mp3,.wav,.m4a,.aac,.ogg,.flac" max-files="20" multiple hidden></ic-file-input>
         <input id="referenceFileInput" type="file" accept="text/plain,.txt,image/*,video/*,audio/*" multiple hidden aria-label="上传本地引用" data-i18n-aria-label="smart.uploadLocalReference">
         <ic-smart-minimap id="minimap" class="smart-minimap" controls aria-label="导航地图" data-i18n-aria-label="share.minimap">
@@ -752,7 +756,7 @@
     <script src="/static/js/smart-canvas/realtime-presence.js?v=asset-582e326a9e7f"></script>
     <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-a45fee7c6843"></script>
     <script src="/static/js/smart-canvas/smart-container.js?v=asset-5877cb2e6d5f"></script>
-    <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-fcdd30412d5e"></script>
+    <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-b8a260b3dfec"></script>
     <script src="/static/js/smart-canvas/layered-psd.js?v=asset-a58dda539415"></script>
     <script src="/static/js/smart-canvas/image-studio.js?v=asset-155d00e561cd"></script>
     <script src="/static/js/smart-canvas/image-repair-presets.js?v=asset-1ce4c133ec11"></script>
@@ -776,7 +780,7 @@
     <script src="/static/js/smart-canvas/generation-output.js?v=asset-a7192cffa4cf"></script>
     <script src="/static/js/smart-canvas/smart-matting.js?v=asset-7f3272467cb9"></script>
     <script src="/static/js/smart-canvas/agent-editor.js?v=asset-41385322a151"></script>
-    <script src="/static/js/smart-canvas/generation-run.js?v=asset-2eed8d578456"></script>
+    <script src="/static/js/smart-canvas/generation-run.js?v=asset-37a85017edc4"></script>
     <script src="/static/js/smart-canvas/generation-recovery.js?v=asset-89f3f7313adf"></script>
     <script src="/static/js/smart-canvas/smart-depth-map.js?v=asset-83681f61d76a"></script>
     <script src="/static/js/smart-canvas/generation-cascade.js?v=asset-75b1090cc736"></script>
@@ -786,7 +790,10 @@
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-4feaf5ee9494" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas/canvas-batch.js?v=asset-e6e035d82dca"></script>
+    <script src="/static/js/smart-canvas/canvas-batch-panel.js?v=asset-760fc6a46b2c"></script>
+    <script src="/static/js/smart-canvas/canvas-batch-host.js?v=asset-ebe884061257"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-796a665da85f" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>

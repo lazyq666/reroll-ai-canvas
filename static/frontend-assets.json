@@ -129,6 +129,10 @@
       "version": "asset-17c63387e9f8",
       "dependencies": []
     },
+    "static/css/canvas-batch.css": {
+      "version": "asset-735acf14a39d",
+      "dependencies": []
+    },
     "static/css/canvas-list.css": {
       "version": "asset-9a47a201ea41",
       "dependencies": [
@@ -1227,6 +1231,10 @@
     },
     "static/js/i18n/batch-generation.js": {
       "version": "asset-b6f038c1cbd0",
+      "dependencies": []
+    },
+    "static/js/i18n/canvas-batch.js": {
+      "version": "asset-9c23fe924cd9",
       "dependencies": []
     },
     "static/js/i18n/canvas.js": {
@@ -2342,7 +2350,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas.js": {
-      "version": "asset-4feaf5ee9494",
+      "version": "asset-796a665da85f",
       "dependencies": [
         "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js",
         "static/js/smart-canvas/grid-gif.js",
@@ -2358,12 +2366,24 @@
       "version": "asset-3ea6dabaab01",
       "dependencies": []
     },
+    "static/js/smart-canvas/canvas-batch-host.js": {
+      "version": "asset-ebe884061257",
+      "dependencies": []
+    },
+    "static/js/smart-canvas/canvas-batch-panel.js": {
+      "version": "asset-760fc6a46b2c",
+      "dependencies": []
+    },
+    "static/js/smart-canvas/canvas-batch.js": {
+      "version": "asset-e6e035d82dca",
+      "dependencies": []
+    },
     "static/js/smart-canvas/canvas-far-presentation.js": {
       "version": "asset-f28987464cc6",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-interaction.js": {
-      "version": "asset-fcdd30412d5e",
+      "version": "asset-b8a260b3dfec",
       "dependencies": []
     },
     "static/js/smart-canvas/canvas-level-of-detail.js": {
@@ -2435,7 +2455,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas/generation-run.js": {
-      "version": "asset-2eed8d578456",
+      "version": "asset-37a85017edc4",
       "dependencies": []
     },
     "static/js/smart-canvas/generation-settings.js": {
@@ -2858,9 +2878,10 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-16ff1abc4edf",
+      "version": "asset-be7fff08f367",
       "dependencies": [
         "static/css/account-avatar.css",
+        "static/css/canvas-batch.css",
         "static/css/design-tokens.css",
         "static/css/frontend-update.css",
         "static/css/generation-log-modal.css",
@@ -2872,6 +2893,7 @@
         "static/js/agent-pairing.js",
         "static/js/frontend-update.js",
         "static/js/i18n.js",
+        "static/js/i18n/canvas-batch.js",
         "static/js/image-dimensions.js",
         "static/js/infinite-canvas-ui/actions/video-play-button.js",
         "static/js/infinite-canvas-ui/ai-processor-dialog.js",
@@ -2895,6 +2917,9 @@
         "static/js/smart-canvas.js",
         "static/js/smart-canvas/agent-editor.js",
         "static/js/smart-canvas/ai-processor-geometry.js",
+        "static/js/smart-canvas/canvas-batch-host.js",
+        "static/js/smart-canvas/canvas-batch-panel.js",
+        "static/js/smart-canvas/canvas-batch.js",
         "static/js/smart-canvas/canvas-far-presentation.js",
         "static/js/smart-canvas/canvas-interaction.js",
         "static/js/smart-canvas/canvas-level-of-detail.js",

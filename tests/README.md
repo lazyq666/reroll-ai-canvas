@@ -56,6 +56,15 @@ Shell navigation is covered by the T30 server/test pair below and the full-stack
 
 ## Browser tests
 
+`node --test tests/smart_canvas_batch_browser_smoke.cjs` opens Smart Canvas
+with two mock image models and an editable canvas. It needs Python 3.12
+(`PYTHON` overrides it) and Chromium (`SMART_CANVAS_BROWSER` overrides it).
+For manual testing, start `SMART_CANVAS_BATCH_FIXTURE=1 python3.12 tests/smart_canvas_manual_server.py`
+and open the printed URL. Select **Reference set** and click **Image batch**.
+With **Mock Image 2**, the first Graphite request fails and the first
+Watercolor request returns one fewer image when asked for multiple images.
+The fixture sends every generation request to the loopback server.
+
 `node tests/image_group_interaction_browser_smoke.cjs` serves the production
 Smart Canvas through isolated Playwright routes and uses its transient review
 session. It checks Image group thumbnail selection in Light/Dark and Chinese/English,
