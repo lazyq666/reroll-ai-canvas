@@ -159,6 +159,12 @@ class ImageModelCapability:
     operation_contracts: Mapping[str, Mapping[str, Any]] = field(
         default_factory=dict
     )
+    request_profile: str = ""
+    canonical_model_id: str = ""
+    layer_decomposition_mode: str = ""
+    supports_binary_mask: bool = False
+    single_output_tiers: tuple[str, ...] = ()
+    generation_parameters: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     @property
     def show_resolution_control(self) -> bool:
@@ -182,6 +188,9 @@ class ImageModelCapability:
             "operations": list(self.operations),
             "image_input_maximum": self.image_input_maximum,
             "output_count_maximum": self.output_count_maximum,
+            **({"layer_decomposition_mode": self.layer_decomposition_mode} if self.layer_decomposition_mode else {}),
+            **({"supports_binary_mask": True} if self.supports_binary_mask else {}),
+            **({"generation_parameter_names": list(self.generation_parameters)} if self.generation_parameters else {}),
         }
 
 
@@ -225,6 +234,12 @@ def _capability_from_mapping(
         operation_contracts=copy.deepcopy(
             dict(value.get("operation_contracts") or {})
         ),
+        request_profile=_clean_text(value.get("request_profile")) if source == "maintained" else "",
+        canonical_model_id=_clean_text(value.get("model_id")) if source == "maintained" else "",
+        layer_decomposition_mode=_clean_text(value.get("layer_decomposition_mode")) if source == "maintained" else "",
+        supports_binary_mask=source == "maintained" and value.get("supports_binary_mask") is True,
+        single_output_tiers=_ordered_unique(value.get("single_output_tiers") or ()) if source == "maintained" else (),
+        generation_parameters=copy.deepcopy(dict(value.get("generation_parameters") or {})) if source == "maintained" else {},
     )
 
 
@@ -267,6 +282,9 @@ class ImageCapabilityRegistry:
             model_id = _clean_text(item.get("model_id"))
             if provider_id and model_id:
                 result[(provider_id, model_id)] = item
+                if provider_id == "*":
+                    for alias in _ordered_unique(item.get("aliases") or ()):
+                        result[(provider_id, alias)] = item
         return result
 
     def resolve(
@@ -276,10 +294,20 @@ class ImageCapabilityRegistry:
         *,
         discovered: Mapping[str, Any] | None = None,
         provider_default_resolution: str | None = None,
+        protocol: str = "",
+        image_request_mode: str = "",
     ) -> ImageModelCapability:
         provider_id = _clean_text(provider_id)
         model_id = _clean_text(model_id)
-        maintained = self._maintained().get((provider_id, model_id))
+        catalog = self._maintained()
+        maintained = catalog.get((provider_id, model_id))
+        if maintained is None:
+            alias = model_id.rsplit("/", 1)[-1].lower().replace("_", "-")
+            shared = catalog.get(("*", alias))
+            if shared and (not protocol or protocol in shared.get("protocols", ())) and (
+                protocol == "gemini" or image_request_mode not in {"openai-responses", "openai-video-proxy"}
+            ):
+                maintained = shared
         if maintained is not None:
             return _capability_from_mapping(
                 provider_id,

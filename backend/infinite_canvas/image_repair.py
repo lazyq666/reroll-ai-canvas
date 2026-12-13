@@ -14,9 +14,6 @@ from typing import Any, Callable
 
 from PIL import Image, ImageChops, ImageOps
 
-SUPPORTED_REPAIR_RATIOS = ("1:1", "2:3", "3:2", "16:9", "9:16")
-
-
 def require_matching_aspect(size, target):
     """Allow at most one output pixel of aspect-ratio rounding, never a cover crop."""
     w, h = size
@@ -27,6 +24,10 @@ def require_matching_aspect(size, target):
 
 MAX_DIMENSION = 30000
 MAX_PIXELS = 40_000_000
+BINARY_MASK_VERSION = 3
+BINARY_MASK_MIN_PIXELS = 250_000
+BINARY_MASK_MAX_PIXELS = 4_194_304
+BINARY_MASK_SOURCE_MAX_PIXELS = 8192 ** 2
 
 
 class ImageRepairError(ValueError):
@@ -51,13 +52,21 @@ def _media(value: Any) -> dict:
 
 
 def validate_recipe(value: Any, *, require_patch: bool = True) -> dict:
-    if not isinstance(value, Mapping) or value.get("version") not in (1, 2):
+    if not isinstance(value, Mapping) or value.get("version") not in (1, 2, BINARY_MASK_VERSION):
         raise ImageRepairError("repair_invalid")
     width = int(_number(value.get("width"), 1, MAX_DIMENSION))
     height = int(_number(value.get("height"), 1, MAX_DIMENSION))
-    if width * height > MAX_PIXELS:
+    binary = value["version"] == BINARY_MASK_VERSION
+    if width * height > (BINARY_MASK_SOURCE_MAX_PIXELS if binary else MAX_PIXELS):
         raise ImageRepairError("repair_too_large")
     result = {"version": value["version"], "width": width, "height": height, "source": _media(value.get("source"))}
+    if binary:
+        if set(value) - {"version", "width", "height", "source", "mask", "patch"} or (not require_patch and "patch" in value):
+            raise ImageRepairError("repair_invalid")
+        result["mask"] = _media(value.get("mask"))
+        if require_patch:
+            result["patch"] = _media(value.get("patch"))
+        return result
     for name in ("crop", "transform"):
         box = value.get(name)
         if not isinstance(box, Mapping):
@@ -84,19 +93,100 @@ def validate_recipe(value: Any, *, require_patch: bool = True) -> dict:
     return result
 
 
-def open_media(media: dict, resolve_media: Callable) -> Image.Image:
+def open_media(media: dict, resolve_media: Callable, *, max_pixels: int = MAX_PIXELS, single_frame=False) -> Image.Image:
     try:
         path = resolve_media(media["url"])
         if not path:
             raise ImageRepairError("repair_media_missing")
         with Image.open(path) as image:
-            if image.width * image.height > MAX_PIXELS or max(image.size) > MAX_DIMENSION:
+            if image.width * image.height > max_pixels or max(image.size) > MAX_DIMENSION:
                 raise ImageRepairError("repair_too_large")
+            if single_frame and getattr(image, "is_animated", False):
+                raise ImageRepairError("repair_invalid")
             return ImageOps.exif_transpose(image).convert("RGBA")
     except ImageRepairError:
         raise
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         raise ImageRepairError("repair_media_missing") from exc
+
+
+def binary_mask_request_size(size: tuple[int, int]) -> tuple[int, int]:
+    width, height = size
+    if max(width, height) > 8 * min(width, height):
+        raise ImageRepairError("repair_aspect_mismatch")
+    pixels = width * height
+    if pixels < BINARY_MASK_MIN_PIXELS:
+        scale = math.sqrt(BINARY_MASK_MIN_PIXELS / pixels)
+        return math.ceil(width * scale), math.ceil(height * scale)
+    if pixels > BINARY_MASK_MAX_PIXELS:
+        scale = math.sqrt(BINARY_MASK_MAX_PIXELS / pixels)
+        width, height = math.floor(width * scale), math.floor(height * scale)
+        return min(width, 8 * height), min(height, 8 * width)
+    return size
+
+
+def open_binary_mask(media: dict, resolve_media: Callable, size: tuple[int, int]) -> Image.Image:
+    path = resolve_media(_media(media)["url"])
+    if not path:
+        raise ImageRepairError("repair_media_missing")
+    try:
+        with Image.open(path) as encoded:
+            if encoded.format != "PNG" or getattr(encoded, "is_animated", False):
+                raise ImageRepairError("repair_mask_binary")
+            oriented_size = encoded.size[::-1] if encoded.getexif().get(274) in (5, 6, 7, 8) else encoded.size
+            if oriented_size != size:
+                raise ImageRepairError("repair_mask_dimensions")
+            if encoded.mode not in {"1", "L", "LA", "P", "RGB", "RGBA"}:
+                raise ImageRepairError("repair_mask_binary")
+            oriented = ImageOps.exif_transpose(encoded)
+            if oriented.mode in {"1", "L"} and "transparency" not in oriented.info:
+                mask = oriented.convert("L")
+            else:
+                red, green, blue, alpha = oriented.convert("RGBA").split()
+                if alpha.getextrema()[0] != 255 or any(
+                    ImageChops.difference(red, channel).getbbox() for channel in (green, blue)
+                ):
+                    raise ImageRepairError("repair_mask_binary")
+                mask = red
+            histogram = mask.histogram()
+            if any(histogram[1:255]):
+                raise ImageRepairError("repair_mask_binary")
+            if not histogram[255]:
+                raise ImageRepairError("repair_mask_empty")
+            return mask
+    except ImageRepairError:
+        raise
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ImageRepairError("repair_mask_binary") from exc
+
+
+def open_binary_repair_inputs(base: dict, mask: dict, resolve_media: Callable) -> tuple[Image.Image, Image.Image]:
+    source = open_media(_media(base), resolve_media, max_pixels=BINARY_MASK_SOURCE_MAX_PIXELS, single_frame=True)
+    binary_mask_request_size(source.size)
+    if source.getchannel("A").getextrema()[0] != 255:
+        raise ImageRepairError("repair_base_opaque")
+    return source, open_binary_mask(mask, resolve_media, source.size)
+
+
+def prepare_binary_mask_inputs(base: dict, mask: dict, resolve_media: Callable) -> tuple[Image.Image, Image.Image]:
+    source, selection = open_binary_repair_inputs(base, mask, resolve_media)
+    size = binary_mask_request_size(source.size)
+    source = source.convert("RGB")
+    if source.size == size:
+        return source, selection
+    resized_mask = selection.resize(size, Image.Resampling.NEAREST)
+    if resized_mask.getbbox() is None:
+        # A sparse stroke can fall between sample points when reducing the mask.
+        resized_mask = selection.resize(size, Image.Resampling.BOX).point([0, *([255] * 255)])
+    return source.resize(size, Image.Resampling.LANCZOS), resized_mask
+
+
+def binary_repair_prompt(prompt: str) -> str:
+    return (
+        f"{prompt.strip()}\n\n"
+        "Render the requested edit within the white mask. Match nearby materials, "
+        "light direction and perspective. Add natural contact shadows within the selected area where appropriate."
+    )
 
 
 def feather_alpha(image: Image.Image, feather: float, *, version: int = 2) -> Image.Image:
@@ -120,6 +210,17 @@ def feather_alpha(image: Image.Image, feather: float, *, version: int = 2) -> Im
 
 def repair_layers(value: Any, resolve_media: Callable) -> tuple[dict, Image.Image, Image.Image, tuple[int, int, int, int]]:
     recipe = validate_recipe(value)
+    if recipe["version"] == BINARY_MASK_VERSION:
+        source, mask = open_binary_repair_inputs(recipe["source"], recipe["mask"], resolve_media)
+        if source.size != (recipe["width"], recipe["height"]):
+            raise ImageRepairError("repair_source_changed")
+        patch = open_media(recipe["patch"], resolve_media, single_frame=True)
+        if patch.size != binary_mask_request_size(source.size):
+            raise ImageRepairError("repair_result_dimensions")
+        if patch.size != source.size:
+            patch = patch.resize(source.size, Image.Resampling.LANCZOS)
+        patch.putalpha(ImageChops.multiply(patch.getchannel("A"), mask))
+        return recipe, source, patch, (0, 0, *source.size)
     source = open_media(recipe["source"], resolve_media)
     if source.size != (recipe["width"], recipe["height"]):
         raise ImageRepairError("repair_source_changed")

@@ -31,7 +31,6 @@ export class IcGenerationRecovery extends HTMLElement {
     if (!RECOVERY_KINDS.has(kind)) return 'kind must be image, video, or text';
     if (!RECOVERY_STATES.has(state)) return 'state must be queued, recoverable, or querying';
     if (!this.getAttribute('title')?.trim()) return 'title is required';
-    if (!this.getAttribute('description')?.trim()) return 'description is required';
     if (!this.getAttribute('action-label')?.trim()) return 'action-label is required';
     return '';
   }
@@ -64,7 +63,7 @@ export class IcGenerationRecovery extends HTMLElement {
     this.setAttribute('role', 'status');
     this.setAttribute('aria-live', 'polite');
     this.setAttribute('aria-busy', querying || state === 'queued' ? 'true' : 'false');
-    this.setAttribute('aria-label', `${title}. ${description}`);
+    this.setAttribute('aria-label', description ? `${title}. ${description}` : title);
     this.shadowRoot.innerHTML = `
       <style>
         :host { box-sizing:border-box; display:block; inline-size:100%; block-size:100%; min-inline-size:0; min-block-size:0; color:var(--ui-color-text-primary); font-family:var(--ui-font-sans); }
@@ -77,7 +76,7 @@ export class IcGenerationRecovery extends HTMLElement {
         :host([state="queued"]) .icon, :host([state="querying"]) .icon { animation:ic-generation-recovery-spin calc(var(--ui-motion-duration-slow) * 2) var(--ui-motion-ease-linear) infinite; }
         .title { color:var(--ui-color-text-primary); font:var(--ui-text-body); font-weight:var(--ui-font-weight-medium); }
         .description { max-inline-size:100%; overflow:hidden; color:var(--ui-color-text-tertiary); font:var(--ui-text-label); text-overflow:ellipsis; white-space:nowrap; }
-        .action { margin-block-start:var(--ui-space-1); }
+        .actions { display:flex; flex-wrap:wrap; justify-content:center; gap:var(--ui-space-1); margin-block-start:var(--ui-space-1); }
         :host([data-ic-contract-status="invalid"]) { opacity:.55; }
         @keyframes ic-generation-recovery-spin { to { transform:rotate(360deg); } }
         @media (prefers-reduced-motion:reduce) { :host([state]) .icon { animation:none; } }
@@ -87,8 +86,11 @@ export class IcGenerationRecovery extends HTMLElement {
         <div class="content" part="content">
           <ic-icon class="icon" name="${icon}" size="medium" aria-hidden="true"></ic-icon>
           <strong class="title" part="title">${escapeHtml(title)}</strong>
-          <span class="description" part="description">${escapeHtml(description)}</span>
-          <ic-button class="action" part="action" type="button" size="s" hierarchy="secondary"${querying ? ' loading disabled' : ''}>${escapeHtml(actionLabel)}</ic-button>
+          ${description ? `<span class="description" part="description">${escapeHtml(description)}</span>` : ''}
+          <div class="actions">
+            <ic-button class="action" part="action" type="button" size="s" hierarchy="secondary"${querying ? ' loading disabled' : ''}>${escapeHtml(actionLabel)}</ic-button>
+            <slot name="secondary-action"></slot>
+          </div>
         </div>
       </div>`;
     const action = this.shadowRoot.querySelector('.action');
