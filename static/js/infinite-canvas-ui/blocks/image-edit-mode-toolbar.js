@@ -17,7 +17,7 @@ const MODES = Object.freeze([
 
 function modeMarkup() {
   return MODES.map(([value, icon, i18n, label]) => `
-    <button type="button" data-value="${value}" data-image-edit-mode="${value}">
+    <button type="button" data-value="${value}" data-image-edit-mode="${value}" title="${label}" data-i18n-title="${i18n}">
       <ic-icon name="${icon}" size="small" aria-hidden="true"></ic-icon><span data-i18n="${i18n}">${label}</span>
     </button>`).join('');
 }
@@ -29,14 +29,14 @@ export class IcImageEditModeToolbar extends IcFloatingToolbar {
     if (!this.hasAttribute('overflow')) this.setAttribute('overflow', 'scroll');
     if (!this.querySelector('#imageEditModeTabs')) {
       this.innerHTML = `
-        <ic-tabs id="imageEditModeTabs" class="image-edit-mode" label="图片编辑模式" value="preview" orientation="horizontal" activation="automatic" data-legal-combination="horizontal-automatic-label">
+        <ic-tabs id="imageEditModeTabs" class="image-edit-mode" label="图片编辑模式栏" data-i18n-label="smart.imageEditModes" value="preview" orientation="horizontal" activation="automatic" data-legal-combination="horizontal-automatic-label">
           ${modeMarkup()}
         </ic-tabs>
-        <ic-button id="depthMapActionBtn" type="button" hierarchy="quiet" title="生成深度图">
-          <ic-icon name="depth-map" size="small" slot="start" aria-hidden="true"></ic-icon><span>深度图</span>
+        <ic-button id="depthMapActionBtn" type="button" hierarchy="quiet" data-i18n-title="smart.depthMap">
+          <ic-icon name="depth-map" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.depthMap">深度图</span>
         </ic-button>
-        <ic-button id="panoramaToggleBtn" type="button" size="small" hierarchy="quiet" toggle style="display:none">
-          <ic-icon name="canvas" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.panorama360">360全景</span>
+        <ic-button id="panoramaToggleBtn" type="button" size="small" hierarchy="quiet" toggle data-i18n-title="smart.panorama360" style="display:none">
+          <ic-icon name="canvas" size="small" slot="start" aria-hidden="true"></ic-icon><span data-i18n="smart.panorama360">360° 全景</span>
         </ic-button>`;
     }
     const depthMapAction = this.querySelector('#depthMapActionBtn');

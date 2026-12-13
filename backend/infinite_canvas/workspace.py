@@ -368,6 +368,10 @@ class Workspace:
         return self._records_directory / "generation-runs.sqlite3"
 
     @property
+    def agent_run_store(self) -> Path:
+        return self._records_directory / "agent-runs.sqlite3"
+
+    @property
     def storage_authority(self) -> Path:
         return self._records_directory / "storage-authority.json"
 

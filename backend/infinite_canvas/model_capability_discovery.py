@@ -174,6 +174,7 @@ class ApiMartSeedreamDocsSource:
             "support_state": "supported",
             "source": "APIMART official documentation",
             "source_url": self.url,
+            "media_contract": {"layer_decomposition_mode": "regions"},
             "inputs": {
                 "image": {
                     "minimum": 1,
@@ -411,6 +412,7 @@ class ApiMartModelsCapabilitySource:
         "height": "height",
         "quality": "quality",
         "background": "background",
+        "thinking_level": "thinking_level",
         "response_format": "response_format",
         "output_format": "output_format",
         "seed": "seed",
@@ -504,7 +506,7 @@ class ApiMartModelsCapabilitySource:
                 }
                 inputs = {}
                 for field, input_type in (
-                    ("images", "image"), ("image_urls", "image"), ("reference_images", "image"),
+                    ("images", "image"), ("image_urls", "image"), ("reference_images", "image"), ("image_references", "image"),
                     ("videos", "video"), ("video_urls", "video"),
                     ("audios", "audio"), ("audio_urls", "audio"),
                 ):
@@ -594,7 +596,8 @@ class ApiMartModelsCapabilitySource:
                 _clean(raw_name).lower() == "size"
                 and isinstance(values, list)
                 and values
-                and all(re.fullmatch(r"\d+(?:\.\d+)?:\d+(?:\.\d+)?", _clean(value)) for value in values)
+                and any(value != "auto" for value in values)
+                and all(value == "auto" or re.fullmatch(r"\d+(?:\.\d+)?:\d+(?:\.\d+)?", _clean(value)) for value in values)
             ):
                 name = "aspect_ratio"
             parameter_type = "enum" if isinstance(values, list) and values else _clean(raw_contract.get("type")).lower()
@@ -607,7 +610,7 @@ class ApiMartModelsCapabilitySource:
                 "editable": False,
             }
             if parameter_type == "enum":
-                contract["values"] = copy.deepcopy(values[:100])
+                contract["values"] = [value for value in values[:100] if name != "aspect_ratio" or value != "auto"]
             if parameter_type == "boolean":
                 contract["values"] = [False, True]
                 contract["visible"] = True
@@ -615,6 +618,8 @@ class ApiMartModelsCapabilitySource:
             for key in ("minimum", "maximum", "default"):
                 value = raw_contract.get(key)
                 if key in raw_contract and value is not None:
+                    if key == "default" and parameter_type == "enum" and value not in contract["values"]:
+                        continue
                     if isinstance(value, (str, int, float, bool)):
                         contract[key] = value
             existing = result.get(name)

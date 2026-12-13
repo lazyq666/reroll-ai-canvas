@@ -1,5 +1,5 @@
 import './selection-adjustment/select.js?v=asset-5e340297ea80';
-import './mention-picker.js?v=asset-149ae11b4c12';
+import './mention-picker.js?v=asset-6dc23dcd1544';
 import './file-media-input/thumb-hovercard.js?v=asset-df405ff8a42a';
 import './confirm-popover.js?v=asset-c68a541f0d21';
 const params=new URLSearchParams(location.search); const locale=params.get('locale')||'zh-CN'; const long=params.get('content')==='long'; document.documentElement.lang=locale; document.documentElement.dataset.uiTheme=params.get('theme')||'light'; document.documentElement.dataset.uiDensity=params.get('density')||'medium'; document.documentElement.dataset.uiMotion=params.get('motion')||'standard'; document.body.style.maxWidth=params.get('viewport')==='narrow'?'360px':'none';

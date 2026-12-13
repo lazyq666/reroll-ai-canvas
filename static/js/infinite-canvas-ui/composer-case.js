@@ -1,6 +1,6 @@
 import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
 import './selection-adjustment/select.js?v=asset-5e340297ea80';
-import './generation-settings-picker.js?v=asset-54ff99b3f403';
+import './generation-settings-picker.js?v=asset-e45ab778877f';
 import './file-media-input/reference-thumbnail.js?v=asset-3085b58f93a6';
 const root = document.documentElement;
 const composer = document.getElementById('composer');

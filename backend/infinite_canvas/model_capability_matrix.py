@@ -60,7 +60,7 @@ EDITABLE_OPTIONS_BY_OPERATION = {
 
 # These are editor candidates, not claims about a model's supported values.
 EDITOR_RESOLUTIONS = {
-    "image": ["auto", "0.5K", "1K", "1.5K", "2K", "4K"],
+    "image": ["auto", "0.5K", "1K", "1.5K", "2K", "4K", "8K"],
     "video": ["480p", "720p", "1080p", "4K"],
     "text": [],
 }
@@ -848,10 +848,11 @@ class ModelCapabilityMatrix:
         aspect_ratios = _unique(choice.get("aspect_ratios") or [])
         output_count = max(1, min(100, int(choice.get("output_count_maximum") or 1)))
         if operation == "image.layer_decomposition":
+            allowed_resolutions = _enum_values(candidate["parameters"].get("resolution_tier"))
             resolutions = [
                 value
                 for value in resolutions
-                if value in {"auto", "1K", "1.5K", "2K"}
+                if value in allowed_resolutions
             ]
             aspect_ratios = []
             output_count = 1

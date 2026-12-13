@@ -18,6 +18,13 @@ from pathlib import Path
 from .workspace_storage import WorkspaceStorageError
 
 
+_CANVAS_DATABASE = "canvas-content.sqlite3"
+_GENERATION_DATABASE = "generation-runs.sqlite3"
+_BATCH_DATABASE = "batch-generation.sqlite3"
+_AGENT_DATABASE = "agent-runs.sqlite3"
+_DATABASE_NAMES = (_CANVAS_DATABASE, _GENERATION_DATABASE, _BATCH_DATABASE, _AGENT_DATABASE)
+
+
 class HandoffError(WorkspaceStorageError):
     def __init__(self, code: str = "invalid"):
         self.code = "handoff." + code
@@ -93,7 +100,6 @@ class WorkspaceHandoff:
     def conflict_report(self, *, for_cleanup=False):
         """Read-only evidence. Never suggest a handoff code from a synced copy."""
         paths = [(path, "record") for path in self._conflict_paths()]
-        known = {"canvas-content.sqlite3", "generation-runs.sqlite3", "batch-generation.sqlite3"}
         for name in ("data", "assets"):
             base = self.root / name
             if base.is_symlink():
@@ -104,7 +110,7 @@ class WorkspaceHandoff:
                            and (parent / child).relative_to(self.root).as_posix()
                            not in {"data/recovery", "data/update_backups"}]
                 paths.extend((parent / child, "database") for child in names
-                             if child.endswith((".sqlite3", ".db")) and child not in known)
+                             if child.endswith((".sqlite3", ".db")) and child not in _DATABASE_NAMES)
         def describe(path):
             result = {"path": path.relative_to(self.root).as_posix(), "readable": False}
             try:
@@ -145,9 +151,10 @@ class WorkspaceHandoff:
     def _primary_for_copy(self, path):
         if path.parent != self.root / "data":
             return None
-        for name in ("canvas-content", "generation-runs", "batch-generation"):
+        for database in _DATABASE_NAMES:
+            name = Path(database).stem
             if re.fullmatch(re.escape(name) + r"[- (].+\.sqlite3", path.name):
-                return path.with_name(name + ".sqlite3")
+                return path.with_name(database)
         return None
 
     @staticmethod
@@ -165,8 +172,7 @@ class WorkspaceHandoff:
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True, timeout=1)) as db:
             if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise HandoffError("invalid")
-            table = {"canvas-content.sqlite3": "canvases", "generation-runs.sqlite3": "generation_runs",
-                     "batch-generation.sqlite3": "batches"}[primary_name]
+            table = {_CANVAS_DATABASE: "canvases", _BATCH_DATABASE: "batches"}.get(primary_name, "generation_runs")
             count = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             result = {"records": count}
             if primary_name == "canvas-content.sqlite3":
@@ -344,8 +350,7 @@ class WorkspaceHandoff:
                     relative = path.relative_to(self.root).as_posix()
                     if child in {".DS_Store", "Thumbs.db"}:
                         continue
-                    database_names = {"canvas-content.sqlite3", "generation-runs.sqlite3", "batch-generation.sqlite3"}
-                    if child.endswith((".sqlite3", ".db")) and child not in database_names:
+                    if child.endswith((".sqlite3", ".db")) and child not in _DATABASE_NAMES:
                         raise HandoffError("conflict")
                     # Sidecars are inspected separately. Never delete a WAL.
                     if child.endswith(("-wal", "-shm", "-journal")):
@@ -371,16 +376,18 @@ class WorkspaceHandoff:
             raise HandoffError("invalid") from None
         if authority.mode != "sqlite":
             raise HandoffError("unsupported")
-        paths = [self.root / "data" / name for name in (
-            "canvas-content.sqlite3", "generation-runs.sqlite3", "batch-generation.sqlite3"
-        )]
+        paths = [self.root / "data" / name for name in _DATABASE_NAMES]
         if any(not path.is_file() for path in paths[:2]):
             raise HandoffError("invalid")
         return [path for path in paths if path.exists()]
 
     def check_databases(self, *, checkpoint=False):
         from .generation_run_store import TERMINAL_RUN_STATUSES
-        for path in self._databases():
+        databases = self._databases()
+        agent = self.root / "data" / _AGENT_DATABASE
+        imported_agent_ids = set()
+        # Read the Agent store first so archived Canvas rows cannot block handoff.
+        for path in sorted(databases, key=lambda item: item != agent):
             if path.is_symlink():
                 raise HandoffError("invalid")
             try:
@@ -396,20 +403,31 @@ class WorkspaceHandoff:
                         raise HandoffError("invalid")
                     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                     required = {
-                        "canvas-content.sqlite3": {"canvases", "canvas_nodes", "canvas_connections"},
-                        "generation-runs.sqlite3": {"generation_runs", "generation_effect_outbox", "generation_publication_receipts"},
-                        "batch-generation.sqlite3": {"batches", "batch_tasks"},
+                        _CANVAS_DATABASE: {"canvases", "canvas_nodes", "canvas_connections"},
+                        _GENERATION_DATABASE: {"generation_runs", "generation_effect_outbox", "generation_publication_receipts"},
+                        _BATCH_DATABASE: {"batches", "batch_tasks"},
+                        _AGENT_DATABASE: {"generation_runs"},
                     }[path.name]
                     if not required.issubset(tables):
                         raise HandoffError("invalid")
-                    metadata = {"canvas-content.sqlite3": "store_metadata", "generation-runs.sqlite3": "generation_run_store_metadata"}.get(path.name)
+                    metadata = {
+                        _CANVAS_DATABASE: "store_metadata",
+                        _GENERATION_DATABASE: "generation_run_store_metadata",
+                        _AGENT_DATABASE: "generation_run_store_metadata",
+                    }.get(path.name)
                     if metadata:
                         if metadata not in tables or db.execute(f"SELECT value FROM {metadata} WHERE key='workspace_id'").fetchone() != (self.workspace_id,):
                             raise HandoffError("invalid")
                     if "generation_runs" in tables:
                         marks = ",".join("?" for _ in TERMINAL_RUN_STATUSES)
-                        if db.execute(f"SELECT 1 FROM generation_runs WHERE status NOT IN ({marks}) LIMIT 1", sorted(TERMINAL_RUN_STATUSES)).fetchone():
+                        active = db.execute(
+                            f"SELECT run_id FROM generation_runs WHERE status NOT IN ({marks})",
+                            sorted(TERMINAL_RUN_STATUSES),
+                        )
+                        if any(row[0] not in imported_agent_ids for row in active):
                             raise HandoffError("tasks")
+                        if path == agent:
+                            imported_agent_ids = {row[0] for row in db.execute("SELECT run_id FROM generation_runs")}
                     for table in ("generation_effect_outbox", "generation_publication_receipts"):
                         if table in tables and db.execute(f"SELECT 1 FROM {table} WHERE state != 'completed' LIMIT 1").fetchone():
                             raise HandoffError("tasks")

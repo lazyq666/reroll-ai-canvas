@@ -30,6 +30,7 @@ let smartCanvasDockPosition = (() => {
 })();
 const shell = document.getElementById('shell');
 const world = document.getElementById('world');
+const smartCanvasEmptyActions = document.getElementById('smartCanvasEmptyActions');
 const composer = document.getElementById('composer');
 composer.append(document.getElementById('composerCardTemplate').content.cloneNode(true));
 const composerFocusBackdrop = document.getElementById('composerFocusBackdrop');
@@ -37,7 +38,9 @@ const composerFocusToggle = document.getElementById('composerFocusToggle');
 const promptNodeFocusSurface = document.getElementById('promptNodeFocusSurface');
 const smartNodeFloatingPortal = document.getElementById('smartNodeFloatingPortal');
 const smartMultiSelectionBox = document.getElementById('smartMultiSelectionBox');
-const createMenu = document.getElementById('createMenu');
+const createMenu = /** @type {HTMLElement & {show(invoker:HTMLElement):void, showAt(x:number,y:number,invoker:HTMLElement):void, hide(reason:string):void}} */ (
+    document.getElementById('createMenu')
+);
 const referenceGenerateMenu = document.getElementById('referenceGenerateMenu');
 const multiReferenceGenerateMenu = document.getElementById('multiReferenceGenerateMenu');
 const upstreamInputMenu = document.getElementById('upstreamInputMenu');
@@ -51,6 +54,7 @@ const referenceViewerClose = document.getElementById('referenceViewerClose');
 const engineSelect = document.getElementById('engineSelect');
 const dynamicParams = document.getElementById('dynamicParams');
 const runBtn = document.getElementById('runBtn');
+const smartRunResolution = document.getElementById('smartRunResolution');
 const fileInput = document.getElementById('fileInput');
 const referenceFileInput = document.getElementById('referenceFileInput');
 const apiKindToggle = document.getElementById('apiKindToggle');
@@ -84,6 +88,7 @@ if(!canvasMutation) throw new Error('Canvas Mutation Module failed to load');
 const smartContainer = window.SmartCanvasModules?.smartContainer;
 if(!smartContainer) throw new Error('Smart Container Module failed to load');
 const canvasInteraction = window.SmartCanvasModules?.canvasInteraction;
+const canvasViewportSelection = window.SmartCanvasModules?.viewportSelection;
 const clickSparkFeedback = window.SmartCanvasModules?.clickSparkFeedback;
 if(!canvasInteraction) throw new Error('Canvas Interaction Module failed to load');
 const imageStudio = window.SmartCanvasModules?.imageStudio;
@@ -123,6 +128,7 @@ const aiProcessorGeometry = window.SmartCanvasModules?.aiProcessorGeometry;
 if(!aiProcessorGeometry) throw new Error('AI Processor Geometry Module failed to load');
 const generationFailureFeedback = window.SmartCanvasModules?.generationFailureFeedback;
 if(!generationFailureFeedback) throw new Error('Generation Failure Feedback Module failed to load');
+const feedbackDiagnostics = window.StudioFeedbackDiagnostics;
 const generationLogModal = window.SmartCanvasModules?.generationLogModal;
 if(!generationLogModal) throw new Error('Generation Log Modal Module failed to load');
 const generationFailureAlertQueue = document.getElementById('generationFailureAlertQueue');
@@ -155,14 +161,16 @@ const generationFailureAlertStackReady = import('/static/js/infinite-canvas-ui/f
     });
 const generationRecovery = window.SmartCanvasModules?.generationRecovery;
 if(!generationRecovery) throw new Error('Generation Recovery Module failed to load');
-const smartLogModal = document.getElementById('smartLogModal');
+const smartLogModal = /** @type {HTMLElement & {show():Promise<void>, hide(reason:string):Promise<void>}} */ (
+    document.getElementById('smartLogModal')
+);
 const smartLogList = document.getElementById('smartLogList');
 const smartShortcutDialog = document.getElementById('smartShortcutDialog');
 const smartShortcutSettingsAction = document.getElementById('smartShortcutSettingsAction');
 const smartCanvasDock = document.getElementById('smartCanvasDock');
+const smartCreateNodeToggle = document.getElementById('smartCreateNodeToggle');
 const smartCanvasDockDivider = smartCanvasDock?.querySelector('.smart-canvas-dock-divider');
 const smartCanvasDockPositionControl = document.getElementById('smartCanvasDockPositionControl');
-const smartGenerationBatchLayoutControl = document.getElementById('smartGenerationBatchLayoutControl');
 const smartPointerTool = document.getElementById('smartPointerTool');
 const smartHandTool = document.getElementById('smartHandTool');
 const smartBrushTool = document.getElementById('smartBrushTool');
@@ -202,6 +210,7 @@ const smartNodePackageImportDialog = document.getElementById('smartNodePackageIm
 const selectionBox = document.getElementById('selectionBox');
 const promptTemplateDialog = document.getElementById('promptTemplateDialog');
 const promptTemplatePanel = document.getElementById('promptTemplatePanel');
+const canvasCorpusHistory = document.getElementById('canvasCorpusHistory');
 const composerTemplateBtn = document.getElementById('composerTemplateBtn');
 const promptTemplateDockToggle = document.getElementById('promptTemplateDockToggle');
 const workspaceAssetDockToggle = document.getElementById('workspaceAssetDockToggle');
@@ -234,7 +243,6 @@ let smartAnnotationTool = '';
 let smartFrameToolActive = false;
 let smartAnnotationOptionsOpen = false;
 let smartSettingsOpen = false;
-let smartGenerationBatchLayout = 'horizontal';
 let smartBrushSize = 6;
 let smartBrushColor = '#111827';
 let smartTextSize = 'medium';
@@ -453,6 +461,15 @@ const smartGenerationLogModal = generationLogModal.create({
     },
     onClose:() => closeSmartCanvasLog(),
     onRetry:(logId, runId) => openSmartCanvasLog(logId, runId),
+    onFeedback:async log => {
+        const failure = feedbackDiagnostics?.describeFailure(log);
+        await smartLogModal.hide('programmatic');
+        document.getElementById('smartLogToggle')?.focus();
+        openSmartCanvasFeedback(failure);
+    },
+    onLocateNode:locateSmartCanvasLogNode,
+    getRecoveryAction:smartLogRecoveryAction,
+    onRecovery:runSmartGenerationRecovery,
 });
 smartLogModal?.addEventListener('ic-hide', () => { smartCanvasLogOpenSequence += 1; });
 smartLogModal?.addEventListener('ic-after-hide', () => smartGenerationLogModal.onClosed());
@@ -807,7 +824,6 @@ function refreshSmartCanvasSettings(){
     }
     if(smartShortcutSettingsShortcut) smartShortcutSettingsShortcut.textContent = smartShortcutLabel('shortcuts');
     smartCanvasDockPositionControl?.setAttribute('value', smartCanvasDockPosition);
-    smartGenerationBatchLayoutControl?.setAttribute('value', smartGenerationBatchLayout);
     if(smartImagePerformanceToggle) smartImagePerformanceToggle.checked = smartImagePerformanceOptimization;
     syncSmartCanvasSpeedControl(smartCanvasZoomSpeedInput, smartCanvasZoomSpeed);
     syncSmartCanvasSpeedControl(smartCanvasPanSpeedInput, smartCanvasPanSpeed);
@@ -828,7 +844,7 @@ function closeSmartCanvasSettings(){
     refreshSmartCanvasSettings();
 }
 function smartCanvasTaskDialogOpen(){
-    return Boolean(smartShortcutDialog?.hasAttribute('open') || smartNodePackageImportDialog?.hasAttribute('open') || document.getElementById('smartFrameExportDialog')?.hasAttribute('open'));
+    return Boolean(smartShortcutDialog?.hasAttribute('open') || smartNodePackageImportDialog?.hasAttribute('open') || document.getElementById('smartFrameExportDialog')?.hasAttribute('open') || document.getElementById('rerollFeedbackDialog')?.hasAttribute('open'));
 }
 function setSmartImagePerformanceOptimization(value){
     const enabled = Boolean(value);
@@ -863,7 +879,9 @@ function mediaItemForStorage(item){
 function canvasForStorage(){
     const clean = JSON.parse(JSON.stringify(canvas || {}));
     clean.settings = settingsForStorage(canvasDefaultSmartSettings || initialSmartSettings);
-    clean.settings.generationBatchLayout = smartGenerationBatchLayout;
+    if(Object.hasOwn(canvas?.settings || {},'generationBatchLayout')){
+        clean.settings.generationBatchLayout = canvas.settings.generationBatchLayout;
+    }
     // 日志预览的临时节点（编辑器打开期间临时塞进 nodes）绝不能被持久化，否则刷新后会留下幽灵节点。
     if(Array.isArray(clean.nodes)) clean.nodes = clean.nodes.filter(node => node.id !== SMART_LOG_PREVIEW_NODE_ID);
     (clean.nodes || []).forEach(node => {
@@ -1029,6 +1047,7 @@ function insertSmartNodePackageIntoCanvas(imported, placementContext={}){
         const copy = serializableSmartNode(source);
         const oldId = copy.id || uid(copy.type || 'smart');
         copy.id = uid(copy.type || 'smart');
+        delete copy.placementSourceNodeId;
         copy.x = Number(copy.x || 0);
         copy.y = Number(copy.y || 0);
         copy.created_at = copy.created_at || Date.now();
@@ -1037,6 +1056,9 @@ function insertSmartNodePackageIntoCanvas(imported, placementContext={}){
     }).filter(Boolean);
     newNodes.forEach((copy,index) => {
         const source = srcNodes[index];
+        if(idMap.has(source.placementSourceNodeId)){
+            copy.placementSourceNodeId = idMap.get(source.placementSourceNodeId);
+        }
         if(smartContainer.isGroup(copy)){
             smartContainer.remapCopy(copy,source,idMap);
         } else if(Array.isArray(copy.items)){
@@ -1048,6 +1070,7 @@ function insertSmartNodePackageIntoCanvas(imported, placementContext={}){
         }
         if(Array.isArray(copy.inputNodeIds)) copy.inputNodeIds = copy.inputNodeIds.map(id => idMap.get(id)).filter(Boolean);
         if(copy.sourceNodeId) copy.sourceNodeId = idMap.get(copy.sourceNodeId) || '';
+        if(copy.generationBatchSourceNodeId) copy.generationBatchSourceNodeId = idMap.get(copy.generationBatchSourceNodeId) || '';
     });
     const newConnections = srcConnections
         .map(conn => ({...JSON.parse(JSON.stringify(conn)), from:idMap.get(conn.from), to:idMap.get(conn.to)}))
@@ -1056,7 +1079,8 @@ function insertSmartNodePackageIntoCanvas(imported, placementContext={}){
         drafts:newNodes,
         intent:{anchor:{kind:'viewport',x:target.x,y:target.y},relation:'free',arrangement:'rigid',
             viewport:placementContext.viewport || window.SmartCanvasModules.viewportSelection.viewport.bounds()},
-        connections:newConnections.map(connection=>({...connection,exact:true}))
+        connections:newConnections.map(connection=>({...connection,exact:true})),
+        options:{reveal:true}
     });
     activeComposerSubject = null;
     return {nodes:newNodes, connections:newConnections};
@@ -1440,45 +1464,66 @@ function clearPromptInput(options={}){
 function refreshThemeControls(){
     refreshSmartCanvasSettings();
 }
-function toast(text, options={}){
-    if(generationFailureAlertStates.size && !options.persistent && !options.submission) return;
-    if(options.persistent){
-        if(!generationFailureAlertQueue) return;
-        const detailLogId = String(options.detailLogId || '');
-        const detailRunId = String(options.detailRunId || '');
-        const alert = document.createElement('ic-alert');
-        const state = {
-            detailLogId,
-            detailRunId,
-            headingFactory:typeof options.headingFactory === 'function'
-                ? options.headingFactory
-                : () => String(options.heading || tr('smart.error.unknown.title')),
-            textFactory:typeof options.textFactory === 'function' ? options.textFactory : () => text,
-            actionLabelFactory:() => options.actionLabel ?? tr('smart.viewDetails'),
-        };
-        alert.className = 'generation-failure-alert';
-        alert.dataset.componentName = 'ic-alert';
-        alert.setAttribute('tone', options.tone || 'danger');
-        alert.setAttribute('heading', state.headingFactory());
-        if(state.actionLabelFactory()) alert.setAttribute('action-label', state.actionLabelFactory());
-        alert.setAttribute('dismissible', '');
-        alert.textContent = String(state.textFactory() || '');
-        generationFailureAlertStates.set(alert, state);
-        generationFailureAlertQueue.append(alert);
+function showGenerationFailureAlert(text, options){
+    if(!generationFailureAlertQueue) return;
+    const detailLogId = String(options.detailLogId || '');
+    const detailRunId = String(options.detailRunId || '');
+    const alert = document.createElement('ic-alert');
+    const message = document.createTextNode('');
+    const feedback = document.createElement('ic-button');
+    feedback.slot = 'action';
+    feedback.setAttribute('size', 'small');
+    feedback.setAttribute('type', 'button');
+    feedback.setAttribute('hierarchy', 'quiet');
+    feedback.dataset.i18n = 'feedback.reportIssue';
+    feedback.textContent = tr(feedback.dataset.i18n);
+    const matchingLog = () => {
+        const logs = canvas?.logs || [];
+        return (detailLogId && logs.find(log => log.id === detailLogId))
+            || (detailRunId && logs.find(log => (log.generationRunId || log.runId) === detailRunId));
+    };
+    const failure = feedbackDiagnostics?.describeFailure(matchingLog() || {
+        id:detailLogId, generationRunId:detailRunId, errorDetail:options.feedbackError,
+    });
+    feedback.addEventListener('click', () => {
+        openSmartCanvasFeedback(feedbackDiagnostics?.describeFailure(matchingLog()) || failure);
+    });
+    const state = {
+        detailLogId,
+        detailRunId,
+        message,
+        headingFactory:typeof options.headingFactory === 'function'
+            ? options.headingFactory
+            : () => String(options.heading || tr('smart.error.unknown.title')),
+        textFactory:typeof options.textFactory === 'function' ? options.textFactory : () => text,
+        actionLabelFactory:() => options.actionLabel ?? (detailLogId || detailRunId ? tr('smart.viewLogs') : ''),
+    };
+    alert.className = 'generation-failure-alert';
+    alert.dataset.componentName = 'ic-alert';
+    alert.setAttribute('tone', options.tone || 'danger');
+    alert.setAttribute('heading', state.headingFactory());
+    if(state.actionLabelFactory()) alert.setAttribute('action-label', state.actionLabelFactory());
+    alert.setAttribute('dismissible', '');
+    message.data = String(state.textFactory() || '');
+    alert.append(message, feedback);
+    generationFailureAlertStates.set(alert, state);
+    generationFailureAlertQueue.append(alert);
+    generationFailureAlertQueue.dataset.queueLength = String(generationFailureAlertStates.size);
+    alert.addEventListener('ic-action', () => {
+        if(state.detailLogId || state.detailRunId) openSmartCanvasLog(state.detailLogId, state.detailRunId);
+    });
+    alert.addEventListener('ic-dismiss', () => {
+        alert.hidden = false;
+        generationFailureAlertStates.delete(alert);
         generationFailureAlertQueue.dataset.queueLength = String(generationFailureAlertStates.size);
-        alert.addEventListener('ic-action', () => {
-            if(state.detailLogId || state.detailRunId) openSmartCanvasLog(state.detailLogId, state.detailRunId);
-        });
-        alert.addEventListener('ic-dismiss', () => {
-            alert.hidden = false;
-            generationFailureAlertStates.delete(alert);
-            generationFailureAlertQueue.dataset.queueLength = String(generationFailureAlertStates.size);
-            generationFailureAlertStackReady.then(stack => stack.dismiss(alert));
-        }, {once:true});
-        if(generationFailureAlertStack) generationFailureAlertStack.enqueue(alert);
-        else pendingGenerationFailureAlerts.push(alert);
-        return alert;
-    }
+        generationFailureAlertStackReady.then(stack => stack.dismiss(alert));
+    }, {once:true});
+    if(generationFailureAlertStack) generationFailureAlertStack.enqueue(alert);
+    else pendingGenerationFailureAlerts.push(alert);
+    return alert;
+}
+function toast(text, options={}){
+    if(options.persistent) return showGenerationFailureAlert(text, options);
     const notify = () => {
         const Toast = customElements.get('ic-toast');
         if(typeof Toast?.notify !== 'function') return false;
@@ -1493,12 +1538,12 @@ function toast(text, options={}){
     };
     if(!notify()) customElements.whenDefined('ic-toast').then(notify);
 }
-function refreshPersistentToastLanguage(){
+function refreshGenerationFailureAlertLanguage(){
     generationFailureAlertStates.forEach((state, alert) => {
         alert.setAttribute('heading', state.headingFactory());
         if(state.actionLabelFactory()) alert.setAttribute('action-label', state.actionLabelFactory());
         else alert.removeAttribute('action-label');
-        alert.textContent = String(state.textFactory() || '');
+        state.message.data = String(state.textFactory() || '');
     });
 }
 let generationCompleteSoundAt = 0;
@@ -1653,7 +1698,7 @@ function createImageNodeAt(point, images=[], options={}){
     if(!exact && !mutationOptions.placement){
         const anchorPoint = point || window.SmartCanvasModules.viewportSelection.viewport.center();
         mutationOptions.placement = sourceNodeId
-            ? {anchor:{kind:'source',sourceNodeId},relation,arrangement:'single'}
+            ? {anchor:{kind:'source',sourceNodeId},alignment:'center',relation,arrangement:'single'}
             : {
                 anchor:{kind:point ? 'point' : 'viewport',x:anchorPoint.x,y:anchorPoint.y},
                 relation:'free',
@@ -1670,9 +1715,16 @@ function createImageNodeAt(point, images=[], options={}){
         options:mutationOptions
     });
 }
+function layerDecompositionDisplaySize({width,height}){
+    const displayWidth = Math.min(560, Math.max(280, width * .35));
+    return {width:displayWidth,height:Math.max(1,displayWidth * height / width)};
+}
 function createLayerDecompositionPendingNode(sourceNode, imageIndex=0){
     const outputModule = window.SmartCanvasModules.generationOutput;
-    const sourceRect = nodeRect(sourceNode);
+    const sourceSize = mediaLayoutSize(sourceNode.images?.[imageIndex]);
+    const displaySize = sourceSize.width && sourceSize.height
+        ? layerDecompositionDisplaySize(sourceSize)
+        : nodeRect(sourceNode);
     canvasMutation.history({action:'push'});
     const output = outputModule.createPending({
         sourceNode,
@@ -1680,7 +1732,7 @@ function createLayerDecompositionPendingNode(sourceNode, imageIndex=0){
         meta:null,
         connectSource:true,
         selectOutput:true,
-        displaySize:{width:sourceRect.width,height:sourceRect.height},
+        displaySize,
         outputKind:'image'
     });
     output.title = tr('smart.layerDecompositionPendingTitle');
@@ -1698,8 +1750,7 @@ function applyLayerDecompositionResult(pendingNode, result){
     canvasMutation.history({action:'push'});
     const canvasWidth = Math.max(1, Number(manifest.canvas_width) || 1);
     const canvasHeight = Math.max(1, Number(manifest.canvas_height) || 1);
-    const displayWidth = Math.min(560, Math.max(280, canvasWidth * .35));
-    const displayHeight = Math.max(1, displayWidth * canvasHeight / canvasWidth);
+    const {width:displayWidth,height:displayHeight} = layerDecompositionDisplaySize({width:canvasWidth,height:canvasHeight});
     const originX = Number(pendingNode.x) || 0;
     const originY = Number(pendingNode.y) || 0;
     const baseMedia = {
@@ -2380,7 +2431,7 @@ function smartArrangeAtomicIds(ids){
     }
     return [...out];
 }
-function arrangeSelectedSmartNodes(mode='grid'){
+function planSmartSelectionArrangement(mode){
     if(!canvas) return;
     const explicit = window.SmartCanvasModules.viewportSelection.selection.ids().filter(id => nodes.some(n => n.id === id));
     if(explicit.length < 2) return;
@@ -2399,6 +2450,17 @@ function arrangeSelectedSmartNodes(mode='grid'){
         mode
     });
     if(!plan.ok) return;
+    const sizesById = new Map(measuredNodes.map(node => [node.id,node]));
+    const rects = plan.placements.map(({id,x,y}) => {
+        const size = sizesById.get(id);
+        return {x,y,width:size?.width || 1,height:size?.height || 1};
+    });
+    return {ids,placements:plan.placements,rects};
+}
+function arrangeSelectedSmartNodes(mode='grid'){
+    const arrangement = planSmartSelectionArrangement(mode);
+    if(!arrangement) return;
+    const {ids,placements,rects} = arrangement;
     const selectedNodes = ids.map(id => nodes.find(node => node.id === id)).filter(Boolean);
     const ownerFrames = selectedNodes.map(node => smartContainer.frameFor(node.id));
     const sharedFrame = ownerFrames.length
@@ -2408,29 +2470,11 @@ function arrangeSelectedSmartNodes(mode='grid'){
     const frameUpdates = [];
     if(sharedFrame){
         const frameRect = nodeRect(sharedFrame);
-        const sizesById = new Map(measuredNodes.map(node => [node.id,node]));
-        const arrangedRects = plan.placements.map(position => {
-            const size = sizesById.get(position.id);
-            return {
-                x:position.x,
-                y:position.y,
-                width:size?.width || 1,
-                height:size?.height || 1
-            };
-        });
         frameUpdates.push({id:sharedFrame.id,
-            ...window.SmartCanvasModules.nodeGeometry.expandFrame(frameRect,arrangedRects)});
+            ...window.SmartCanvasModules.nodeGeometry.expandFrame(frameRect,rects)});
     }
-    if(!canvasMutation.arrange({placements:plan.placements,frameUpdates})) return;
-    const labelKey = ({
-        horizontal:'smart.layoutHorizontal',
-        vertical:'smart.layoutVertical',
-        tree:'smart.layoutTree',
-        'tree-vertical':'smart.layoutTree',
-        'tree-horizontal':'smart.layoutTree'
-    })[mode] || 'smart.layoutGrid';
-    const label = tr(labelKey);
-    toast(trf('smart.layoutDone', {layout: label}));
+    if(!canvasMutation.arrange({placements,frameUpdates})) return;
+    toast(tr('smart.layoutDone'));
 }
 function isSmartAnnotationNode(node){
     return node?.type === 'smart-brush' || nodeKinds.isTextAnnotation(node);
@@ -2527,6 +2571,7 @@ function smartEffectiveTool(){
 function clearSmartCanvasDockShortcutHover(){
     smartCanvasDock?.classList.remove('suppress-shortcut-hover');
     smartCanvasDock?.querySelectorAll('.smart-canvas-dock-btn').forEach(button => {
+        if(button === smartCreateNodeToggle && createMenu?.hasAttribute('open')) return;
         button.removeAttribute('tooltip-disabled');
     });
 }
@@ -2919,24 +2964,6 @@ function notifySmartSettingFallback(setting, previous, next=''){
     toast(message);
     return true;
 }
-function notifySmartSettingUnavailable(setting, previous){
-    const before = String(previous || '').trim();
-    if(!before) return false;
-    const message = trf('smart.selectionUnavailable', {
-        setting,
-        previous:before
-    });
-    const now = Date.now();
-    if(
-        smartSettingsFallbackNotice.message === message
-        && now - smartSettingsFallbackNotice.at < 2500
-    ){
-        return false;
-    }
-    smartSettingsFallbackNotice = {message, at:now};
-    toast(message);
-    return true;
-}
 function smartModelSelectionLabel(providerId='', model=''){
     const modelName = String(model || '').trim();
     const providerName = String(providerId || '').trim();
@@ -3033,18 +3060,6 @@ function notifySmartApiSelectionFallback(before, target=settings, {notify=false}
             video ? tr('smart.videoModel') : tr('smart.imageModel'),
             previousModel,
             nextModel
-        );
-    } else if(
-        previousModel
-        && !smartCatalogHasSelection(
-            video ? 'video' : 'image',
-            video ? after.videoProvider : after.provider_id,
-            video ? after.videoModel : after.model
-        )
-    ){
-        notifySmartSettingUnavailable(
-            video ? tr('smart.videoModel') : tr('smart.imageModel'),
-            previousModel
         );
     }
     if(before.resolution === 'auto' && after.resolution !== 'auto'){
@@ -3342,7 +3357,8 @@ function renderVideoToggleControl(key, label){
 function renderImageFormatControl(capability=smartCurrentImageCapability('')){
     const formats = capability.model_capability?.parameters?.output_format?.values || [];
     const options = [];
-    if(capability.supports_transparent_png === true) options.push({value:'transparent_png',label:tr('smart.transparentPng')});
+    const background = window.SmartCanvasModules.modelCapabilities.imageParameterOptions(capability.model_capability).includes('background');
+    if(capability.supports_transparent_png === true && !background) options.push({value:'transparent_png',label:tr('smart.transparentPng')});
     for(const format of ['gif','svg']){
         if(formats.includes(format)) options.push({value:format,label:tr(`smart.format${format.toUpperCase()}`)});
     }
@@ -3356,6 +3372,17 @@ function renderImageFormatControl(capability=smartCurrentImageCapability('')){
         ${options.map(option => `<option value="${option.value}" ${option.value === current ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select>`;
+}
+function renderImageParameterOptions(capability=smartCurrentImageCapability('').model_capability){
+    return window.SmartCanvasModules.modelCapabilities.imageParameterOptions(capability).map(field=>{
+        const definition = capability.parameters[field];
+        const selected = settings[field] || (field === 'background' && settings.transparentPng ? 'transparent' : definition.default);
+        const value = definition.values.includes(selected) ? selected : definition.default;
+        return `<ic-select name="${field}" data-smart-select-param="${field}" aria-label="${escapeAttr(tr(`smart.imageOptions.${field}`))}" value="${escapeAttr(value)}" hierarchy="quiet" size="small" placement="top" data-component-variant="secondary">
+            ${definition.values.map(item=>`<option value="${escapeAttr(item)}">${escapeHtml(tr(`smart.imageOptions.${item}`))}</option>`).join('')}
+            <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
+        </ic-select>`;
+    }).join('');
 }
 function renderVideoCapabilityToggle(capability, option, label){
     const module = window.SmartCanvasModules.videoCapabilities;
@@ -3402,6 +3429,17 @@ function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSi
     if(resolutionValue === 'auto') return 'auto';
     if(resolutionValue === 'custom') return String(customSizeValue || '').trim();
     const resolutionKey = resolutionValue || '1k';
+    const ratioKey = ratioValue && SIZE_MAP[ratioValue] ? ratioValue : 'square';
+    const nativeTier = /^[1-9]\d*(?:\.\d+)?k$/i.test(resolutionKey) && !RES_LONG_SIDE[resolutionKey];
+    if(nativeTier){
+        const resolved = ratioValue === 'custom' || ratioValue === 'source' ? customRatioValue : ratioValue;
+        const ratio = parseRatioValue(resolved) || parseRatioValue(SIZE_MAP[ratioKey]['1k']);
+        if(ratio){
+            const edge = parseFloat(resolutionKey)*1024;
+            const aligned = value => Math.max(16,Math.round(value/16)*16);
+            return `${aligned(Math.min(edge,edge*ratio))}x${aligned(Math.min(edge,edge/ratio))}`;
+        }
+    }
     if(ratioValue === 'custom' || ratioValue === 'source' || String(ratioValue || '').includes(':')){
         const parsed = parseRatioValue(ratioValue === 'custom' || ratioValue === 'source' ? customRatioValue : ratioValue);
         const longSide = RES_LONG_SIDE[resolutionKey] || 1024;
@@ -3414,7 +3452,6 @@ function apiImageSize(ratioValue, resolutionValue, customRatioValue='', customSi
             return `${Math.max(64, width)}x${Math.max(64, height)}`;
         }
     }
-    const ratioKey = ratioValue && SIZE_MAP[ratioValue] ? ratioValue : 'square';
     return SIZE_MAP[ratioKey]?.[resolutionKey] || SIZE_MAP.square[resolutionKey] || SIZE_MAP.square['1k'];
 }
 function normalizeApiSizeSettings(prefix=''){
@@ -3532,6 +3569,7 @@ function renderApiParams(){
         ${renderCatalogModelControl('image')}
         ${renderSizePickerControl('', true)}
         ${renderCountVisualControl()}
+        ${renderImageParameterOptions()}
         ${renderImageFormatControl()}
         ${renderImageFormatControls()}
     `;
@@ -4045,6 +4083,7 @@ function setDynamicSetting(key, value){
         key = 'outputFormat';
         value = ['gif','svg'].includes(value) ? value : '';
     }
+    if(key === 'background') settings.transparentPng = false;
     const capabilityModelKeys = new Set(['modelChoice','model']);
     const changesImageModel = capabilityModelKeys.has(requestedKey);
     const capabilityPrefix = '';
@@ -4548,6 +4587,7 @@ async function openPromptTemplatePanel(nodeId='', templateId='', options={}){
     const target = options.target === 'composer' ? 'composer' : options.target === 'library' ? 'library' : 'node';
     promptTemplatePanel.dataset.target = target;
     promptTemplatePanel.dataset.nodeId = nodeId || '';
+    if(canvasCorpusHistory) canvasCorpusHistory.promptTarget = target === 'library' ? 'new' : 'current';
     if(!options.preserveScope){
         activePromptLibraryId = 'common';
         promptTemplateCategory = 'all';
@@ -4580,9 +4620,54 @@ async function closePromptTemplatePanel(event=null){
     promptTemplatePanel?.closeEditor?.();
     promptTemplatePanel?.closeCategoryEditor?.();
     promptTemplatePanel?.closePromotion?.();
+    promptTemplatePanel?.setHistoryOpen?.(false, {focus:false});
     syncComposerTemplateButton();
     render();
-    requestAnimationFrame(() => (target === 'composer' ? composerTemplateBtn : promptTemplateDockToggle)?.focus?.({preventScroll:true}));
+    if(event.detail?.reason !== 'history-reuse'){
+        requestAnimationFrame(() => (target === 'composer' ? composerTemplateBtn : promptTemplateDockToggle)?.focus?.({preventScroll:true}));
+    }
+}
+
+async function reuseCanvasCorpusResult({item, media}={}){
+    if(!item || !canvasPersistence.editable()) return;
+    const text = media?.text || item.prompt || item.model_prompt || '';
+    if(!media?.url && !text.trim()) return;
+    const target = promptTemplatePanel.dataset.target;
+    const nodeId = promptTemplatePanel.dataset.nodeId;
+    await promptTemplateDialog.hide('history-reuse');
+    // The dialog schedules restoration to its trigger after closing.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if(!canvasPersistence.editable()) return;
+    if(media){
+        if(media.text) createPromptNodeFromContextText(media.text, '', {preserveWhitespace:true});
+        else createImageNodeAt(null, [{
+            url:media.url, name:media.name, kind:media.kind, media_id:media.media_id,
+            natural_w:media.width, natural_h:media.height, sourceCanvasId:media.source_canvas_id || item.canvas_id
+        }], {select:true});
+        shell?.focus({preventScroll:true});
+        return;
+    }
+    if(target === 'composer' && isSmartRunnableNode(activeComposerNode()) && promptInput?.isContentEditable && promptInput.dataset.promptLocked !== '1'){
+        const separator = promptAuthoring.plainText(promptInput).trim() ? '\n\n' : '';
+        setPromptCaretToEnd(promptInput);
+        const selection = window.getSelection();
+        const range = selection.getRangeAt(0);
+        const inserted = document.createTextNode(separator + text);
+        range.insertNode(inserted);
+        range.setStartAfter(inserted);
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        promptInput.dispatchEvent(new Event('input', {bubbles:true}));
+        return;
+    }
+    const node = target === 'node' ? nodes.find(candidate => candidate.id === nodeId && candidate.type === 'smart-prompt') : null;
+    if(node){
+        appendPromptTextToNode(node, text);
+        render();
+        canvasPersistence.schedule();
+    } else createPromptNodeFromContextText(text, '', {preserveWhitespace:true});
+    shell?.focus({preventScroll:true});
 }
 let workspaceAssetOpening = false;
 async function openWorkspaceAssetLibrary(){
@@ -4627,9 +4712,10 @@ async function insertWorkspaceAssetIntoCanvas(item={}){
     }
     workspaceAssetInsertPending = true;
     try {
-        const node = createImageNodeAt(null, [image]);
+        const node = createImageNodeAt(null, [image], {reveal:false});
         if(!node) throw new Error(tr('smart.assetInsertFailed'));
         if(workspaceAssetDialog?.open) await workspaceAssetDialog.hide('asset-insert');
+        window.SmartCanvasModules.viewportSelection.viewport.revealNodes({nodeIds:[node.id]});
         shell?.focus?.({preventScroll:true});
         toast(trf('smart.assetInserted', {name:image.name}), {tone:'success'});
         return node;
@@ -4670,14 +4756,7 @@ async function activatePromptTemplateFromPanel(templateId=''){
         const nodeId = promptTemplatePanel?.dataset.nodeId || '';
         const node = nodes.find(item => item.id === nodeId && item.type === 'smart-prompt');
         if(node){
-            if(node.llmEnabled){
-                node.llmInstruction = [String(node.llmInstruction || node.text || '').trim(), text].filter(Boolean).join('\n\n');
-                node.llmInstructionHtml = escapeHtml(node.llmInstruction);
-                node.text = node.llmInstruction;
-            } else {
-                node.text = [String(node.text || '').trim(), text].filter(Boolean).join('\n\n');
-                node.textHtml = escapeHtml(node.text);
-            }
+            appendPromptTextToNode(node, text);
             render();
             canvasPersistence.schedule();
             await closePromptTemplatePanel();
@@ -4689,6 +4768,16 @@ async function activatePromptTemplateFromPanel(templateId=''){
         return true;
     }
     return copyPromptTemplateText(templateId);
+}
+function appendPromptTextToNode(node, text){
+    if(node.llmEnabled){
+        node.llmInstruction = [String(node.llmInstruction || node.text || '').trim(), text].filter(Boolean).join('\n\n');
+        node.llmInstructionHtml = escapeHtml(node.llmInstruction);
+        node.text = node.llmInstruction;
+    } else {
+        node.text = [String(node.text || '').trim(), text].filter(Boolean).join('\n\n');
+        node.textHtml = escapeHtml(node.text);
+    }
 }
 async function createBlankPromptTemplate(){
     const library = activePromptLibrary();
@@ -5152,7 +5241,7 @@ async function submitComposerGeneration(){
             : receipt.state === 'local-queued' ? 'smart.generationSavedOffline'
             : receipt.state === 'completed' ? 'smart.generationCompleted'
             : queued ? 'smart.generationQueued' : 'smart.generationSubmitted';
-        toast(tr(key), {tone:'success', duration:4000, submission:true, i18nKey:key});
+        toast(tr(key), {tone:'success', duration:4000, i18nKey:key});
     };
     try {
         return await generationRun.run({nodeId:node.id, onAccepted:notifyAccepted, onQueued:notifyAccepted, onLocalAccepted:notifyAccepted});
@@ -5165,6 +5254,8 @@ async function submitComposerGeneration(){
 }
 function syncRunButtonState(node=window.SmartCanvasModules.viewportSelection.selection.node()){
     if(!runBtn) return;
+    const runnable = isSmartRunnableNode(node);
+    const waiting = Boolean(composerSubmission) || generationRun.status({node}).loopRunning;
     // 单次生成中的节点仍允许再次提交；新的运行会创建并列输出节点。
     // 循环节点本身仍保持单实例，避免同一循环重复启动。
     const videoState = isApiLikeEngine(settings.engine) && settings.apiKind === 'video'
@@ -5176,17 +5267,62 @@ function syncRunButtonState(node=window.SmartCanvasModules.viewportSelection.sel
     runBtn.loading = Boolean(composerSubmission);
     runBtn.dataset.i18nLabel = composerSubmission ? 'smart.generationSubmitting' : 'smart.run';
     runBtn.label = tr(runBtn.dataset.i18nLabel);
-    runBtn.disabled = Boolean(composerSubmission) || !isSmartRunnableNode(node)
-        || generationRun.status({node}).loopRunning
-        || invalidVideoReferences
-        || (settings.engine === 'api' && settings.apiKind !== 'video' && settings.outputFormat === 'gif'
+    const invalidOutput = (settings.engine === 'api' && settings.apiKind !== 'video' && settings.outputFormat === 'gif'
             && !smartGifSettingsState().valid)
         || (isApiLikeEngine(settings.engine) && settings.apiKind !== 'video'
             && settings.outputFormat !== 'gif'
             && !settings.outpaintResolutionLocked
             && window.SmartCanvasModules.imageCapabilities.customActive(settings)
             && !window.SmartCanvasModules.imageCapabilities.validateCustom(settings, smartCurrentImageCapability('')).valid);
+    const action = runnable && !waiting ? composerRunResolution(node, {invalidVideoReferences,invalidOutput}) : '';
+    runBtn.disabled = waiting || !runnable || Boolean(action);
+    if(smartRunResolution){
+        smartRunResolution.hidden = !action;
+        smartRunResolution.dataset.action = action;
+        smartRunResolution.textContent = action ? tr(`smart.runResolution.${action}`) : '';
+    }
     composerPromptOptimizer?.refresh();
+}
+function composerRunResolution(node, {invalidVideoReferences=false,invalidOutput=false}={}){
+    if(canvasPersistence.status().state === 'error') return 'reconnect';
+    if(!promptAuthoring.resolve({node}).prompt.trim() && smartRunNeedsPrompt(settings)) return 'prompt';
+    if(settings.engine === 'api'){
+        const video = settings.apiKind === 'video';
+        const kind = video ? 'video' : 'image';
+        const provider = video ? settings.videoProvider : settings.provider_id;
+        const model = video ? settings.videoModel : settings.model;
+        if(!smartCatalogHasSelection(kind,provider,model)) return smartModelCatalog(kind).length ? 'model' : 'settings';
+    }
+    if(invalidVideoReferences) return 'references';
+    return invalidOutput ? 'output' : '';
+}
+function openSmartGenerationSettings(page='models'){
+    savePromptDraftForCurrent();
+    canvasPersistence.schedule();
+    const url = page === 'credentials' ? '/static/api-settings.html' : '/static/available-model-management.html';
+    window.open(url,'_blank','noopener');
+}
+function resolveComposerRunAction(action){
+    if(action === 'prompt'){ promptInput.focus(); return; }
+    if(action === 'reconnect'){ canvasPersistence.retry(); return; }
+    if(action === 'settings'){ openSmartGenerationSettings(); return; }
+    if(action === 'model'){
+        const field = settings.apiKind === 'video' ? 'videoModelChoice' : 'modelChoice';
+        const picker = /** @type {(HTMLElement & {show?: () => void}) | null} */ (dynamicParams.querySelector(`[data-smart-select-param="${field}"]`));
+        picker?.show?.();
+        return;
+    }
+    if(action === 'output'){
+        const control = /** @type {(HTMLElement & {show?: () => void}) | null} */ (dynamicParams.querySelector('[data-smart-generation-settings]'));
+        if(control?.show) control.show();
+        else control?.focus();
+        return;
+    }
+    if(action === 'references'){
+        const reference = inputThumbsRow.querySelector('ic-reference-thumbnail.is-invalid[tabindex]')
+            || inputThumbsRow.querySelector('ic-reference-thumbnail[tabindex], [data-input-add-reference]');
+        if(reference instanceof HTMLElement) reference.focus();
+    }
 }
 function canvasImageDragPayload(node, index=0){
     const img = node?.images?.[index];
@@ -5203,7 +5339,7 @@ function inheritNodeMetaFromImage(node){
     if(!node) return;
     node.images = (node.images || []).map(img => stripImageGenerationMeta(img));
 }
-function createFrameFromSelection(ids=window.SmartCanvasModules.viewportSelection.selection.ids()){
+function planSmartFrameFromSelection(ids){
     const out = new Set((ids || []).filter(id => nodes.some(node => node.id === id)));
     nodes.filter(smartContainer.isGroup).forEach(group => {
         if((group.items || []).some(itemId => out.has(itemId))){
@@ -5219,26 +5355,21 @@ function createFrameFromSelection(ids=window.SmartCanvasModules.viewportSelectio
         });
     });
     const atomicIds = [...out];
-    const selectedNodes = atomicIds.map(id => nodes.find(node => node.id === id)).filter(Boolean);
-    if(!selectedNodes.length){
+    const bounds = importedNodeBounds(atomicIds);
+    return bounds ? {
+        x:bounds.x - 36, y:bounds.y - 58, w:bounds.width + 72, h:bounds.height + 94, items:atomicIds
+    } : null;
+}
+function createFrameFromSelection(ids=window.SmartCanvasModules.viewportSelection.selection.ids()){
+    const plan = planSmartFrameFromSelection(ids);
+    if(!plan){
         activateSmartFrameTool();
         return null;
     }
-    const rects = selectedNodes.map(nodeRect);
-    const left = Math.min(...rects.map(rect => rect.x));
-    const top = Math.min(...rects.map(rect => rect.y));
-    const right = Math.max(...rects.map(rect => rect.x + rect.width));
-    const bottom = Math.max(...rects.map(rect => rect.y + rect.height));
     canvasMutation.history({action:'push'});
     const frame = canvasMutation.create({
         kind:'frame',
-        data:{
-            x:left - 36,
-            y:top - 58,
-            w:right - left + 72,
-            h:bottom - top + 94,
-            items:atomicIds
-        },
+        data:plan,
         options:{
             skipUndo:true,
             render:false,
@@ -5379,10 +5510,10 @@ function pasteNodes(point=null, options={}){
     const clipboard = options.clipboard || availableNodeClipboard();
     if(!canvas || !clipboard?.nodes?.length || isEditableTarget(document.activeElement)) return;
     return canvasMutation.duplicate({
-        mode:point || lastMouseWorld ? 'point' : 'viewport',
+        mode:point ? 'point' : lastMouseWorld ? 'near-point' : 'viewport',
         sourceNodes:clipboard.nodes,
         connections:clipboard.connections || [],
-        point:point || lastMouseWorld || window.SmartCanvasModules.viewportSelection.viewport.center()
+        point:point || lastMouseWorld
     });
 }
 function shellPoint(event){
@@ -7109,6 +7240,81 @@ function closeSmartCanvasLog(){
     if(!smartLogModal?.hasAttribute('open')) return;
     void smartLogModal.hide('programmatic');
 }
+function openSmartCanvasFeedback(failure){
+    const ids = new Set(window.SmartCanvasModules.viewportSelection.selection.ids());
+    const selectedNodeTypes = [...new Set(nodes.filter(node => ids.has(node.id)).map(node => node.type))];
+    const recentFailures = (canvas?.logs || []).filter(log => log.status === 'failed' || log.status === 'partial')
+        .filter(log => !failure || (log.id !== failure.logId
+            && (!failure.runId || (log.generationRunId || log.runId) !== failure.runId)))
+        .slice(0, 6).map(log => feedbackDiagnostics?.describeFailure(log)).filter(Boolean);
+    void window.StudioFeedback?.open({
+        canvas:{canvasId, sync:canvasPersistence.status(), nodeCount:nodes.length, selectedNodeTypes},
+        failure, recentFailures,
+    });
+}
+async function locateSmartCanvasLogNode(nodeId){
+    await smartLogModal.hide('locate');
+    const {selection,viewport:camera} = canvasViewportSelection;
+    const bounds = selection.bounds([nodeId]);
+    if(!bounds){
+        toast(tr('smart.generationLog.nodeMissing'));
+        return;
+    }
+    camera.zoomPreview({action:'exit'});
+    camera.centerOn({x:bounds.x + bounds.width / 2, y:bounds.y + bounds.height / 2});
+    selectSmartCanvasNodes([nodeId]);
+    shell.focus({preventScroll:true});
+}
+function smartLogRecoveryTarget(log,node){
+    if(!node) return null;
+    const {pendingTasks,queue} = generationRun.status({node});
+    const taskIds = new Set((Array.isArray(log.tasks) ? log.tasks : []).filter(task => task?.status === 'failed')
+        .flatMap(task => [task.localTaskId,task.upstreamTaskId]).filter(Boolean));
+    const runId = log.generationRunId || log.runId;
+    const sameRun = Boolean(runId && runId === node.generationRunId);
+    if(queue?.submitId && (taskIds.has(queue.submitId) || (!taskIds.size && sameRun))){
+        return {nodeId:node.id,kind:'jimeng'};
+    }
+    const task = pendingTasks.find(item => item.failed && item.recoverTaskId && (
+        taskIds.has(item.taskId) || taskIds.has(item.recoverTaskId) || (!taskIds.size && sameRun)
+    ));
+    return task ? {nodeId:node.id,taskId:task.taskId,kind:'image'} : null;
+}
+function smartGenerationRecoverySource(node){
+    if(isSmartRunnableNode(node)) return node;
+    const source = nodes.find(candidate => candidate.id === node?.sourceNodeId);
+    return isSmartRunnableNode(source) ? source : null;
+}
+function smartFailureRecoveryAction(node,error){
+    const action = generationFailureFeedback.recoveryAction(error);
+    if(['prompt','output','references'].includes(action) && !smartGenerationRecoverySource(node)) return '';
+    if(action === 'reconnect' && canvasPersistence.status().state !== 'error') return '';
+    return action;
+}
+function smartLogRecoveryAction(log,node,error){
+    if(smartLogRecoveryTarget(log,node)) return 'query';
+    return smartFailureRecoveryAction(node,error);
+}
+async function runSmartGenerationRecovery(action,node,log=null){
+    if(action === 'models' || action === 'credentials'){
+        openSmartGenerationSettings(action);
+    } else if(action === 'query'){
+        const target = smartLogRecoveryTarget(log,node);
+        if(!target) return;
+        await locateSmartCanvasLogNode(target.nodeId);
+        generationRun.recover(target);
+    } else if(action === 'regenerate' && node){
+        await generationRun.regenerate({nodeId:node.id});
+    } else if(action === 'reconnect'){
+        canvasPersistence.retry();
+    } else {
+        const source = smartGenerationRecoverySource(node);
+        if(!source) return;
+        if(log) await locateSmartCanvasLogNode(source.id);
+        else selectSmartCanvasNodes([source.id]);
+        resolveComposerRunAction(action);
+    }
+}
 let smartCanvasTaskDialogController = null;
 function importedNodeBounds(ids){
     const rects = (ids || []).map(id => nodes.find(node => node.id === id)).filter(Boolean).map(nodeRect);
@@ -7277,7 +7483,7 @@ function generationPendingNodeHtml({kind='image',state='generating',count=1,labe
         : '';
     return `<ic-generation-pending data-generation-pending-node kind="${escapeAttr(safeKind)}" state="${escapeAttr(safeState)}" count="${safeCount}" label="${escapeAttr(accessibleLabel)}"${descriptionAttribute}${elapsedAttribute}></ic-generation-pending>`;
 }
-function generationRecoveryNodeHtml({nodeId='',taskId='',targetKind='jimeng',kind='image',state='recoverable',title='',description='',actionLabel='',width=null,height=null}={}){
+function generationRecoveryNodeHtml({nodeId='',taskId='',targetKind='jimeng',kind='image',state='recoverable',title='',description='',actionLabel='',width=null,height=null,canRegenerate=false}={}){
     const targetAttributes = targetKind === 'local'
         ? `data-local-generation-query="${escapeAttr(nodeId)}"`
         : targetKind === 'image'
@@ -7290,7 +7496,10 @@ function generationRecoveryNodeHtml({nodeId='',taskId='',targetKind='jimeng',kin
         && Number.isFinite(Number(width)) && Number.isFinite(Number(height))
         ? ` style="width:${Math.max(1, Number(width))}px;height:${Math.max(1, Number(height))}px"`
         : '';
-    return `<ic-generation-recovery data-generation-recovery-node ${targetAttributes} kind="${escapeAttr(safeKind)}" state="${escapeAttr(safeState)}" title="${escapeAttr(title)}" description="${escapeAttr(description)}" action-label="${escapeAttr(actionLabel)}"${dimensions}></ic-generation-recovery>`;
+    const regenerate = canRegenerate
+        ? `<ic-button slot="secondary-action" type="button" size="s" hierarchy="quiet" data-node-generation-recovery="regenerate"${state === 'querying' ? ' disabled' : ''}>${escapeHtml(tr('smart.failureRecovery.regenerate'))}</ic-button>`
+        : '';
+    return `<ic-generation-recovery data-generation-recovery-node ${targetAttributes} kind="${escapeAttr(safeKind)}" state="${escapeAttr(safeState)}" title="${escapeAttr(title)}" description="${escapeAttr(description)}" action-label="${escapeAttr(actionLabel)}"${dimensions}>${regenerate}</ic-generation-recovery>`;
 }
 function composerRunButtonHtml({className='',disabled=false}={}){
     const classes = `${className} run-btn`.trim();
@@ -7612,7 +7821,6 @@ function referenceGenerationTargetHtml(node){
     return `<div class="reference-generation-target" data-reference-generation-target="${escapeAttr(kind)}">
         <span class="upload-node-main"><i data-lucide="zap" aria-hidden="true"></i></span>
         <span class="upload-node-title">${escapeHtml(tr('smart.generationNode'))}</span>
-        <span class="upload-node-sub">${escapeHtml(tr('smart.generationNodeSub'))}</span>
     </div>`;
 }
 function generationNodeHasFailedRun(node){
@@ -7622,19 +7830,22 @@ function generationNodeHasFailedRun(node){
         && Number(feedback?.successfulCount || 0) === 0;
 }
 function generationNodeFailureReason(node){
-    const category = node?.generationRunFeedback?.reasonCategories?.[0] || '';
-    return category
-        ? tr(`smart.error.${category}.title`)
-        : node?.generationRunFeedback?.reasons?.[0]
-        || node?.generationFailureReason
-        || tr('smart.generationFailureReason');
+    return node?.generationRunFeedback?.reasons?.[0] || node?.generationFailureReason || '';
 }
 function generationFailureTargetHtml(node){
+    const reason = generationNodeFailureReason(node);
+    const error = generationFailureFeedback.classify({technicalError:reason});
+    const category = error.category !== 'unknown' ? error.category : node?.generationRunFeedback?.reasonCategories?.[0];
+    const action = smartFailureRecoveryAction(node,category ? {...error,category} : error);
+    const title = category && category !== 'unknown' ? tr(`smart.error.${category}.title`) : tr('smart.errRunFailed');
+    const legacyReason = !node.generationLogId && !node.generationRunId && (!category || category === 'unknown')
+        ? generationFailureFeedback.safeText(reason) : '';
     return `<div class="reference-generation-target generation-failure-target" data-node-generation-failure="1">
         <span class="upload-node-main"><ic-icon name="error" size="medium" aria-hidden="true"></ic-icon></span>
-        <span class="upload-node-title">${escapeHtml(tr('smart.errRunFailed'))}</span>
-        <span class="upload-node-sub">${escapeHtml(generationNodeFailureReason(node))}</span>
-        <ic-button type="button" size="small" hierarchy="secondary" data-view-generation-log="1">${escapeHtml(tr('smart.viewLogs'))}</ic-button>
+        <span class="upload-node-title">${escapeHtml(title)}</span>
+        ${legacyReason ? `<span class="upload-node-sub">${escapeHtml(legacyReason)}</span>` : ''}
+        ${action ? `<ic-button type="button" size="small" hierarchy="secondary" data-node-generation-recovery="${escapeAttr(action)}">${escapeHtml(tr(`smart.failureRecovery.${action}`))}</ic-button>` : ''}
+        <ic-button type="button" size="small" hierarchy="${action ? 'quiet' : 'secondary'}" data-view-generation-log="1">${escapeHtml(tr('smart.viewLogs'))}</ic-button>
         ${node.textGenerationOutput && node.sourceNodeId && node.generationInputSnapshot ? `<ic-button size="small" hierarchy="primary" data-retry-text-generation="1">${escapeHtml(tr('smart.textComposer.retry'))}</ic-button>` : ''}
     </div>`;
 }
@@ -7656,7 +7867,7 @@ function nodeBodyHtml(node, layout){
                 kind:generationPendingNodeKind(node), state:'recoverable',
                 title:tr(localSubmission.status === 'uncertain' ? 'smart.localGenerationCheck' : 'smart.errRunFailed'),
                 description:label,
-                actionLabel:tr(localSubmission.status === 'uncertain' ? 'smart.localGenerationCheck' : 'smart.localGenerationRetry'),
+                actionLabel:tr(localSubmission.status === 'uncertain' ? 'smart.failureRecovery.query' : 'smart.localGenerationRetry'),
                 nodeId:node.id, targetKind:'local'
             });
         }
@@ -7665,7 +7876,8 @@ function nodeBodyHtml(node, layout){
             label, elapsed:generationPendingNodeElapsed(node)
         });
     }
-    if(generationNodeHasFailedRun(node) && imgs.length === 0) return generationFailureTargetHtml(node);
+    const recoverTask = smartRecoverableImageTask(node);
+    if(generationNodeHasFailedRun(node) && imgs.length === 0 && !recoverTask && !node.jimengPending?.submitId) return generationFailureTargetHtml(node);
     if(node.mattingJob && imgs.length === 0){
         return smartMatting.pendingHtml({node, layout, elapsed:generationPendingNodeElapsed(node)});
     }
@@ -7685,7 +7897,6 @@ function nodeBodyHtml(node, layout){
     if(node.jimengPending && node.jimengPending.submitId && imgs.length === 0){
         return jimengPendingBodyHtml(node, layout);
     }
-    const recoverTask = smartRecoverableImageTask(node);
     if(recoverTask && imgs.length === 0){
         return imageTaskRecoverBodyHtml(node, recoverTask, layout);
     }
@@ -7828,7 +8039,8 @@ function jimengPendingBodyHtml(node, layout){
         state:querying ? 'querying' : 'queued',
         title:queueText,
         description:tr('smart.taskRecoverable'),
-        actionLabel:querying ? tr('canvas.queryingEllipsis') : tr('canvas.queryResult'),
+        actionLabel:querying ? tr('canvas.queryingEllipsis') : tr('smart.failureRecovery.query'),
+        canRegenerate:smartNodeHasRegenerationSnapshot(node),
         width:layout.width,
         height:layout.height
     });
@@ -7942,8 +8154,8 @@ function smartRecoverableImageTask(node){
 function imageTaskRecoverBodyHtml(node, task, layout){
     const querying = Boolean(task.querying);
     const failedCount = generationRun.status({node}).pendingTasks.filter(item => item.failed && item.recoverTaskId).length;
-    const title = querying ? tr('canvas.querying') : tr('canvas.taskRecoverable');
-    const sub = failedCount > 1 ? trf('smart.tasksRecoverableCount', {count: failedCount}) : trf('smart.taskId', {id: task.recoverTaskId || ''});
+    const title = querying ? tr('canvas.querying') : tr('smart.failureRecovery.resultMissing');
+    const sub = failedCount > 1 ? trf('smart.tasksRecoverableCount', {count: failedCount}) : '';
     return generationRecoveryNodeHtml({
         nodeId:node.id,
         taskId:task.taskId,
@@ -7952,7 +8164,8 @@ function imageTaskRecoverBodyHtml(node, task, layout){
         state:querying ? 'querying' : 'recoverable',
         title,
         description:sub,
-        actionLabel:querying ? tr('canvas.queryingEllipsis') : tr('canvas.queryResult'),
+        actionLabel:querying ? tr('canvas.queryingEllipsis') : tr('smart.failureRecovery.query'),
+        canRegenerate:smartNodeHasRegenerationSnapshot(node),
         width:layout.width,
         height:layout.height
     });
@@ -7989,11 +8202,9 @@ function smartNodeToolbarActionHtml(node, action){
     const mediaIndex = Number.isInteger(action.imageIndex)
         ? ` data-media-index="${action.imageIndex}"`
         : '';
-    const reason = action.reason ? ` title="${escapeAttr(action.reason)}" aria-label="${escapeAttr(`${action.label}: ${action.reason}`)}"` : '';
+    const label = action.reason ? `${action.label}: ${action.reason}` : action.label;
     const menuAttrs = action.menuId ? ` slot="trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="${escapeAttr(action.menuId)}"` : '';
-    return `<ic-button type="button" size="xs" hierarchy="${hierarchy}" data-smart-node-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"${menuAttrs}${mediaIndex}${toggleAttrs}${reason} ${action.enabled ? '' : 'disabled'}>
-        <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon><span${toggle ? ' data-smart-playback-label' : ''}>${escapeHtml(action.label)}</span>
-    </ic-button>`;
+    return `<ic-icon-button type="button" size="xs" hierarchy="${hierarchy}" icon="${escapeAttr(action.icon)}" label="${escapeAttr(label)}" data-smart-node-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"${menuAttrs}${mediaIndex}${toggleAttrs} ${action.enabled ? '' : 'disabled'}></ic-icon-button>`;
 }
 function smartNodeToolbarActionsHtml(node, actions=[]){
     if(window.SmartCanvasModules?.agentEditor?.waiting(node.id)) actions=[...actions,{key:'cancel-agent-run',icon:'close',label:tr('agent.cancelRun'),enabled:true}];
@@ -8094,10 +8305,8 @@ function duplicateSmartNodeMediaToCanvas(node, imageIndex){
     const item = imageForDisplay(source);
     if(!node || !item?.url){ toast(tr('smart.noCanvasAsset')); return; }
     canvasMutation.history({action:'push'});
-    const rect = nodeRect(node);
-    const point = {x:rect.x + rect.width + 220, y:rect.y + rect.height / 2};
     const copy = {...item};
-    const newNode = createImageNodeAt(point, [copy], {select:true, skipUndo:true});
+    const newNode = createImageNodeAt(null,[copy],{select:true,skipUndo:true,sourceNodeId:node.id});
     selectedIds = [];
     selectedImage = {nodeId:newNode.id, index:0};
     render();
@@ -8156,8 +8365,11 @@ async function openSmartFrameCapture(nodeId, imageIndex=0, requestedMode='custom
                 output.scale = mediaNodeDefaultScale(output);
                 return output;
             });
-            canvasMutation.createBatch({drafts:outputs,intent:{anchor:{kind:'source',sourceNodeId:nodeId},relation:'downstream',arrangement:'horizontal-batch'},options:{select:true,reveal:true}});
-            canvasPersistence.schedule();
+            canvasMutation.createBatch({
+                drafts:outputs,
+                intent:{anchor:{kind:'source',sourceNodeId:nodeId},relation:'downstream',arrangement:'vertical-batch'},
+                options:{reveal:true}
+            });
             toast(tr('smart.exportedToCanvas'));
         },
         onClose(){
@@ -8322,9 +8534,7 @@ function smartGroupToolbarHtml(node){
         {key:'ungroup', icon:'ungroup', label:tr('smart.contextUngroup'), enabled:true}
     ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.groupActions'))}" data-smart-group-menu="1">${actions.map(action => `
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-group-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" ${action.enabled ? '' : 'disabled'} title="${escapeAttr(action.label)}">
-            <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon>${escapeHtml(action.label)}
-        </ic-button>`).join('')}</ic-smart-node-toolbar>`;
+        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="${escapeAttr(action.icon)}" label="${escapeAttr(action.label)}" data-smart-group-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" ${action.enabled ? '' : 'disabled'}></ic-icon-button>`).join('')}</ic-smart-node-toolbar>`;
 }
 function smartFrameToolbarHtml(node){
     if(!smartContainer.isFrame(node)) return '';
@@ -8335,41 +8545,89 @@ function smartFrameToolbarHtml(node){
         {key:'ungroup', icon:'ungroup-frame', label:trf('smart.contextUngroupFrame', {n:smartContainer.frameMembers(node).length})}
     ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.frameActions'))}" data-smart-frame-menu="1">${actions.map(action => `
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-frame-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" title="${escapeAttr(action.label)}">
-            <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon>${escapeHtml(action.label)}
-        </ic-button>`).join('')}</ic-smart-node-toolbar>`;
+        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="${escapeAttr(action.icon)}" label="${escapeAttr(action.label)}" data-smart-frame-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"></ic-icon-button>`).join('')}</ic-smart-node-toolbar>`;
 }
 function smartMultiSelectionToolbarHtml(ids=[]){
     if((ids || []).length < 2) return '';
     const generate = smartMultiInputAvailability(ids);
     const generateReason = generate.ok ? tr('smart.action.generateMedia') : smartMultiInputReason(generate.reason);
     const mediaCount = smartMultiSelectionMediaItems(ids).length;
-    const imageCount = (ids || []).map(id => nodes.find(node => node.id === id)).filter(Boolean)
+    const imageCount = ids.map(id => nodes.find(node => node.id === id)).filter(Boolean)
         .flatMap(workspacePublishableImageRefs).length;
+    const layouts = [
+        ['grid','layout-grid','smart.layoutGrid'],
+        ['horizontal','layout-horizontal','smart.layoutHorizontal'],
+        ['vertical','layout-vertical','smart.layoutVertical'],
+        ['tree-horizontal','layout-tree','smart.layoutTree'],
+    ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.multiSelectionActions'))}" data-smart-multi-menu="1">
         <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="generate" title="${escapeAttr(generateReason)}" aria-label="${escapeAttr(generateReason)}" ${generate.ok ? '' : 'disabled'}>
-            <ic-icon slot="start" name="online-generate" size="x-small"></ic-icon>${escapeHtml(tr('smart.action.generateMedia'))}
+            <ic-icon slot="start" name="online-generate" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.action.generateMedia'))}</span>
         </ic-button>
         <ic-divider orientation="vertical"></ic-divider>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="grid" title="${escapeAttr(tr('smart.layoutGrid'))}">
-            <ic-icon slot="start" name="layout-grid" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutGrid'))}
+        ${layouts.map(([layout,icon,label]) => `
+            <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="${layout}">
+                <ic-icon slot="start" name="${icon}" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr(label))}</span>
+            </ic-button>`).join('')}
+        <ic-divider orientation="vertical"></ic-divider>
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="group">
+            <ic-icon slot="start" name="group" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.contextCreateGroup'))}</span>
         </ic-button>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="horizontal" title="${escapeAttr(tr('smart.layoutHorizontal'))}">
-            <ic-icon slot="start" name="layout-horizontal" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutHorizontal'))}
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="frame">
+            <ic-icon slot="start" name="frame" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.contextCreateFrame'))}</span>
         </ic-button>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="vertical" title="${escapeAttr(tr('smart.layoutVertical'))}">
-            <ic-icon slot="start" name="layout-vertical" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutVertical'))}
-        </ic-button>
-        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-layout="tree-horizontal" title="${escapeAttr(tr('smart.layoutTree'))}">
-            <ic-icon slot="start" name="layout-tree" size="x-small"></ic-icon>${escapeHtml(tr('smart.layoutTree'))}
-        </ic-button>
+        <ic-divider orientation="vertical"></ic-divider>
         <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="download" title="${escapeAttr(tr('smart.downloadSelection'))}" ${mediaCount ? '' : 'disabled'}>
-            <ic-icon slot="start" name="download" size="x-small"></ic-icon>${escapeHtml(tr('smart.contextDownload'))}
+            <ic-icon slot="start" name="download" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.contextDownload'))}</span>
         </ic-button>
-        ${imageCount ? `<ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="publish-workspace-assets" title="${escapeAttr(tr('smart.addToAssetLibrary'))}">
-            <ic-icon slot="start" name="collection" size="x-small"></ic-icon>${escapeHtml(tr('smart.addToAssetLibrary'))}
+        ${imageCount ? `<ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="publish-workspace-assets">
+            <ic-icon slot="start" name="collection" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.addToAssetLibrary'))}</span>
         </ic-button>` : ''}
     </ic-smart-node-toolbar>`;
+}
+const smartSelectionPreviewControl = '[data-smart-multi-layout], [data-smart-multi-action="group"], [data-smart-multi-action="frame"]';
+function clearSmartSelectionPreview(){
+    world.querySelector('.smart-selection-preview')?.remove();
+}
+function showSmartSelectionPreview(control){
+    const mode = control.dataset.smartMultiLayout || control.dataset.smartMultiAction;
+    const previous = world.querySelector('.smart-selection-preview');
+    if(previous?.dataset.preview === mode) return;
+    previous?.remove();
+    const ids = canvasViewportSelection.selection.ids();
+    let rects;
+    if(mode === 'frame'){
+        const plan = planSmartFrameFromSelection(ids);
+        if(plan) rects = [{x:plan.x,y:plan.y,width:plan.w,height:plan.h}];
+    } else if(mode === 'group'){
+        const groupable = nodes.filter(node => ids.includes(node.id) && !smartContainer.isGroup(node) && !smartContainer.isFrame(node));
+        const bounds = importedNodeBounds(groupable.map(node => node.id));
+        if(bounds){
+            const {x,y} = bounds;
+            const count = Math.min(6,groupable.length);
+            const columns = Math.min(3,count);
+            rects = [{x:x-18,y:y-44,width:36+columns*76,height:54+Math.ceil(count/columns)*76}];
+            for(let index = 0; index < count; index += 1){
+                rects.push({x:x+(index%columns)*76,y:y+Math.floor(index/columns)*76,width:64,height:64});
+            }
+        }
+    } else {
+        rects = planSmartSelectionArrangement(mode)?.rects;
+    }
+    if(!rects?.length) return;
+    const namespace = 'http://www.w3.org/2000/svg';
+    const preview = document.createElementNS(namespace,'svg');
+    preview.setAttribute('class','smart-selection-preview');
+    preview.setAttribute('aria-hidden','true');
+    preview.dataset.preview = mode;
+    for(const bounds of rects){
+        const rect = document.createElementNS(namespace,'rect');
+        Object.entries(bounds).forEach(([key,value]) => rect.setAttribute(key,value));
+        rect.setAttribute('rx','8');
+        rect.setAttribute('vector-effect','non-scaling-stroke');
+        preview.append(rect);
+    }
+    world.append(preview);
 }
 function positionSmartNodeFloatingPortal(
     node=window.SmartCanvasModules.viewportSelection.selection.node(),
@@ -8387,6 +8645,7 @@ function positionSmartNodeFloatingPortal(
     const isVisible = nodeRight > 0 && nodeLeft < shell.clientWidth && nodeBottom > 0 && nodeTop < shell.clientHeight;
     smartNodeFloatingPortal.classList.toggle('viewport-hidden', !isVisible);
     if(!isVisible){
+        clearSmartSelectionPreview();
         smartNodeFloatingPortal.querySelector('[data-smart-node-tools][open]')?.hide('anchor-hidden');
         return;
     }
@@ -8404,9 +8663,14 @@ function positionSmartNodeFloatingPortal(
         : nodeTop - 8;
     const minX = 14 + menuWidth / 2;
     const maxX = Math.max(minX, shell.clientWidth - 14 - menuWidth / 2);
+    const backBottom = selectionBounds && shell.clientWidth <= 620
+        ? shell.querySelector('.smart-back')?.getBoundingClientRect().bottom
+        : null;
+    const toolbarTopInset = Math.max(0, (backBottom ?? shellTop) - shellTop) + 8;
+    const top = selectionBounds ? Math.max(anchorY,smartNodeFloatingPortal.offsetHeight + toolbarTopInset) : anchorY;
     smartNodeFloatingPortal.classList.remove('place-below');
     smartNodeFloatingPortal.style.left = `${Math.max(minX, Math.min(maxX, anchorX))}px`;
-    smartNodeFloatingPortal.style.top = `${anchorY}px`;
+    smartNodeFloatingPortal.style.top = `${top}px`;
     smartNodeFloatingPortal.querySelector('[data-smart-node-tools][open]')?.positionSurface();
 }
 function selectedSmartTextAnnotationNode(){
@@ -8491,6 +8755,19 @@ function bindSmartNodeFloatingPortal(){
         event.preventDefault();
         event.stopPropagation();
     };
+    const startPreview = event => {
+        const control = event.target.closest(smartSelectionPreviewControl);
+        if(control && !control.contains(event.relatedTarget)) showSmartSelectionPreview(control);
+    };
+    const endPreview = event => {
+        const control = event.target.closest(smartSelectionPreviewControl);
+        if(control && !control.contains(event.relatedTarget)) clearSmartSelectionPreview();
+    };
+    smartNodeFloatingPortal.onpointermove = startPreview;
+    smartNodeFloatingPortal.onpointerout = endPreview;
+    const multiMenu = smartNodeFloatingPortal.querySelector('[data-smart-multi-menu]');
+    multiMenu?.addEventListener('focusin',startPreview);
+    multiMenu?.addEventListener('focusout',endPreview);
     smartNodeFloatingPortal.onclick = event => {
         const nodeAction = event.target.closest('[data-smart-node-action]');
         const groupAction = event.target.closest('[data-smart-group-action]');
@@ -8501,6 +8778,7 @@ function bindSmartNodeFloatingPortal(){
         event.preventDefault();
         event.stopPropagation();
         if(!button || button.disabled) return;
+        clearSmartSelectionPreview();
         if(nodeAction && button.closest('[data-smart-node-tools]')){
             const menu = button.closest('[data-smart-node-tools]');
             if(menu?.hasAttribute('open')) menu.hide('toggle');
@@ -8519,6 +8797,10 @@ function bindSmartNodeFloatingPortal(){
             arrangeSelectedSmartNodes(multiLayout.dataset.smartMultiLayout || 'grid');
         } else if(multiAction?.dataset.smartMultiAction === 'generate'){
             smartMultiInputFromToolbar(window.SmartCanvasModules.viewportSelection.selection.ids());
+        } else if(multiAction?.dataset.smartMultiAction === 'group'){
+            smartContainer.group(canvasViewportSelection.selection.ids());
+        } else if(multiAction?.dataset.smartMultiAction === 'frame'){
+            createFrameFromSelection();
         } else if(multiAction?.dataset.smartMultiAction === 'download'){
             downloadSmartMultiSelection();
         } else if(multiAction?.dataset.smartMultiAction === 'publish-workspace-assets'){
@@ -8540,6 +8822,7 @@ function syncSmartNodeFloatingPortal(){
             ? (smartFrameToolbarHtml(node) || smartGroupToolbarHtml(node) || smartNodeToolbarHtml(node))
             : '';
     if(smartNodeFloatingPortal.dataset.menuHtml !== html){
+        clearSmartSelectionPreview();
         smartNodeFloatingPortal.dataset.menuHtml = html;
         smartNodeFloatingPortal.innerHTML = html;
         bindSmartNodeFloatingPortal();
@@ -8676,16 +8959,20 @@ function nodeRunElapsedMs(node){
     if(node.runStartedAt) return nowMs() - Number(node.runStartedAt);
     return 0;
 }
+function nodeHasActiveGeneration(node){
+    const tasks = Array.isArray(node?.pendingTasks) ? node.pendingTasks : [];
+    const onlyFailedTasks = tasks.length && tasks.every(task => task?.failed);
+    return Boolean((node?.pending && !onlyFailedTasks) || node?.running || node?.jimengPending || node?.textGenerationPending);
+}
 function runTimePillText(node){
     const duration = formatRunDuration(nodeRunElapsedMs(node));
-    const running = Boolean(node?.pending || node?.running || node?.jimengPending || node?.textGenerationPending);
-    if(!running) return duration;
+    if(!nodeHasActiveGeneration(node)) return duration;
     const count = Math.max(1, Number(node?.pending) || 1);
     return `${duration} ${generationPendingNodeLabel(generationPendingNodeKind(node), 'generating', count)}`;
 }
 function runTimePillHtml(node){
     if(!node || node.runTimerHidden || (node.type === 'smart-prompt' && !node.textGenerationOutput)) return '';
-    const running = Boolean(node.pending || node.running || node.jimengPending || node.textGenerationPending);
+    const running = nodeHasActiveGeneration(node);
     if(!running && !node.runFinishedAt) return '';
     const cls = running ? '' : ' done';
     return `<ic-badge class="run-time-pill image-name-badge image-name-badge-outside${cls}" kind="status" tone="${running ? 'info' : 'neutral'}"${running ? ' loading loading-animation="orb"' : ''} data-component-name="ic-badge-node-runtime-status" data-run-timer="${escapeHtml(node.id)}" data-run-timer-state="${running ? 'running' : 'complete'}">${escapeHtml(runTimePillText(node))}</ic-badge>`;
@@ -8697,7 +8984,7 @@ function hideRunTimerForNode(node){
     return true;
 }
 function refreshRunTimerPills(){
-    const active = nodes.some(n => (n.type !== 'smart-prompt' || n.textGenerationOutput) && !n.runTimerHidden && (n.pending || n.running || n.jimengPending || n.textGenerationPending || n.runFinishedAt));
+    const active = nodes.some(n => (n.type !== 'smart-prompt' || n.textGenerationOutput) && !n.runTimerHidden && (nodeHasActiveGeneration(n) || n.runFinishedAt));
     const lookupNode = id => (smartCanvasRenderNodesById ? smartCanvasRenderNodesById.get(id) : nodes.find(item => item.id === id));
     if(document.getElementsByTagName('ic-generation-pending').length){
         document.querySelectorAll('ic-generation-pending[data-generation-pending-node]').forEach(el => {
@@ -8718,9 +9005,13 @@ function refreshRunTimerPills(){
                 el.remove();
                 return;
             }
-            const running = Boolean(node.pending || node.running || node.jimengPending || node.textGenerationPending);
+            const running = nodeHasActiveGeneration(node);
             el.textContent = runTimePillText(node);
             const complete = Boolean(!running && node.runFinishedAt);
+            if(!running && !complete){
+                el.remove();
+                return;
+            }
             const tone = running ? 'info' : 'neutral';
             if(el.getAttribute('tone') !== tone) el.setAttribute('tone', tone);
             if(running && el.getAttribute('loading-animation') !== 'orb') el.setAttribute('loading-animation', 'orb');
@@ -8930,6 +9221,7 @@ function render(options={}){
         return;
     }
     smartCanvasRenderInProgress = true;
+    if(smartCanvasEmptyActions) smartCanvasEmptyActions.hidden = nodes.length > 0 || smartCanvasNodeReviewMode;
     const renderStartedAt = globalThis.performance?.now?.() ?? Date.now();
     const previousNodeGeometrySession = smartCanvasNodeGeometrySession;
     const previousRenderNodesById = smartCanvasRenderNodesById;
@@ -9125,7 +9417,7 @@ function render(options={}){
         const failureFeedback = !isFailed && node.generationRunFeedback?.failedCount
             ? trf('smart.runFeedback', {success: Number(node.generationRunFeedback.successfulCount || 0), failed: Number(node.generationRunFeedback.failedCount || 0), reason: feedbackReason ? ` · ${escapeHtml(feedbackReason)}` : ''})
             : '';
-        const hint = nodeFarMode || nodeKinds.isPromptGeneration(node) ? '' : failureFeedback || (isFailed || isEmpty || isAnnotation || isFrame ? '' : isSmartGroup ? tr('smart.groupHint') : isMattingJob ? (node.mattingJob.status === 'failed' ? tr('smart.retryOriginalImage') : escapeHtml(tr('smart.hintPending'))) : isPending ? escapeHtml(tr('smart.hintPending')) : (imgs.length > 1 ? escapeHtml(tr('smart.hintMulti')) : imgs.length ? escapeHtml(tr('smart.hintSingle')) : generationKind ? escapeHtml(tr('smart.referenceGenerationHint')) : escapeHtml(tr('smart.hintEmpty'))));
+        const hint = nodeFarMode || nodeKinds.isPromptGeneration(node) ? '' : failureFeedback || (isFailed || isEmpty || isAnnotation || isFrame ? '' : isSmartGroup ? tr('smart.groupHint') : isMattingJob ? (node.mattingJob.status === 'failed' ? tr('smart.retryOriginalImage') : escapeHtml(tr('smart.hintPending'))) : isPending ? escapeHtml(tr('smart.hintPending')) : (imgs.length > 1 ? escapeHtml(tr('smart.hintMulti')) : imgs.length ? escapeHtml(tr('smart.hintSingle')) : generationKind ? '' : escapeHtml(tr('smart.hintEmpty'))));
         const showQuickAdd = !nodeFarMode && !isAnnotation && !isFrame && !isCompactMember && !isLayerDecomposition;
         const html = smartCanvasNodeComponentFamily().render({
             id:node.id,
@@ -9475,9 +9767,7 @@ function ensurePortDragPathElement(){
 }
 function clearPortDragVisual(){
     world.querySelectorAll('path.port-drag-temp').forEach(path => path.remove());
-    world.querySelectorAll('[data-port].is-active').forEach(el => el.classList.remove('is-active'));
-    world.querySelectorAll('.smart-node-quick-add-zone.is-port-target').forEach(zone => zone.classList.remove('is-port-target'));
-    world.querySelectorAll('.image-node.port-hover').forEach(el => el.classList.remove('port-hover'));
+    smartConnectionLayerController?.previewDrop();
 }
 function beginSmartNodePortDrag(nodeId, portType, event, options={}){
     if(event?.button !== 0 || !nodeId || !['in','out'].includes(portType)) return false;
@@ -9916,22 +10206,47 @@ function updatePortDragVisual(){
         fx = sourcePoint.x;
         fy = sourcePoint.y;
     }
-    const tx = portDragState.currentWorld.x;
-    const ty = portDragState.currentWorld.y;
+    const target = world.querySelector(`.image-node[data-id="${CSS.escape(portDragState.hoverTargetId)}"]`);
+    const targetPort = target?.querySelector(`[data-port="${portDragState.hoverPort}"]`);
+    const targetBox = targetPort?.getBoundingClientRect();
+    const end = targetBox?.width ? canvasViewportSelection.viewport.screenToWorld({
+        clientX:targetBox.left + targetBox.width / 2,
+        clientY:targetBox.top + targetBox.height / 2,
+    }) : portDragState.currentWorld;
+    const {x:tx,y:ty} = end;
     const dx = Math.max(50, Math.abs(tx - fx) * 0.45);
     const sign = isOut ? 1 : -1;
     const path = ensurePortDragPathElement();
     if(path) path.setAttribute('d', `M${fx} ${fy} C ${fx + dx * sign} ${fy}, ${tx - dx * sign} ${ty}, ${tx} ${ty}`);
-    world.querySelectorAll('[data-port].is-active').forEach(el => el.classList.remove('is-active'));
-    world.querySelectorAll('.smart-node-quick-add-zone.is-port-target').forEach(zone => zone.classList.remove('is-port-target'));
-    world.querySelectorAll('.image-node.port-hover').forEach(el => el.classList.remove('port-hover'));
-    if(portDragState.hoverTargetId){
-        const targetNodeEl = world.querySelector(`.image-node[data-id="${portDragState.hoverTargetId}"]`);
-        const targetTrigger = targetNodeEl?.querySelector(`[data-port="${portDragState.hoverPort}"]`);
-        targetNodeEl?.classList.add('port-hover');
-        targetTrigger?.closest('.smart-node-quick-add-zone')?.classList.add('is-port-target');
-        targetTrigger?.classList.add('is-active');
+    const kind = portDragState.inputKind || 'reference';
+    const [label,icon] = {
+        image:['smart.connectImage','image'], text:['smart.promptNode','prompt'],
+        video:['smart.connectVideo','video'], audio:['smart.connectAudio','audio'],
+    }[kind] || ['smart.connectReferences','link'];
+    smartConnectionLayerController?.previewDrop({node:target, port:targetPort, kind, label:tr(label), icon});
+}
+function smartPortInputKinds(node){
+    if(node.type === 'smart-prompt' || node.type === 'smart-splitter') return ['text'];
+    if(node.type === 'smart-loop') return [node.imageInput && 'image', node.showPrompt && 'text'].filter(Boolean);
+    const kinds = new Set(outputImagesForNode(node).filter(item => item?.url).map(mediaKindForItem));
+    if(smartContainer.isGroup(node) && promptTextItemsForNode(node).some(Boolean)) kinds.add('text');
+    if(!kinds.size && isSmartImageNode(node)) kinds.add(node.uploadMediaKind === 'video' ? 'video' : 'image');
+    return [...kinds];
+}
+function smartPortConnection(drag,event){
+    if(drag.multiInput) return smartMultiInputDropTarget(event,drag.multiInput);
+    const drop = smartPortDropTarget(event,drag.fromId,drag.fromPort);
+    if(!drop.targetId) return drop;
+    const fromId = drag.fromPort === 'out' ? drag.fromId : drop.targetId;
+    const toId = drag.fromPort === 'out' ? drop.targetId : drag.fromId;
+    const from = nodes.find(node => node.id === fromId);
+    const to = nodes.find(node => node.id === toId);
+    if(!from || !to || canvas.connections?.some(edge => edge.from === fromId && edge.to === toId && edge.kind === 'input')){
+        return {...drop,blocked:true};
     }
+    const kinds = smartPortInputKinds(from);
+    if(to.type === 'smart-loop' && !kinds.length) return {...drop,blocked:true};
+    return {...drop,fromId,toId,inputKind:kinds.length === 1 ? kinds[0] : 'reference'};
 }
 function smartPortDropTarget(event, fromId='', fromPort=''){
     const hit = document.elementFromPoint(event.clientX, event.clientY);
@@ -10197,21 +10512,13 @@ function createReferencedNodeFromToolbar(node, kind='image'){
 }
 function handlePortDrop(drag, e){
     if(drag.multiInput) return smartMultiInputDrop(drag,e);
-    const {targetId, targetPort, hit, blocked} = smartPortDropTarget(
-        e,
-        drag.fromId,
-        drag.fromPort
-    );
+    const {targetId,hit,blocked,fromId,toId} = smartPortConnection(drag,e);
     if(blocked){
         canvasMutation.history({action:'discard'});
         render();
         return false;
     }
     if(targetId){
-        const compatible = (drag.fromPort === 'out' && targetPort === 'in') || (drag.fromPort === 'in' && targetPort === 'out');
-        if(!compatible){ canvasMutation.history({action:'discard'}); render(); return false; }
-        const fromId = drag.fromPort === 'out' ? drag.fromId : targetId;
-        const toId = drag.fromPort === 'out' ? targetId : drag.fromId;
         if(canvasMutation.connect({fromId,toId,input:true})){
             canvasMutation.history({action:'commit'});
             render();
@@ -11028,6 +11335,13 @@ function bindNodeEvents(){
             const currentNode = nodes.find(item => item.id === id) || nodeForControls;
             openSmartCanvasLog(currentNode?.generationLogId || '', currentNode?.generationRunId || '');
         });
+        el.querySelectorAll('[data-node-generation-recovery]').forEach(button => {
+            button.addEventListener('mousedown', e => e.stopPropagation());
+            button.addEventListener('click', e => {
+                e.stopPropagation();
+                runSmartGenerationRecovery(button.dataset.nodeGenerationRecovery,nodes.find(item => item.id === id));
+            });
+        });
         el.querySelectorAll('[data-smart-node-action]').forEach(btn => {
             btn.addEventListener('mousedown', e => {
                 e.preventDefault();
@@ -11379,7 +11693,7 @@ function smartContextMenuSections(state){
         if(editable && inFlightMedia){
             primary.push(smartContextMenuItem('continue-editing', tr('smart.continueEditing'), 'edit', '', {disabled:!smartNodeHasRegenerationSnapshot(node)}));
         }
-        if(smartRecoverableImageTask(node)) primary.push(smartContextMenuItem('query-result', tr('smart.contextQueryResult'), 'refresh'));
+        if(smartRecoverableImageTask(node)) primary.push(smartContextMenuItem('query-result', tr('smart.failureRecovery.query'), 'refresh'));
     } else if(smartNodeHasRegenerationSnapshot(node)){
         if(editable && mediaItems.some(item => ['image','video'].includes(mediaKindForItem(item)))){
             primary.push(smartContextMenuItem('continue-editing', tr('smart.continueEditing'), 'edit'));
@@ -11772,6 +12086,7 @@ function aiProcessorDialogModels(entries){
             icon:brand?.src || icon ? '' : 'sparkles',
             resolutionTiers:entry.resolutionTiers || [],
             supportsLayerRegions:Boolean(entry.supportsLayerRegions),
+            requiresLayerPrompt:Boolean(entry.requiresLayerPrompt),
             defaultResolution:entry.defaultResolution || ''
         };
     });
@@ -12038,16 +12353,9 @@ async function submitOutpaintProcessor(context,detail,model){
     const paddedFile=await aiProcessorGeometry.uploadBlob(padded.blob,`outpaint-padded-${padded.width}x${padded.height}.png`);
     const working=await aiProcessorWorkingFile(paddedFile.url,target,model,detail.fillColor,{plan});
     canvasMutation.history({action:'capture'}); context.historyCaptured=true;
-    const paddedNode=canvasMutation.create({
-        kind:'image',
-        data:{images:[{...paddedFile,natural_w:target.width,natural_h:target.height,width:target.width,height:target.height}]},
-        options:{skipUndo:true,select:false,render:false,save:false,placement:{anchor:{kind:'source',sourceNodeId:source.id},relation:'downstream',arrangement:'single'}}
-    });
-    canvasMutation.connect({fromId:source.id,toId:paddedNode.id,input:true});
-    render(); canvasPersistence.schedule();
     try{
         await generationRun.processor({
-            nodeId:paddedNode.id,imageIndex:0,input:{...working.file,natural_w:working.plan.inputWidth,natural_h:working.plan.inputHeight,width:working.plan.inputWidth,height:working.plan.inputHeight},
+            nodeId:source.id,imageIndex:context.imageIndex,input:{...working.file,natural_w:working.plan.inputWidth,natural_h:working.plan.inputHeight,width:working.plan.inputWidth,height:working.plan.inputHeight},
             width:working.plan.inputWidth,height:working.plan.inputHeight,prompt:detail.prompt,
             runSettings,
             processorKind:'outpaint',
@@ -12056,10 +12364,11 @@ async function submitOutpaintProcessor(context,detail,model){
                 node.aiProcessorPostprocess={width:target.width,height:target.height};
                 canvasMutation.history({action:'commit'}); context.historyCaptured=false;
                 aiProcessorDialog.pending=false; await aiProcessorDialog.hide('accepted'); aiProcessorDialogContext=null;
+                window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:[node.id]});
             }
         });
     }catch(error){
-        canvasMutation.history({action:'commit'}); context.historyCaptured=false;
+        canvasMutation.history({action:'discard'}); context.historyCaptured=false;
         render(); canvasPersistence.schedule(); throw error;
     }
 }
@@ -12090,6 +12399,7 @@ async function submitAngleProcessor(context,detail,model){
                 node.aiProcessorPrompt=detail.prompt;
                 canvasMutation.history({action:'commit'}); context.historyCaptured=false;
                 aiProcessorDialog.pending=false; await aiProcessorDialog.hide('accepted'); aiProcessorDialogContext=null;
+                window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:[node.id]});
             }
         });
     }catch(error){
@@ -12170,7 +12480,6 @@ async function submitLayerDecompositionProcessor(context,detail,model){
     const {source,image,index}=layerDecompositionSource(context);
     if(!source||!image?.url||mediaKindForItem(image)!=='image') throw new Error(tr('smart.reversePromptSourceUnavailable'));
     if(!flushLayerDecompositionDraft()) throw new Error(aiProcessorDialog.errorMessage);
-    if(aiProcessorDialog.layerDraft.mode==='regions'&&!model.supportsLayerRegions) throw new Error(tr('smart.layerAuthoring.unsupported'));
     const pending=await smartLayerDecomposition.run({
         node:source,
         imageIndex:index,
@@ -12183,7 +12492,9 @@ async function submitLayerDecompositionProcessor(context,detail,model){
     if(!pending) throw new Error(tr('smart.layerDecompositionUnavailable'));
     aiProcessorDialog.pending=false;
     await aiProcessorDialog.hide('accepted');
+    if(aiProcessorDialog.open) return pending;
     aiProcessorDialogContext=null;
+    window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:[pending.id]});
     return pending;
 }
 function aiProcessorAngleTarget(source,ratioKey='source',resolution='auto'){
@@ -12306,9 +12617,9 @@ async function openAiProcessorForSmartImage(processor,nodeId,imageIndex){
         aiProcessorDialogContext = null;
     }
 }
-function createPromptNodeFromContextText(text, targetNodeId=''){
+function createPromptNodeFromContextText(text, targetNodeId='', {preserveWhitespace=false}={}){
     const target = nodes.find(node => node.id === targetNodeId);
-    const value = String(text || '').trim();
+    const value = preserveWhitespace ? String(text || '') : String(text || '').trim();
     const center = window.SmartCanvasModules.viewportSelection.viewport.center();
     const node = canvasMutation.create({
         kind:'prompt',
@@ -12962,7 +13273,10 @@ function positionComposerForNode(node, surface=composer, maxWidth=48){
     const maxLeft = Math.max(minLeft, shell.clientWidth - cardW - rightInset);
     surface.style.width = `${cardW}px`;
     surface.style.left = `${Math.max(minLeft, Math.min(maxLeft, anchorX - cardW / 2))}px`;
-    surface.style.top = `${nodeBottom + gap}px`;
+    const anchoredTop = nodeBottom + gap;
+    const narrow = surface === composer && shell.clientWidth <= 620;
+    const bottom = dock?.dataset.position === 'bottom' && dockBounds?.height ? dockBounds.top - shellBounds.top : shell.clientHeight;
+    surface.style.top = `${narrow ? Math.max(gap, Math.min(anchoredTop, bottom - surface.offsetHeight - gap)) : anchoredTop}px`;
 }
 function positionCanvasFloatingOverlays(){
     smartFrameCapture?.position();
@@ -14051,7 +14365,7 @@ function appendImagesToSmartNode(uploaded, targetId='', opts={}){
         });
         return targetGroup;
     }
-    let node = targetGroup ? null : (nodes.find(n => n.id === targetId) || window.SmartCanvasModules.viewportSelection.selection.node());
+    let node = nodes.find(n => n.id === targetId) || (!opts.point && window.SmartCanvasModules.viewportSelection.selection.node());
     if(node && !isSmartImageNode(node)) node = null;
     if(opts.forceNew) node = null;
     const applyUpload = (target, append=true) => {
@@ -14080,6 +14394,20 @@ function appendImagesToSmartNode(uploaded, targetId='', opts={}){
             mutate:target => applyUpload(target),
             options:{skipUndo:true,select:true,reveal:true}
         });
+    }
+    if(!opts.point && images.length>1){
+        const center = opts.viewportCenter || window.SmartCanvasModules.viewportSelection.viewport.center();
+        const drafts = images.map(image=>({
+            id:uid('smart'),type:'smart-image',x:0,y:0,
+            images:[image],uploadedAttachment:true,scale:MEDIA_NODE_DEFAULT_SCALE,
+            title:uploadTitleForItems([image],'Image'),created_at:Date.now()
+        }));
+        drafts.forEach(inheritNodeMetaFromImage);
+        return canvasMutation.createBatch({
+            drafts,
+            intent:{anchor:{kind:'viewport',...center},relation:'free',arrangement:'vertical-batch',viewport:opts.viewport},
+            options:{skipUndo:true,reveal:true}
+        })[0];
     }
     if(!node){
         const center = opts.point || opts.viewportCenter || window.SmartCanvasModules.viewportSelection.viewport.center();
@@ -14979,18 +15307,11 @@ function promptQuickRank(items, fieldsForItem){
 }
 function promptQuickTriggerAtCaret(editor=promptQuickEditor()){
     const before = textBeforeCaret(editor);
-    const validTrigger = promptAuthoring.quickTrigger({
-        text:before,
+    const match = promptAuthoring.quickTriggerMatch({
+        text:promptQuickDomText(editor),
         caret:before.length
     });
-    const match = /(?:^|\s)([@/])([^@/\n]*)$/.exec(before);
-    if(!match || !validTrigger || match[1] !== validTrigger) return null;
-    return {
-        trigger:match[1],
-        rawQuery:match[2] || '',
-        query:promptQuickNormalize(match[2] || ''),
-        start:before.length - String(match[2] || '').length - 1
-    };
+    return match ? {...match, query:promptQuickNormalize(match.rawQuery)} : null;
 }
 function promptQuickDomPointAtTextOffset(editor, targetOffset){
     if(!editor) return null;
@@ -15741,7 +16062,7 @@ async function runPromptLLMNode(nodeId, options={}){
             kind:'prompt',
             data:{title:tr('smart.promptGenerationNode'),llmEnabled:true,llmInstruction:node.llmInstruction ?? node.text ?? '',llmInstructionHtml:node.llmInstructionHtml || '',llmProvider:provider,llmModel:model,llmInputMedia:mediaRefs},
             options:{select:false,reveal:false,skipUndo:true,render:false,save:false,placement:{
-                anchor:window.SmartCanvasModules.generationOutput.sourceAnchor({sourceNode:node}),
+                anchor:{kind:'source',sourceNodeId:node.id},
                 relation:'downstream',arrangement:'single'
             }}
         });
@@ -15772,6 +16093,9 @@ async function runPromptLLMNode(nodeId, options={}){
     delete outputNode.runElapsedMs;
     outputNode.runTimerHidden = false;
     render();
+    if(!reuseSource){
+        window.SmartCanvasModules.viewportSelection.viewport.revealNodes({sourceNodeId:sourceId,nodeIds:[outputId]});
+    }
     canvasPersistence.schedule();
     let submissionAccepted = false;
     let submissionAttempted = false;
@@ -15888,60 +16212,22 @@ function ungroupNode(groupId){
         return smartContainer.ungroup(groupId);
     }
     if(!Array.isArray(group.images) || group.images.length < 2) return false;
-    canvasMutation.history({action:'push'});
-    const layout = imageLayout(group.images || [], nodeScale(group), group);
-    const pad = 16;
-    const gap = nodeGeometry.nodeGap;
-    const cols = Math.max(1, layout.cols || 1);
-    // Thumbnails are only the group's presentation. Split at the same display
-    // size as a standalone import, with row/column spacing for the larger Nodes.
-    const sizes = group.images.map(img => singleImageLayout(img, {}, MEDIA_NODE_DEFAULT_SCALE));
-    const columnWidths = Array(cols).fill(0);
-    const rowHeights = Array(Math.ceil(sizes.length / cols)).fill(0);
-    sizes.forEach((size, index) => {
-        const col = index % cols;
-        const row = Math.floor(index / cols);
-        columnWidths[col] = Math.max(columnWidths[col], size.width);
-        rowHeights[row] = Math.max(rowHeights[row], size.height);
-    });
-    const created = (group.images || []).map((img, index) => {
-        const col = index % cols;
-        const row = Math.floor(index / cols);
-        const size = sizes[index];
-        const x = Math.round(Number(group.x || 0) + pad
-            + columnWidths.slice(0, col).reduce((total, width) => total + width + gap, 0));
-        const y = Math.round(Number(group.y || 0) + pad
-            + rowHeights.slice(0, row).reduce((total, height) => total + height + gap, 0));
+    const drafts = group.images.map(image => {
         const node = {
-            id:uid('smart'),
-            type:'smart-image',
-            x,
-            y,
-            w:size.width,
-            h:size.height,
-            title:tr('smart.kindImage'),
-            images:[stripImageGenerationMeta({...img})],
-            scale:MEDIA_NODE_DEFAULT_SCALE,
-            created_at:Date.now()
+            id:uid('smart'),type:'smart-image',x:0,y:0,title:tr('smart.kindImage'),
+            images:[stripImageGenerationMeta({...image})],
+            scale:MEDIA_NODE_DEFAULT_SCALE,created_at:Date.now()
         };
         inheritNodeMetaFromImage(node);
         clearDetachedRunInputRefs(node);
         return node;
     });
-    nodes = nodes.filter(n => n.id !== groupId);
-    nodes.push(...created);
-    if(canvas) canvas.connections = (canvas.connections || []).filter(c => c.from !== groupId && c.to !== groupId);
-    nodes.forEach(node => {
-        if(Array.isArray(node.inputNodeIds)){
-            node.inputNodeIds = node.inputNodeIds.filter(inputId => inputId !== groupId);
-        }
+    canvasMutation.createBatch({
+        drafts,
+        intent:{anchor:{kind:'near-point',x:Number(group.x)||0,y:Number(group.y)||0,attachment:'top-left'},
+            relation:'free',arrangement:'vertical-batch'},
+        options:{replaceNodeId:group.id,reveal:true}
     });
-    selectedIds = created.map(node => node.id);
-    selectedId = selectedIds.length === 1 ? selectedIds[0] : '';
-    selectedImage = {nodeId:'', index:-1};
-    smartContainer.reconcileFrames();
-    render();
-    canvasPersistence.schedule();
     return true;
 }
 function closeCreateMenu(){
@@ -15951,7 +16237,8 @@ function closeCreateMenu(){
 function openCreateMenu(event, options={}){
     if(!createMenu) return;
     closeSmartNodeContextMenu();
-    createMenuPoint = window.SmartCanvasModules.viewportSelection.viewport.screenToWorld(event);
+    const canvasViewport = canvasViewportSelection.viewport;
+    createMenuPoint = event ? canvasViewport.screenToWorld(event) : canvasViewport.center();
     createMenuGroupId = options.groupId || '';
     const pasteItem = createMenu.querySelector('ic-menu-item[value="paste"]');
     const batchImportItem = createMenu.querySelector('ic-menu-item[value="batch-import"]');
@@ -15965,7 +16252,11 @@ function openCreateMenu(event, options={}){
     }
     if(batchImportItem) batchImportItem.hidden = !showPaste;
     if(pasteSeparator) pasteSeparator.hidden = !showPaste;
-    createMenu.showAt(event.clientX, event.clientY, shell);
+    const invoker = options.invoker;
+    const placement = !invoker ? 'block-end' : smartCanvasDockPosition === 'left' ? 'inline-end' : 'block-start';
+    if(createMenu.getAttribute('placement') !== placement) createMenu.setAttribute('placement', placement);
+    if(invoker) createMenu.show(invoker);
+    else createMenu.showAt(event.clientX, event.clientY, shell);
 }
 function addCreatedNodeToMenuGroup(node){
     const group = createMenuGroupId ? nodes.find(n => n.id === createMenuGroupId) : null;
@@ -15978,9 +16269,8 @@ function addCreatedNodeToMenuGroup(node){
         canvasPersistence.schedule();
     }
 }
-function createNodeFromMenu(type){
-    const p = createMenuPoint || window.SmartCanvasModules.viewportSelection.viewport.center();
-    const groupId = createMenuGroupId;
+function createNodeFromMenu(type, {point=createMenuPoint, groupId=createMenuGroupId}={}){
+    const p = point || canvasViewportSelection.viewport.center();
     if(type === 'batch-import'){
         createMenuGroupId = '';
         Promise.resolve(createMenu?.hide?.('selection')).then(() => {
@@ -15991,9 +16281,10 @@ function createNodeFromMenu(type){
     }
     closeCreateMenu();
     if(type === 'paste') return pasteNodes(p);
-    if(type === 'upload'){
+    if(type === 'upload' || type === 'upload-image'){
         if(!fileInput?.open) return false;
-        fileInput.setAttribute('accept', 'image/*,video/*,audio/*,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov,.m4v,.mp3,.wav,.m4a,.aac,.ogg,.flac');
+        fileInput.setAttribute('accept', type === 'upload-image' ? 'image/*'
+            : 'image/*,video/*,audio/*,.png,.jpg,.jpeg,.webp,.gif,.mp4,.webm,.mov,.m4v,.mp3,.wav,.m4a,.aac,.ogg,.flac');
         fileInput.clear?.({silent:true});
         pendingGroupUploadPoint = groupId ? null : p;
         uploadTargetId = groupId;
@@ -16136,35 +16427,8 @@ shell.addEventListener('mousedown', event => {
     refreshConnectionLayer();
 }, true);
 shell.addEventListener('mousedown', beginSmartTemporaryPanPointer, true);
-function smartShiftSelectionNode(event){
-    const selectionOverlay = event.target === smartMultiSelectionBox;
-    if(event.button !== 0 || !event.shiftKey || zoomPreviewState
-        || smartEffectiveTool() !== 'pointer'
-        || (!selectionOverlay && smartCanvasChromeTarget(event.target))) return null;
-    if(selectionOverlay && (smartMultiSelectionBox.isResizeEvent(event)
-        || smartMultiSelectionBox.isQuickAddEvent(event))) return null;
-    if(event.composedPath().some(target => target?.matches?.(
-        'button,ic-button,ic-icon-button,input,textarea,select,[contenteditable="true"],'
-        + 'video,audio,.node-port,.node-resize-handle'
-    ))) return null;
-    const target = selectionOverlay
-        ? document.elementsFromPoint(event.clientX, event.clientY).find(element => element.closest('.image-node'))
-        : event.target;
-    const nodeId = target?.closest('.image-node')?.dataset.id;
-    return nodes.find(node => node.id === nodeId) || null;
-}
-shell.addEventListener('mousedown', event => {
-    if(!smartShiftSelectionNode(event)) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-}, true);
-shell.addEventListener('click', event => {
-    const node = smartShiftSelectionNode(event);
-    if(!node) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const ids = window.SmartCanvasModules.viewportSelection.selection.ids();
-    if(!ids.includes(node.id)) ids.push(node.id);
+function selectSmartCanvasNodes(ids){
+    savePromptDraftForCurrent();
     smartPlaybackPauseForSelection();
     selectedId = ids.length === 1 ? ids[0] : '';
     selectedIds = ids.length > 1 ? ids : [];
@@ -16173,6 +16437,47 @@ shell.addEventListener('click', event => {
     selectedConnectionPoint = null;
     generationRun.noteManualSelection();
     render();
+}
+function smartShiftSelectionNode(event){
+    const selectionOverlay = event.target === smartMultiSelectionBox;
+    if(event.button !== 0 || !event.shiftKey || zoomPreviewState
+        || smartEffectiveTool() !== 'pointer'
+        || (!selectionOverlay && smartCanvasChromeTarget(event.target))) return null;
+    if(selectionOverlay && (smartMultiSelectionBox.isResizeEvent(event)
+        || smartMultiSelectionBox.isQuickAddEvent(event))) return null;
+    const interactive = 'button,ic-button,ic-icon-button,input,textarea,select,[contenteditable="true"],'
+        + 'video,audio,.node-port,.node-resize-handle';
+    if(event.composedPath().some(target => target?.matches?.(interactive))) return null;
+    const target = selectionOverlay
+        ? document.elementsFromPoint(event.clientX, event.clientY).find(element => element.closest('.image-node'))
+        : event.target;
+    if(target?.closest(interactive)) return null;
+    const nodeId = target?.closest('.image-node')?.dataset.id;
+    return nodes.find(node => node.id === nodeId) || null;
+}
+let smartShiftSelectionPress = null;
+shell.addEventListener('mousedown', event => {
+    const node = smartShiftSelectionNode(event);
+    smartShiftSelectionPress = node ? {id:node.id, x:event.clientX, y:event.clientY, moved:false} : null;
+    if(!node) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+}, true);
+shell.addEventListener('mousemove', event => {
+    if(!smartShiftSelectionPress || !(event.buttons & 1)) return;
+    const press = smartShiftSelectionPress;
+    if(Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 4) press.moved = true;
+}, true);
+shell.addEventListener('click', event => {
+    const press = smartShiftSelectionPress;
+    smartShiftSelectionPress = null;
+    if(!press || event.detail === 0) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const node = smartShiftSelectionNode(event);
+    if(press.moved || node?.id !== press.id) return;
+    const ids = window.SmartCanvasModules.viewportSelection.selection.ids();
+    selectSmartCanvasNodes(ids.includes(press.id) ? ids.filter(id => id !== press.id) : [...ids, press.id]);
 }, true);
 shell.addEventListener('click', event => {
     if(smartCanvasChromeTarget(event.target)) return;
@@ -16182,6 +16487,7 @@ shell.addEventListener('click', event => {
     event.stopImmediatePropagation?.();
 }, true);
 shell.addEventListener('mousedown', event => {
+    if(!smartFrameToolActive || event.button !== 0 || smartCanvasChromeTarget(event.target)) return;
     canvasInteraction.begin({kind:'draw-frame',event});
 }, true);
 shell.addEventListener('mousedown', beginSmartAnnotationPointer, true);
@@ -16348,19 +16654,10 @@ window.onmousemove = e => {
         const p = window.SmartCanvasModules.viewportSelection.viewport.screenToWorld(e);
         portDragState.currentWorld = p;
         portDragState.moved = true;
-        let {targetId, targetPort} = portDragState.multiInput
-            ? smartMultiInputDropTarget(e,portDragState.multiInput)
-            : smartPortDropTarget(
-            e,
-            portDragState.fromId,
-            portDragState.fromPort
-        );
-        if(targetId){
-            const compatible = (portDragState.fromPort === 'out' && targetPort === 'in') || (portDragState.fromPort === 'in' && targetPort === 'out');
-            if(!compatible){ targetId = ''; targetPort = ''; }
-        }
-        portDragState.hoverTargetId = targetId;
-        portDragState.hoverPort = targetPort;
+        const {targetId,targetPort,inputKind,blocked} = smartPortConnection(portDragState,e);
+        portDragState.hoverTargetId = blocked ? '' : targetId;
+        portDragState.hoverPort = blocked ? '' : targetPort;
+        portDragState.inputKind = inputKind;
         updatePortDragVisual();
         return;
     }
@@ -16603,6 +16900,13 @@ function smartCanvasKeyboardZoomDirection(event){
     if(event.key === '-' || event.key === '_' || event.key === 'Subtract') return -1;
     return 0;
 }
+function smartCanvasOwnsShortcut(event){
+    return !event.defaultPrevented && !event.isComposing && !isEditableTarget(event.target)
+        && !smartModalOwnsWheel() && !smartComposerEditingSessionActive()
+        && !canvasInteraction.active() && !panState && !selectionState && !portDragState
+        && !connectionEraseState && !smartAnnotationStroke && !llmInstructionResizeState
+        && !promptSplitResizeState;
+}
 shell.addEventListener('wheel', e => {
     const modifier = Boolean(e.metaKey || e.ctrlKey);
     const modal = smartModalOwnsWheel();
@@ -16679,6 +16983,7 @@ window.addEventListener('copy', e => {
 });
 window.addEventListener('cut', invalidateNodeClipboard);
 window.addEventListener('paste', e => {
+    if(document.getElementById('rerollFeedbackDialog')?.open) return;
     const files = [...(e.clipboardData?.files || [])].filter(isSupportedUploadFile);
     if(files.length){
         e.preventDefault();
@@ -16700,11 +17005,14 @@ window.addEventListener('paste', e => {
 });
 window.addEventListener('keydown', e => {
     if(e.composedPath().some(element => element?.classList?.contains('smart-frame-capture'))) return;
-    if(!imageStudio.isOpen() || imageEditMode !== 'preview' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
+    if(!imageStudio.isOpen() || imageStudioDiscardChanges?.hasAttribute('open') || e.defaultPrevented
+        || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)
+        || (e.target instanceof Element && e.target.closest('#imageEditModeTabs'))) return;
     if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if(imageEditMode !== 'preview' && (!['crop','brush','mask','resize','grid'].includes(imageEditMode) || previewNavState.count <= 1)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if(!seekPreviewVideoFrames(e.key === 'ArrowLeft' ? -1 : 1)){
+    if(imageEditMode !== 'preview' || !seekPreviewVideoFrames(e.key === 'ArrowLeft' ? -1 : 1)){
         navigatePreviewImage(e.key === 'ArrowLeft' ? -1 : 1);
     }
 }, true);
@@ -16712,6 +17020,27 @@ window.addEventListener('keydown', e => {
     const key = String(e.key || '').toLowerCase();
     if(document.querySelector('ic-dialog[open],ic-confirmation-dialog[open]')) return;
     if(isPromptTemplatePanelOpen()) return;
+    if((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (key === '/' || e.code === 'Slash')
+        && smartCanvasOwnsShortcut(e)){
+        e.preventDefault();
+        if(!e.repeat){
+            closeCreateMenu();
+            closeSmartNodeContextMenu();
+            void openSmartCanvasShortcuts();
+        }
+        return;
+    }
+    if((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && key === 'a' && smartCanvasOwnsShortcut(e)){
+        e.preventDefault();
+        if(!e.repeat){
+            closeSmartNodeContextMenu();
+            const ids = smartContainerWithIndex(() => nodes
+                .filter(node => !smartContainer.groupFor(node.id))
+                .map(node => node.id));
+            selectSmartCanvasNodes(ids);
+        }
+        return;
+    }
     if(window.SmartCanvasModules.nodeReference.shortcut(e, shortcutPlatform())
         && !smartModalOwnsWheel() && !smartComposerEditingSessionActive()
         && !isEditableTarget(e.target) && !smartCanvasChromeTarget(e.target)
@@ -16964,6 +17293,8 @@ if(apiKindToggle){
     };
 }
 runBtn.onclick = submitComposerGeneration;
+smartRunResolution?.addEventListener('click', () => resolveComposerRunAction(smartRunResolution.dataset.action));
+window.addEventListener('smart-canvas-sync-status', () => syncRunButtonState());
 fileInput?.addEventListener('ic-change', event => {
     const groupPoint = pendingGroupUploadPoint;
     const files = [...(event.detail?.acceptedFiles || [])];
@@ -16982,6 +17313,10 @@ fileInput?.addEventListener('ic-change', event => {
 fileInput?.addEventListener('ic-reject', event => {
     const first = event.detail?.rejectedFiles?.[0];
     if(first?.message) toast(first.message, {tone:'warning'});
+});
+smartCreateNodeToggle?.addEventListener('click', event => {
+    smartCreateNodeToggle.setAttribute('tooltip-disabled', '');
+    openCreateMenu(null, {invoker:event.currentTarget});
 });
 smartPointerTool?.addEventListener('click', event => {
     event.preventDefault();
@@ -17016,6 +17351,11 @@ smartSettingsToggle?.addEventListener('click', event => {
     refreshSmartAnnotationToolbar();
     refreshSmartCanvasSettings();
 });
+document.getElementById('smartFeedbackAction')?.addEventListener('click', () => {
+    closeSmartCanvasSettings();
+    smartSettingsToggle?.focus();
+    openSmartCanvasFeedback();
+});
 smartCanvasThemeToggle?.addEventListener('click', event => {
     event.stopPropagation();
     const dark = document.documentElement.dataset.uiTheme === 'dark';
@@ -17037,20 +17377,6 @@ smartCanvasPanSpeedInput?.addEventListener('input', event => {
 smartCanvasDockPositionControl?.addEventListener('ic-change', event => {
     event.stopPropagation();
     applySmartCanvasDockPosition(event.detail?.value || event.currentTarget.getAttribute('value'), {persist:true});
-});
-smartGenerationBatchLayoutControl?.addEventListener('ic-change', event => {
-    event.stopPropagation();
-    smartGenerationBatchLayout = (event.detail?.value || event.currentTarget.getAttribute('value')) === 'vertical'
-        ? 'vertical'
-        : 'horizontal';
-    if(canvas){
-        canvas.settings = {
-            ...(canvas.settings || {}),
-            generationBatchLayout:smartGenerationBatchLayout
-        };
-    }
-    refreshSmartCanvasSettings();
-    canvasPersistence.schedule();
 });
 smartCanvasDock?.addEventListener('click', event => {
     if(event.target.closest?.('#smartSettingsToggle, #smartSettingsPanel')) return;
@@ -17178,6 +17504,7 @@ promptTemplatePanel?.addEventListener('ic-category-edit', event => renamePromptT
 promptTemplatePanel?.addEventListener('ic-category-delete', event => deletePromptTemplateGroup(event.detail?.categoryId || ''));
 promptTemplatePanel?.addEventListener('ic-close', closePromptTemplatePanel);
 promptTemplateDialog?.addEventListener('ic-hide', closePromptTemplatePanel);
+canvasCorpusHistory?.addEventListener('ic-history-reuse', event => reuseCanvasCorpusResult(event.detail));
 if(composerTemplateBtn) composerTemplateBtn.onclick = event => {
     event.preventDefault();
     event.stopPropagation();
@@ -17208,10 +17535,21 @@ upstreamInputMenu?.addEventListener('ic-hide', () => {
     if(referenceGenerateMenuState) closeReferenceGenerateMenu();
 });
 createMenu?.addEventListener('mousedown', event => event.stopPropagation());
+createMenu?.addEventListener('ic-hide', event => {
+    if(event.target === createMenu && !smartCanvasDock?.classList.contains('suppress-shortcut-hover')){
+        smartCreateNodeToggle?.removeAttribute('tooltip-disabled');
+    }
+});
 createMenu?.addEventListener('ic-select', event => {
     event.stopPropagation();
     const type = event.detail?.value;
     if(type) createNodeFromMenu(type);
+});
+smartCanvasEmptyActions?.addEventListener('click', event => {
+    const action = event.target instanceof Element ? event.target.closest('[data-create]')?.getAttribute('data-create') : '';
+    if(!action) return;
+    createNodeFromMenu(action, {point:null,groupId:''});
+    if(action !== 'upload-image') shell.focus({preventScroll:true});
 });
 function smartCanvasSelectionPointerTarget(target){
     return target === shell
@@ -17361,7 +17699,8 @@ var composerPromptOptimizer = window.SmartCanvasModules.promptOptimize.mount({
     error:error => toast('',{
         persistent:true,tone:'danger',actionLabel:'',
         headingFactory:() => tr('smart.optimize.failedTitle'),
-        textFactory:() => promptOptimizationErrorMessage(error)
+        textFactory:() => promptOptimizationErrorMessage(error),
+        feedbackError:{httpStatus:error.httpStatus, errorCode:error.optimizationCode},
     })
 });
 new MutationObserver(() => composerPromptOptimizer.refresh()).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
@@ -17387,6 +17726,7 @@ promptInput.addEventListener('input', () => {
     renderInputThumbsRow(window.SmartCanvasModules.viewportSelection.selection.node());
     canvasPersistence.schedule();
     syncPromptAuthoringHeight();
+    syncRunButtonState();
 });
 promptInput.addEventListener('keyup', event => {
     if(event.key === 'Escape' || event.key === 'ArrowDown' || event.key === 'ArrowUp') return;
@@ -17517,11 +17857,7 @@ cropRatioControl?.addEventListener('change', applyCropRatioControl);
 const imageEditModeToolbar = document.getElementById('imageEditModeToolbar');
 imageEditModeToolbar?.addEventListener('click', event => {
     const button = event.target.closest?.('[data-image-edit-mode]');
-    if(!button) return;
-    event.stopPropagation();
-    const nextMode = button.dataset.imageEditMode || 'crop';
-    if(nextMode === 'preview' && panoramaState.enabled) setPanoramaEnabled(false);
-    else setImageEditMode(nextMode, true);
+    if(button?.dataset.imageEditMode === 'preview' && panoramaState.enabled) setPanoramaEnabled(false);
 });
 imageEditModeToolbar?.addEventListener('ic-panorama-toggle-request', event => {
     event.stopPropagation();
@@ -17537,8 +17873,12 @@ imageEditModeToolbar?.addEventListener('keydown', event => {
     event.stopImmediatePropagation();
 }, true);
 imageEditModeToolbar?.addEventListener('ic-change', event => {
-    const nextMode = event.detail?.value || event.target?.value || event.target?.getAttribute?.('value');
-    if(nextMode && nextMode !== imageEditMode) setImageEditMode(nextMode, true);
+    const tabs = event.target;
+    if(!(tabs instanceof HTMLElement) || tabs.id !== 'imageEditModeTabs') return;
+    const nextMode = event.detail?.value;
+    if(!nextMode) return;
+    const tab = tabs.querySelector(`[data-image-edit-mode="${CSS.escape(nextMode)}"]`);
+    requestImageEditMode(nextMode, tab);
 });
 imageEditModal.addEventListener('pointerdown', event => {
     event.stopPropagation();
@@ -17750,6 +18090,18 @@ window.addEventListener('resize', () => {
     positionCanvasFloatingOverlays();
     canvasVirtualization.request();
 });
+if(typeof ResizeObserver === 'function' && composer){
+    new ResizeObserver(() => {
+        if(shell.clientWidth <= 620 && composer.classList.contains('open')) positionComposerForNode(activeComposerNode());
+    }).observe(composer);
+}
+if(typeof ResizeObserver === 'function' && smartNodeFloatingPortal){
+    new ResizeObserver(() => {
+        const selection = canvasViewportSelection.selection;
+        const ids = selection.ids();
+        if(ids.length > 1) positionSmartNodeFloatingPortal(null,selection.bounds(ids));
+    }).observe(smartNodeFloatingPortal);
+}
 window.addEventListener('studio-theme-change', refreshThemeControls);
 try {
     const apiChannel = new BroadcastChannel('studio-api');
@@ -17786,7 +18138,7 @@ window.addEventListener('studio-lang-change', () => {
     if(isPromptTemplatePanelOpen()) renderPromptTemplatePanel();
     if(smartLogModal?.hasAttribute('open')) renderSmartCanvasLog();
     if(aiProcessorDialog?.isConnected) aiProcessorDialog.messages=aiProcessorDialogMessages();
-    refreshPersistentToastLanguage();
+    refreshGenerationFailureAlertLanguage();
     render();
 });
 function configureSmartCanvasVirtualization(){
@@ -17915,6 +18267,15 @@ window.onload = async () => {
     ]);
     const openedCanvas = await canvasPersistence.load();
     if(!openedCanvas) return;
+    const sourceNodeId = params.get('node_id');
+    const sourceNode = sourceNodeId && nodes.find(node => node.id === sourceNodeId);
+    if(sourceNode){
+        selectedId = sourceNode.id;
+        selectedIds = [];
+        selectedImage = {nodeId:'', index:-1};
+        window.SmartCanvasModules.viewportSelection.viewport.reveal(nodeRect(sourceNode), {smooth:false});
+        render();
+    }
     smartLayerDecomposition.resume();
     await supportingData;
     syncApiKindToggleVisibility();

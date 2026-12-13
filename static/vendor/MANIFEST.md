@@ -21,7 +21,7 @@ in the repository root `THIRD_PARTY_NOTICES.md`.
   The original archive, pruned runtime-only subset of `package/dist-cdn/` plus
   `package.json` and `LICENSE.md`, official sources, version, commit and
   integrity hashes live together in that directory.
-- Verify the archive and every extracted file with
+- Verify the archive, extracted files, and local stylesheet imports with
   `python scripts/verify_webawesome_vendor.py` from the repository root.
 
 ## CSS

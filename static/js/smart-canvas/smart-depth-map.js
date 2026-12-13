@@ -83,16 +83,17 @@ async function smartDepthMapRun(context=smartDepthMapImageStudioModule.current()
         toast(smartDepthMapText('smart.depthMapUnavailable', 'unavailable'));
         return null;
     }
-    smartDepthMapImageStudioModule.close();
     if(
         smartDepthMapPersistenceModule.online?.() === false
         || smartDepthMapPersistenceModule.editable?.() === false
     ){
+        smartDepthMapImageStudioModule.close();
         toast(smartDepthMapText('smart.depthMapOffline', 'offline'));
         return null;
     }
     const existing = smartDepthMapExisting(sourceNode.id, imageIndex);
     if(existing){
+        smartDepthMapImageStudioModule.close();
         smartDepthMapSelectSource(sourceNode.id);
         render();
         toast(smartDepthMapText('smart.depthMapDuplicate', 'duplicate'));
@@ -128,6 +129,9 @@ async function smartDepthMapRun(context=smartDepthMapImageStudioModule.current()
     };
     smartDepthMapSelectSource(sourceNode.id);
     render();
+    void smartDepthMapImageStudioModule.close({
+        reason:'accepted',reveal:{sourceNodeId:sourceNode.id,nodeIds:[output.id]}
+    });
     smartDepthMapPersistenceModule.schedule();
 
     try {

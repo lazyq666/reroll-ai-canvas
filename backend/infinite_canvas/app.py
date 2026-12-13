@@ -246,7 +246,7 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
   <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-983f03d13149">
-  <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
+  <script src="/static/js/i18n.js?v=asset-ca83a0f48d2a"></script>
 </head>
 <body class="runtime-page">
   {page_content}
@@ -304,7 +304,7 @@ def _recovery_page() -> str:
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
-  <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
+  <script src="/static/js/i18n.js?v=asset-ca83a0f48d2a"></script>
 </head>
 <body class="runtime-page recovery-page">
   <main class="runtime-shell recovery-shell">
@@ -496,7 +496,7 @@ def _workspace_move_page() -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
   <title data-i18n="runtime.movePageTitle">工作区搬家进度 · Reroll</title>
-  <script src="/static/js/i18n.js?v=asset-cad68440f48c"></script>
+  <script src="/static/js/i18n.js?v=asset-ca83a0f48d2a"></script>
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
@@ -645,6 +645,7 @@ def create_app(
     runtime_authorization: Optional[RuntimeAuthorization] = None,
     installation_id: str = "",
     workspace_handoff: Any = None,
+    cli_service_url: str = "",
 ) -> RuntimeGateway:
     """Create the minimal HTTP shell without starting runtime dependencies."""
 
@@ -700,11 +701,14 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        from .agent_installer import register_local_service
+
         start_task = asyncio.create_task(runtime.start())
         online_task = asyncio.create_task(resume_online_handoff())
         await asyncio.sleep(0)
         try:
-            yield
+            with register_local_service(cli_service_url):
+                yield
         finally:
             if not start_task.done():
                 start_task.cancel()

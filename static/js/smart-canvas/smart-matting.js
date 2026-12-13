@@ -292,6 +292,9 @@ async function smartMattingRun(sourceNode, imageIndex=0){
     output.pending = 1;
     output.running = false;
     render();
+    window.SmartCanvasModules.viewportSelection.viewport.revealNodes({
+        sourceNodeId:sourceNode.id,nodeIds:[output.id]
+    });
     smartMattingPersistenceModule.schedule();
     try {
         const response = await fetch('/api/smart-canvas/matting', {

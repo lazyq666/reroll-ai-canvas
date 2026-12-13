@@ -117,7 +117,7 @@ class WorkspaceOpenTests(unittest.TestCase):
 
                     async def controlled_restart(*, cancel_active=False):
                         restart_events.append(("requested", cancel_active))
-                        main.prepare_controlled_restart()
+                        await main.prepare_controlled_restart()
                         restart_events.append(("prepared", False))
                         return {
                             "stage": "stopping",
@@ -141,6 +141,7 @@ class WorkspaceOpenTests(unittest.TestCase):
                         )
                         self.assertEqual(200, login.status_code)
                         old_session = client.cookies.get("ic_session")
+                        self.assertTrue((current / "data" / "agent-runs.sqlite3").is_file())
 
                         response = client.post(
                             "/api/workspace-storage-settings/open",
@@ -152,6 +153,8 @@ class WorkspaceOpenTests(unittest.TestCase):
 
                         self.assertEqual(200, response.status_code)
                         self.assertEqual("stopping", response.json()["stage"])
+                        self.assertIsNone(main._AGENT_GENERATION_RUNS)
+                        self.assertFalse((target / "data" / "agent-runs.sqlite3").exists())
                         self.assertEqual(
                             [
                                 ("requested", False),
@@ -186,6 +189,9 @@ class WorkspaceOpenTests(unittest.TestCase):
             try:
                 with patch.dict(os.environ, environment):
                     switched = importlib.import_module("main")
+                    with TestClient(switched.app):
+                        self.assertTrue((target / "data" / "agent-runs.sqlite3").is_file())
+                        self.assertIsNotNone(switched._AGENT_GENERATION_RUNS)
                     self.assertIsNotNone(
                         switched.AUTH_SYSTEM.authenticate(
                             "current-owner", "current-password"
@@ -292,7 +298,7 @@ class WorkspaceOpenTests(unittest.TestCase):
                             Path(storage.configured_parent_hint()).resolve(),
                         )
 
-                        main.prepare_controlled_restart()
+                        client.portal.call(main.prepare_controlled_restart)
                         self.assertEqual(
                             target.resolve(),
                             Path(storage.configured_parent_hint()).resolve(),
@@ -412,19 +418,22 @@ class WorkspaceOpenTests(unittest.TestCase):
                             *,
                             cancel_active=False,
                         ):
-                            main.prepare_controlled_restart()
+                            await main.prepare_controlled_restart()
                             return {"stage": "stopping"}
 
                         main.install_runtime_control(
                             lambda *, cancel_active=False: {},
                             fail_at_safe_point,
                         )
+
+                        def fail_after_selecting_target(directory):
+                            storage.reconnect_parent(directory)
+                            raise WorkspaceStorageError("目标工作区无法完整读取")
+
                         with patch.object(
                             main.WORKSPACE_SERVICE,
                             "open_existing",
-                            side_effect=WorkspaceStorageError(
-                                "目标工作区无法完整读取"
-                            ),
+                            side_effect=fail_after_selecting_target,
                         ):
                             failed = client.post(
                                 "/api/workspace-storage-settings/open",
@@ -444,6 +453,8 @@ class WorkspaceOpenTests(unittest.TestCase):
                             )
                         )
                         self.assertIsNone(main.PENDING_WORKSPACE_OPEN)
+                        self.assertIsNotNone(main._AGENT_GENERATION_RUNS)
+                        self.assertFalse((target / "data" / "agent-runs.sqlite3").exists())
             finally:
                 unload_main()
 

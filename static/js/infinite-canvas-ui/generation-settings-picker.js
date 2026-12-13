@@ -1,5 +1,5 @@
 import './icon.js?v=asset-ca9087e7a5bd';
-import './aspect-ratio-picker.js?v=asset-632119306fce';
+import './aspect-ratio-picker.js?v=asset-2f5a9ad5b7b1';
 import { define } from './registration.js?v=asset-8c35a8eca837';
 import '/static/js/image-dimensions.js?v=asset-e99517fcbf8f';
 import { orderAspectRatios, orderResolutions } from './generation-option-order.js?v=asset-c2726cd96df4';

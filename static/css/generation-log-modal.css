@@ -186,8 +186,10 @@
 .generation-log-actions {
     min-height:56px;
     display:flex;
+    flex-wrap:wrap;
     align-items:center;
     justify-content:flex-end;
+    gap:var(--ui-space-2);
     padding:var(--ui-space-4);
     background:var(--ui-color-surface);
 }
@@ -212,12 +214,15 @@
 html[data-studio-scale="off"].studio-scale-managed .generation-log-dialog { zoom:1; }
 
 @media (max-width:760px) {
-    .generation-log-modal { --ic-dialog-block-size:calc(100dvh - (var(--ui-space-3) * 2)); }
+    .generation-log-modal { --ic-dialog-inline-size:calc(100dvw - 2 * var(--ui-space-3)); --ic-dialog-block-size:min(42rem, calc(100dvh - 2 * var(--ui-space-3))); }
     .generation-log-modal::part(dialog) { min-block-size:0; }
-    .generation-log-dialog { overflow:auto; }
-    .generation-log-master-detail { grid-template-columns:1fr; overflow:visible; }
-    .generation-log-index { max-height:280px; border-right:0; border-bottom:var(--ui-border-width-thin) solid var(--ui-color-border-secondary); }
-    .generation-log-detail { min-height:420px; }
+    .generation-log-master-detail { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+    .generation-log-index { border-right:0; border-bottom:var(--ui-border-width-thin) solid var(--ui-color-border-secondary); }
+    .generation-log-index-scroll { height:auto; max-height:min(12rem,26dvh); }
+    .generation-log-detail-view { padding:var(--ui-space-3); }
+    .generation-log-actions { padding:var(--ui-space-3); gap:var(--ui-space-2); }
+    .generation-log-actions [data-generation-log-recovery] { flex-basis:100%; }
+    .generation-log-actions [data-generation-log-recovery]::part(base) { inline-size:100%; }
     .generation-log-detail-facts,
     .generation-log-failure-summary,
     .generation-log-detail-section,

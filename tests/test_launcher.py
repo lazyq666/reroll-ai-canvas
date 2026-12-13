@@ -68,6 +68,9 @@ class LauncherPathTests(unittest.TestCase):
                 "tools/reroll-mcp/installer/Install.command",
                 "tools/reroll-mcp/installer/Install.cmd",
                 "tools/reroll-mcp/installer/Install.ps1",
+                "tools/reroll-mcp/installer/cli-install.sh",
+                "tools/reroll-mcp/installer/cli-install.bat",
+                "tools/reroll-mcp/installer/cli-install.ps1",
                 "admin-tools/多人协作性能测试-macOS.command",
                 "admin-tools/抠图并行容量测试-macOS.command",
             },
@@ -269,6 +272,16 @@ class LauncherPortTests(unittest.TestCase):
 
         self.assertNotEqual(first_instance, second_instance)
         self.assertNotEqual(first_lock, second_lock)
+
+    def test_lan_ip_prefers_the_active_interface_over_fake_vpn_address(self):
+        interfaces = 'lo0: flags=8049<UP>\n\tinet 127.0.0.1\n' \
+                     'en0: flags=8863<UP,RUNNING>\n\tinet 192.168.1.25 netmask 0xffffff00\n' \
+                     'utun10: flags=8051<UP>\n\tinet 198.18.0.1\n'
+        with mock.patch.object(launcher.platform, 'system', return_value='Darwin'), \
+                mock.patch.object(launcher.subprocess, 'check_output', return_value=interfaces), \
+                mock.patch.object(launcher.socket, 'socket') as socket_factory:
+            socket_factory.return_value.__enter__.return_value.getsockname.return_value = ('198.18.0.1', 1234)
+            self.assertEqual(launcher._lan_ip(), '192.168.1.25')
 
     def test_project_environment_enables_persistent_lan_mode(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +17,10 @@ from PIL import Image
 PACKAGE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGE))
 from bridge import Bridge
+
+
+VIDEO = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42"
+SEARCH_PROMPT = "窑火陶瓷灯笼 " * 80 + "Full prompt ending"
 
 
 class CliTests(unittest.TestCase):
@@ -43,26 +48,37 @@ class CliTests(unittest.TestCase):
         self.client = httpx.Client(base_url='http://test/', transport=httpx.MockTransport(self.handle))
         self.addCleanup(self.client.close)
 
-    def run_cli(self, args, **kwargs):
+    def run_cli(self, args, *, as_json=True, **kwargs):
         from reroll_cli import main
         out, err = io.StringIO(), io.StringIO()
         def factory(url, **options):
             options['token'] = 'fixture-secret'
             return Bridge(url, client=self.client, **options)
-        with patch.dict(os.environ, {'REROLL_URL': 'http://test', 'REROLL_LANGUAGE': 'en'}), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with patch.dict(os.environ, {'REROLL_URL': 'http://test', 'REROLL_LANGUAGE': 'en', 'REROLL_AGENT_TOKEN': 'fixture-secret'}), patch('cli_access.probe', return_value=None), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = main(args, bridge_factory=factory, **kwargs)
-        return code, json.loads(out.getvalue()), err.getvalue()
+        return code, json.loads(out.getvalue()) if as_json else out.getvalue(), err.getvalue()
 
     def handle(self, request):
         self.calls.append(request)
         path = request.url.path
         if path == '/api/agent/v1/models':
-            return httpx.Response(200, json={'models': [{'provider_id':'fixture','model':'native','kind':'image'}], 'media_upload': {'maximum_bytes': 1024 * 1024, 'extensions':['.png','.jpg']}})
+            return httpx.Response(200, json={'models': [
+                {'provider_id': 'fixture', 'model': 'native', 'kind': 'image'},
+                {'provider_id': 'jimeng', 'model': 'video-native', 'kind': 'video'},
+            ], 'media_upload': {'maximum_bytes': 1024 * 1024, 'extensions': ['.png', '.jpg', '.mp4', '.wav']}})
+        if path == '/api/agent/v1/corpus/search':
+            return httpx.Response(200, json={'items': [{
+                'kind': 'solution', 'title': 'Lantern study', 'node_title': 'Result',
+                'canvas_title': 'Team archive', 'canvas_id': 'archive', 'model': 'native',
+                'prompt': SEARCH_PROMPT, 'recipe': {'prompt': SEARCH_PROMPT, 'params': {'aspect_ratio': '3:4'}},
+                'references': [{'media_id': 'corpus_fixture', 'download_url': '/api/agent/v1/media/corpus_fixture/content?canvas=archive'}],
+            }], 'total': 8, 'next_offset': 7})
         if path.startswith('/api/agent/v1/models/'):
             return httpx.Response(200, json=self.capability)
         if path == '/api/agent/v1/media':
             return httpx.Response(200, json={'media_id':'same-image'})
-        if path == '/api/agent/v1/image-runs/by-request':
+        if path in ('/api/agent/v1/image-runs/by-request', '/api/agent/v1/video-runs/by-request',
+                    '/api/agent/v1/image-runs/run-video'):
             return httpx.Response(404,json={'code':'run_not_found'})
         if path == '/api/agent/v1/image-runs':
             body = json.loads(request.content)
@@ -74,7 +90,47 @@ class CliTests(unittest.TestCase):
             return httpx.Response(200, json=self.run_payload())
         if path == '/api/agent/v1/image-runs/run-one/outputs/0':
             return httpx.Response(self.download_status, content=self.png)
+        if path in ('/api/agent/v1/video-runs', '/api/agent/v1/video-runs/run-video'):
+            if request.method == 'POST':
+                body = json.loads(request.content)
+                self.submissions.append(body)
+            else:
+                body = self.submissions[-1]
+            return httpx.Response(200, json={
+                'status': self.status, 'request_id': body['request_id'], 'run_id': 'run-video',
+                'provider_id': body['provider_id'], 'model': body['model'], 'operation': 'video.generate',
+                'settings': {'resolution': '720p', 'duration': 6},
+                'outputs': [{'name': 'test.mp4', 'mime': 'video/mp4',
+                             'download_url': '/api/agent/v1/video-runs/run-video/outputs/0'}],
+                'error': None,
+            })
+        if path == '/api/agent/v1/video-runs/run-video/outputs/0':
+            return httpx.Response(200, content=VIDEO, headers={'Content-Type': 'video/mp4'})
         raise AssertionError(path)
+
+    def test_search_sends_filters_and_prints_full_json_or_a_summary(self):
+        code, result, error = self.run_cli([
+            'search', '窑火 陶瓷', '--kind', 'solutions', '--media-kind', 'image', '--model', 'native',
+            '--canvas-id', 'archive', '--succeeded-only', '--limit', '2', '--offset', '5', '--json',
+        ])
+        self.assertEqual((code, error), (0, ''))
+        self.assertEqual(len(self.calls), 1)
+        request, = self.calls
+        self.assertEqual(request.method, 'GET')
+        self.assertEqual(dict(request.url.params), {
+            'q': '窑火 陶瓷', 'kind': 'solutions', 'media_kind': 'image', 'model': 'native',
+            'canvas_id': 'archive', 'succeeded_only': 'true', 'limit': '2', 'offset': '5',
+        })
+        item, = result['items']
+        self.assertEqual(item['recipe']['prompt'], SEARCH_PROMPT)
+        self.assertIn(item['references'][0]['media_id'], item['references'][0]['download_url'])
+        code, output, error = self.run_cli(['search', 'lantern'], as_json=False)
+        self.assertEqual((code, error), (0, ''))
+        self.assertIn('Lantern study', output)
+        self.assertIn('Team archive', output)
+        self.assertIn('--offset 7', output)
+        self.assertNotIn('Full prompt ending', output)
+        self.assertEqual(self.submissions, [])
 
     def run_payload(self, body=None):
         body = body or {'request_id':'original','provider_id':'fixture','model':'native','images':[]}
@@ -216,6 +272,81 @@ class CliTests(unittest.TestCase):
         self.assertEqual(0,code)
         self.assertEqual({'image.generate','image.edit'},set(result['models'][0]['operations']))
         self.assertEqual(['1K','2K'],result['models'][0]['operations']['image.edit']['parameters']['resolution_tier']['values'])
+
+    def test_models_default_to_image_and_video_and_filter_before_capability_fetches(self):
+        code, result, _ = self.run_cli(['models', '--json'])
+        self.assertEqual(0, code)
+        self.assertEqual({'image', 'video'}, {row['kind'] for row in result['models']})
+        self.assertEqual({'video.generate'}, set(result['models'][1]['operations']))
+        for kind, expected in [('image', 2), ('video', 1), ('all', 3)]:
+            with self.subTest(kind=kind):
+                self.calls.clear()
+                code, result, _ = self.run_cli(['models', '--kind', kind, '--json'])
+                self.assertEqual(0, code)
+                self.assertEqual({'video', 'image'} if kind == 'all' else {kind}, {row['kind'] for row in result['models']})
+                self.assertEqual(expected + 1, len(self.calls))
+
+    def test_model_capabilities_are_fetched_concurrently(self):
+        original = self.handle
+        overlap = threading.Barrier(3, timeout=3)
+
+        def handle(request):
+            if request.url.path.startswith('/api/agent/v1/models/'):
+                overlap.wait()
+            return original(request)
+
+        self.client._transport = httpx.MockTransport(handle)
+        self.assertEqual(0, self.run_cli(['models', '--json'])[0])
+
+    def test_submission_retries_rate_limit_with_the_same_request_id(self):
+        original = self.handle
+        attempted = []
+        waits = []
+
+        def handle(request):
+            if request.url.path == '/api/agent/v1/image-runs':
+                attempted.append(request.headers['Idempotency-Key'])
+                if len(attempted) == 1:
+                    return httpx.Response(429, json={'code': 'rate_limited', 'details': {'retry_after': 2}})
+            return original(request)
+
+        self.client._transport = httpx.MockTransport(handle)
+        code, result, _ = self.run_cli(self.generate_args('--request-id', 'retry-me'), sleep=waits.append)
+        self.assertEqual(0, code, result)
+        self.assertEqual(['retry-me', 'retry-me'], attempted)
+        self.assertEqual([2], waits)
+        self.assertEqual(1, len(self.submissions))
+
+    def test_video_async_then_result_and_default_wait(self):
+        reference = self.directory / 'reference.mp4'
+        reference.write_bytes(VIDEO)
+        self.status = 'pending'
+        args = ['generate', 'Clouds', '--provider', 'jimeng', '--model', 'video-native',
+                '--video', str(reference), '--image', str(self.image), '--reference-mode', 'multimodal_all_around',
+                '--aspect-ratio', '9:16', '--resolution', '720p', '--duration', '6', '--fps', '24',
+                '--camera-fixed', '--no-generate-audio', '--request-id', 'video-async', '--json']
+        code, accepted, _ = self.run_cli([*args, '--async', '--output', '/dev/null/unused'])
+        self.assertEqual(0, code, accepted)
+        self.assertEqual('run-video', accepted['run_id'])
+        self.assertEqual('pending', accepted['status'])
+        self.assertFalse(any('/outputs/' in request.url.path for request in self.calls))
+        body = self.submissions[-1]
+        self.assertEqual('9:16', body['aspect_ratio'])
+        self.assertEqual(24, body['fps'])
+        self.assertIs(body['generate_audio'], False)
+        self.assertIs(body['camera_fixed'], True)
+        self.assertEqual('multimodal_all_around', body['reference_mode'])
+        self.assertEqual(['reference.mp4'], [item['name'] for item in body['videos']])
+        self.assertEqual(['character.png'], [item['name'] for item in body['images']])
+        self.status = 'succeeded'
+        code, result, _ = self.run_cli(['result', accepted['run_id'], '--output', str(self.directory), '--json'])
+        self.assertEqual(0, code, result)
+        self.assertEqual(VIDEO, Path(result['outputs'][0]['path']).read_bytes())
+        self.assertEqual('.mp4', Path(result['outputs'][0]['path']).suffix)
+        code, result, _ = self.run_cli(['generate', 'A quiet scene', '--provider', 'jimeng', '--model', 'video-native',
+                                       '--output', str(self.directory), '--json'])
+        self.assertEqual(0, code, result)
+        self.assertEqual(VIDEO, Path(result['outputs'][0]['path']).read_bytes())
 
 
     def test_existing_request_reconciles_before_current_model_and_upload_checks(self):

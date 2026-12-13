@@ -7,6 +7,7 @@ import hashlib
 import inspect
 import platform
 import re
+import threading
 from collections import deque
 from datetime import datetime, timezone
 from dataclasses import dataclass
@@ -132,6 +133,7 @@ class ApplicationRuntime:
         self.handoff_preconditions = []
         self._handoff_task = None
         self._handoff_cleanup_task = None
+        self.shutdown_event = threading.Event()
         self.shutdown_signal = None
         self._handoff_exit_handle = None
 

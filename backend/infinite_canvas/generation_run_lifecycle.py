@@ -138,11 +138,13 @@ class AsyncGenerationRunLifecycleStore:
     async def load_unfinished(
         self,
         *,
-        limit: int = 1000,
+        limit: int | None = 1000,
+        excluded_surface: str = "",
     ) -> tuple[GenerationRunState, ...]:
         return await self._store_executor.call(
             self._store.load_unfinished,
             limit=limit,
+            **({"excluded_surface": excluded_surface} if excluded_surface else {}),
         )
 
     async def integrity(self) -> dict[str, Any]:
