@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import os
 import uuid
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -84,8 +83,13 @@ async def finish_media_io(function, *args):
     try:
         return await asyncio.shield(work)
     except asyncio.CancelledError:
-        with suppress(Exception):
-            await work
+        while not work.done():
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                break
         raise
 
 

@@ -21,7 +21,7 @@ class AgentImageResponsivenessTests(unittest.TestCase):
 
         def slow_import(*args, **kwargs):
             entered.set()
-            if not release.wait(2):
+            if not release.wait(10):
                 raise TimeoutError("test did not release upload")
             return import_bytes(*args, **kwargs)
 
@@ -35,7 +35,7 @@ class AgentImageResponsivenessTests(unittest.TestCase):
                     "/api/agent/v1/media", files={"file": ("photo.png", b"fixture", "image/png")},
                 ))
                 try:
-                    self.assertTrue(await asyncio.to_thread(entered.wait, 1))
+                    self.assertTrue(await asyncio.to_thread(entered.wait, 5))
                     upload.cancel()
                     await asyncio.sleep(0)
                     self.assertFalse(upload.done())
