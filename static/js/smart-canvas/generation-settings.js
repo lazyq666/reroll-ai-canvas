@@ -18,6 +18,8 @@ let settings = {
     customWidth:'',
     customHeight:'',
     quality:'auto',
+    thinking_level:'',
+    background:'',
     outputFormat:'',
     frameSize:'512x512',
     frameCount:9,

@@ -33,6 +33,7 @@ function composer({cached=true}={}){
         smartComfyOutputKind:() => '',clearVolcengineSelectionOutsideVolcengine:noop,syncApiKindToggleVisibility:noop,
         sanitizeSmartApiSelection:noop,normalizeApiSizeSettings:noop,
         renderCatalogModelControl:() => '',renderCountVisualControl:() => '',renderImageFormatControl:() => '',
+        renderImageParameterOptions:() => '',
     };
     vm.createContext(sandbox);
     for(const file of ['static/js/image-dimensions.js','static/js/smart-canvas/image-capabilities.js']){
