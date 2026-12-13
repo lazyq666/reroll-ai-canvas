@@ -228,13 +228,14 @@ test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-na
     const failed = (await h.snapshot(page)).nodes.find(node=>node.source===batch && !node.output);
     await h.placeInView(page,failed.id,{scale:mobile?.5:.85,left:mobile?76:560});
     const failureCard = h.node(page,failed.id).locator('[data-node-generation-failure]');
-    assert.equal(await failureCard.locator('.upload-node-sub').innerText(),'Unsupported parameter');
+    assert.equal(await failureCard.locator('.upload-node-title').innerText(),'Unsupported parameter');
     await failureCard.getByRole('button',{name:'View logs'}).click();
     await page.locator('#smartLogModal[open] .generation-log-dialog').waitFor();
     await h.shot(page,prefix+'-failure-logs');
     await page.keyboard.press('Escape');
     await page.locator('#smartLogModal:not([open])').waitFor({state:'attached'});
     await focusNode();
+    if(!await h.part(page,'failure-list').isVisible()) await h.action(page,'failures').click();
     await h.part(page,'failure-list').locator('[data-batch-retry]').last().click();
     await h.progress(page,'5/8 complete');
     assert.equal(requests.length,9);
@@ -250,6 +251,7 @@ test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-na
     await focusNode();
     await h.start(page);
     await wait(page,source=>nodes.filter(node=>node.generationBatchSourceNodeId===source && node.images?.length).length===16,batch);
+    await wait(page,source=> !window.SmartCanvasModules.canvasBatchHost.state(nodes.find(node=>node.id===source)).active,batch);
     const complete = await h.snapshot(page);
     const two = complete.nodes.filter(node=>node.source===batch && node.batch!==one[0].batch);
     h.column(two);
@@ -263,7 +265,8 @@ test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-na
     await page.reload();
     await h.ready(page);
     const restored = await h.snapshot(page);
-    assert.deepEqual(restored.nodes,complete.nodes);
+    const byId = (left,right) => left.id.localeCompare(right.id);
+    assert.deepEqual(restored.nodes.sort(byId),complete.nodes.sort(byId));
     assert.deepEqual(restored.connections,complete.connections);
     assert.equal(requests.length,20);
     await h.shot(page,prefix+'-refresh');

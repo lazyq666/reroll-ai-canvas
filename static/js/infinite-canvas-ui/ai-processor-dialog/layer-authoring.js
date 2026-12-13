@@ -15,8 +15,9 @@ export class LayerAuthoring {
     this.loaded = false; this.failed = false; this.scale = 0; this.gesture = null;
   }
   snapshot() { return clone(this.state); }
+  regionMode() { return this.state.mode === 'regions' && this.dialog.currentModel()?.supportsLayerRegions; }
   prompt() {
-    if (this.state.mode !== 'regions') return this.state.prompts[this.state.preset] ?? (this.state.preset === 'auto' ? '' : this.t(`prompt.${this.state.preset}`));
+    if (!this.regionMode()) return this.state.prompts[this.state.preset] ?? (this.state.preset === 'auto' ? '' : this.t(`prompt.${this.state.preset}`));
     const regions = this.state.regions.map((region, index) => {
       const box = normalizedBBox(region, this.state.sourceWidth, this.state.sourceHeight);
       return this.t('regionLine', {number:index + 1, description:region.description ? ` (${region.description})` : '', bbox:box?.join(' ') || ''});
@@ -24,8 +25,10 @@ export class LayerAuthoring {
     return [this.t('regionPrompt', {regions:regions.join('\n')}), this.state.supplement].filter(Boolean).join('\n');
   }
   reason() {
-    if (this.state.mode !== 'regions') return this.state.preset !== 'auto' && !this.prompt().trim() ? this.t('promptRequired') : '';
-    if (!this.dialog.currentModel()?.supportsLayerRegions) return this.t('unsupported');
+    if (!this.regionMode()) {
+      const requiresPrompt = this.dialog.currentModel()?.requiresLayerPrompt || this.state.preset !== 'auto';
+      return requiresPrompt && !this.prompt().trim() ? this.t('promptRequired') : '';
+    }
     if (this.failed) return this.t('imageError');
     if (!this.loaded) return this.t('loading');
     if (this.stale()) return this.t('staleSize');
@@ -49,7 +52,7 @@ export class LayerAuthoring {
     return `<div data-layer-source-stage><cropper-canvas data-layer-canvas disabled tabindex="0" aria-label="${escape(this.t('canvas'))}"><img data-layer-source src="${escape(this.dialog.sourceImage)}" alt="${escape(this.dialog.sourceAlt)}" draggable="false"></cropper-canvas></div>`;
   }
   controlsMarkup() {
-    if (this.state.mode === 'regions') return `<p data-layer-hint>${escape(this.t('drawHint'))}</p>
+    if (this.regionMode()) return `<p data-layer-hint>${escape(this.t('drawHint'))}</p>
       <div data-layer-region-actions><ic-button data-layer-add size="small" hierarchy="secondary">${escape(this.t('add'))}</ic-button><ic-button data-layer-clear size="small" hierarchy="quiet">${escape(this.t('clear'))}</ic-button></div>
       <div data-layer-region-panel></div>
       <ic-form-field label="${escape(this.t('supplement'))}" orientation="vertical"><ic-textarea name="layer-supplement" label="${escape(this.t('supplement'))}" rows="2" value="${escape(this.state.supplement)}"></ic-textarea></ic-form-field>
@@ -168,7 +171,7 @@ export class LayerAuthoring {
     if (!this.canvas || !this.scale) return;
     this.painting = true;
     this.canvas.querySelectorAll('cropper-selection, [data-layer-draw]').forEach(element => element.remove());
-    if (this.state.mode === 'regions' && !this.stale()) {
+    if (this.regionMode() && !this.stale()) {
       const handle = new CropperHandle(); handle.action = 'select'; handle.plain = true; handle.dataset.layerDraw = ''; this.canvas.append(handle);
       if (this.state.regions.length) this.state.regions.forEach(region => this.newSelection(region)); else this.newSelection(null);
     }
@@ -251,7 +254,7 @@ export class LayerAuthoring {
     const retry = body.querySelector('[data-layer-retry]'); if (retry) retry.hidden = !this.failed;
     const add = body.querySelector('[data-layer-add]'); if (add) add.disabled = this.dialog.pending || !this.loaded || Boolean(this.stale()) || !this.dialog.currentModel()?.supportsLayerRegions;
     const clear = body.querySelector('[data-layer-clear]'); if (clear) clear.disabled = this.dialog.pending || !this.state.regions.length;
-    if (this.canvas) this.canvas.disabled = this.dialog.pending || this.state.mode !== 'regions' || !this.loaded || Boolean(this.stale()) || !this.dialog.currentModel()?.supportsLayerRegions;
+    if (this.canvas) this.canvas.disabled = this.dialog.pending || !this.regionMode() || !this.loaded || Boolean(this.stale());
     this.dialog.syncActions();
   }
   dispose() {

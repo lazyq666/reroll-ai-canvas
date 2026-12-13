@@ -1,6 +1,6 @@
-import './selection-adjustment/switch.js?v=asset-867ce94973fe';
-import './selection-adjustment/select.js?v=asset-cb770f8b480c';
-import './generation-settings-picker.js?v=asset-54ff99b3f403';
+import './selection-adjustment/switch.js?v=asset-6ebd3cfbf54a';
+import './selection-adjustment/select.js?v=asset-135458b8e681';
+import './generation-settings-picker.js?v=asset-e45ab778877f';
 import './file-media-input/reference-thumbnail.js?v=asset-3085b58f93a6';
 const root = document.documentElement;
 const composer = document.getElementById('composer');
@@ -129,7 +129,7 @@ function renderReferences() {
   thumbsRow.classList.toggle('has-items', referencesVisible);
   thumbsRow.innerHTML = referencesVisible ? `
     <div class="input-thumb-list" aria-label="参考素材">
-      <ic-reference-thumbnail data-component-name="ic-reference-thumbnail-image" kind="image" label="参考图" src="/static/images/brand/logo.png?v=asset-7bd591a5ba1d" preview-src="/static/images/brand/logo.png?v=asset-7bd591a5ba1d" original-src="/static/images/brand/logo.png?v=asset-7bd591a5ba1d" alt="Reroll 标志参考图" removable remove-label="移除参考图"></ic-reference-thumbnail>
+      <ic-reference-thumbnail data-component-name="ic-reference-thumbnail-image" kind="image" label="参考图" src="/static/images/brand/logo.png?v=asset-8600cf83c611" preview-src="/static/images/brand/logo.png?v=asset-8600cf83c611" original-src="/static/images/brand/logo.png?v=asset-8600cf83c611" alt="Reroll 标志参考图" removable remove-label="移除参考图"></ic-reference-thumbnail>
       <ic-reference-thumbnail class="input-text-reference" data-component-name="ic-reference-thumbnail-text" kind="text" label="输入文本" preview-text="纸艺鲸鱼的材质与光线参考" aria-label="输入文本：纸艺鲸鱼的材质与光线参考" removable remove-label="移除文本引用"></ic-reference-thumbnail>
     </div>` : '';
   referenceToggle?.setAttribute('aria-pressed', String(referencesVisible));

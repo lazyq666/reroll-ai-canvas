@@ -378,14 +378,14 @@ ic-select[data-component-variant="model-picker"] > [data-ic-model-picker-provide
       align-items: center;
       justify-content: center;
       flex: 0 0 auto;
-      block-size: 1.125rem;
-      max-inline-size: 7.25rem;
-      padding: var(--ui-space-0) var(--ui-space-2);
+      block-size: 1rem;
+      max-inline-size: 6.25rem;
+      padding: var(--ui-space-0) calc(var(--ui-space-3) / 2);
       border: 1px solid color-mix(in srgb, var(--ui-color-border-primary) 65%, transparent);
       border-radius: var(--ui-radius-pill);
       background: transparent;
       color: color-mix(in srgb, var(--ui-color-text-tertiary) 82%, var(--ui-color-text-secondary));
-      font-size: 0.6875rem;
+      font-size: var(--ui-font-size-1);
       font-weight: 400;
       line-height: normal;
       overflow: hidden;

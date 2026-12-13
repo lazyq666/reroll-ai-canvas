@@ -35,6 +35,15 @@ def catalog(*, published_path=None) -> ModelCapabilityCatalog:
 
 
 class ModelCapabilityCatalogTests(unittest.TestCase):
+    def test_early_dreamina_image_models_advertise_only_supported_tiers_and_operation(self):
+        registry = catalog()
+        for model in ("3.0", "3.1"):
+            with self.subTest(model=model):
+                capability = registry.resolve("jimeng", model, "image.generate")
+                self.assertEqual("supported", capability["support_state"])
+                self.assertEqual(["1K", "2K"], capability["parameters"]["resolution_tier"]["values"])
+                self.assertEqual(["image.generate"], capability["media_contract"]["operations"])
+
     def test_seedance_audio_defaults_on_without_an_authorable_toggle(self):
         registry = catalog()
         for model in ("seedance2.0", "seedance2.0fast", "seedance2.0_vip",

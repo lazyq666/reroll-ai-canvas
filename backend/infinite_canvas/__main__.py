@@ -102,11 +102,14 @@ async def _wait_for_supervisor_process(pid: int) -> None:
 
 
 async def serve() -> int:
-    application, _runtime, restart_signal = create_default_application()
+    host, port = _server_host(), _server_port()
+    local_host = {'0.0.0.0': '127.0.0.1', '::': '::1'}.get(host, host)
+    authority = f'[{local_host}]' if ':' in local_host else local_host
+    application, _runtime, restart_signal = create_default_application(cli_service_url=f'http://{authority}:{port}')
     config = uvicorn.Config(
         application,
-        host=_server_host(),
-        port=_server_port(),
+        host=host,
+        port=port,
         ws_ping_interval=None,
         ws_ping_timeout=None,
         log_level="info",
@@ -141,14 +144,16 @@ async def serve() -> int:
     )
     if restart_requested or supervisor_disconnected or shutdown_task in done:
         server.should_exit = True
-    await server_task
-    pending_watchers = [restart_task, shutdown_task]
-    if supervisor_task is not None:
-        pending_watchers.append(supervisor_task)
-    for task in pending_watchers:
-        if not task.done():
-            task.cancel()
-    await asyncio.gather(*pending_watchers, return_exceptions=True)
+    try:
+        await server_task
+    finally:
+        pending_watchers = [restart_task, shutdown_task]
+        if supervisor_task is not None:
+            pending_watchers.append(supervisor_task)
+        for task in pending_watchers:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*pending_watchers, return_exceptions=True)
     return RESTART_EXIT_CODE if restart_signal.is_set() else 0
 
 

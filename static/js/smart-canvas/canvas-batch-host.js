@@ -206,7 +206,7 @@
         const output = byId(item.outputs[outputs[0].index]);
         const category = output?.generationRunFeedback?.reasonCategories?.[0];
         const feedback = modules.generationFailureFeedback;
-        if(feedback.rules.some(rule => rule.category === category)) return generationNodeFailureReason(output);
+        if(feedback.rules.some(rule => rule.category === category)) return tr(`smart.error.${category}.title`);
 
         // Some saved batches only have the provider adapter's error string.
         const technicalError = String(error || '');

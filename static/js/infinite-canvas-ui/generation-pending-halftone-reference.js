@@ -1,8 +1,8 @@
-import './selection-adjustment/switch.js?v=asset-867ce94973fe';
-import './selection-adjustment/select.js?v=asset-cb770f8b480c';
-import './selection-adjustment/slider.js?v=asset-5737f8711a89';
-import './generation-pending.js?v=asset-9748152697ad';
-import './core.js?v=asset-0cce0aa0aeeb';
+import './selection-adjustment/switch.js?v=asset-6ebd3cfbf54a';
+import './selection-adjustment/select.js?v=asset-135458b8e681';
+import './selection-adjustment/slider.js?v=asset-6a69b36383cb';
+import './generation-pending.js?v=asset-90b80dcd2643';
+import './core.js?v=asset-6aad61ad3b6a';
 
 const TARGET_FRAME_MS = 1000 / 24;
 const DPR_LIMIT = 1.5;

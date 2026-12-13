@@ -58,14 +58,23 @@ function promptAuthoringDreaminaReferenceLabels(refs){
 }
 
 function promptAuthoringQuickTrigger(text='', caret=0){
-    const before = String(text || '').slice(0, Math.max(0, Number(caret) || 0));
-    const match = before.match(/(?:^|\s)([\/@])([^\/@\n]*)$/);
-    if(!match || /^\s/.test(match[2] || '')) return '';
-    return match[1];
+    const offset = Math.max(0, Number(caret) || 0);
+    const value = String(text || '');
+    const before = value.slice(0, offset);
+    const match = /([/@／])([^/@／\r\n]*)$/u.exec(before);
+    if(!match || /^\s/u.test(match[2])) return null;
+    const prefix = before.slice(0, match.index);
+    if(prefix && !/[\s\p{Script=Han}、。！？；：，（）【】「」]$/u.test(prefix)) return null;
+    const token = prefix.split(/[\s、。！？；：，（）【】「」]/u).at(-1);
+    if(/(?:[a-z][a-z\d+.-]*:\/\/|www\.|[\p{L}\d-]+\.[\p{L}]{2,}(?::\d+)?\/)/iu.test(token)) return null;
+    const trigger = match[1] === '／' ? '/' : match[1];
+    if(trigger === '@' && /[\p{L}\d_.+-]$/u.test(prefix)
+        && /^[^\s@/.]+\.[^\s@/.]+/u.test(value.slice(match.index + 1))) return null;
+    return {trigger, rawQuery:match[2], start:match.index};
 }
 function promptAuthoringQuickOpenIntent(options={}){
     if(options.isComposing || options.inputType !== 'insertText') return false;
-    return options.data === '@' || options.data === '/';
+    return /[@/／]$/u.test(options.data || '');
 }
 function promptAuthoringWheelIntent(options={}){
     if(options.modal) return 'modal';
@@ -463,6 +472,9 @@ window.SmartCanvasModules.promptAuthoring = Object.freeze({
         return resolvePromptAuthoring(null, references, false, null, sourceSettings, editor);
     },
     quickTrigger({text='',caret=0}={}){
+        return promptAuthoringQuickTrigger(text, caret)?.trigger || '';
+    },
+    quickTriggerMatch({text='',caret=0}={}){
         return promptAuthoringQuickTrigger(text, caret);
     },
     quickOpenIntent(options={}){

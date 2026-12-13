@@ -40,7 +40,7 @@ from .canvas_realtime import (
     apply_operation,
     apply_single_node_position_operation,
 )
-from .generation_output import apply_generation_result_nodes
+from .generation_output import apply_generation_result_nodes, generation_node_delta
 
 
 SCHEMA_VERSION = 1
@@ -174,6 +174,47 @@ class CanvasShareGrant:
     workspace_id: str
     canvas_id: str
     token_hash: str
+
+
+CORPUS_MEDIA_URL_FIELDS = (
+    "url", "path", "src", "originalLocalUrl", "localUrl", "sourceUrl",
+    "local_url", "source_url", "thumbnail_url", "thumbnailUrl", "thumbUrl", "posterUrl",
+)
+CORPUS_NODE_REFERENCE_FIELDS = (
+    "runInputRefs", "runPromptRefs", "manualInputRefs", "recipeSourceRefs", "localTextRefs",
+)
+
+
+def corpus_source_canvas_ids(item: dict) -> tuple[str, ...]:
+    nested = item.get("source")
+    records = (item, nested) if isinstance(nested, dict) else (item,)
+    return tuple(dict.fromkeys(
+        value for record in records for field in ("sourceCanvasId", "source_canvas_id", "canvasId", "canvas_id")
+        if isinstance((value := record.get(field)), str) and value
+    ))
+
+
+def corpus_media_urls(items: Any, *, accessible_ids: frozenset[str] | set[str] = frozenset()) -> set[str]:
+    """Collect file claims without exporting other attachment metadata."""
+    if not isinstance(items, list):
+        return set()
+    urls = set()
+    for item in items:
+        if isinstance(item, str):
+            urls.add(item)
+        elif isinstance(item, dict):
+            origins = corpus_source_canvas_ids(item)
+            if origins and all(cid in accessible_ids for cid in origins):
+                continue
+            urls.update(item[field] for field in CORPUS_MEDIA_URL_FIELDS if isinstance(item.get(field), str))
+    return urls
+
+
+@dataclass(frozen=True)
+class CanvasCorpusRead:
+    canvases: tuple[Dict[str, Any], ...]
+    accessible_ids: frozenset[str]
+    protected_urls: frozenset[str]
 
 
 class CanvasIntentKind(str, Enum):
@@ -402,6 +443,8 @@ class CanvasCommit:
     event: Dict[str, Any] | None = None
     effect_applied: bool | None = None
     reason: str = ""
+    # Transient delivery only. Never duplicate output payloads in durable receipts.
+    generation_changes: Dict[str, Any] | None = None
 
 
 class CanvasStore(Protocol):
@@ -411,6 +454,10 @@ class CanvasStore(Protocol):
         self,
         actor: Mapping[str, Any] | None,
     ) -> tuple[Dict[str, Any], ...]: ...
+
+    def read_corpus(
+        self, actor: Mapping[str, Any], canvas_id: str = "",
+    ) -> CanvasCorpusRead: ...
 
     def read_shared(self, grant: CanvasShareGrant) -> CanvasRead: ...
 
@@ -2396,6 +2443,12 @@ class SqliteCanvasStore:
             },
         )
 
+    def read_agent_state(self):
+        """Read committed Agent metadata without acquiring the Canvas write lock."""
+        with self._connect() as connection:
+            row = connection.execute("SELECT value FROM store_metadata WHERE key='agent_v1'").fetchone()
+            return json.loads(row[0]) if row else {}
+
     @contextmanager
     def agent_state(self):
         """Private Workspace Agent intents, on the selected SQLite authority.
@@ -3039,6 +3092,7 @@ class SqliteCanvasStore:
         self._reject_inline_generation_media(node_changes)
         node_changed = bool(node_changes)
         event = None
+        generation_changes = None
         if node_changed:
             peer_rows = connection.execute(
                 """SELECT payload_json FROM canvas_nodes
@@ -3046,13 +3100,15 @@ class SqliteCanvasStore:
                 (row["canvas_id"],),
             ).fetchall()
             naming_state = _json_object(node_row["naming_json"]) if node_row["naming_json"] else {}
+            peers = [_json_object(peer["payload_json"]) for peer in peer_rows]
             updated_nodes = apply_generation_result_nodes(
                 node,
                 node_changes,
-                [_json_object(peer["payload_json"]) for peer in peer_rows],
+                peers,
                 run_id=str(intent.payload.get("run_id") or ""),
                 naming_state=naming_state,
             )
+            generation_changes = generation_node_delta(peers, updated_nodes)
             statements = [
                 self._node_upsert_statement(str(row["canvas_id"]), updated_node)
                 for updated_node in updated_nodes
@@ -3129,6 +3185,7 @@ class SqliteCanvasStore:
             operation_id=intent.operation_id,
             revision=revision,
             changed=node_changed,
+            generation_changes=generation_changes,
             log_id=log_id,
             event=event,
             effect_applied=True,
@@ -3841,6 +3898,114 @@ class SqliteCanvasStore:
                 visible.append(str(row["canvas_id"]))
             return tuple(visible)
             return tuple(items)
+
+    def read_corpus(
+        self, actor: Mapping[str, Any], canvas_id: str = "",
+    ) -> CanvasCorpusRead:
+        """Read only the Canvas sections used by search, in bounded SQL batches."""
+        if not actor or actor.get("status", "active") != "active":
+            return CanvasCorpusRead((), frozenset(), frozenset())
+        with self._connect() as connection:
+            rows, accessible = self._corpus_access(connection, actor)
+            documents = {
+                cid: dict(canvas, nodes=[], logs=[], prompt_templates=[])
+                for cid, canvas in rows.items()
+                if cid in accessible and canvas["kind"] == "smart" and (not canvas_id or canvas_id == cid)
+            }
+            if not documents:
+                return CanvasCorpusRead((), frozenset(accessible), frozenset())
+            self._hydrate_corpus_documents(connection, documents)
+            # Grants can change during a multi-statement read against a remote Store.
+            rows, accessible = self._corpus_access(connection, actor)
+            protected = self._corpus_protected_urls(connection, list(rows.keys() - accessible), accessible)
+        return CanvasCorpusRead(
+            tuple(document for cid, document in documents.items() if cid in accessible),
+            frozenset(accessible), frozenset(protected),
+        )
+
+    def _corpus_access(self, connection, actor):
+        rows = {
+            row["canvas_id"]: self._row_canvas(row)
+            for row in connection.execute("SELECT * FROM canvases ORDER BY canvas_id")
+        }
+        accessible = {
+            cid for cid, canvas in rows.items()
+            if not canvas.get("deleted_at") and can_access_canvas(actor, canvas)
+        }
+        return rows, accessible
+
+    @staticmethod
+    def _hydrate_corpus_documents(connection, documents):
+        ids = list(documents)
+        for start in range(0, len(ids), 32):
+            batch = ids[start:start + 32]
+            slots = ",".join("?" for _ in batch)
+            for row in connection.execute(
+                f"""SELECT canvas_id, payload_json FROM canvas_nodes
+                    WHERE canvas_id IN ({slots}) ORDER BY canvas_id, position""",
+                batch,
+            ):
+                documents[row["canvas_id"]]["nodes"].append(_json_object(row["payload_json"]))
+            for row in connection.execute(
+                f"""SELECT canvas_id, payload_json FROM canvas_top_level_payloads
+                    WHERE payload_key = 'prompt_templates' AND canvas_id IN ({slots})""",
+                batch,
+            ):
+                documents[row["canvas_id"]]["prompt_templates"] = json.loads(row["payload_json"])
+            for row in connection.execute(
+                f"""SELECT l.canvas_id, l.log_id, l.node_id, l.model, l.created_at, l.final_status,
+                        json_extract(p.payload_json, '$.prompt') AS prompt,
+                        json_extract(p.payload_json, '$.request') AS request_json,
+                        json_quote(json_extract(p.payload_json, '$.refs')) AS refs_json,
+                        (SELECT json_group_array(json_array(media_ref, media_kind,
+                                  width, height, json(metadata_json)))
+                         FROM (SELECT media_ref, media_kind, width, height, metadata_json
+                               FROM generation_log_outputs WHERE log_id = l.log_id
+                               ORDER BY output_index)) AS outputs_json
+                    FROM canvas_logs l JOIN generation_log_payloads p USING (payload_digest)
+                    WHERE l.canvas_id IN ({slots})""",
+                batch,
+            ):
+                outputs = [
+                    dict(metadata, url=url, kind=kind, width=width, height=height)
+                    for url, kind, width, height, metadata in json.loads(row["outputs_json"])
+                ]
+                documents[row["canvas_id"]]["logs"].append({
+                    "id": row["log_id"], "nodeId": row["node_id"], "status": row["final_status"],
+                    "model": row["model"], "createdAt": row["created_at"], "prompt": row["prompt"],
+                    "request": _json_object(row["request_json"]),
+                    "refs": json.loads(row["refs_json"] or "[]"), "outputs": outputs,
+                })
+
+    @staticmethod
+    def _corpus_protected_urls(connection, canvas_ids, accessible):
+        protected = set()
+        node_media = ("images", *CORPUS_NODE_REFERENCE_FIELDS, "generationInputSnapshot.refs")
+        node_groups = ",".join(f"json_extract(payload_json, '$.{field}')" for field in node_media)
+        for start in range(0, len(canvas_ids), 32):
+            batch = canvas_ids[start:start + 32]
+            slots = ",".join("?" for _ in batch)
+            for row in connection.execute(
+                f"""SELECT json_array({node_groups}) AS media_groups
+                    FROM canvas_nodes WHERE canvas_id IN ({slots})
+                    UNION ALL
+                    SELECT json_array(json_array(json_patch(metadata_json, json_object('url', media_ref))))
+                    FROM generation_log_outputs JOIN canvas_logs USING (log_id)
+                    WHERE canvas_id IN ({slots})
+                    UNION ALL
+                    SELECT json_array(json_extract(payload_json, '$.refs'))
+                    FROM generation_log_payloads JOIN canvas_logs USING (payload_digest)
+                    WHERE canvas_id IN ({slots})
+                    UNION ALL
+                    SELECT json_array(json_group_array(json_extract(template.value, '$.cover')))
+                    FROM canvas_top_level_payloads, json_each(payload_json) AS template
+                    WHERE payload_key = 'prompt_templates' AND template.type = 'object'
+                      AND canvas_id IN ({slots})""",
+                (*batch, *batch, *batch, *batch),
+            ):
+                for group in json.loads(row[0]):
+                    protected.update(corpus_media_urls(group, accessible_ids=accessible))
+        return protected
 
     def read_shared(self, grant: CanvasShareGrant) -> CanvasRead:
         if (

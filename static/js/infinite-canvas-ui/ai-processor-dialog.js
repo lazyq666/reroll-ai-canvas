@@ -1,25 +1,25 @@
 import './text-entry/input.js?v=asset-6cf5d62d6003';
 import './text-entry/textarea.js?v=asset-f9f584b86582';
-import './selection-adjustment/switch.js?v=asset-867ce94973fe';
-import './selection-adjustment/slider.js?v=asset-5737f8711a89';
-import './selection-adjustment/select.js?v=asset-cb770f8b480c';
+import './selection-adjustment/switch.js?v=asset-6ebd3cfbf54a';
+import './selection-adjustment/slider.js?v=asset-6a69b36383cb';
+import './selection-adjustment/select.js?v=asset-135458b8e681';
 import './navigation-command/segmented-control.js?v=asset-d9b9a98a9a18';
-import './selection-adjustment/number-input.js?v=asset-4ca6b037eacf';
+import './selection-adjustment/number-input.js?v=asset-c7426502ad9a';
 import './actions/icon-button.js?v=asset-249d39e8cfd9';
 import './icon.js?v=asset-ca9087e7a5bd';
 import './heading.js?v=asset-8d443bc38b14';
-import './generation-settings-picker.js?v=asset-54ff99b3f403';
+import './generation-settings-picker.js?v=asset-e45ab778877f';
 import './text-entry/form-field.js?v=asset-82400f498f04';
 import './containers-data.js?v=asset-aa797404de2a';
-import './selection-adjustment/color-field.js?v=asset-ee0acd7bfe7b';
-import './selection-adjustment/checkbox.js?v=asset-1a7069adfd2a';
+import './selection-adjustment/color-field.js?v=asset-7ef922cf1eba';
+import './selection-adjustment/checkbox.js?v=asset-18aefb855f1d';
 import './actions/button.js?v=asset-c7c7f34d98f4';
-import './feedback-progress.js?v=asset-58a32bb8522f';
+import './feedback-progress.js?v=asset-740a17d32bcd';
 import { define } from './registration.js?v=asset-8c35a8eca837';
 import { IcDialog } from './dialog.js?v=asset-1ea717f45888';
 import { ensureAiProcessorDialogStyles } from './ai-processor-dialog/styles.js?v=asset-f4a72e0b93da';
 import { GridGifControls } from './ai-processor-dialog/grid-gif.js?v=asset-cf731149a610';
-import { LayerAuthoring } from './ai-processor-dialog/layer-authoring.js?v=asset-d13a2522ec01';
+import { LayerAuthoring } from './ai-processor-dialog/layer-authoring.js?v=asset-8c522403f1c0';
 
 ensureAiProcessorDialogStyles();
 
@@ -75,6 +75,7 @@ function normalizeModels(value) {
     resolutionTiers:(Array.isArray(item.resolutionTiers) ? item.resolutionTiers : []).map(String).filter(Boolean),
     defaultResolution:String(item.defaultResolution || ''),
     supportsLayerRegions:Boolean(item.supportsLayerRegions),
+    requiresLayerPrompt:Boolean(item.requiresLayerPrompt),
   }));
 }
 const GENERIC_MODEL_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.8"></rect><rect x="14" y="3" width="7" height="7" rx="1.8"></rect><rect x="8.5" y="14" width="7" height="7" rx="1.8"></rect></svg>';
@@ -193,6 +194,7 @@ export class IcAiProcessorDialog extends IcDialog {
     selectedGroup:{attribute:'selected-group',reflect:true},
     selectedTemplate:{attribute:'selected-template',reflect:true},
     selectedModel:{attribute:'selected-model',reflect:true},
+    defaultModel:{attribute:false},
     prompt:{reflect:false},
     fillColor:{attribute:'fill-color',reflect:true},
     outpaintAspectRatio:{attribute:'outpaint-aspect-ratio',reflect:true},
@@ -219,6 +221,7 @@ export class IcAiProcessorDialog extends IcDialog {
     this.selectedGroup = '';
     this.selectedTemplate = '';
     this.selectedModel = '';
+    this.defaultModel = '';
     this.prompt = '';
     this.fillColor = '#ffffff';
     this.customFillColor = '';
@@ -330,7 +333,10 @@ export class IcAiProcessorDialog extends IcDialog {
   }
   resetForOpen(){
     this.gridGif.reset();
-    this.errorMessage=''; this.pending=false; this.selectedModel=this.models[0]?.id||'';
+    this.errorMessage=''; this.pending=false;
+    this.selectedModel=(this.defaultModel && this.models.some(model=>model.id===this.defaultModel))
+      ? this.defaultModel
+      : (this.models[0]?.id||'');
     this.selectedTemplate=''; this.selectedGroup=''; this.fillColor='#ffffff'; this.customFillColor=''; this.outpaintAspectRatio='adaptive'; this.outpaintResolution='auto';
     this.angleAspectRatio='source'; this.angleResolution='auto';
     this.layerResolution='';
@@ -439,14 +445,14 @@ export class IcAiProcessorDialog extends IcDialog {
     return `<div data-ai-processor-layout="layer-decomposition"><section data-layer-source-column>
       ${this.layerAuthoring.sourceMarkup()}
     </section><section data-ai-processor-panel>
-      ${this.layerAuthoring.modeMarkup()}
+      ${model?.supportsLayerRegions?this.layerAuthoring.modeMarkup():''}
       ${this.modelMarkup(this.message('model'))}
       ${model?`<div class="ai-processor-field ai-processor-layer-resolution"><span class="ai-processor-option-title">${escapeHtml(label)}</span><ic-segmented-control name="layer-resolution" label="${escapeHtml(label)}" value="${escapeHtml(this.layerResolution)}" size="small" data-legal-combination="single-label" data-layer-resolution-options>
         ${resolutions.map(value=>`<button type="button" data-value="${escapeHtml(value)}">${escapeHtml(value.toLowerCase()==='auto'?this.message('automatic'):value)}</button>`).join('')}
       </ic-segmented-control></div>`:''}
       ${this.layerAuthoring.controlsMarkup()}
       <ic-button data-layer-discard hidden hierarchy="quiet" size="small">${escapeHtml(this.layerAuthoring.t('discardUnsaved'))}</ic-button>
-      <div data-layer-price><span>${escapeHtml(this.message('price'))}</span><strong>${escapeHtml(this.message('priceRange'))}</strong></div>
+      ${model?.supportsLayerRegions?`<div data-layer-price><span>${escapeHtml(this.message('price'))}</span><strong>${escapeHtml(this.message('priceRange'))}</strong></div>`:''}
     </section></div>`;
   }
   renderBody(){

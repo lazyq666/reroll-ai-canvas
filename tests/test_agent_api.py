@@ -54,7 +54,6 @@ class AgentApiTests(unittest.TestCase):
         self.other = self.auth.create_user(
             username="other", password="password-long", role="designer"
         )
-        self.auth.save_agent_settings(self.admin, {"enabled": True})
         self.token = self.auth.create_agent_token(
             self.admin, "test", ["authoring", "run"]
         )
@@ -128,7 +127,7 @@ class AgentApiTests(unittest.TestCase):
             assets=lambda: SimpleNamespace(list=lambda *args, **kw: {"items": []}),
             database=lambda: root / "canvas.sqlite3",
             media_path=lambda u: self.media.resolve_reference(u),
-            upload_extensions={".png", ".mp3"},
+            upload_extensions={".png", ".jpg", ".mp3"},
             max_upload_bytes=1024,
         )
         app = FastAPI()
@@ -272,11 +271,11 @@ class AgentApiTests(unittest.TestCase):
 
     def test_ten_multimodal_tasks_share_two_imports(self):
         imported = []
-        for suffix, mime in [("png", "image/png"), ("mp3", "audio/mpeg")]:
+        for suffix, mime, content in [("png", "image/png", b"png"), ("mp3", "audio/mpeg", b"ID3\x04\0\0\0\0\0\0")]:
             response = self.client.post(
                 "/api/agent/v1/media",
                 headers={"Idempotency-Key": suffix},
-                files={"file": ("reference." + suffix, suffix.encode(), mime)},
+                files={"file": ("reference." + suffix, content, mime)},
             )
             self.assertEqual(200, response.status_code, response.text)
             imported.append(response.json()["media_id"])
@@ -371,6 +370,14 @@ class AgentApiTests(unittest.TestCase):
         for source in self.canvas["nodes"]:
             current = next(n for n in canvas["nodes"] if n["id"] == source["id"])
             self.assertEqual((source["x"], source["y"]), (current["x"], current["y"]))
+
+    def test_explicit_canvas_id_resolves_without_listing_the_workspace(self):
+        from unittest.mock import patch
+        with patch.object(self.sync, 'list_documents', side_effect=AssertionError('unexpected full listing')):
+            response = self.client.get('/api/agent/v1/context/resolve-canvas', params={'value': 'canvas-test'})
+        self.assertEqual(response.json(), {'canvas': {'id': 'canvas-test', 'name': 'Test'}})
+        response = self.client.get('/api/agent/v1/context/resolve-canvas', params={'value': 'tes'})
+        self.assertEqual(response.json(), {'canvas': {'id': 'canvas-test', 'name': 'Test'}})
 
     def test_auth_disable_revoke_role_and_non_agent(self):
         self.assertEqual(200, self.client.get("/api/agent/v1/info").status_code)
@@ -627,9 +634,10 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(
             "operation_collision", upload("a.png", b"two", "upload-a").json()["code"]
         )
-        second = upload("b.mp3", b"one", "upload-b")
+        second = upload("b.jpg", b"one", "upload-b")
         self.assertEqual(200, second.status_code)
         self.assertEqual(first.json()["url"], second.json()["url"])
+        self.assertEqual(422, upload("b.mp3", b"one", "upload-audio").status_code)
 
     def test_renewal_and_report_replies_are_status_only_not_execution_grants(self):
         from infinite_canvas.canvas_sync import RealtimeSession
@@ -674,7 +682,9 @@ class AgentApiTests(unittest.TestCase):
         request = self.post(
             {"node_ids": task_ids}, key="confirm-status", path="/run-requests"
         ).json()["requests"][0]
-        self.assertEqual("awaiting_confirmation", request["state"])
+        self.assertEqual("queued", request["state"])
+        with self.api.data() as state:
+            state["runs"][request["id"]]["state"] = "awaiting_confirmation"
         session = RealtimeSession(
             canvas_id="canvas-test", client_id="editor-a", websocket="a",
             actor_id=self.admin["id"], access_epoch=0, access_scope={}, revision=0,
@@ -688,9 +698,10 @@ class AgentApiTests(unittest.TestCase):
             self.assertEqual(state, response["state"])
             self.assertNotIn("claimed", response)
 
-    def test_claim_concurrency_lease_recovery_confirmation_and_expiry(self):
+    def test_claim_ignores_legacy_concurrency_and_preserves_lease_recovery_expiry(self):
         from infinite_canvas.canvas_sync import RealtimeSession
 
+        self.auth.save_agent_settings(self.admin, {"concurrency": 1})
         result = self.post({"tasks": [self.recipe() for _ in range(3)]}).json()
         queued = self.post(
             {"node_ids": result["task_ids"]}, key="lease-run", path="/run-requests"
@@ -722,7 +733,7 @@ class AgentApiTests(unittest.TestCase):
         for r in queued:
             asyncio.run(claim(a, r["id"]))
         rows = self.api.run_items(self.admin, "canvas-test")
-        self.assertEqual(2, sum(r["state"] == "claimed" for r in rows))
+        self.assertEqual(3, sum(r["state"] == "claimed" for r in rows))
         asyncio.run(claim(b, queued[0]["id"]))
         self.assertFalse(self.notifier.sent[-1][1]["claimed"])
         with self.api.data() as state:
@@ -730,7 +741,7 @@ class AgentApiTests(unittest.TestCase):
         asyncio.run(claim(b, queued[0]["id"]))
         self.assertTrue(self.notifier.sent[-1][1]["claimed"])
         with self.api.data() as state:
-            state["runs"][queued[2]["id"]]["created_at"] = time.time() - 86401
+            state["runs"][queued[2]["id"]].update(created_at=time.time() - 86401, lease_until=time.time() - 1)
         self.assertEqual(
             "expired", self.api.run_items(self.admin, "canvas-test")[-1]["state"]
         )

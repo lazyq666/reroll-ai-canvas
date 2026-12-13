@@ -16,6 +16,69 @@ from collections import Counter
 from html.parser import HTMLParser
 
 
+# Capability parameter names map to the existing Generation Settings contract.
+IMAGE_PARAMS = {
+    "aspect_ratio": "ratio",
+    "resolution_tier": "resolution",
+    "count": "count",
+    "quality": "quality",
+    "thinking_level": "thinking_level",
+    "background": "background",
+    "output_format": "outputFormat",
+    "output_compression": "outputCompression",
+    "frame_size": "frameSize",
+    "frame_count": "frameCount",
+    "frame_duration_ms": "frameDurationMs",
+    "svg_model": "svgModel",
+    "transparent_png": "transparentPng",
+    "custom_size": "customSize",
+}
+VIDEO_PARAMS = {
+    "duration_seconds": "videoDuration",
+    "aspect_ratio": "videoAspect",
+    "resolution": "videoResolution",
+    "generate_audio": "videoGenerateAudio",
+    "enhance_prompt": "videoEnhancePrompt",
+    "enable_upsample": "videoEnableUpsample",
+    "watermark": "videoWatermark",
+    "camera_fixed": "videoCameraFixed",
+    "reference_mode": "videoReferenceMode",
+    "fps": "videoFps",
+}
+IMAGE_RATIOS = {
+    "square": "1:1",
+    "portrait": "2:3",
+    "landscape": "3:2",
+    "portrait43": "3:4",
+    "landscape43": "4:3",
+    "story": "9:16",
+    "wide": "16:9",
+    "ultrawide": "21:9",
+    "ultratall": "9:21",
+}
+
+
+def task_state(node):
+    if node.get("pending") or node.get("queued"):
+        return "pending"
+    if node.get("running"):
+        return "running"
+    if (
+        node.get("error")
+        or node.get("failed")
+        or node.get("generationFailed")
+        or node.get("generationError")
+        or (
+            node.get("generationRunFeedback", {}).get("failedCount", 0) > 0
+            and not node.get("generationRunFeedback", {}).get("successfulCount")
+        )
+    ):
+        return "failed"
+    if node.get("images") or node.get("runAt") or node.get("generationOutputNode"):
+        return "succeeded"
+    return "draft"
+
+
 def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
                                      separators=(",", ":")).encode()).hexdigest()

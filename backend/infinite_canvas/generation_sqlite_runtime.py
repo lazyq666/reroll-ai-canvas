@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 
 from .generation_effect_dispatcher import (
+    EffectClaimWithDeadline,
     GenerationEffectDispatcher,
     GenerationEffectTarget,
     GenerationRunStoreExecutor,
@@ -38,6 +39,7 @@ class GenerationSqliteRuntime:
         retry_delay_seconds: float = 5,
         idle_delay_seconds: float = 0.25,
         failure_delay_seconds: float = 1,
+        claim_with_deadline: EffectClaimWithDeadline | None = None,
     ) -> None:
         self._store_executor = GenerationRunStoreExecutor(
             max_workers=store_max_workers,
@@ -52,6 +54,7 @@ class GenerationSqliteRuntime:
             retry_delay_seconds=retry_delay_seconds,
             idle_delay_seconds=idle_delay_seconds,
             failure_delay_seconds=failure_delay_seconds,
+            claim_with_deadline=claim_with_deadline,
         )
         self._lifecycle_store = AsyncGenerationRunLifecycleStore(
             store=store,

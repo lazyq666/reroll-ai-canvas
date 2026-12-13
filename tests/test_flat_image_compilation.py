@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import dataclasses
 import json
 from pathlib import Path
 import re
@@ -241,7 +242,7 @@ class FlatImageCompilationTests(unittest.TestCase):
         ):
             expected = main._online_image_run(canvas)
             actual = main._compile_agent_image_run(options)
-        self.assertEqual(expected, actual)
+        self.assertEqual(dataclasses.replace(expected, publication="agent-image"), actual)
         self.assertEqual(2, len(actual.references))
         self.assertEqual(options["prompt"], actual.prompt)
 

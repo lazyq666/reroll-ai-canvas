@@ -33,7 +33,6 @@ const server = http.createServer((request, response) => {
   if(url.pathname.startsWith('/api/')){
     requests.push({ path:url.pathname, method:request.method, query:Object.fromEntries(url.searchParams) });
     if(url.pathname === '/api/auth/me') return json(response, { user:{ id:'designer', role:'admin', username:'Designer' } });
-    if(url.pathname === '/api/account/agent-pairings') return json(response, { requests:[] });
     if(url.pathname === '/api/canvases/presence') return json(response, { canvases:Object.fromEntries(records.map(record => [record.id, []])) });
     if(url.pathname === '/api/projects') return json(response, { projects:[
       { id:'default', name:'视觉探索', canvas_count:48 },

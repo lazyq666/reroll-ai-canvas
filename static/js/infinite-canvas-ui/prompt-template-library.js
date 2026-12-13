@@ -1,14 +1,15 @@
 import './text-entry/textarea.js?v=asset-f9f584b86582';
 import './navigation-command/tabs.js?v=asset-75bf09e6f8c5';
-import './selection-adjustment/select.js?v=asset-cb770f8b480c';
+import './selection-adjustment/select.js?v=asset-135458b8e681';
 import './containers-data.js?v=asset-aa797404de2a';
 import './text-entry/input.js?v=asset-6cf5d62d6003';
 import './actions/icon-button.js?v=asset-249d39e8cfd9';
 import './icon.js?v=asset-ca9087e7a5bd';
 import './text-entry/form-field.js?v=asset-82400f498f04';
-import './file-media-input.js?v=asset-dedbea08e965';
+import './file-media-input.js?v=asset-0a20908e534e';
 import './confirm-popover.js?v=asset-c68a541f0d21';
 import './actions/button.js?v=asset-c7c7f34d98f4';
+import './canvas-corpus-history.js?v=asset-2700f21ca3ea';
 import { define } from './registration.js?v=asset-8c35a8eca837';
 /**
  * Controlled Prompt Template Library contract.
@@ -121,6 +122,7 @@ export class IcPromptTemplateLibrary extends HTMLElement {
     this._categoryEditorError = '';
     this._templateDeleteCandidateId = '';
     this._promotionTemplateId = '';
+    this._historyOpen = false;
     this._categoryDeleteCandidateId = '';
     this._draggedCategoryId = '';
     this._draggedTemplateId = '';
@@ -408,6 +410,18 @@ export class IcPromptTemplateLibrary extends HTMLElement {
     this.render();
   }
 
+  setHistoryOpen(open, { focus = true } = {}) {
+    const history = this.querySelector('[slot="history"]');
+    if (!history) return;
+    this._historyOpen = Boolean(open);
+    this.shadowRoot.querySelector('[part="library-layout"]')?.toggleAttribute('hidden', open);
+    this.shadowRoot.querySelector('[part="history-view"]')?.toggleAttribute('hidden', !open);
+    const toggle = this.shadowRoot.querySelector('[data-history-toggle]');
+    if (toggle) toggle.pressed = open;
+    history.open = open;
+    if (focus) requestAnimationFrame(() => (open ? history : toggle)?.focus());
+  }
+
   closeTemplateDeleteConfirmation() {
     this._templateDeleteCandidateId = '';
     this.shadowRoot?.querySelector('[data-template-delete-confirmation]')?.hide?.('programmatic');
@@ -470,6 +484,10 @@ export class IcPromptTemplateLibrary extends HTMLElement {
     const selectedCard = event.target.closest('[data-template-id]');
     if (!button) {
       if (selectedCard) this.emit('ic-template-select', { templateId: selectedCard.dataset.templateId, libraryId: this.activeLibrary, source: 'card' });
+      return;
+    }
+    if (button.matches('[data-history-toggle]')) {
+      this.setHistoryOpen(!this._historyOpen);
       return;
     }
     if (this.busy && !button.matches('[data-close],[data-editor-cancel],[data-promotion-cancel]')) return;
@@ -980,7 +998,10 @@ export class IcPromptTemplateLibrary extends HTMLElement {
             <span part="template-preview" ${noCover ? `data-no-cover style="--prompt-template-no-cover-tone:var(--ui-color-prompt-template-placeholder-${templateIndex % 6 + 1})"` : ''}>${template.cover ? `<img src="${escapeHtml(template.cover)}" alt="">` : `<p>${escapeHtml(template.positive || '')}</p>`}</span>
             <span part="template-mask" aria-hidden="true"></span>
           </button>
-          <span part="template-meta"><span part="template-name">${escapeHtml(template.name || template.id)}</span><span part="template-actions">${canEdit ? `<ic-icon-button type="button" size="s" hierarchy="secondary" icon="edit" label="${copy.edit}" tooltip-placement="block-start" data-template-edit="${escapeHtml(template.id)}"></ic-icon-button>` : ''}</span></span>
+          <span part="template-meta"><span part="template-name">${escapeHtml(template.name || template.id)}</span><span part="template-actions">
+            ${canEdit && canvasScope ? `<ic-icon-button type="button" size="s" hierarchy="secondary" icon="upload" label="${copy.promote}" tooltip-placement="block-start" data-template-promote="${escapeHtml(template.id)}"></ic-icon-button>` : ''}
+            ${canEdit ? `<ic-icon-button type="button" size="s" hierarchy="secondary" icon="edit" label="${copy.edit}" tooltip-placement="block-start" data-template-edit="${escapeHtml(template.id)}"></ic-icon-button>` : ''}
+          </span></span>
         </article>`;
       }).join('')}
       ${templates.length || !this._query ? '' : `<div part="empty">${copy.empty}</div>`}
@@ -1111,6 +1132,7 @@ export class IcPromptTemplateLibrary extends HTMLElement {
     if (!this.shadowRoot) return;
     this.syncContract();
     const copy = labels(this);
+    const history = this.querySelector('[slot="history"]');
     const categories = this.commonCategories;
     const commonLibraryId = this.commonLibraryRecord?.id || 'common';
     const canvasLibraryId = this._libraries.find(item => item?.scope === 'canvas' || item?.id === 'canvas')?.id || 'canvas';
@@ -1141,7 +1163,8 @@ export class IcPromptTemplateLibrary extends HTMLElement {
         [part="workspace"] { position:relative; min-width:0; min-height:0; height:100%; overflow:hidden; background:var(--ui-color-surface); }
         [part="library-view"] { min-width:0; min-height:0; height:100%; display:flex; flex-direction:column; gap:0; padding:0; }
         [part="library-view"][inert] { pointer-events:none; user-select:none; }
-        [part="header"] { position:relative; min-width:0; flex:none; display:block; padding:var(--ui-space-5) var(--ui-space-6); border-block-end:var(--ui-border-width-thin) solid var(--ui-color-border-tertiary); }
+        [part="header"] { min-width:0; flex:none; display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-2); padding:var(--ui-space-5) var(--ui-space-6); border-block-end:var(--ui-border-width-thin) solid var(--ui-color-border-tertiary); }
+        [part="header-actions"] { flex:none; display:flex; align-items:center; gap:var(--ui-space-2); }
         [part="title"] { min-width:0; margin:0; color:var(--ui-color-text-primary); font-family:var(--ui-font-display); font-size:var(--ui-font-size-5); font-weight:var(--ui-font-weight-medium); line-height:calc(5 * var(--ui-space-1)); }
         [part="search"] { width:100%; min-width:0; margin-block-start:var(--ui-space-2); }
         [part="search-input"] { width:100%; min-width:0; }
@@ -1149,11 +1172,13 @@ export class IcPromptTemplateLibrary extends HTMLElement {
         [part="search-input"]::part(base) { color:var(--ui-color-text-primary); background:var(--ui-color-surface); border:var(--ui-border-width-thin) solid var(--ui-color-border-secondary); border-radius:var(--ui-radius-s); }
         [part="search-input"]::part(input)::-webkit-search-cancel-button { display:none; -webkit-appearance:none; }
         [part="search-clear"] { --ic-icon-button-control-size:var(--ui-control-height-s); }
-        [part="close"] { position:absolute; inset:auto var(--ui-space-6) auto auto; top:50%; width:var(--ui-control-height-s); height:var(--ui-control-height-s); display:inline-grid; place-items:center; padding:0; border:0; border-radius:var(--ui-radius-m); color:var(--ui-color-text-tertiary); background:var(--ui-color-action-tertiary); transform:translateY(-50%); }
+        [part="close"] { width:var(--ui-control-height-s); height:var(--ui-control-height-s); display:inline-grid; place-items:center; padding:0; border:0; border-radius:var(--ui-radius-m); color:var(--ui-color-text-tertiary); background:var(--ui-color-action-tertiary); }
         [part="close"]:hover { color:var(--ui-color-text-primary); background:var(--ui-color-action-tertiary-hover); }
         [part="search-clear"][hidden] { display:none; }
         ic-icon { width:var(--ui-icon-size-s); height:var(--ui-icon-size-s); }
         [part="library-layout"] { min-width:0; min-height:0; flex:1; display:grid; grid-template-columns:calc(13 * var(--ui-space-4)) minmax(0,1fr); gap:var(--ui-space-4); padding:var(--ui-space-4) var(--ui-space-6) var(--ui-space-6); }
+        [part="history-view"] { min-height:0; flex:1; }
+        [part="library-layout"][hidden], [part="history-view"][hidden] { display:none; }
         [part="sidebar"] { min-width:0; min-height:0; display:flex; flex-direction:column; gap:var(--ui-space-2); padding:var(--ui-space-3); overflow:auto; border:var(--ui-border-width-thin) solid var(--ui-color-border-secondary); border-radius:var(--ui-radius-l); background:var(--ui-color-surface); }
         [part="library-switch"] { min-width:0; display:flex; flex-direction:column; gap:0.75rem; }
         [part="library-title"] { min-width:0; height:2rem; min-height:2rem; display:flex; align-items:center; gap:calc(1.5 * var(--ui-space-1)); margin:0; padding:var(--ui-space-2); border-radius:var(--ui-radius-m); color:var(--ui-color-text-secondary); font-family:var(--ui-font-sans); font-size:var(--ui-font-size-3); font-weight:var(--ui-font-weight-bold); line-height:calc(5 * var(--ui-space-1)); }
@@ -1282,9 +1307,12 @@ export class IcPromptTemplateLibrary extends HTMLElement {
         <div part="library-view" ${blockingOverlayOpen ? 'inert aria-hidden="true"' : ''}>
           <header part="header">
           <h1 part="title">${escapeHtml(copy.title)}</h1>
-          <button part="close" data-close type="button" aria-label="${copy.close}"><ic-icon name="close"></ic-icon></button>
+          <div part="header-actions">
+            ${history ? `<ic-button type="button" size="s" hierarchy="secondary" toggle data-history-toggle ${this._historyOpen ? 'pressed' : ''}>${escapeHtml(history.label)}</ic-button>` : ''}
+            <button part="close" data-close type="button" aria-label="${copy.close}"><ic-icon name="close"></ic-icon></button>
+          </div>
         </header>
-        <div part="library-layout">
+        <div part="library-layout" ${this._historyOpen ? 'hidden' : ''}>
           <aside part="sidebar" ${canvasScope ? 'data-canvas-scope' : ''}>
             <ic-form-field part="search" data-component-name="ic-form-field-search-s">
               <ic-input part="search-input" slot="control" data-search type="search" size="s" value="${escapeHtml(this._query)}" placeholder="${escapeHtml(copy.search)}" aria-label="${escapeHtml(copy.search)}" autocomplete="off" end-action>
@@ -1316,6 +1344,7 @@ export class IcPromptTemplateLibrary extends HTMLElement {
           </aside>
           <main part="grid">${this.renderTemplateGrid()}</main>
           </div>
+          <section part="history-view" ${this._historyOpen ? '' : 'hidden'}><slot name="history"></slot></section>
         </div>
         ${blockingOverlayOpen ? `<div part="task-layer">${this.renderTaskContent(copy, editorDraft, promotionTemplate)}</div>` : ''}
         <ic-confirm-popover data-category-delete-confirmation cancel-label="${escapeHtml(copy.cancel)}" confirm-label="${escapeHtml(copy.deleteGroup)}" consequence="destructive" placement="inline-end" alignment="start"></ic-confirm-popover>

@@ -2,6 +2,7 @@
 
 import copy
 import difflib
+from email.message import EmailMessage
 import hashlib
 import fnmatch
 import json
@@ -10,11 +11,25 @@ import os
 import re
 from pathlib import Path
 import time
+from typing import TypedDict
 from urllib.parse import quote, urlsplit
 import uuid
 
-import httpx
+try:
+    import httpx
+except ImportError:
+    httpx = None
+
+from cli_http import Client, TransportError
 from credentials import Credentials
+from targets import canonical_url
+
+
+TRANSPORT_ERRORS = (TransportError, httpx.TransportError) if httpx else (TransportError,)
+
+
+class RequestOptions(TypedDict, total=False):
+    timeout: float
 
 
 class BridgeError(ValueError):
@@ -24,30 +39,24 @@ class BridgeError(ValueError):
 
 
 class Bridge:
-    def __init__(self, url, token="", roots=(), download_directory=None, client=None, *, client_name="MCP Agent", credential_directory=None):
-        parsed = urlsplit(url)
-        if (
-            parsed.scheme not in ("http", "https")
-            or not parsed.netloc
-            or parsed.username
-            or parsed.password
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise BridgeError("invalid_server_url")
-        self.url = str(httpx.URL(url)).rstrip('/')
+    def __init__(self, url, token="", roots=(), download_directory=None, client=None, *,
+                 client_name="MCP Agent", credential_directory=None, binding=None):
+        self.url = canonical_url(url)
         try:
-            self.credentials = None if token else Credentials(self.url, client_name, credential_directory)
+            self.credentials = None if token else Credentials(
+                self.url, client_name, credential_directory, scope=binding.credential_scope if binding else '',
+            )
         except (OSError, ValueError, TypeError, AttributeError):
             raise BridgeError('credential_store_unavailable') from None
-        self.token = token or self.credentials.data['token']
-        self.client = client or httpx.Client(
-            base_url=url.rstrip("/") + "/",
-            headers={"Authorization": "Bearer " + self.token},
-            timeout=60,
-            follow_redirects=False,
-            trust_env=False,
-        )
+        self.token = self.credentials.data['token'] if self.credentials else token
+        if client is not None:
+            self.client = client
+        elif httpx:
+            self.client = httpx.Client(base_url=self.url + '/', timeout=60, follow_redirects=False, trust_env=False)
+        else:
+            self.client = Client(self.url)
+        if binding:
+            self.client.headers.update(binding.headers)
         self.client.headers['Authorization'] = 'Bearer ' + self.token
         self.roots = [Path(r).expanduser().resolve(strict=True) for r in roots]
         self.download_directory = (
@@ -57,40 +66,40 @@ class Bridge:
         )
         self.target = None
 
-    def authorize(self):
-        if not self.credentials or self.credentials.data.get('approved'):
-            return
-        data = self.credentials.data
+    def info(self, *, token=None):
         try:
-            # Approval can finish while this process is stopped. The token remains
-            # valid after the short-lived pairing record has been cleaned up.
-            probe = self.client.get('api/agent/v1/info')
-            if probe.is_success:
-                data['approved'] = True
-                self.credentials.save()
-                return
-            response = self.client.post('api/agent/pairing/start', json={
-                'token_hash': hashlib.sha256(self.token.encode()).hexdigest(),
-                'name': self.credentials.name})
-            if not response.is_success:
-                raise BridgeError(response.json().get('code', 'pairing_failed'))
-            pairing = response.json()
-            # Return immediately so Codex/Claude can tell the user to approve.
-            # The next tool call resumes the same request without another popup.
-            if pairing['state'] == 'approved':
-                data['approved'] = True
-                self.credentials.save()
-                return
-            if pairing['state'] == 'denied':
-                raise BridgeError('authorization_denied', {'url': self.url, 'retry': 'The user denied this request. Wait for this request to expire (10 minutes) before trying again.'})
-            raise BridgeError('authorization_required', {
-                'url': self.url, 'code': pairing['code'],
-                'expires_at': pairing['expires_at'],
-                'instruction': 'Open Reroll in your browser, sign in, and approve the matching request. Then retry this tool. No token needs to be copied.'})
-        except (httpx.TransportError, httpx.TimeoutException):
+            headers = {'Authorization': 'Bearer ' + token} if token else None
+            response = self.client.get('api/agent/v1/info', headers=headers, timeout=5)
+        except TRANSPORT_ERRORS:
             raise BridgeError('server_unreachable') from None
-        except OSError:
-            raise BridgeError('credential_store_unavailable') from None
+        data = response.json()
+        if not isinstance(data, dict):
+            raise BridgeError('invalid_response')
+        if not response.is_success:
+            raise BridgeError(data.get('code', 'api_error'))
+        return data
+
+    def mark_approved(self):
+        if self.credentials and not self.credentials.data['approved']:
+            try:
+                self.credentials.data['approved'] = True
+                self.credentials.save()
+            except OSError:
+                raise BridgeError('credential_store_unavailable') from None
+
+    def authorize(self):
+        if not self.credentials or self.credentials.data['approved']:
+            return
+        try:
+            self.info()
+        except BridgeError as error:
+            if error.code != 'unauthorized':
+                raise
+            raise BridgeError('authorization_required', {
+                'url': self.url,
+                'client_name': self.credentials.name,
+            }) from None
+        self.mark_approved()
 
     def request(self, method, path, *, body=None, params=None, key=None, files=None, deadline=None, clock=time.monotonic):
         self.authorize()
@@ -102,7 +111,7 @@ class Bridge:
                 if files:
                     for value in files.values():
                         value[1].seek(0)
-                timeout_options = {}
+                timeout_options: RequestOptions = {}
                 if deadline is not None:
                     remaining = deadline - clock()
                     if remaining <= 0:
@@ -118,7 +127,7 @@ class Bridge:
                     **timeout_options,
                 )
                 break
-            except (httpx.TransportError, httpx.TimeoutException):
+            except TRANSPORT_ERRORS:
                 if deadline is not None and clock() >= deadline:
                     raise TimeoutError() from None
                 if attempt == 2:
@@ -137,16 +146,50 @@ class Bridge:
             if not isinstance(data, dict):
                 data = {}
             if data.get('code') == 'unauthorized' and self.credentials:
-                try:
-                    self.credentials.reset()
-                except OSError:
-                    raise BridgeError('credential_store_unavailable') from None
-                self.target = None
-                self.token = self.credentials.data['token']
-                self.client.headers['Authorization'] = 'Bearer ' + self.token
-                raise BridgeError('authorization_revoked', {'instruction': 'Access was revoked. Retry the tool to request fresh browser approval.'})
-            raise BridgeError(data.get("code", "api_error"), data.get("details", {}))
+                raise BridgeError('authorization_revoked', {'status': response.status_code})
+            raise BridgeError(data.get("code", "api_error"), data.get("details", {"status": response.status_code}))
         return response.json()
+
+    def search_corpus(self, query, *, kind='all', media_kind='all', model='', canvas_id='',
+                      succeeded_only=False, limit=30, offset=0):
+        return self.request('GET', 'corpus/search', params={
+            'q': query, 'kind': kind, 'media_kind': media_kind, 'model': model,
+            'canvas_id': canvas_id, 'succeeded_only': str(succeeded_only).lower(),
+            'limit': limit, 'offset': offset,
+        })
+
+    def direct_run(self, *, run_id=None, request_id=None, kind=None, **options):
+        """Find a direct Run and the route that owns it."""
+        suffix = quote(run_id, safe="") if run_id is not None else "by-request"
+        if request_id is not None:
+            options["params"] = {"request_id": request_id}
+        for candidate in (kind,) if kind else ("image", "video"):
+            try:
+                return candidate, self.request("GET", f"{candidate}-runs/{suffix}", **options)
+            except BridgeError as error:
+                if error.code == "run_not_found" or (
+                    error.code == "api_error" and error.details.get("status") == 404
+                ) or (kind is None and error.code == f"{candidate}_runs_unavailable"):
+                    continue
+                raise
+        raise BridgeError("run_not_found")
+
+    def direct_write(self, path, *, key=None, deadline=None, clock=time.monotonic, sleep=time.sleep, **options):
+        """Retry explicit rate-limit rejections with the original write identity."""
+        key = key or uuid.uuid4().hex
+        if not key.isascii() or key != key.strip():
+            key = hashlib.sha256(key.encode()).hexdigest()
+        for attempt in range(3):
+            try:
+                return self.request("POST", path, key=key, deadline=deadline, clock=clock, **options)
+            except BridgeError as error:
+                retry_after = error.details.get("retry_after")
+                if (error.code != "rate_limited" or type(retry_after) is not int
+                        or not 1 <= retry_after <= 60 or attempt == 2):
+                    raise
+                if deadline is not None and clock() + retry_after >= deadline:
+                    raise
+                sleep(retry_after)
 
     def local_path(self, value):
         raw = Path(value).expanduser()
@@ -210,7 +253,7 @@ class Bridge:
                         }
                     )
         return {
-            "files": sorted(found, key=lambda x: (-x["similarity"], x["name"]))[:200]
+            "files": sorted(found, key=lambda x: (-float(x["similarity"]), x["name"]))[:200]
         }
 
     def canvas(self, value=""):
@@ -221,6 +264,15 @@ class Bridge:
         return self.target["id"]
 
     def use_canvas(self, value):
+        try:
+            result = self.request("GET", "context/resolve-canvas", params={"value": value})
+        except BridgeError as error:
+            if error.code != 'api_error' or error.details.get('status') not in (404, 405):
+                raise
+        else:
+            self.target = result["canvas"]
+            return result
+        # Older servers only expose the Canvas list.
         items = self.request("GET", "canvases")["canvases"]
         matches = [c for c in items if c["id"] == value] or [
             c for c in items if value.casefold() in c["name"].casefold()
@@ -289,8 +341,8 @@ class Bridge:
         if parsed.scheme or parsed.netloc or parsed.fragment:
             return False
         media = re.fullmatch(r'/api/agent/v1/media/[A-Za-z0-9_-]+/content', parsed.path)
-        image_run = re.fullmatch(r'/api/agent/v1/image-runs/[A-Za-z0-9_-]+/outputs/[0-9]+', parsed.path)
-        return bool(media or image_run and not parsed.query)
+        run = re.fullmatch(r'/api/agent/v1/(?:image|video)-runs/[A-Za-z0-9_-]+/outputs/[0-9]+', parsed.path)
+        return bool(media or run and not parsed.query)
 
     def download(self, tasks):
         self.download_directory.mkdir(parents=True, exist_ok=True)
@@ -300,29 +352,33 @@ class Bridge:
                 url = output.get("download_url", "")
                 if not self.valid_download_url(url):
                     raise BridgeError("invalid_download_url")
-                name = Path(output.get("name", "output").replace("\\", "/")).name
-                if name in ("", ".", ".."):
-                    name = "output"
-                path = self.download_directory / name
-                index = 1
-                while True:
+                with self.client.stream("GET", url) as response:
+                    if not response.is_success:
+                        raise BridgeError("download_failed")
+                    name = output.get("name")
+                    if not name:
+                        headers = EmailMessage()
+                        disposition = response.headers.get('content-disposition')
+                        if disposition:
+                            headers['Content-Disposition'] = disposition
+                        name = headers.get_filename() or 'output'
+                    basename = Path(name.replace('\\', '/')).name
+                    filename = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', basename).strip(' .') or 'output'
+                    path = self.download_directory / filename
+                    index = 1
+                    while True:
+                        try:
+                            stream = path.open("xb")
+                            break
+                        except FileExistsError:
+                            path = self.download_directory / f"{Path(filename).stem} ({index}){Path(filename).suffix}"
+                            index += 1
                     try:
-                        stream = path.open("xb")
-                        break
-                    except FileExistsError:
-                        path = (
-                            self.download_directory
-                            / f"{Path(name).stem} ({index}){Path(name).suffix}"
-                        )
-                        index += 1
-                try:
-                    with stream, self.client.stream("GET", url) as response:
-                        if not response.is_success:
-                            raise BridgeError("download_failed")
-                        for chunk in response.iter_bytes():
-                            stream.write(chunk)
-                except Exception:
-                    path.unlink(missing_ok=True)
-                    raise
+                        with stream:
+                            for chunk in response.iter_bytes():
+                                stream.write(chunk)
+                    except BaseException:
+                        path.unlink(missing_ok=True)
+                        raise
                 saved.append(str(path))
         return {"files": saved}

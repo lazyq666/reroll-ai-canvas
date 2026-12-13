@@ -22,17 +22,21 @@
       }, 1000), { once: true });
     })();
   </script>
-  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-bd89f9a7f64c" type="image/png">
+  <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
-  <link rel="stylesheet" href="/static/css/studio-shell.css?v=asset-e5bf5078a977">
-  <link rel="stylesheet" href="/static/css/studio-entry-motion.css?v=asset-b944cfd323bc">
-  <link rel="stylesheet" href="/static/css/preferences.css?v=asset-02b2a86769f5">
+  <link rel="stylesheet" href="/static/css/studio-shell.css?v=asset-6c9dcd0e152b">
+  <link rel="stylesheet" href="/static/css/feedback-dialog.css?v=asset-12719baa12dc">
+  <link rel="stylesheet" href="/static/css/studio-entry-motion.css?v=asset-d799549e6c47">
+  <link rel="stylesheet" href="/static/css/preferences.css?v=asset-cefa2cc15519">
   <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-5ac9e99246a0">
   <title>Reroll</title>
-    <script src="/static/js/i18n.js?v=asset-e61e7fc3ba13"></script>
+    <script src="/static/js/i18n.js?v=asset-7eac188ef579"></script>
+    <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-60794c0311be"></script>
+    <script src="/static/js/feedback-diagnostics.js?v=asset-3e83d0b49070"></script>
+    <script src="/static/js/i18n/feedback.js?v=asset-516ef9549902"></script>
     <link rel="stylesheet" href="/static/css/frontend-update.css?v=asset-c8b72e33c75a">
-  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-944adeecc527">
+  <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-983f03d13149">
 </head>
 <body>
   <section id="account-session-status" class="ic-page-loading ic-page-loading--opaque" aria-busy="true">
@@ -50,23 +54,18 @@
   <section id="studioEntryMotion" class="studio-entry-motion" data-entry-state="mark" aria-hidden="true">
     <div class="studio-entry-grid"></div>
     <div class="studio-entry-lockup">
-      <span class="studio-entry-mark-frame">
-        <svg class="studio-entry-mark" viewBox="0 0 355 355" focusable="false"><path id="studioEntryMarkPath" fill="currentColor" fill-rule="evenodd" d=""></path></svg>
-      </span>
-      <span class="studio-entry-word-frame">
-        <img class="studio-entry-word" src="/static/images/brand/word.svg?v=asset-5c0e02d8f799" alt="">
-      </span>
+      <div id="studioEntryStage" class="studio-entry-stage"></div>
       <p class="studio-entry-status" data-i18n="common.preparingCreativeSpace">正在准备你的创作空间…</p>
     </div>
-    <img class="studio-entry-reduced-lockup" src="/static/images/brand/wordmark.svg?v=asset-f1849d59e65e" alt="">
+    <img class="studio-entry-reduced-lockup" src="/static/images/brand/wordmark.svg?v=asset-badb4aa0a4ef" alt="">
   </section>
 
   <div id="account-session-content" class="app-shell" hidden>
     <aside class="sidebar" id="studioSidebar" aria-label="主导航" data-i18n-aria-label="common.primaryNavigation">
       <div class="sidebar-logo-area">
         <ic-button id="sidebarLogoToggle" class="sidebar-logo-toggle" type="button" hierarchy="quiet" aria-label="展开导航" data-i18n-aria-label="common.expandNavigation" data-sidebar-tooltip aria-pressed="false">
-          <img class="sidebar-logo-image sidebar-logo-wordmark" src="/static/images/brand/wordmark.svg?v=asset-f1849d59e65e" alt="" aria-hidden="true">
-          <img class="sidebar-logo-image sidebar-logo-mark" src="/static/images/brand/logo.svg?v=asset-70ec8fd5efb0" alt="" aria-hidden="true">
+          <img class="sidebar-logo-image sidebar-logo-wordmark" src="/static/images/brand/wordmark.svg?v=asset-badb4aa0a4ef" alt="" aria-hidden="true">
+          <img class="sidebar-logo-image sidebar-logo-mark" src="/static/images/brand/logo.svg?v=asset-b3502e6e1879" alt="" aria-hidden="true">
           <span class="visually-hidden" data-i18n="common.expandNavigation">展开导航</span>
         </ic-button>
       </div>
@@ -87,10 +86,12 @@
           <ic-icon-button id="lang-toggle-btn" type="button" hierarchy="quiet" icon="language" label="切换为 English" data-i18n-label="common.switchToEnglish"></ic-icon-button>
           <ic-icon-button id="theme-toggle-btn" type="button" hierarchy="quiet" icon="theme" label="深色模式" data-i18n-label="common.darkMode"></ic-icon-button>
         </ic-toolbar>
+        <ic-icon-button id="studioFeedbackButton" class="settings-trigger" type="button" hierarchy="quiet" icon="prompt" label="问题反馈" data-i18n-label="feedback.entry"></ic-icon-button>
 
         <ic-menu id="settings-menu" label="设置" data-i18n-label="common.settingsMenu" trigger="dropdown" selection="command" placement="inline-end" alignment="end" hidden>
           <ic-icon-button id="settings-fold-toggle" class="settings-trigger" slot="trigger" type="button" hierarchy="quiet" icon="settings" label="设置" data-i18n-label="common.settings" aria-haspopup="menu"></ic-icon-button>
-          <ic-menu-item id="preferences-entry" value="preferences" kind="command" icon="settings" label="保存位置" data-i18n-label="common.dataStorageLocation" onclick="openPreferencesModal()"></ic-menu-item>
+          <ic-menu-item id="preferences-entry" class="admin-settings-entry" value="preferences" kind="command" icon="settings" label="保存位置" data-i18n-label="common.dataStorageLocation" onclick="openPreferencesModal()"></ic-menu-item>
+          <ic-menu-item id="agent-access-entry" value="agent-access" kind="command" icon="link" label="Agent 接入" data-i18n-label="agent.title" onclick="openAgentAccess()"></ic-menu-item>
           <span class="admin-settings-divider" role="separator" aria-hidden="true"></span>
           <ic-menu-item id="account-management-entry" class="admin-settings-entry" value="account-management" kind="command" icon="people" label="账号管理" data-i18n-label="common.accountManagement" onclick="switchUI(this, 'account-management')"></ic-menu-item>
           <ic-menu-item class="admin-settings-entry" value="model-providers" kind="command" icon="models" label="模型供应商" data-i18n-label="providers.title" onclick="switchUI(this, 'model-providers')"></ic-menu-item>
@@ -112,7 +113,6 @@
             </ic-button>
           </section>
           <span role="separator" aria-hidden="true"></span>
-          <ic-menu-item value="agent-access" kind="command" label="Agent 访问" data-i18n-label="agent.title" onclick="openAgentAccess()"></ic-menu-item>
           <ic-menu-item id="account-logout" value="logout" kind="command" icon="logout" tone="danger" label="退出登录" data-i18n-label="auth.logout"></ic-menu-item>
         </ic-menu>
       </div>
@@ -138,23 +138,26 @@
     <ic-button id="cliUpdateCopyPrompt" slot="footer" type="button" hierarchy="primary" data-i18n="cliUpdates.copyPrompt" disabled>复制更新 Prompt</ic-button>
   </ic-dialog>
 
-  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/canvas-navigation.js?v=asset-5c0a237d9461"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/nav-item.js?v=asset-7d5f09eedff0"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/segmented-control.js?v=asset-d9b9a98a9a18"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/tabs.js?v=asset-75bf09e6f8c5"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/toolbar.js?v=asset-d8234754a469"></script>
-  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/number-input.js?v=asset-4ca6b037eacf"></script>
-  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-cb770f8b480c"></script>
-  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-867ce94973fe"></script>
-  <script type="module" src="/static/js/studio-entry-motion.js?v=asset-be9d77ac1c16"></script>
-  <script src="/static/js/studio-shell.js?v=asset-31153dab2ec4" defer></script>
-  <script src="/static/js/agent-pairing.js?v=asset-282f940e0cec" defer></script>
-  <script src="/static/js/agent-access.js?v=asset-fe4368d925f1" defer></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/checkbox.js?v=asset-18aefb855f1d"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/number-input.js?v=asset-c7426502ad9a"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-135458b8e681"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-6ebd3cfbf54a"></script>
+  <script type="module" src="/static/js/studio-entry-motion.js?v=asset-8d79c8a86e25"></script>
+  <script src="/static/js/feedback-report.js?v=asset-6ce6ec1d55f0" defer></script>
+  <script src="/static/js/feedback-dialog.js?v=asset-671a71f91777" defer></script>
+  <script src="/static/js/studio-shell.js?v=asset-b56ca39fbd46" defer></script>
+  <script src="/static/js/agent-access.js?v=asset-118dc1e58e74" defer></script>
   <script src="/static/js/preferences.js?v=asset-912ce7bf1912" defer></script>
   <script src="/static/js/account-avatar.js?v=asset-e24180e8c9db" defer></script>
   <script src="/static/js/account-session.js?v=asset-488cce3783d2" defer></script>
-  <script src="/static/js/account-ui.js?v=asset-b09cd1b2bc3b" defer></script>
+  <script src="/static/js/account-ui.js?v=asset-fa0764c96b63" defer></script>
   <script src="/static/js/cli-updates.js?v=asset-d4babf060948" defer></script>
   <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 </body>

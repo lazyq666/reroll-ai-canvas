@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from .media import plausible_audio
 from .generation_runs import Background, GenerationRunError, WorkflowRun
 from .providers.core import Completed, Failed, Pending
 from .providers.runtime import ProviderOutput
@@ -182,18 +183,6 @@ class MusicCoverSubmission(MusicSubmission):
 def reference_duration(url: str):
     from .providers.http_impl import probe_local_audio_duration_seconds
     return probe_local_audio_duration_seconds(url)
-
-
-def plausible_audio(content: bytes, suffix: str) -> bool:
-    # Bound local imports to known audio containers before anything leaves the device.
-    return bool({
-        ".wav": content[:4] == b"RIFF" and content[8:12] == b"WAVE",
-        ".mp3": content[:3] == b"ID3" or (len(content) > 1 and content[0] == 255 and content[1] & 224 == 224),
-        ".aac": len(content) > 1 and content[0] == 255 and content[1] & 246 == 240,
-        ".m4a": content[4:8] == b"ftyp",
-        ".ogg": content[:4] == b"OggS",
-        ".flac": content[:4] == b"fLaC",
-    }.get(suffix, False))
 
 
 async def verify_hosted_music_reference(path: str, url: str) -> str:

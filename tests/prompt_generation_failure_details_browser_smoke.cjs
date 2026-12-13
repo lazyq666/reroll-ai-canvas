@@ -318,7 +318,7 @@ function startServer(){
       const alerts = [...document.querySelectorAll('ic-alert.generation-failure-alert:not([hidden])')];
       return {
         count:alerts.length,
-        messages:alerts.map(alert => alert.textContent.trim()),
+        messages:alerts.map(alert => alert.firstChild.textContent.trim()),
         queueLength:alerts[0]?.closest('[data-generation-failure-queue]')?.dataset.queueLength || '',
       };
     });
@@ -335,7 +335,7 @@ function startServer(){
     const promotedFailure = await page.locator(
       'ic-alert.generation-failure-alert[data-ic-stack-index="0"]',
     ).evaluate(control => ({
-      message:control.textContent.trim(),
+      message:control.firstChild.textContent.trim(),
       queueLength:control.closest('[data-generation-failure-queue]')?.dataset.queueLength || '',
     }));
     assert.equal(promotedFailure.message, 'Shared provider failure');

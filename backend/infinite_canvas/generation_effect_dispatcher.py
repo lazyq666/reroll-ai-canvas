@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
@@ -191,6 +192,12 @@ class GenerationEffectDispatchResult:
     effect_id: str = ""
     attempt_count: int = 0
     detail: str = ""
+    next_wake_at: float | None = None
+
+
+EffectClaimWithDeadline = Callable[
+    [str, float], tuple[GenerationEffectClaim | None, float | None]
+]
 
 
 class GenerationEffectDispatcher:
@@ -207,6 +214,7 @@ class GenerationEffectDispatcher:
         retry_delay_seconds: float = 5,
         idle_delay_seconds: float = 0.25,
         failure_delay_seconds: float = 1,
+        claim_with_deadline: EffectClaimWithDeadline | None = None,
     ) -> None:
         self._store = store
         self._store_executor = store_executor
@@ -216,6 +224,7 @@ class GenerationEffectDispatcher:
         self._retry_delay_seconds = float(retry_delay_seconds)
         self._idle_delay_seconds = float(idle_delay_seconds)
         self._failure_delay_seconds = float(failure_delay_seconds)
+        self._claim_with_deadline = claim_with_deadline
         self._task: asyncio.Task[None] | None = None
         self._stop_event: asyncio.Event | None = None
         self._wake_event: asyncio.Event | None = None
@@ -311,17 +320,22 @@ class GenerationEffectDispatcher:
                 raise
             except Exception as exc:
                 self._last_error = exc
+                # A local database outage still needs backoff if commits keep
+                # signalling work. Shutdown must interrupt either wait.
                 await self._wait_or_stop(
                     stop_event,
-                    wake_event,
+                    stop_event if self._claim_with_deadline is not None else wake_event,
                     self._failure_delay_seconds,
                 )
                 continue
             if result.status is GenerationEffectDispatchStatus.IDLE:
+                delay = self._idle_delay_seconds
+                if result.next_wake_at is not None:
+                    delay = min(delay, result.next_wake_at - time.monotonic())
                 await self._wait_or_stop(
                     stop_event,
                     wake_event,
-                    self._idle_delay_seconds,
+                    delay,
                 )
 
     async def _settle(
@@ -357,14 +371,21 @@ class GenerationEffectDispatcher:
     async def dispatch_once(self) -> GenerationEffectDispatchResult:
         """Deliver one claim; exceptions become durable delayed retries."""
 
-        claim = await self._store_executor.call(
-            self._store.claim_effect,
-            self._worker_id,
-            lease_seconds=self._lease_seconds,
-        )
+        next_wake_at = None
+        if self._claim_with_deadline is None:
+            claim = await self._store_executor.call(
+                self._store.claim_effect,
+                self._worker_id,
+                lease_seconds=self._lease_seconds,
+            )
+        else:
+            claim, next_wake_at = await self._store_executor.call(
+                self._claim_with_deadline, self._worker_id, self._lease_seconds
+            )
         if claim is None:
             return GenerationEffectDispatchResult(
-                status=GenerationEffectDispatchStatus.IDLE
+                status=GenerationEffectDispatchStatus.IDLE,
+                next_wake_at=next_wake_at,
             )
         try:
             delivery = await self._target.commit_effect(claim)
@@ -386,6 +407,7 @@ class GenerationEffectDispatcher:
 
 __all__ = [
     "CanvasSyncGenerationEffectTarget",
+    "EffectClaimWithDeadline",
     "GenerationEffectDelivery",
     "GenerationEffectDispatcher",
     "GenerationEffectDispatchResult",

@@ -17,6 +17,7 @@ const canvasInteractionVirtualizationModule =
     window.SmartCanvasModules?.canvasVirtualization;
 const SMART_CANVAS_CHROME_SELECTOR = [
     '.smart-canvas-dock',
+    '.smart-canvas-empty-actions',
     '.composer',
     '.composer-focus-backdrop',
     'ic-mention-picker',
@@ -430,7 +431,7 @@ function smartCanvasInteractionUpdateLoopPreview(state){
         ? nodes.find(candidate => candidate.id === state.id)
         : null;
     const next = node?.type === 'smart-loop'
-        && state.ctrlGroup
+        && state.connectionModifier
         && (state.group || []).length <= 1
         ? smartCanvasInteractionInsertionConnection(node)
         : null;
@@ -953,7 +954,7 @@ function smartCanvasInteractionBeginMove(event,nodeId){
         oy:Number(node.y) || 0,
         group,
         groupIds:group.map(item => item.id),
-        ctrlGroup:Boolean(event.ctrlKey),
+        connectionModifier:Boolean(event.ctrlKey || event.metaKey),
         snapshot,
         duplicated:Boolean(event.altKey)
     };
@@ -1286,7 +1287,7 @@ function smartCanvasInteractionMoveDetach(event,state){
             oy:Number(newNode.y) || 0
         }],
         groupIds:[newNode.id],
-        ctrlGroup:Boolean(event.ctrlKey),
+        connectionModifier:Boolean(event.ctrlKey || event.metaKey),
         snapshot:state.snapshot,
         thumbDetached:true,
         fromThumb:true
@@ -1336,7 +1337,7 @@ function smartCanvasInteractionMoveMemberDetach(event,state){
         oy:node.y,
         group:[{id:node.id,ox:node.x,oy:node.y}],
         groupIds:[node.id],
-        ctrlGroup:Boolean(event.ctrlKey),
+        connectionModifier:Boolean(event.ctrlKey || event.metaKey),
         snapshot:state.snapshot,
         sourceGroupId:state.groupId,
         thumbDetached:true,
@@ -1370,7 +1371,7 @@ function smartCanvasInteractionMoveNodes(event,state){
         node,
         state.groupIds || []
     );
-    const rawTarget = state.ctrlGroup
+    const rawTarget = state.connectionModifier
         ? (
             ['smart-prompt','smart-splitter','smart-loop'].includes(node.type)
                 ? smartCanvasInteractionConnectTarget(
@@ -1582,14 +1583,14 @@ function smartCanvasInteractionEndMove(event,state){
     }
     const draggedNode = nodes.find(candidate => candidate.id === state.id);
     let stateChanged = false;
-    const autoTarget = draggedNode && state.ctrlGroup
+    const autoTarget = draggedNode && state.connectionModifier
         ? smartCanvasInteractionConnectTarget(
             draggedNode,
             canvasInteractionViewportModule.viewport.screenToWorld(event)
         )
         : null;
     const insertHit = draggedNode?.type === 'smart-loop'
-        && state.ctrlGroup
+        && state.connectionModifier
         && (state.group || []).length <= 1
         ? smartCanvasInteractionInsertionConnection(draggedNode)
         : null;
@@ -1654,7 +1655,7 @@ function smartCanvasInteractionEndMove(event,state){
     } else if(
         draggedNode
         && autoTarget
-        && state.ctrlGroup
+        && state.connectionModifier
         && (state.group || []).length <= 1
         && smartCanvasInteractionCanConnect(draggedNode,autoTarget)
         && canvasInteractionMutationModule.connect({
@@ -1687,7 +1688,7 @@ function smartCanvasInteractionEndMove(event,state){
             }
         } else if(
             target
-            && state.ctrlGroup
+            && state.connectionModifier
             && !canvasInteractionContainerModule.isGroup(target)
             && smartCanvasInteractionCanConnect(draggedNode,target)
         ){

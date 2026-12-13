@@ -62,6 +62,19 @@ class _Effects:
 class ProviderRemoteCheckpointTransportTests(
     unittest.IsolatedAsyncioTestCase
 ):
+    async def test_jimeng_rejects_an_explicit_image_model_that_cannot_edit_before_cli_call(self):
+        prepare = mock.AsyncMock(return_value=("/local/reference.png", []))
+        execute = mock.AsyncMock(return_value={"images": ["https://example.invalid/result.png"]})
+        with (mock.patch.object(cli_impl, "jimeng_prepare_local_media", prepare),
+              mock.patch.object(cli_impl, "run_jimeng_cli", execute),
+              self.assertRaises(HTTPException) as raised):
+            await cli_impl.generate_jimeng_provider_image(
+                "draw", "1024x1024", "3.1", [{"url": "/assets/reference.png"}], {}, mock.Mock(),
+            )
+        self.assertEqual("image_operation_unsupported", raised.exception.detail["code"])
+        prepare.assert_not_awaited()
+        execute.assert_not_awaited()
+
     async def test_jimeng_image_rejects_reference_overflow_instead_of_truncating(self):
         references = [{"url": f"https://example.test/{index}.png"} for index in range(11)]
 

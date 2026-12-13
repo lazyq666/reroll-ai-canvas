@@ -38,6 +38,10 @@ class WorkspaceContent:
         return self._workspace.generation_run_store
 
     @property
+    def agent_run_store(self) -> Path:
+        return self._workspace.agent_run_store
+
+    @property
     def storage_authority(self) -> Path:
         return self._workspace.storage_authority
 

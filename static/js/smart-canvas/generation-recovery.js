@@ -422,12 +422,14 @@ async function generationRecoveryStartQueuePoll(node, {initiatedHere=false}={}){
         }
     })();
 }
-function generationRecoveryTaskStillPending(nodeId, taskId){
+function generationRecoveryTaskStillPending(nodeId, taskId, batchOperationId=''){
     if(!nodeId) return true;
     const node = nodes.find(item => item.id === nodeId);
     return Boolean(
         node
-        && generationRecoveryTasks(node).some(task => task.taskId === taskId)
+        && (generationRecoveryTasks(node).some(task => task.taskId === taskId)
+            // Realtime publication can clear the task before polling its failure.
+            || batchOperationId && node.generationOperationId === batchOperationId && !node.images?.length)
     );
 }
 function generationRecoveryImageProcessorTask(node, task){
@@ -486,7 +488,7 @@ function generationRecoveryFinalizeImageProcessor(node, task, error=null){
     node.title = tr('smart.depthMap');
     return true;
 }
-async function generationRecoveryPollTask(taskId, nodeId='', kind='image'){
+async function generationRecoveryPollTask(taskId, nodeId='', kind='image', batchOperationId=''){
 
     if(!taskId) throw new Error(tr('smart.errRunFailed'));
     if(generationRecoveryActiveTaskPolls.has(taskId)){
@@ -496,7 +498,7 @@ async function generationRecoveryPollTask(taskId, nodeId='', kind='image'){
         let transientFailures = 0;
         for(let index = 0; index < 900; index++){
             await new Promise(resolve => setTimeout(resolve, 2000));
-            if(!generationRecoveryTaskStillPending(nodeId, taskId)){
+            if(!generationRecoveryTaskStillPending(nodeId, taskId, batchOperationId)){
                 const error = new Error(tr('smart.runReplaced'));
                 error.generationDiscarded = true;
                 throw error;
@@ -628,7 +630,8 @@ async function generationRecoveryResumeNodeOnce(
             const polled = await generationRecoveryPollTask(
                 task.taskId,
                 node.id,
-                task.kind || 'image'
+                task.kind || 'image',
+                batchManaged ? node.generationOperationId : ''
             );
             const result = polled?.payload || {};
             const currentNode = nodes.find(item => item.id === node.id);
@@ -859,9 +862,16 @@ function generationRecoveryResumeKey(node, tasks){
 async function generationRecoveryResumeNode(
     node,
     logContext={},
-    {initiatedHere=false,batchManaged=false}={}
+    {initiatedHere=false,batchManaged=false,submittedTasks=[]}={}
 ){
-    const tasks = generationRecoveryTasks(node);
+    if(batchManaged){
+        const live = nodes.find(item => item.id === node?.id);
+        if(!live || live.generationOperationId !== node.generationOperationId) return {deferred:true};
+        node = live;
+    }
+    const pending = generationRecoveryTasks(node);
+    // A realtime terminal update may already have removed the pending records.
+    const tasks = !pending.length && batchManaged && !node?.images?.length ? submittedTasks : pending;
     if(!node || !tasks.length) return;
     if(
         !initiatedHere
@@ -920,15 +930,14 @@ async function generationRecoverySettle(node, submission, options={}){
             strategy:'archive'
         });
     }
+    const tasks = (submission.tasks || []).map(task => ({
+        ...task,
+        ...(options.submissionSnapshot ? {submissionSnapshot:{...options.submissionSnapshot}} : {})
+    }));
     generationRecoveryApply(node, {
         type:'submitted',
-        tasks:(submission.tasks || []).map(task => ({
-            ...task,
-            ...(options.submissionSnapshot
-                ? {submissionSnapshot:{...options.submissionSnapshot}}
-                : {})
-        })),
-        expectedCount:(submission.tasks || []).length,
+        tasks,
+        expectedCount:tasks.length,
         startedAt:Number(node.runStartedAt || 0) || nowMs()
     });
     render();
@@ -942,7 +951,8 @@ async function generationRecoverySettle(node, submission, options={}){
         options.logContext || {},
         {
             initiatedHere:true,
-            batchManaged:Boolean(options.batchManaged)
+            batchManaged:Boolean(options.batchManaged),
+            submittedTasks:tasks
         }
     );
     if(node.jimengPending

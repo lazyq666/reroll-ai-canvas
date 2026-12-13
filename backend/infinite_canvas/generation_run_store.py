@@ -150,7 +150,8 @@ class GenerationRunStore(Protocol):
     def load_unfinished(
         self,
         *,
-        limit: int = 1000,
+        limit: int | None = 1000,
+        excluded_surface: str = "",
     ) -> tuple[GenerationRunState, ...]: ...
 
     def claim_effect(
@@ -477,6 +478,14 @@ class SqliteGenerationRunStore:
                     updated_at REAL NOT NULL,
                     completed_at REAL NOT NULL
                 );
+
+                CREATE INDEX IF NOT EXISTS generation_effect_pending_available
+                ON generation_effect_outbox(available_at, created_at, effect_id)
+                WHERE state = 'pending';
+
+                CREATE INDEX IF NOT EXISTS generation_effect_claimed_expiry
+                ON generation_effect_outbox(lease_expires_at)
+                WHERE state = 'claimed';
 
                 CREATE TABLE IF NOT EXISTS generation_history (
                     history_sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -963,10 +972,21 @@ class SqliteGenerationRunStore:
             """, params)
             return tuple(str(row["run_id"]) for row in rows)
 
+    def load_surface(self, surface: str) -> tuple[GenerationRunState, ...]:
+        with self._connect() as connection:
+            run_ids = [row["run_id"] for row in connection.execute(
+                """
+                SELECT run_id FROM generation_run_payloads
+                WHERE json_extract(public_metadata_json, '$.surface') = ?
+                """, (surface,),
+            )]
+        return tuple(run for run_id in run_ids if (run := self.load(run_id)) is not None)
+
     def load_unfinished(
         self,
         *,
-        limit: int = 1000,
+        limit: int | None = 1000,
+        excluded_surface: str = "",
     ) -> tuple[GenerationRunState, ...]:
         placeholders = ",".join("?" for _ in TERMINAL_RUN_STATUSES)
         with self._connect() as connection:
@@ -975,7 +995,7 @@ class SqliteGenerationRunStore:
                 for row in connection.execute(
                     f"""
                     SELECT runs.run_id FROM generation_runs AS runs
-                    WHERE runs.status NOT IN ({placeholders})
+                    WHERE (runs.status NOT IN ({placeholders})
                        OR EXISTS (
                             SELECT 1 FROM generation_effect_outbox AS effects
                             WHERE effects.run_id = runs.run_id
@@ -986,10 +1006,16 @@ class SqliteGenerationRunStore:
                             FROM generation_publication_receipts AS receipts
                             WHERE receipts.run_id = runs.run_id
                               AND receipts.state <> 'completed'
-                       )
+                       ))
+                       AND (? = '' OR NOT EXISTS (
+                            SELECT 1 FROM generation_run_payloads AS payloads
+                            WHERE payloads.run_id = runs.run_id
+                              AND json_extract(payloads.public_metadata_json, '$.surface') = ?
+                       ))
                     ORDER BY runs.created_at, runs.run_id LIMIT ?
                     """,
-                    (*sorted(TERMINAL_RUN_STATUSES), max(1, int(limit))),
+                    (*sorted(TERMINAL_RUN_STATUSES), excluded_surface, excluded_surface,
+                     -1 if limit is None else max(1, int(limit))),
                 )
             ]
         return tuple(
@@ -1005,6 +1031,43 @@ class SqliteGenerationRunStore:
         *,
         lease_seconds: float,
     ) -> GenerationEffectClaim | None:
+        claim, _ = self._claim_effect(worker_id, lease_seconds, with_deadline=False)
+        return claim
+
+    def claim_effect_with_deadline(
+        self,
+        worker_id: str,
+        lease_seconds: float,
+    ) -> tuple[GenerationEffectClaim | None, float | None]:
+        """Claim local work or return the next monotonic wake time on a miss."""
+        return self._claim_effect(worker_id, lease_seconds, with_deadline=True)
+
+    def _next_effect_wake_at(self, connection: sqlite3.Connection) -> float | None:
+        pending_at, lease_at = connection.execute(
+            """
+            SELECT
+                (SELECT MIN(available_at) FROM generation_effect_outbox
+                    WHERE state = 'pending'),
+                (SELECT MIN(lease_expires_at) FROM generation_effect_outbox
+                    WHERE state = 'claimed')
+            """
+        ).fetchone()
+        ready_at = min(
+            (value for value in (pending_at, lease_at) if value is not None),
+            default=None,
+        )
+        if ready_at is None:
+            return None
+        # SQLite stores Unix seconds. The dispatcher waits on a monotonic clock.
+        return time.monotonic() + (ready_at - float(self._now()))
+
+    def _claim_effect(
+        self,
+        worker_id: str,
+        lease_seconds: float,
+        *,
+        with_deadline: bool,
+    ) -> tuple[GenerationEffectClaim | None, float | None]:
         owner = str(worker_id or "").strip()
         if not owner:
             raise ValueError("worker_id must not be empty")
@@ -1025,31 +1088,34 @@ class SqliteGenerationRunStore:
         with self._connect() as connection:
             # An idle poll needs no write lock or lease transaction. A candidate
             # is always re-read under the write lock before it can be claimed.
-            if connection.execute(candidate_sql, (now, now)).fetchone() is None:
-                return None
-            with connection:
-                connection.execute("BEGIN IMMEDIATE")
-                row = connection.execute(candidate_sql, (now, now)).fetchone()
-                if row is None:
-                    return None
-                connection.execute(
-                    """
-                    UPDATE generation_effect_outbox
-                    SET state = 'claimed', lease_token = ?, lease_owner = ?,
-                        lease_expires_at = ?, attempt_count = attempt_count + 1,
-                        updated_at = ?
-                    WHERE effect_id = ?
-                    """,
-                    (
-                        lease_token,
-                        owner,
-                        now + duration,
-                        now,
-                        str(row["effect_id"]),
-                    ),
-                )
-                attempt_count = int(row["attempt_count"]) + 1
-        return GenerationEffectClaim(
+            row = connection.execute(candidate_sql, (now, now)).fetchone()
+            if row is not None:
+                with connection:
+                    connection.execute("BEGIN IMMEDIATE")
+                    if with_deadline:
+                        now = float(self._now())
+                    row = connection.execute(candidate_sql, (now, now)).fetchone()
+                    if row is not None:
+                        connection.execute(
+                            """
+                            UPDATE generation_effect_outbox
+                            SET state = 'claimed', lease_token = ?, lease_owner = ?,
+                                lease_expires_at = ?, attempt_count = attempt_count + 1,
+                                updated_at = ?
+                            WHERE effect_id = ?
+                            """,
+                            (
+                                lease_token,
+                                owner,
+                                now + duration,
+                                now,
+                                str(row["effect_id"]),
+                            ),
+                        )
+            if row is None:
+                wake_at = self._next_effect_wake_at(connection) if with_deadline else None
+                return None, wake_at
+        claim = GenerationEffectClaim(
             effect_id=str(row["effect_id"]),
             run_id=str(row["run_id"]),
             owner=str(row["owner_id"]),
@@ -1058,8 +1124,9 @@ class SqliteGenerationRunStore:
             lease_token=lease_token,
             lease_owner=owner,
             lease_expires_at=now + duration,
-            attempt_count=attempt_count,
+            attempt_count=int(row["attempt_count"]) + 1,
         )
+        return claim, None
 
     def settle_effect(
         self,

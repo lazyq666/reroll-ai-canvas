@@ -1,4 +1,4 @@
-import '../selection-adjustment/slider.js?v=asset-5737f8711a89';
+import '../selection-adjustment/slider.js?v=asset-6a69b36383cb';
 import '../actions/icon-button.js?v=asset-249d39e8cfd9';
 import { define } from '../registration.js?v=asset-8c35a8eca837';
 const PLAYER_KINDS = new Set(['video', 'audio']);
