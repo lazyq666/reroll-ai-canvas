@@ -12,12 +12,12 @@
   function applyRoleGate(user) {
     const admin = user.role === 'admin';
     const settingsMenu = byId('settings-menu');
-    if (settingsMenu) settingsMenu.hidden = !admin;
+    if (settingsMenu) settingsMenu.hidden = false;
     document.querySelectorAll('.admin-settings-entry, .admin-settings-divider').forEach(element => {
       element.hidden = !admin;
     });
     if (!admin) {
-      ['frame-account-management', 'frame-model-providers'].forEach(id => {
+      ['frame-account-management', 'frame-model-providers', 'frame-prompt-optimization-settings'].forEach(id => {
         byId(id)?.removeAttribute('data-src');
       });
     }

@@ -181,13 +181,13 @@ python -m unittest discover -s tools/reroll-mcp/tests
 
 ## Reroll CLI / 命令行
 
-Open **Agent access** from the account menu. Choose **Local** or **Local network**,
+Open **Agent access** from the settings menu. Choose **Local** or **Local network**,
 then **Copy access prompt** and paste it into a terminal-capable Agent. The Agent
 runs the single command for its system. It installs the CLI and Skill, sets the
 default target, checks the connection, and reports the address, workspace, and
 available model names and count. Onboarding ends there.
 
-从账号菜单打开「Agent 接入」，选择「本机」或「局域网」，点击「复制接入 Prompt」并粘贴给
+从设置菜单打开「Agent 接入」，选择「本机」或「局域网」，点击「复制接入 Prompt」并粘贴给
 能执行终端命令的 AI。AI 执行对应系统的一条命令，自动安装、授权并自检，回复连接地址、工作区
 和可用模型的名称与数量。到这里接入就完成了。
 

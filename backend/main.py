@@ -1727,7 +1727,7 @@ AI_API_KEY = os.getenv("COMFLY_API_KEY", "")
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
 PUBLIC_MEDIA_BASE_URL = os.getenv("PUBLIC_MEDIA_BASE_URL", "").strip().rstrip("/")
 CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
-IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gpt-image-2")
+IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gemini-nano-banana-3")
 MAX_HISTORY_MESSAGES = int(os.getenv("MAX_HISTORY_MESSAGES", "30"))
 AI_REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT", "1800"))
 IMAGE_POLL_INTERVAL = float(os.getenv("IMAGE_POLL_INTERVAL", "2"))
@@ -7306,9 +7306,21 @@ def _compile_binary_mask_run(payload, provider, model, capability, publication):
     )
 
 
+def _preferred_default_image_model(models) -> str:
+    candidates = [str(model or "").strip() for model in (models or []) if str(model or "").strip()]
+    for candidate in candidates:
+        compact = re.sub(r"[^a-z0-9]+", "", candidate.lower())
+        if compact in {"nanobanana3", "gemininanobanana3"} or re.search(
+            r"(?:^|[^a-z0-9])nano[-_\s]*banana[-_\s]*3(?:$|[^a-z0-9])",
+            candidate.lower(),
+        ):
+            return candidate
+    return candidates[0] if candidates else IMAGE_MODEL
+
+
 def _compile_flat_image_run(payload, *, provider, publication="online-image", infer_aspect_ratio=True):
     """Compile one flat image intent for both Canvas HTTP and Agent clients."""
-    default_model = (provider.get("image_models") or [IMAGE_MODEL])[0]
+    default_model = _preferred_default_image_model(provider.get("image_models") or [IMAGE_MODEL])
     model = selected_model(payload.model, default_model)
     payload.model = model
     capability = resolved_image_capability(provider, model)

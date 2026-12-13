@@ -410,7 +410,6 @@ body.smart-prompt-split-resize {
 .smart-selection-preview[data-preview="frame"] rect { fill:none; }
 .smart-selection-preview[data-preview="group"] rect { stroke-dasharray:none; }
 .smart-node-floating-portal.open { opacity:1; pointer-events:auto; transform:translate(-50%, -100%) translateY(0); }
-#smartNodeFloatingPortal ic-icon-button:not([disabled],[pressed])::part(base) { color:var(--ui-color-text-primary); }
 .smart-node-floating-portal [data-smart-node-action="video-loop"][pressed]::part(base) { background:var(--ui-color-action-primary); color:var(--ui-color-text-on-action-primary); border-color:transparent; }
 .smart-node-floating-portal.viewport-hidden { visibility:hidden; }
 .smart-annotation-selection span { --smart-selection-handle-scale:var(--smart-selection-handle-inverse-scale, 1); position:absolute;  width:12px; height:12px; border:var(--ui-border-width-thin) solid var(--ui-color-border-focus); border-radius:var(--ui-radius-xs); background:var(--ui-color-surface); box-shadow:var(--ui-shadow-none); pointer-events:none; transform-origin:center; }

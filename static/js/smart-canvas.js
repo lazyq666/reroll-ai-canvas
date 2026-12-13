@@ -2915,6 +2915,24 @@ function smartModelCatalog(kind){
     })));
     return normalizeJimengVideoEntries(entries);
 }
+function isSmartPreferredDefaultImageModel(value=''){
+    const raw = String(value || '').trim().toLowerCase();
+    if(!raw) return false;
+    const compact = raw.replace(/[^a-z0-9]+/g, '');
+    return compact === 'nanobanana3'
+        || compact === 'gemininanobanana3'
+        || /(?:^|[^a-z0-9])nano[-_\s]*banana[-_\s]*3(?:$|[^a-z0-9])/.test(raw);
+}
+function smartPreferredDefaultImageEntry(entries=[]){
+    return (entries || []).find(entry => {
+        const candidates = [
+            entry?.model,
+            entry?.name,
+            ...(Array.isArray(entry?.aliases) ? entry.aliases : [])
+        ];
+        return candidates.some(isSmartPreferredDefaultImageModel);
+    }) || null;
+}
 function smartCatalogEntry(kind, providerId='', model=''){
     const entries = smartModelCatalog(kind);
     const requestedProvider = String(providerId || '').trim();
@@ -2937,9 +2955,14 @@ function smartCatalogEntry(kind, providerId='', model=''){
         ) || null;
     }
     if(requestedProvider){
-        return entries.find(entry => entry.provider_id === requestedProvider) || null;
+        const providerEntries = entries.filter(entry => entry.provider_id === requestedProvider);
+        return (kind === 'image' ? smartPreferredDefaultImageEntry(providerEntries) : null)
+            || providerEntries[0]
+            || null;
     }
-    return entries[0] || null;
+    return (kind === 'image' ? smartPreferredDefaultImageEntry(entries) : null)
+        || entries[0]
+        || null;
 }
 function smartCatalogHasSelection(kind, providerId='', model=''){
     if(!providerId || !model) return false;
@@ -8202,9 +8225,11 @@ function smartNodeToolbarActionHtml(node, action){
     const mediaIndex = Number.isInteger(action.imageIndex)
         ? ` data-media-index="${action.imageIndex}"`
         : '';
-    const label = action.reason ? `${action.label}: ${action.reason}` : action.label;
+    const reason = action.reason ? ` title="${escapeAttr(action.reason)}" aria-label="${escapeAttr(`${action.label}: ${action.reason}`)}"` : '';
     const menuAttrs = action.menuId ? ` slot="trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="${escapeAttr(action.menuId)}"` : '';
-    return `<ic-icon-button type="button" size="xs" hierarchy="${hierarchy}" icon="${escapeAttr(action.icon)}" label="${escapeAttr(label)}" data-smart-node-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"${menuAttrs}${mediaIndex}${toggleAttrs} ${action.enabled ? '' : 'disabled'}></ic-icon-button>`;
+    return `<ic-button type="button" size="xs" hierarchy="${hierarchy}" data-smart-node-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"${menuAttrs}${mediaIndex}${toggleAttrs}${reason} ${action.enabled ? '' : 'disabled'}>
+        <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon><span${toggle ? ' data-smart-playback-label' : ''}>${escapeHtml(action.label)}</span>
+    </ic-button>`;
 }
 function smartNodeToolbarActionsHtml(node, actions=[]){
     if(window.SmartCanvasModules?.agentEditor?.waiting(node.id)) actions=[...actions,{key:'cancel-agent-run',icon:'close',label:tr('agent.cancelRun'),enabled:true}];
@@ -8534,7 +8559,9 @@ function smartGroupToolbarHtml(node){
         {key:'ungroup', icon:'ungroup', label:tr('smart.contextUngroup'), enabled:true}
     ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.groupActions'))}" data-smart-group-menu="1">${actions.map(action => `
-        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="${escapeAttr(action.icon)}" label="${escapeAttr(action.label)}" data-smart-group-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" ${action.enabled ? '' : 'disabled'}></ic-icon-button>`).join('')}</ic-smart-node-toolbar>`;
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-group-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" ${action.enabled ? '' : 'disabled'} title="${escapeAttr(action.label)}">
+            <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon>${escapeHtml(action.label)}
+        </ic-button>`).join('')}</ic-smart-node-toolbar>`;
 }
 function smartFrameToolbarHtml(node){
     if(!smartContainer.isFrame(node)) return '';
@@ -8545,7 +8572,9 @@ function smartFrameToolbarHtml(node){
         {key:'ungroup', icon:'ungroup-frame', label:trf('smart.contextUngroupFrame', {n:smartContainer.frameMembers(node).length})}
     ];
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.frameActions'))}" data-smart-frame-menu="1">${actions.map(action => `
-        <ic-icon-button type="button" size="xs" hierarchy="quiet" icon="${escapeAttr(action.icon)}" label="${escapeAttr(action.label)}" data-smart-frame-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}"></ic-icon-button>`).join('')}</ic-smart-node-toolbar>`;
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-frame-action="${escapeAttr(action.key)}" data-node-id="${escapeAttr(node.id)}" title="${escapeAttr(action.label)}">
+            <ic-icon slot="start" name="${escapeAttr(action.icon)}" size="x-small"></ic-icon>${escapeHtml(action.label)}
+        </ic-button>`).join('')}</ic-smart-node-toolbar>`;
 }
 function smartMultiSelectionToolbarHtml(ids=[]){
     if((ids || []).length < 2) return '';
@@ -12601,7 +12630,9 @@ async function openAiProcessorForSmartImage(processor,nodeId,imageIndex){
     dialog.initialLightingIntent=processor==='lighting-reference'&&source.metadata?.lightingIntent
         ? JSON.parse(JSON.stringify(source.metadata.lightingIntent))
         : null;
-    dialog.groups=groups; dialog.models=aiProcessorDialogModels(models);
+    dialog.groups=groups;
+    dialog.models=aiProcessorDialogModels(models);
+    dialog.defaultModel=processor==='reverse-prompt' ? '' : (smartPreferredDefaultImageEntry(models)?.id || '');
     aiProcessorDialogContext = {
         sourceNodeId:source.id,
         originalSourceUrl:image.url,

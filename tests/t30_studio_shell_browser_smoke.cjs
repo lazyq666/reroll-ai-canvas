@@ -277,8 +277,13 @@ async function openShell(browser, combination, role = 'admin', activePage = 'can
     const designer = await designerSession.page.evaluate(() => ({
       activeFrame: document.querySelector('.stage iframe.active')?.id,
       currentNavigation: document.querySelector('ic-nav-item[current]')?.dataset.page,
-      settingsHidden: document.getElementById('settings-menu').hidden,
-      adminSourcesRemoved: ['frame-account-management', 'frame-api-settings', 'frame-available-model-management', 'frame-comfyui-settings']
+      settingsVisible: !document.getElementById('settings-menu').hidden,
+      agentAccessInSettings: Boolean(document.querySelector('#settings-menu #agent-access-entry'))
+        && !document.getElementById('agent-access-entry').hidden
+        && !document.querySelector('#account-menu [value="agent-access"]'),
+      adminSettingsHidden: [...document.querySelectorAll('#settings-menu .admin-settings-entry, #settings-menu .admin-settings-divider')]
+        .every(element => element.hidden),
+      adminSourcesRemoved: ['frame-account-management', 'frame-model-providers', 'frame-prompt-optimization-settings']
         .every(id => !document.getElementById(id).hasAttribute('data-src')),
       invalidContracts: document.querySelectorAll('[data-ic-contract-status="invalid"]').length,
     }));
@@ -346,7 +351,9 @@ async function openShell(browser, combination, role = 'admin', activePage = 'can
       invalid.length
       || designer.activeFrame !== 'frame-canvas'
       || designer.currentNavigation !== 'canvas'
-      || !designer.settingsHidden
+      || !designer.settingsVisible
+      || !designer.agentAccessInSettings
+      || !designer.adminSettingsHidden
       || !designer.adminSourcesRemoved
       || designer.invalidContracts !== 0
       || designerErrors.length
