@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {plan, summarize, createQueue} = require('../static/js/smart-canvas/canvas-batch.js');
+const {plan, layout, summarize, createQueue} = require('../static/js/smart-canvas/canvas-batch.js');
 
 const models = [{id:'one'}, {id:'two'}];
 const images = [{url:'/a.png'}, {url:'/b.png'}, {url:'/c.png'}];
@@ -38,6 +38,58 @@ test('a reference set and text-only input each count as one input', () => {
     assert.deepEqual(text.items.map(item => item.refs), [[]]);
     assert.equal(plan({prompts:[], models}).total, 0);
     assert.equal(plan({prompts, models:[]}).total, 0);
+});
+
+const measure = () => ({w:240,h:180});
+
+test('zero or one varying input stays in an unframed vertical column', () => {
+    const fixed = {prompts:['Fixed'],models:[models[0]]};
+    assert.equal(layout(plan(fixed),measure).slots.length,1);
+    assert.deepEqual(layout(plan({...fixed,prompts:[]}),measure),{frames:[],slots:[]});
+    const copies = layout(plan({...fixed,count:3}),measure);
+    assert.deepEqual(copies.frames,[]);
+    assert.deepEqual(copies.slots.map(({x,y})=>[x,y]),[[0,0],[0,244],[0,488]]);
+    const byImage = layout(plan({...fixed,images,mode:'each'}),measure);
+    assert.deepEqual(byImage.slots.map(({x,y})=>[x,y]),[[0,0],[0,244],[0,488]]);
+});
+
+test('two varying inputs create native-frame drafts by column, ignoring a reference set', () => {
+    const batch = plan({mode:'group',images,prompts,models:[models[0]],count:2});
+    const {frames,slots} = layout(batch,(item,index)=>({w:index ? 360 : 240,h:item.id ? 120 : 200}));
+    assert.deepEqual(frames.map(({factor,value,x,y,w,h})=>[factor,value,x,y,w,h]),[
+        ['copy',1,0,0,284,424],['copy',2,324,0,404,424]
+    ]);
+    assert.deepEqual(slots.map(({itemId,index,x,y})=>[itemId,index,x,y]),[
+        [0,0,22,54],[0,1,346,54],[1,0,22,282],[1,1,346,282]
+    ]);
+    const modelColumns = layout(plan({prompts,models}),measure);
+    assert.deepEqual(modelColumns.frames.map(frame=>[frame.factor,frame.value.id]),[['model','one'],['model','two']]);
+    const promptColumns = layout(plan({mode:'each',images,prompts,models:[models[0]]}),measure);
+    assert.deepEqual(promptColumns.frames.map(frame=>[frame.factor,frame.value]),[['prompt','First'],['prompt','Second']]);
+});
+
+test('a third dimension makes sections with shared column widths and row centers', () => {
+    const batch = plan({prompts,models,count:2});
+    const {frames,slots} = layout(batch,(item,copy)=>({w:copy ? 300 : 240,h:item.modelIndex ? 120 : 200}));
+    assert.deepEqual(frames.map(frame=>[frame.factor,frame.value,frame.w,frame.h]),[
+        ['copy',1,672,504],['copy',2,672,504]
+    ]);
+    const a = slots.find(slot=>slot.itemId === 1 && slot.index === 0);
+    const b = slots.find(slot=>slot.itemId === 1 && slot.index === 1);
+    assert.equal(a.x - frames[0].x,b.x - frames[1].x + 30);
+    assert.equal(a.y,b.y);
+});
+
+test('a fourth dimension puts copies side by side with a smaller gap than the next cell', () => {
+    const batch = plan({mode:'each',images:images.slice(0,2),prompts,models,count:2});
+    const {frames,slots} = layout(batch,measure);
+    assert.equal(slots.length,16);
+    assert.deepEqual(frames.map(frame=>[frame.factor,frame.value.id]),[['model','one'],['model','two']]);
+    const [first,second] = slots.filter(slot=>slot.itemId===0);
+    assert.equal(first.y,second.y);
+    assert.equal(second.x-(first.x+240),12);
+    assert.equal(slots.find(slot=>slot.itemId===2).x-(second.x+240),44);
+    assert.deepEqual(frames.map(frame=>frame.members.length),[8,8]);
 });
 
 function waitFor(predicate) {

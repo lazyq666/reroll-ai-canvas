@@ -134,7 +134,9 @@
     function lastOutputs(source) {
         const runId = source.batchLastRun?.id;
         return runId ? nodes.filter(node => node.batchImage && node.generationBatchId === runId
-            && node.generationBatchSourceNodeId === source.id) : [];
+            && node.generationBatchSourceNodeId === source.id).sort((left,right)=>
+                left.batchCombination-right.batchCombination
+                || (left.batchRepeatIndex ?? left.generationSlotIndex)-(right.batchRepeatIndex ?? right.generationSlotIndex)) : [];
     }
 
     function hasImage(node) {
@@ -157,10 +159,12 @@
         for(const output of lastOutputs(source)){
             const id = output.batchCombination;
             if(!items.has(id)){
-                const settings = output.runSettings || {};
+                const snapshot = output.generationInputSnapshot;
+                const settings = snapshot?.settings || output.runSettings || {};
                 const model = smartCatalogEntry('image',settings.provider_id,settings.model);
                 items.set(id,{
-                    id,refs:output.runPromptRefs || [],prompt:output.runModelPrompt || output.runPrompt || '',
+                    id,refs:snapshot?.refs || output.runInputRefs || output.runPromptRefs || [],
+                    prompt:snapshot?.prompt || output.runModelPrompt || output.runPrompt || '',
                     model:{...model,name:model?.name || settings.model,provider_id:settings.provider_id,
                         provider_name:model?.provider_name || settings.provider_name || settings.provider_id},
                     settings,outputs:[],initial:[]
@@ -244,7 +248,12 @@
                 insets.bottom = Math.max(insets.bottom || 0,bounds.bottom-map.top+8);
             }
         }
-        modules.viewportSelection.viewport.revealNodes({sourceNodeId:source.id,nodeIds:outputs.map(node => node.id),insets});
+        modules.viewportSelection.viewport.revealNodes({
+            sourceNodeId:source.id,nodeIds:outputs.map(node => node.id),insets,
+            // Keep the in-card cancel control clear of the dock when the
+            // current batch and its source can fit together on a narrow screen.
+            contextMinScale:bounds.width<=480 ? .09 : undefined
+        });
     }
 
     function createRun(source,id,items,total) {
@@ -262,7 +271,7 @@
                     const id = item.outputs[index];
                     queued.delete(id);
                     const node = byId(id);
-                    if(!node) return {state:'cancelled'};
+                    if(!node || byId(source.id)?.batchLastRun?.id !== node.generationBatchId) return {state:'cancelled'};
                     if(hasImage(node)) return {state:'succeeded'};
                     if(hasUnsettledTask(node) || node.pending || node.running) return {state:'recoverable'};
                     submitting.set(index,node);
@@ -322,9 +331,48 @@
             cancel(){
                 const ids = queue.cancel().map(({item,index}) => item.outputs[index]);
                 ids.forEach(id => queued.delete(id));
-                if(ids.length) canvasMutation.remove({nodeIds:ids,options:{skipUndo:true}});
+                const cancelled = new Set(ids);
+                nodes.filter(node=>node.batchPartition && node.generationBatchId===id
+                    && node.items?.length && node.items.every(member=>cancelled.has(member)))
+                    .forEach(frame=>ids.push(frame.id));
+                if(ids.length){
+                    canvasPersistence.sealGeneration();
+                    canvasMutation.remove({nodeIds:ids,options:{skipUndo:true,save:false}});
+                    canvasPersistence.sealGeneration({batchCancellation:true});
+                }
             }
         };
+    }
+
+    function frameTitles(frames) {
+        if(!frames.length) return [];
+        const available = Math.min(...frames.map(frame=>frame.w))-108;
+        const limit = Math.max(10,Math.min(46,Math.floor(available/14)));
+        const labels = frames.map(({factor,value}) => {
+            if(factor === 'copy') return format('copyTitle',{number:value});
+            if(factor === 'model') return value.name || value.model;
+            return String(factor === 'reference' ? value?.name || tr('smart.kindImage') : value)
+                .replace(/\s+/g,' ').trim();
+        });
+        const shorten = (label,limit) => {
+            const characters = Array.from(label);
+            return characters.length > limit ? characters.slice(0,limit-1).join('').trimEnd()+'…' : label;
+        };
+        const candidates = labels.map((label,index) => {
+            const {factor,value} = frames[index];
+            return factor === 'model' && labels.indexOf(label)!==labels.lastIndexOf(label)
+                ? `${value.provider_name || value.provider_id} · ${label}` : label;
+        }).map(label=>shorten(label,limit));
+        const used = new Set();
+        return candidates.map(label=>{
+            let result = label;
+            for(let number=2;used.has(result);number++){
+                const prefix = `${number} · `;
+                result = prefix+shorten(label,limit-prefix.length);
+            }
+            used.add(result);
+            return result;
+        });
     }
 
     function start(source,input,caps,options) {
@@ -333,33 +381,47 @@
         const batch = modules.canvasBatch.plan(input);
         if(!batch.total) return;
         const runId = uid('canvas-batch');
-        const drafts = [];
+        const identity = {generationBatchId:runId,generationBatchSourceNodeId:source.id,created_at:Date.now()};
+        const slotDrafts = [];
         const items = batch.items.map(item => {
             const settings = runSettings(item,options,caps);
-            const size = pendingBoxSize(1,{settings});
+            const size = pendingBoxSize(1,{settings,refs:item.refs});
             const refs = item.refs.map(inputReferenceSnapshot);
-            const outputs = Array.from({length:item.count}, (_,index) => {
-                const id = uid('smart');
-                drafts.push({
-                    id,type:'smart-image',title:tr('smart.kindImage'),outputKind:'image',referenceGenerationKind:'image',
-                    generationOutputNode:true,generationBatchId:runId,generationBatchSourceNodeId:source.id,
-                    generationSlotIndex:index,generationSlotCount:item.count,batchCombination:item.id,
-                    batchImage:true,images:[],runPrompt:item.prompt,runModelPrompt:item.prompt,runPromptRefs:refs,runSettings:settings,
-                    x:0,y:0,w:size.w,h:size.h,generationMediaW:size.w,generationMediaH:size.h,
-                    generationStableOuterSize:true,scale:MEDIA_NODE_DEFAULT_SCALE,created_at:Date.now()
-                });
-                return id;
-            });
-            return {...item,settings,outputs};
+            const slots = Array.from({length:item.count}, (_,index) => ({
+                ...identity,id:uid('smart'),type:'smart-image',title:tr('smart.kindImage'),
+                outputKind:'image',referenceGenerationKind:'image',generationOutputNode:true,
+                generationSlotIndex:index,generationSlotCount:item.count,batchCombination:item.id,batchRepeatIndex:index,
+                batchImage:true,images:[],runPrompt:item.prompt,runModelPrompt:item.prompt,runPromptRefs:refs,runSettings:settings,
+                x:0,y:0,w:size.w,h:size.h,generationMediaW:size.w,generationMediaH:size.h,
+                generationStableOuterSize:true,scale:MEDIA_NODE_DEFAULT_SCALE
+            }));
+            slotDrafts.push(slots);
+            return {...item,settings,outputs:slots.map(node=>node.id)};
         });
+        const layout = modules.canvasBatch.layout(batch,(item,index)=>slotDrafts[item.id][index],{
+            columnGap:modules.nodeGeometry.nodeGap,minFrameWidth:SMART_FRAME_MIN_WIDTH,minFrameHeight:SMART_FRAME_MIN_HEIGHT
+        });
+        layout.slots.forEach(({itemId,index,x,y})=>Object.assign(slotDrafts[itemId][index],{x,y}));
+        const titles = frameTitles(layout.frames);
+        const frames = layout.frames.map(({x,y,w,h,members},index)=>({
+            ...identity,id:uid('frame'),type:'smart-frame',batchPartition:true,title:titles[index],
+            x,y,w,h,frameColor:SMART_FRAME_DEFAULT_COLOR,
+            items:members.map(({itemId,index})=>slotDrafts[itemId][index].id)
+        }));
+        const outputs = slotDrafts.flat();
+        const drafts = [...frames,...outputs];
+        canvasPersistence.sealGeneration();
         canvasMutation.createBatch({
             drafts,
-            intent:{anchor:{kind:'source',sourceNodeId:source.id},relation:'downstream',arrangement:'vertical-batch'},
-            connections:drafts.map(output => ({fromId:source.id,toId:output.id,kind:'flow',exact:true})),
+            intent:{anchor:{kind:'source',sourceNodeId:source.id},relation:'downstream',
+                arrangement:frames.length ? 'partitioned-batch' : 'vertical-batch'},
+            connections:(frames.length ? frames : [outputs[0]])
+                .map(output => ({fromId:source.id,toId:output.id,kind:'flow',exact:true})),
             options:{select:false,render:false,save:false}
         });
         source.batchLastRun = {id:runId,total:batch.total};
-        drafts.forEach(node => queued.add(node.id));
+        canvasPersistence.sealGeneration();
+        outputs.forEach(node => queued.add(node.id));
         const run = createRun(source,runId,items,batch.total);
         runs.set(source.id,run);
         render();

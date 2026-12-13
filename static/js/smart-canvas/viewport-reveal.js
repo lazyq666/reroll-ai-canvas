@@ -14,7 +14,8 @@
     }
 
     // In fit mode, context encloses the focus and any nodes worth keeping on screen.
-    function target(viewport, size, bounds, {padding=24,fit=false,context=null,minScale=0,insets={}}={}){
+    function target(viewport, size, bounds, {padding=24,fit=false,context=null,minScale=0,
+        contextMinScale=MIN_CONTEXT_SCALE,insets={}}={}){
         if(!bounds || !(size.width > 0 && size.height > 0)) return null;
         const currentScale = Math.max(minScale, Number(viewport.scale) || 1);
         const inset = Math.max(0, Number(padding) || 0) * (fit ? 1 : currentScale);
@@ -27,7 +28,7 @@
             (size.width - horizontal[0] - horizontal[1]) / Math.max(1, rect.width),
             (size.height - vertical[0] - vertical[1]) / Math.max(1, rect.height)
         );
-        const targetBounds = fit && context && fitScale(context) >= Math.min(currentScale, MIN_CONTEXT_SCALE)
+        const targetBounds = fit && context && fitScale(context) >= Math.min(currentScale, contextMinScale)
             ? context : bounds;
         const scale = fit ? Math.max(minScale, Math.min(currentScale, fitScale(targetBounds))) : currentScale;
         const {x,y,width,height} = targetBounds;

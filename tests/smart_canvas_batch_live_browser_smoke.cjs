@@ -132,7 +132,7 @@ async function verifyFailedRows(page, prefix) {
 }
 
 for(const viewport of [{width:1440,height:900},{width:390,height:780}]){
-test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-name models, retry, and two columns`, {timeout:160000}, async t => {
+test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-name model partitions, retry, and two batches`, {timeout:160000}, async t => {
     const {page,app} = await workspace(t,'Ordinary Composer comparison',viewport);
     const mobile = viewport.width===390;
     const prefix = mobile ? 'live-mobile-wired' : 'live-desktop';
@@ -225,7 +225,7 @@ test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-na
     await h.action(page,'failures').click();
     assert.equal(await h.part(page,'failure-list').locator('[data-batch-retry]').count(),4);
     await verifyFailedRows(page,prefix);
-    const failed = (await h.snapshot(page)).nodes.find(node=>node.source===batch && !node.output);
+    const failed = (await h.snapshot(page)).nodes.find(node=>node.source===batch && node.type==='smart-image' && !node.output);
     await h.placeInView(page,failed.id,{scale:mobile?.5:.85,left:mobile?76:560});
     const failureCard = h.node(page,failed.id).locator('[data-node-generation-failure]');
     assert.equal(await failureCard.locator('.upload-node-title').innerText(),'Unsupported parameter');
@@ -243,20 +243,21 @@ test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-na
     await h.progress(page,'8/8 complete');
     assert.equal(requests.length,12);
     assert.ok(requests.slice(8).every(request=>request.prompt==='Batch retry test' && request.n===1));
-    assert.ok(requests.every(request=>request.target_aspect_ratio==='16:9' && request.resolution_tier==='2K' && request.reference_images.length===1));
+    const parameters = requests.map(request=>[request.target_aspect_ratio,request.resolution_tier,request.reference_images.length]);
+    assert.deepEqual(parameters,Array(12).fill(['16:9','2K',1]));
     assert.deepEqual([...new Set(requests.map(request=>request.provider_id))].sort(),['e2e-google','e2e-openai']);
-    const one = (await h.snapshot(page)).nodes.filter(node=>node.source===batch);
-    h.column(one);
+    const titles = ['OpenAI · e2e-image-v1','Google · e2e-image-v1'];
+    const first = h.partitions(await h.snapshot(page),batch,titles,2,2);
     assert.ok(await h.part(page,'results').isHidden());
     await focusNode();
     await h.start(page);
     await wait(page,source=>nodes.filter(node=>node.generationBatchSourceNodeId===source && node.images?.length).length===16,batch);
     await wait(page,source=> !window.SmartCanvasModules.canvasBatchHost.state(nodes.find(node=>node.id===source)).active,batch);
     const complete = await h.snapshot(page);
-    const two = complete.nodes.filter(node=>node.source===batch && node.batch!==one[0].batch);
-    h.column(two);
-    assert.ok(two[0].box.x >= Math.max(...one.map(node=>node.box.x+node.box.width))+63.5);
-    await h.shot(page,prefix+'-second-column');
+    const second = h.partitions(complete,batch,titles,2,2);
+    const secondOutput = second[0].items[0];
+    assert.ok(second[0].box.x >= Math.max(...first.map(node=>node.box.x+node.box.width))+63.5);
+    await h.shot(page,prefix+'-second-batch');
 
     await h.checkpoint(page);
     const saved = await (await page.request.get(app.baseUrl+'/api/canvases/'+id)).json();
@@ -270,7 +271,7 @@ test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-na
     assert.deepEqual(restored.connections,complete.connections);
     assert.equal(requests.length,20);
     await h.shot(page,prefix+'-refresh');
-    const result = await h.node(page,two[0].id).boundingBox();
+    const result = await h.node(page,secondOutput).boundingBox();
     assert.ok(result);
     await page.mouse.move(result.x + result.width/2,result.y + result.height/2);
     await page.keyboard.down(modifier);
@@ -281,14 +282,65 @@ test(`${viewport.width}px real SQLite preserves four mouse-wired inputs, same-na
         await page.keyboard.up(modifier);
     }
     await h.shot(page,prefix+'-output-detail');
-    if(!mobile) await h.inspectResultBadges(page,two[0].id,'after-1440-result-label');
+    if(!mobile) await h.inspectResultBadges(page,secondOutput,'after-1440-result-label');
 
     const stub = await (await page.request.get(app.stubUrl+'/__requests')).json();
     const edits = stub.requests.filter(request=>request.path.endsWith('/images/edits'));
     assert.ok(edits.length>=20);
     assert.ok(edits.every(({body})=>body.has_image_field));
+
 });
 }
+
+test('one Canvas undo removes a reserved batch and ignores its late provider responses', {timeout:70000}, async t => {
+    const {page} = await workspace(t,'Undo a partitioned batch',{width:1440,height:900});
+    const source = await h.create(page,'canvas-batch',{x:160,y:190});
+    await h.part(page,'prompt').fill('Batch queued dawn\nBatch queued dusk');
+    await toggleGoogle(page);
+    await h.checkpoint(page);
+    const waitForSubmission = () => page.waitForResponse(response=>response.request().method()==='POST'
+        && new URL(response.url()).pathname==='/api/canvas-image-tasks' && response.ok());
+    const running = waitForSubmission();
+    await h.start(page);
+    await running;
+    const submitted = await h.snapshot(page);
+    const run = submitted.nodes.find(node=>node.id===source).last.id;
+    const reserved = submitted.nodes.filter(node=>node.batch===run).map(node=>node.id);
+    assert.equal(reserved.length,6);
+    await h.checkpoint(page);
+    await page.keyboard.press(modifier+'+z');
+    await wait(page,runId=>!nodes.some(node=>node.generationBatchId===runId),run);
+    await wait(page,()=>!window.SmartCanvasModules.canvasBatchHost.running());
+    const undone = await h.snapshot(page);
+    assert.ok(!undone.nodes.some(node=>node.batch===run || node.last?.id===run));
+    assert.ok(!undone.connections.some(edge=>reserved.includes(edge.to)));
+
+    await h.placeInView(page,source,{scale:.9,left:100,top:115});
+    await h.node(page,source).click({position:{x:16,y:16}});
+    await h.start(page);
+    await h.progress(page,'4/4 complete');
+    await h.checkpoint(page);
+    const completed = (await h.snapshot(page)).nodes.find(node=>node.id===source).last.id;
+    await page.keyboard.press(modifier+'+z');
+    await wait(page,runId=>!nodes.some(node=>node.generationBatchId===runId),completed);
+    await h.placeInView(page,source,{scale:.9,left:100,top:115});
+    await h.node(page,source).click({position:{x:16,y:16}});
+    await h.part(page,'prompt').fill('Batch queued one\nBatch queued two\nBatch queued three');
+    await h.start(page);
+    const cancelled = (await h.snapshot(page)).nodes.find(node=>node.id===source).last.id;
+    await h.action(page,'cancel').click();
+    await h.progress(page,'3/6 complete · 3 cancelled');
+    const remaining = (await h.snapshot(page)).nodes.filter(node=>node.batch===cancelled);
+    assert.equal(remaining.filter(node=>node.type==='smart-image').length,3);
+    assert.ok(remaining.filter(node=>node.type==='smart-frame').every(frame=>frame.items.length));
+    await h.checkpoint(page);
+    await page.keyboard.press(modifier+'+z');
+    await wait(page,runId=>!nodes.some(node=>node.generationBatchId===runId),cancelled);
+    await h.checkpoint(page);
+    await page.reload();
+    await h.ready(page);
+    assert.equal((await h.snapshot(page)).nodes.some(node=>[completed,run,cancelled].includes(node.batch)),false);
+});
 
 test('real backend saves batch drag, frame, copy, delete and undo on a canvas usable at 390px', {timeout:115000}, async t => {
     const {page,app,id:canvasId} = await workspace(t,'Batch node authoring');

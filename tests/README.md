@@ -62,6 +62,9 @@ with two mock image models and an editable canvas. For manual testing, run
 and open the printed URL. Select **Reference set** and click **Batch images**,
 or right-click an empty part of the canvas and choose **Batch images**.
 The card contains the inputs, model and size pickers, and run controls.
+Add a second model to **Reference set** for model partitions. Switch to
+**Together** for two varying inputs, or keep **Per image** and set two copies
+for four varying inputs. With only one varying input, results stay in a column.
 Its wires, configuration and results survive refresh until the fixture restarts.
 Use `id=canvas-batch-wiring-mock` to connect four separate source nodes, or
 `id=canvas-batch-legacy-mock` to run a saved splitter and loop.
@@ -69,8 +72,9 @@ Use `id=canvas-batch-wiring-mock` to connect four separate source nodes, or
 `node --test tests/smart_canvas_batch_live_browser_smoke.cjs` uses the real
 local application, a temporary SQLite workspace, and two loopback providers.
 It checks manual connections at 1440×900 and 390×780, duplicate model names
-across providers, generation parameters, column placement, persistence and
-node editing.
+across providers, generation parameters, batch placement, persistence and
+node editing. It also checks native batch partitions, retry, cancellation, and
+one-step undo while a provider response is still pending.
 Both suites support `PYTHON`, `SMART_CANVAS_BROWSER` and a
 `SMART_BATCH_SCREENSHOTS` output directory. The live suite needs the locked
 Python dependencies. Neither suite needs provider credentials.

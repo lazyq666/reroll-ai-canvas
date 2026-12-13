@@ -2,6 +2,7 @@
     if(!window.StudioI18n) return;
     window.StudioI18n.register({
         "smart.batch.title": {zh:"批量生成图片",en:"Batch images"},
+        "smart.batch.copyTitle": {zh:"第 {number} 张",en:"Copy {number}"},
         "smart.batch.prompts": {zh:"提示词",en:"Prompts"},
         "smart.batch.models": {zh:"模型",en:"Models"},
         "smart.batch.referenceMode": {zh:"参考方式",en:"Reference mode"},

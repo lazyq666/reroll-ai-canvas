@@ -172,6 +172,12 @@
 .canvas-batch-run li > span { min-inline-size: 0; display: grid; }
 .canvas-batch-run li > span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-batch-error { margin: 0; color: var(--ui-color-text-danger); font: var(--ui-text-body-compact); }
+[data-batch-output-slot] :is(.image-wrap .node-img, .far-node-media > img) { object-fit: contain; }
+[data-batch-partition] .smart-container-navigation-badge {
+    max-width: min(240px, calc(100% / var(--smart-selection-handle-inverse-scale, 1)));
+}
+.canvas-batch-overview [data-batch-partition] > .node-head,
+.world:not(.canvas-batch-overview) [data-batch-partition] .smart-container-navigation-badge { display: none; }
 .canvas-batch-result-badges.image-metadata-badges { opacity: 1; transform: none; }
 :is(.image-wrap,.thumb-item):not(:hover,:focus-within,.image-selected) .canvas-batch-result-badges :is(.image-resolution-badge,.image-aspect-ratio-badge) { display: none; }
 .canvas-batch-prompt-badge {

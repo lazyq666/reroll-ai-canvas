@@ -82,6 +82,7 @@ class CanvasMutationResult:
     reverts_operation_id: str = ""
     undoable: bool = True
     non_undoable_canvas_roots: Tuple[str, ...] = ()
+    amended_operation_id: str = ""
 
     def message(self) -> Dict[str, Any]:
         return {
@@ -858,6 +859,104 @@ def _without_canvas_root(
     return filtered
 
 
+_BATCH_PROGRESS_FIELDS = {
+    "generationOperationId", "generationInputSnapshot", "generationSlotIndex",
+    "generationSlotCount", "generationRunFeedback", "generationFailed",
+    "generationFailureReason", "generationPreviousPresentation", "pending",
+    "pendingTasks", "running", "queued", "jimengPending", "runSettings",
+    "runStartedAt", "runFinishedAt", "runElapsedMs", "runTimerHidden", "runAt",
+    "runPrompt", "runPromptRefs", "runInputRefs", "runModelPrompt", "promptDraftHtml",
+    "promptDraftText", "generationLogId", "generationRunId", "activeOutputId",
+}
+
+
+def _split_batch_progress(canvas, changes):
+    """Keep generation progress on existing batch slots out of editing history."""
+    slots = {str(node.get("id")): node for node in canvas.get("nodes", [])
+             if node.get("batchImage") is True and "batchRepeatIndex" in node}
+    running = {node_id for node_id, node in slots.items()
+               if str(node.get("generationOperationId", "")).startswith("canvas-batch-run_")}
+    running.update(
+        str(entry.get("id")) for entry in changes["node_updates"]
+        if isinstance(entry, dict) and str(entry.get("id")) in slots
+        and entry.get("path") == ["generationOperationId"]
+        and str(entry.get("value", "")).startswith("canvas-batch-run_")
+    )
+    edits = dict(changes)
+    progress = _empty_changes()
+    for action in ("node_updates", "node_unsets"):
+        edits[action] = []
+        for entry in changes[action]:
+            node_id = str(entry.get("id", "")) if isinstance(entry, dict) else ""
+            if node_id in running and _path(entry.get("path"))[0] in _BATCH_PROGRESS_FIELDS:
+                progress[action].append(entry)
+            else:
+                edits[action].append(entry)
+    return edits, progress
+
+
+def _apply_batch_progress(canvas, progress, revision):
+    if not any(progress.values()):
+        return
+    nodes = _node_map(canvas)
+    for action in ("node_updates", "node_unsets"):
+        for entry in progress[action]:
+            node = nodes.get(str(entry.get("id", "")))
+            if node is None:
+                raise CanvasRealtimeError("node_deleted", "目标 Node 已删除，Mutation 被拒绝。", revision=revision)
+            path = _path(entry.get("path"))
+            if action == "node_updates":
+                _path_set(node, path, entry.get("value"))
+            else:
+                _path_unset(node, path)
+
+
+def _batch_cancellation(canvas, edits, actor_id):
+    """Recognize removal of untouched reservations from a single batch creation."""
+    if not edits["node_deletes"] or any(edits[action] for action in (
+        "node_creates", "node_unsets", "connection_adds", "canvas_updates", "canvas_unsets",
+    )):
+        return None, set()
+    ids = {str(entry.get("id") if isinstance(entry, dict) else entry) for entry in edits["node_deletes"]}
+    nodes = _node_map(canvas)
+    state = _state(canvas)
+    creators = {state["versions"].get(_node_key(node_id, "exist")) for node_id in ids}
+    if len(creators) != 1:
+        return None, set()
+    creator = creators.pop()
+    original = next((record for record in reversed(state["history"])
+                     if record.get("operation_id") == creator and record.get("actor_id") == actor_id
+                     and not record.get("undone_by")), None)
+    if original is None or not ids <= {entry["id"] for entry in original["inverse"]["node_deletes"]}:
+        return None, set()
+    candidates = [nodes.get(node_id, {}) for node_id in ids]
+    runs = {(str(node.get("generationBatchId") or ""), str(node.get("generationBatchSourceNodeId") or ""))
+            for node in candidates}
+    if len(runs) != 1 or not all(next(iter(runs))):
+        return None, set()
+    for node in candidates:
+        if node.get("batchPartition") is True and node.get("items") and set(node["items"]) <= ids:
+            continue
+        if (node.get("batchImage") is not True or "batchRepeatIndex" not in node
+                or node.get("generationOperationId") or node.get("images")):
+            return None, set()
+    if any(state["versions"].get(_node_key(node_id)) != creator for node_id in ids):
+        return None, set()
+    allowed_edges = {_connection_key(edge) for edge in original["inverse"]["connection_removes"]}
+    for edge in [*canvas.get("connections", []), *edits["connection_removes"]]:
+        if (not isinstance(edge, dict) or ((str(edge.get("from")) in ids or str(edge.get("to")) in ids)
+                                           and _connection_key(edge) not in allowed_edges)):
+            return None, set()
+    for entry in edits["node_updates"]:
+        if not isinstance(entry, dict):
+            return None, set()
+        items = nodes.get(str(entry.get("id")), {}).get("items")
+        if (entry.get("path") != ["items"] or not isinstance(items, list)
+                or entry.get("value") != [member for member in items if member not in ids]):
+            return None, set()
+    return original, ids
+
+
 def _is_placement_create(raw: Any) -> bool:
     return (isinstance(raw, dict) and set(raw) == {"node", "placement"}
             and isinstance(raw.get("node"), dict) and isinstance(raw.get("placement"), dict))
@@ -1037,6 +1136,12 @@ _PLACEMENT_DEFAULT_SIZES = {
 }
 
 
+def _placement_obstacle(node: Dict[str, Any]) -> bool:
+    node_type = str(node.get("type") or "smart-image")
+    return (node_type == "smart-frame" and node.get("batchPartition") is True
+            or node_type not in _PLACEMENT_NON_OBSTACLE_TYPES)
+
+
 def _placement_node(raw: Any) -> Dict[str, Any]:
     entry = raw if isinstance(raw, dict) else {}
     if not entry.get("id") and isinstance(entry.get("node"), dict):
@@ -1103,13 +1208,12 @@ def _created_nodes_collide(
     obstacles = [_placement_rect(node) for node in canvas.get("nodes", [])
                  if isinstance(node, dict) and str(node.get("id") or "") not in created_ids | owned
                  and str(node.get("id") or "") in competitor_ids
-                 and str(node.get("type") or "smart-image") not in _PLACEMENT_NON_OBSTACLE_TYPES]
+                 and _placement_obstacle(node)]
     collections = {}
     for raw in changes["node_creates"]:
         node = _placement_node(raw)
         placement = raw.get("placement", {}) if _is_placement_create(raw) else {}
-        if (placement.get("mode") == "exact" or str(node.get("id")) in owned
-                or str(node.get("type") or "smart-image") in _PLACEMENT_NON_OBSTACLE_TYPES):
+        if placement.get("mode") == "exact" or str(node.get("id")) in owned or not _placement_obstacle(node):
             continue
         intent = placement.get("intent", {})
         if (intent.get("batchPlacement") != "down-right"
@@ -2691,14 +2795,26 @@ def apply_operation(
     requested_changes = _clone(changes)
     if not reverts_operation_id:
         name_mutation_media(working, changes)
+    edits, progress = (changes, _empty_changes()) if reverts_operation_id else _split_batch_progress(working, changes)
+    cancelled_run, cancelled_ids = None, set()
+    operation_parts = operation_id.rsplit(":", 3)
+    if not reverts_operation_id and len(operation_parts) == 4 and operation_parts[1] == "batch-cancellation":
+        cancelled_run, cancelled_ids = _batch_cancellation(working, edits, actor_id)
+    if cancelled_run:
+        # Removing unsubmitted reservations changes membership but must leave the
+        # creation's field clocks available for undo on its surviving frames.
+        membership = {**_empty_changes(), "node_updates": edits["node_updates"]}
+        _apply_batch_progress(working, membership, revision)
+        edits["node_updates"] = []
     inverse = _apply_changes(
         working,
-        changes,
+        edits,
         operation_id=operation_id,
         revision=revision,
         restore_versions=bool(reverts_operation_id),
         validate_structure=_validate_structure,
     )
+    _apply_batch_progress(working, progress, revision)
     if _public_state_equal(canvas, working):
         return CanvasMutationResult(
             operation_id=operation_id,
@@ -2716,7 +2832,13 @@ def apply_operation(
     for tombstone in working_state["tombstones"].values():
         if tombstone.get("operation_id") == operation_id:
             tombstone["revision"] = next_revision
-    undoable_changes = _without_canvas_root(changes, "logs")
+    if cancelled_run:
+        creation_inverse = cancelled_run["inverse"]
+        creation_inverse["node_deletes"] = [entry for entry in creation_inverse["node_deletes"]
+                                            if entry["id"] not in cancelled_ids]
+        creation_inverse["connection_removes"] = [edge for edge in creation_inverse["connection_removes"]
+                                                  if edge["from"] not in cancelled_ids and edge["to"] not in cancelled_ids]
+    undoable_changes = _empty_changes() if cancelled_run else _without_canvas_root(edits, "logs")
     undoable_inverse = _without_canvas_root(inverse, "logs")
     undoable = any(undoable_changes.values())
     record = {
@@ -2772,11 +2894,12 @@ def apply_operation(
         operation_id=operation_id,
         revision=next_revision,
         actor_id=actor_id,
-        changes=_public_changes(undoable_changes),
+        changes=_public_changes(_without_canvas_root(changes, "logs")),
         duplicate=False,
         reverts_operation_id=reverts_operation_id,
         undoable=undoable,
         non_undoable_canvas_roots=("logs",),
+        amended_operation_id=str(cancelled_run.get("operation_id") or "") if cancelled_run else "",
     )
 
 

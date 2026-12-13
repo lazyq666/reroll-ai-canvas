@@ -10,6 +10,7 @@ import io
 import mimetypes
 import re
 import zipfile
+from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -399,6 +400,12 @@ class ManualHandler(SimpleHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
+        if BATCH_FIXTURE and parsed.path == "/api/app-info":
+            self.send_json({
+                "version": (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
+                "frontend_revision": sha256((ROOT / "static/frontend-assets.json").read_bytes()).hexdigest(),
+            })
+            return
         media_path = urlparse((query.get("url") or [""])[0]).path if parsed.path == "/api/media-preview" else parsed.path
         if BATCH_FIXTURE and media_path.startswith(BATCH_MEDIA_PREFIX):
             size, _, _ = media_path.removeprefix(BATCH_MEDIA_PREFIX).partition("/")

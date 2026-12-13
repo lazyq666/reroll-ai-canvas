@@ -1187,7 +1187,7 @@ function normalizeLegacySmartNode(node){
     if(node.type === 'smart-frame' && !SMART_FRAME_COLORS.includes(node.frameColor)){
         node.frameColor = SMART_FRAME_DEFAULT_COLOR;
     }
-    if(node.type === 'smart-frame'){
+    if(node.type === 'smart-frame' && !node.batchPartition){
         const defaultTitle = String(node.title || '').match(/^(?:画布|Frame)(?:\s+(\d+))?$/i);
         if(defaultTitle){
             node.title = `${tr('smart.frameDefault')}${defaultTitle[1] ? ` ${defaultTitle[1]}` : ''}`;
@@ -9494,7 +9494,7 @@ function render(options={}){
                 failed:isFailed
             },
             focusControl:'',
-            runtimeStatus:canvasFarMode
+            runtimeStatus:canvasFarMode || node.batchPartition
                 ? smartContainerNavigationBadgeHtml(node, navigationTitle)
                 : window.SmartCanvasModules?.agentEditor?.waiting(node.id) ? `<ic-badge kind="label" size="small">${escapeHtml(tr('agent.waiting'))}</ic-badge>` : nodeFarMode || body.includes('data-generation-pending-node') ? '' : runTimePillHtml(node),
             annotationSelection:isAnnotation
@@ -9564,6 +9564,9 @@ function render(options={}){
         }
         const fresh = renderedNodeEls.get(entry.node.id);
         if(!fresh) return;
+        fresh.toggleAttribute('data-batch-partition', entry.node.batchPartition === true);
+        fresh.toggleAttribute('data-batch-output-slot', Boolean(entry.node.batchImage
+            && entry.node.batchRepeatIndex != null && entry.node.generationStableOuterSize));
         fresh._smartCanvasRenderSignature = signature;
         let materialized = fresh;
         if(existing && reconcileGenerationPendingNode(existing, fresh)){

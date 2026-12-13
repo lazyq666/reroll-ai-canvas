@@ -2722,6 +2722,15 @@ class SqliteCanvasStore:
                     result.reverts_operation_id,
                 ),
             )
+        if result.amended_operation_id:
+            amended = next(record for record in history if record.get("operation_id") == result.amended_operation_id)
+            yield (
+                """
+                UPDATE canvas_mutations SET inverse_json = ?
+                WHERE canvas_id = ? AND operation_id = ?
+                """,
+                (_json(amended["inverse"]), canvas_id, result.amended_operation_id),
+            )
         if history_ids:
             placeholders = ",".join("?" for _item in history_ids)
             yield (

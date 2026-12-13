@@ -194,9 +194,10 @@ async function checkpoint(page) {
 async function snapshot(page) {
     return page.evaluate(() => ({
         nodes:nodes.map(item => ({
-            id:item.id,type:item.type,box:nodeRect(item),config:item.batchConfig,last:item.batchLastRun,
+            id:item.id,type:item.type,title:item.type==='smart-frame' ? item.title : undefined,
+            box:nodeRect(item),config:item.batchConfig,last:item.batchLastRun,
             batch:item.generationBatchId,source:item.generationBatchSourceNodeId,output:item.batchImage && item.images?.[0]?.url,
-            items:item.items,model:item.runSettings?.model,prompt:item.runPrompt
+            items:item.items,model:item.runSettings?.model,provider:item.runSettings?.provider_id,prompt:item.runPrompt
         })),
         connections:canvas.connections.map(({from,to,kind}) => ({from,to,kind})),
         view:{...viewport}
@@ -253,6 +254,27 @@ function column(outputs){
     sorted.slice(1).forEach((node,index) => assert.ok(node.box.y >= sorted[index].box.y + sorted[index].box.height + 63.5));
 }
 
+function partitions(snapshot,source,titles,expectedRows,expectedColumns) {
+    const run = snapshot.nodes.find(node=>node.id===source).last.id;
+    const frames = snapshot.nodes.filter(node=>node.type==='smart-frame' && node.batch===run)
+        .sort((a,b)=>a.box.x-b.box.x);
+    assert.deepEqual(frames.map(frame=>frame.title),titles);
+    const rowCenters = [];
+    for(const frame of frames){
+        assert.equal(frame.box.y,frames[0].box.y);
+        assert.equal(frame.box.height,frames[0].box.height);
+        const members = frame.items.map(id=>snapshot.nodes.find(node=>node.id===id));
+        assert.ok(members.every(member=>member?.type==='smart-image' && member.batch===run));
+        assert.equal(members.length,expectedRows*expectedColumns);
+        const centers = [...new Set(members.map(({box})=>box.y+box.height/2))].sort((a,b)=>a-b);
+        assert.equal(centers.length,expectedRows);
+        if(rowCenters.length) assert.deepEqual(centers,rowCenters);
+        else rowCenters.push(...centers);
+        assert.equal(snapshot.connections.filter(edge=>edge.kind==='flow' && edge.from===source && edge.to===frame.id).length,1);
+    }
+    return frames;
+}
+
 async function shot(page,name) {
     if(!process.env.SMART_BATCH_SCREENSHOTS) return;
     const root = process.env.SMART_BATCH_SCREENSHOTS;
@@ -288,4 +310,4 @@ async function inspectResultBadges(page,id,prefix){
 }
 
 module.exports = {node,action,part,model,size,batchId,launch,manual,ready,create,groupBatch,toggleModel,
-    closeModel,parameters,copies,start,progress,edge,connect,disconnect,checkpoint,snapshot,setView,placeInView,column,shot,evidence,inspectResultBadges};
+    closeModel,parameters,copies,start,progress,edge,connect,disconnect,checkpoint,snapshot,setView,placeInView,column,partitions,shot,evidence,inspectResultBadges};

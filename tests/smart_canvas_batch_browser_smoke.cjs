@@ -3,7 +3,7 @@ const {test} = require('node:test');
 const h = require('./smart_canvas_batch_browser_helpers.cjs');
 
 const nodeFor = (state,id) => state.nodes.find(node => node.id === id);
-const resultsFor = (state,id) => state.nodes.filter(node => node.source === id && node.batch);
+const resultsFor = (state,id) => state.nodes.filter(node => node.source === id && node.batch && node.type==='smart-image');
 const expectedModels = ['google-mock','openai-mock'];
 const twoModels = async page => {
     await h.toggleModel(page,'Mock Image 2');
@@ -171,6 +171,7 @@ test('batch model picker shows all providers immediately and keeps multiple choi
 async function mockGeneration(page,responseFor=()=>null) {
     const requests = [];
     const tasks = new Map();
+    const released = new Set();
     let allowFinish = false;
     await page.route(/\/api\/canvas-image-tasks(?:\/[^?]*)?$/,async route => {
         const request = route.request();
@@ -179,8 +180,10 @@ async function mockGeneration(page,responseFor=()=>null) {
             requests.push(payload);
             const id = 'mock-' + requests.length;
             const response = responseFor(payload,requests) || {};
+            const [width,height] = response.dimensions || [1024,576];
             const images = Array.from({length:response.count ?? payload.n},(_,index) => ({
-                url:'/api/storage-files/batch-mock/1024x576/' + id + '-' + index + '.svg',kind:'image',natural_w:1024,natural_h:576
+                url:`/api/storage-files/batch-mock/${width}x${height}/${id}-${index}.svg`,
+                kind:'image',natural_w:width,natural_h:height
             }));
             tasks.set(id,response.error ? {status:'failed',error:response.error}
                 : {status:'succeeded',result:{image_items:images}});
@@ -188,9 +191,9 @@ async function mockGeneration(page,responseFor=()=>null) {
         }
         const id = new URL(request.url()).pathname.split('/').pop();
         assert.ok(tasks.has(id),'Unknown mock task ' + id);
-        return route.fulfill({json:allowFinish ? tasks.get(id) : {status:'running'}});
+        return route.fulfill({json:allowFinish || released.has(id) ? tasks.get(id) : {status:'running'}});
     });
-    return {requests,finish(){allowFinish = true;}};
+    return {requests,release(number){released.add('mock-'+number);},finish(){allowFinish = true;}};
 }
 
 function requestsOn(page,requests,count) {
@@ -322,7 +325,7 @@ test('the four real source ports, prompt edits and cut wire drive the formula an
     });
     await h.start(page);
     await h.progress(page,'8/8 complete');
-    h.column(resultsFor(await h.snapshot(page),id));
+    h.partitions(await h.snapshot(page),id,['Mock Image 1','Mock Image 2'],2,2);
     assert.equal(requests.length,8);
     assert.deepEqual([...new Set(requests.map(item=>item.prompt))].sort(),['Edited graphite','Watercolor']);
     assert.deepEqual([...new Set(requests.map(item=>item.provider_id))].sort(),expectedModels);
@@ -381,7 +384,7 @@ test('group and mixed selection create graph edges and preserve merge generation
     assert.equal(await h.action(page,'start').innerText(),'Generate 9');
 });
 
-test('group runs reserve one column, retry only missing slots, and add a new column to the right', {timeout:110000}, async t => {
+test('group runs reserve two copy partitions, retry only missing slots, and add a new batch to the right', {timeout:110000}, async t => {
     const page = await h.manual(t);
     const mock = await mockGeneration(page,(item,requests)=>{
         const first = requests.filter(request=>request.prompt===item.prompt && request.model===item.model).length === 1;
@@ -396,9 +399,10 @@ test('group runs reserve one column, retry only missing slots, and add a new col
     await h.start(page);
     await requestsOn(page,mock.requests,3);
     assert.equal(mock.requests.length,3);
-    const first = resultsFor(await h.snapshot(page),id);
+    const reserved = await h.snapshot(page);
+    const first = resultsFor(reserved,id);
     assert.equal(first.length,8);
-    h.column(first);
+    const frames = h.partitions(reserved,id,['Copy 1','Copy 2'],2,2);
     assert.ok(mock.requests.every(item=>item.n===2 && item.reference_images.length===2 && item.target_aspect_ratio==='16:9'));
     mock.finish();
     await h.progress(page,'5/8 complete');
@@ -419,11 +423,54 @@ test('group runs reserve one column, retry only missing slots, and add a new col
     await h.start(page);
     await page.waitForFunction(source=>nodes.filter(n=>n.generationBatchSourceNodeId===source&&n.images?.length).length===16,id);
     const after = resultsFor(await h.snapshot(page),id);
-    const two = after.filter(output=>output.batch!==one[0].batch);
-    h.column(two);
-    assert.ok(two[0].box.x >= Math.max(...one.map(output=>output.box.x + output.box.width)) + 63.5);
-    assert.equal((await h.snapshot(page)).connections.filter(edge=>edge.from===id && edge.kind==='flow').length,16);
-    await h.shot(page,'fixture-desktop-two-columns');
+    const later = h.partitions(await h.snapshot(page),id,['Copy 1','Copy 2'],2,2);
+    assert.equal(after.length,16);
+    assert.ok(later[0].box.x >= Math.max(...frames.map(frame=>frame.box.x + frame.box.width)) + 63.5);
+    assert.equal((await h.snapshot(page)).connections.filter(edge=>edge.from===id && edge.kind==='flow').length,4);
+    await h.shot(page,'fixture-desktop-two-batches');
+});
+
+test('four varying inputs cluster copies and keep moved content in place after mixed, out-of-order returns', {timeout:90000}, async t => {
+    const page = await h.manual(t,{viewport:{width:1440,height:900}});
+    const mock = await mockGeneration(page,item=>({dimensions:item.provider_id==='google-mock' ? [512,1024] : [1024,576]}));
+    const source = await h.groupBatch(page);
+    await twoModels(page);
+    await h.parameters(page);
+    await h.copies(page,2);
+    assert.equal(await h.action(page,'start').innerText(),'Generate 16');
+    await h.start(page);
+    await requestsOn(page,mock.requests,3);
+    await page.waitForFunction(()=>!world.getAnimations().some(animation=>animation.playState==='running'));
+    const reserved = await h.snapshot(page);
+    const frames = h.partitions(reserved,source,['Mock Image 1','Mock Image 2'],2,4);
+    const firstRow = frames[0].items.map(id=>nodeFor(reserved,id)).filter(node=>node.box.y === nodeFor(reserved,frames[0].items[0]).box.y);
+    const gaps = firstRow.slice(1).map((node,index)=>node.box.x-firstRow[index].box.x-firstRow[index].box.width);
+    assert.deepEqual(gaps,[12,44,12]);
+    await h.shot(page,'fixture-desktop-4d-pending');
+    mock.release(2);
+    await h.progress(page,'2/16 complete');
+    const partial = resultsFor(await h.snapshot(page),source).filter(node=>node.output);
+    assert.ok(partial.every(node=>node.output.includes('mock-2-')));
+    const movable = partial[0].id;
+    await h.placeInView(page,movable,{scale:.65,left:360,top:240});
+    const bounds = await h.node(page,movable).boundingBox();
+    await page.mouse.move(bounds.x+20,bounds.y+20);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x+84,bounds.y+510,{steps:16});
+    await page.mouse.up();
+    const moved = nodeFor(await h.snapshot(page),movable).box;
+    assert.notDeepEqual(moved,nodeFor(reserved,movable).box);
+    mock.finish();
+    await page.waitForFunction(source=>nodes.filter(node=>node.generationBatchSourceNodeId===source && node.images?.length).length===16,source);
+    await h.checkpoint(page);
+    const complete = await h.snapshot(page);
+    assert.deepEqual(nodeFor(complete,movable).box,moved);
+    for(const node of resultsFor(complete,source).filter(node=>node.id!==movable)){
+        assert.deepEqual(node.box,nodeFor(reserved,node.id).box);
+    }
+    assert.ok(resultsFor(complete,source).some(node=>node.output?.includes('/512x1024/')));
+    await h.setView(page,reserved.view);
+    await h.shot(page,'fixture-desktop-4d-mixed');
 });
 
 test('no-reference batch cancels queued work and another node keeps its own separate editor state', {timeout:90000}, async t => {
@@ -439,7 +486,7 @@ test('no-reference batch cancels queued work and another node keeps its own sepa
     await h.action(page,'cancel').click();
     await h.progress(page,'0/6 complete · 3 cancelled');
     await h.shot(page,'after-1440-cancelled');
-    const second = await h.create(page,'canvas-batch',{x:1325,y:125});
+    const second = await h.create(page,'canvas-batch',{x:1060,y:800});
     assert.notEqual(id,second);
     assert.equal(await h.part(page,'prompt').inputValue(),'');
     assert.ok(await h.part(page,'results').isHidden());
@@ -474,8 +521,9 @@ test('390px batch uses the actual shared pickers and keeps the first result clea
     await h.start(page);
     await requestsOn(page,mock.requests,3);
     await page.waitForFunction(()=>!world.getAnimations().some(animation=>animation.playState==='running'));
-    const results = resultsFor(await h.snapshot(page),id);
-    h.column(results);
+    const resultScene = await h.snapshot(page);
+    const results = resultsFor(resultScene,id);
+    const frames = h.partitions(resultScene,id,['Mock Image 1','Mock Image 2'],2,2);
     const first = h.node(page,results[0].id);
     const last = h.node(page,results.at(-1).id);
     const dock = await page.locator('#smartCanvasDock').boundingBox();
@@ -483,6 +531,14 @@ test('390px batch uses the actual shared pickers and keeps the first result clea
     assert.ok(placeholder.x >= dock.x + dock.width + 7.5 && placeholder.x + placeholder.width <= 390.5,JSON.stringify({placeholder,dock}));
     const trailing = await last.boundingBox();
     assert.ok(trailing.y+trailing.height<=780,JSON.stringify(trailing));
+    const minimap = await page.locator('#minimap').boundingBox();
+    for(const frame of frames){
+        const box = await h.node(page,frame.id).boundingBox();
+        const title = await h.node(page,frame.id).locator('.smart-container-navigation-badge').boundingBox();
+        assert.ok(box.x >= dock.x+dock.width+7.5 && box.x+box.width <= 390.5,JSON.stringify({box,dock}));
+        assert.ok(!minimap || box.y+box.height <= minimap.y+0.5,JSON.stringify({box,minimap}));
+        assert.ok(title && title.x+title.width <= box.x+box.width+1,JSON.stringify({box,title}));
+    }
     mock.finish();
     await h.progress(page,'8/8 complete');
     const badge = await first.locator('.canvas-batch-result-badges .image-model-metadata-tag').boundingBox();

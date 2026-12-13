@@ -313,7 +313,8 @@
         ) {
             // Saved generation geometry can still describe the pending placeholder.
             // Fit the delivered image inside those bounds without cropping its aspect ratio.
-            const fit = node.type !== 'smart-layer-decomposition' && size && isStillImage(image)
+            const reservedSlot = node.batchImage && node.batchRepeatIndex != null && node.generationStableOuterSize;
+            const fit = !reservedSlot && node.type !== 'smart-layer-decomposition' && size && isStillImage(image)
                 ? Math.min(savedMediaWidth / size.width, savedMediaHeight / size.height)
                 : null;
             return {
@@ -528,7 +529,8 @@
         const centerY = y + layout.height / 2;
         const size = isSingleImageNode(node) ? nodeMediaSize(node) : null;
         const diagnostics = diagnosticsForNode(node, layout);
-        const placementObstacle = !['smart-frame','smart-text','smart-brush'].includes(type);
+        const placementObstacle = (type === 'smart-frame' && node.batchPartition === true)
+            || !['smart-frame','smart-text','smart-brush'].includes(type);
         const interactionFootprint = placementObstacle
             ? {
                 x:x - NODE_GAP/2,
