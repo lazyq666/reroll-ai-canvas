@@ -7,6 +7,7 @@ from unittest.mock import patch
 from infinite_canvas.generation_effect_dispatcher import (
     CanvasSyncGenerationEffectTarget,
     GenerationEffectDelivery,
+    GenerationEffectDispatchStatus,
     GenerationRunStoreExecutorClosed,
 )
 from infinite_canvas.generation_run_store import (
@@ -101,21 +102,23 @@ class GenerationSqliteRuntimeTests(unittest.IsolatedAsyncioTestCase):
             target = BlockingTarget()
             runtime = GenerationSqliteRuntime(
                 store=store, target=target, worker_id='wake-worker', idle_delay_seconds=60,
+                claim_with_deadline=store.claim_effect_with_deadline,
             )
-            idle = asyncio.Event()
-            loop = asyncio.get_running_loop()
-            claim = store.claim_effect
+            idle_read = asyncio.Event()
+            allow_wait = asyncio.Event()
+            dispatch = runtime.dispatcher.dispatch_once
 
-            def observe_idle(*args, **kwargs):
-                result = claim(*args, **kwargs)
-                if result is None:
-                    loop.call_soon_threadsafe(idle.set)
+            async def pause_after_idle_read():
+                result = await dispatch()
+                if not idle_read.is_set() and result.status is GenerationEffectDispatchStatus.IDLE:
+                    idle_read.set()
+                    await allow_wait.wait()
                 return result
 
-            with patch.object(store, 'claim_effect', side_effect=observe_idle):
+            with patch.object(runtime.dispatcher, 'dispatch_once', side_effect=pause_after_idle_read):
                 try:
                     await runtime.start()
-                    await asyncio.wait_for(idle.wait(), timeout=1)
+                    await asyncio.wait_for(idle_read.wait(), timeout=1)
                     await runtime.lifecycle_store.persist({
                         'id': 'wake-run', 'kind': 'image', 'status': 'succeeded',
                         'owner': 'designer-1', 'created_at': 1, 'updated_at': 2,
@@ -124,8 +127,10 @@ class GenerationSqliteRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     }, effect=GenerationRunEffectIntent(
                         terminal_status='succeeded', node_changes={'running': False},
                     ))
+                    allow_wait.set()
                     await asyncio.wait_for(target.started.wait(), timeout=0.5)
                 finally:
+                    allow_wait.set()
                     target.release.set()
                     await runtime.close()
 
@@ -168,6 +173,7 @@ class GenerationSqliteRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 target=target,
                 worker_id="workspace-a:process-1",
                 idle_delay_seconds=0.001,
+                claim_with_deadline=store.claim_effect_with_deadline,
             )
 
             self.assertIs(

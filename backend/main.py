@@ -11342,8 +11342,13 @@ _GENERATION_SQLITE_RUNTIME = (
             ),
         ),
         worker_id=_GENERATION_WORKER_ID,
-        idle_delay_seconds=5 if CLOUD_WORKSPACE_RUNTIME is not None else 0.25,
+        idle_delay_seconds=5,
         failure_delay_seconds=10 if CLOUD_WORKSPACE_RUNTIME is not None else 1,
+        claim_with_deadline=(
+            WORKSPACE_STORAGE_COMPOSITION.generation_run_store.claim_effect_with_deadline
+            if WORKSPACE_STORAGE_COMPOSITION.mode == "sqlite"
+            else None
+        ),
     )
     if (
         WORKSPACE_STORAGE_COMPOSITION is not None

@@ -1,6 +1,8 @@
 import asyncio
+import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -212,6 +214,88 @@ class GenerationEffectDispatcherTests(unittest.IsolatedAsyncioTestCase):
             created_at=1000.0,
         )
         self.store.save(run, effect=effect)
+
+    async def test_local_idle_fallback_finds_an_unnotified_commit_and_stops(self):
+        scans = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+        target = BlockingEffectTarget()
+
+        def claim(*args):
+            result = self.store.claim_effect_with_deadline(*args)
+            loop.call_soon_threadsafe(scans.put_nowait, time.monotonic())
+            return result
+
+        dispatcher = GenerationEffectDispatcher(
+            store=self.store, store_executor=self.executor, target=target,
+            worker_id="local", idle_delay_seconds=0.2, claim_with_deadline=claim,
+        )
+        try:
+            await dispatcher.start()
+            first_scan = await asyncio.wait_for(scans.get(), 1)
+            await self.executor.call(self.seed_effect)
+            second_scan = await asyncio.wait_for(scans.get(), 1)
+            self.assertGreaterEqual(second_scan - first_scan, 0.18)
+            await asyncio.wait_for(target.started.wait(), 1)
+            target.release.set()
+            await asyncio.wait_for(scans.get(), 1)  # Empty again after settlement.
+            await asyncio.wait_for(dispatcher.stop(), 0.15)
+            self.assertEqual(len(target.claims), 1)
+        finally:
+            target.release.set()
+            await dispatcher.stop()
+
+    async def test_local_retry_deadline_survives_wake_at_4_72_seconds(self):
+        self.store = SqliteGenerationRunStore(self.database, workspace_id="workspace-a")
+        self.seed_effect()
+        original = self.store.claim_effect("prior-worker", lease_seconds=30)
+        self.assertTrue(self.store.settle_effect(original, EffectResolution.RETRY, retry_delay_seconds=5))
+        with self.store._connect() as connection:
+            available_at = connection.execute(
+                "SELECT available_at FROM generation_effect_outbox WHERE effect_id = ?",
+                (original.effect_id,),
+            ).fetchone()[0]
+        target = BlockingEffectTarget()
+        dispatcher = GenerationEffectDispatcher(
+            store=self.store, store_executor=self.executor, target=target,
+            worker_id="local", idle_delay_seconds=5,
+            claim_with_deadline=self.store.claim_effect_with_deadline,
+        )
+        try:
+            await dispatcher.start()
+            await asyncio.sleep(max(0, available_at - 0.28 - time.time()))
+            self.assertFalse(target.started.is_set())
+            dispatcher.wake()
+            await asyncio.wait_for(target.started.wait(), 1)
+            self.assertGreaterEqual(time.time(), available_at)
+            self.assertLess(time.time() - available_at, 0.72)
+            self.assertEqual(target.claims[0].attempt_count, 2)
+            self.assertEqual(target.claims[0].effect_id, original.effect_id)
+        finally:
+            target.release.set()
+            await dispatcher.stop()
+
+    async def test_local_database_backoff_ignores_work_wakes_and_stops(self):
+        attempts = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+
+        def fail(*_args):
+            loop.call_soon_threadsafe(attempts.put_nowait, time.monotonic())
+            raise sqlite3.OperationalError("database is busy")
+
+        dispatcher = GenerationEffectDispatcher(
+            store=self.store, store_executor=self.executor, target=BlockingEffectTarget(),
+            worker_id="local", failure_delay_seconds=0.2, claim_with_deadline=fail,
+        )
+        try:
+            await dispatcher.start()
+            first_attempt = await asyncio.wait_for(attempts.get(), 1)
+            dispatcher.wake()
+            second_attempt = await asyncio.wait_for(attempts.get(), 1)
+            self.assertGreaterEqual(second_attempt - first_attempt, 0.18)
+            self.assertIsInstance(dispatcher.last_error, sqlite3.OperationalError)
+            await asyncio.wait_for(dispatcher.stop(), 0.15)
+        finally:
+            await dispatcher.stop()
 
     async def test_background_lifecycle_consumes_until_stopped(self):
         self.seed_effect()

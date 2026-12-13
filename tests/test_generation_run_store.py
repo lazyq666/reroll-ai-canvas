@@ -1,8 +1,13 @@
 import tempfile
+import threading
+import time
 import unittest
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from infinite_canvas.generation_run_store import (
     EffectResolution,
@@ -194,19 +199,26 @@ class SqliteGenerationRunStoreContractTests(unittest.TestCase):
         self.store.save(self.sample_run(), effect=effect)
         first = self.store.claim_effect("worker-a", lease_seconds=30)
 
-        self.assertIsNone(self.store.claim_effect("worker-b", lease_seconds=30))
-        self.clock = 1031.0
+        self.clock = 1029.72
         restarted = SqliteGenerationRunStore(
             self.database,
             workspace_id="workspace-a",
             now=lambda: self.clock,
         )
-        replay = restarted.claim_effect("worker-b", lease_seconds=45)
+        before = time.monotonic()
+        idle, wake_at = restarted.claim_effect_with_deadline("worker-b", 45)
+        self.assertIsNone(idle)
+        self.assertGreaterEqual(wake_at, before + (1030.0 - self.clock))
+        self.assertLessEqual(wake_at, time.monotonic() + (1030.0 - self.clock))
+
+        self.clock = 1030.0
+        replay, wake_at = restarted.claim_effect_with_deadline("worker-b", 45)
 
         self.assertIsNotNone(replay)
+        self.assertIsNone(wake_at)
         self.assertNotEqual(replay.lease_token, first.lease_token)
         self.assertEqual(replay.lease_owner, "worker-b")
-        self.assertEqual(replay.lease_expires_at, 1076.0)
+        self.assertEqual(replay.lease_expires_at, 1075.0)
         self.assertEqual(replay.attempt_count, 2)
         self.assertFalse(
             restarted.settle_effect(first, EffectResolution.APPLIED)
@@ -219,12 +231,62 @@ class SqliteGenerationRunStoreContractTests(unittest.TestCase):
                 retry_delay_seconds=10,
             )
         )
-        self.clock = 1040.0
+        self.clock = 1039.0
         self.assertIsNone(self.store.claim_effect("worker-c", lease_seconds=30))
-        self.clock = 1041.0
+        self.clock = 1040.0
         third = self.store.claim_effect("worker-c", lease_seconds=30)
         self.assertIsNotNone(third)
         self.assertEqual(third.attempt_count, 3)
+
+    def test_local_deadline_takes_the_earlier_pending_or_claimed_time(self):
+        for run_id in ("completed", "retry", "claimed"):
+            run = replace(self.sample_run(run_id), key=run_id)
+            self.store.save(run, effect=GenerationRunEffect(
+                effect_id=run_id, run_id=run_id, canvas_id="canvas-1",
+                payload={}, created_at=self.clock,
+            ))
+            claim, _ = self.store.claim_effect_with_deadline("worker-a", 30)
+            self.assertEqual(claim.run_id, run_id)
+            if run_id == "completed":
+                self.assertTrue(self.store.settle_effect(claim, EffectResolution.APPLIED))
+                self.assertEqual(self.store.claim_effect_with_deadline("worker-b", 30), (None, None))
+            elif run_id == "retry":
+                self.assertTrue(self.store.settle_effect(claim, EffectResolution.RETRY, retry_delay_seconds=5))
+
+        before = time.monotonic()
+        idle, wake_at = self.store.claim_effect_with_deadline("worker-b", 30)
+        self.assertIsNone(idle)
+        self.assertGreaterEqual(wake_at, before + 5)
+        self.assertLessEqual(wake_at, time.monotonic() + 5)
+
+    def test_local_claim_loser_reads_the_winning_lease_deadline(self):
+        self.store.save(self.sample_run(), effect=GenerationRunEffect(
+            effect_id="effect:run-1", run_id="run-1", canvas_id="canvas-1",
+            payload={}, created_at=self.clock,
+        ))
+        connect = self.store._connect
+        candidate_read = threading.Barrier(2)
+
+        def synchronize_writers(statement):
+            if statement == "BEGIN IMMEDIATE":
+                candidate_read.wait(timeout=2)
+
+        @contextmanager
+        def observing_connection():
+            with connect() as connection:
+                connection.set_trace_callback(synchronize_writers)
+                yield connection
+
+        before = time.monotonic()
+        with patch.object(self.store, "_connect", observing_connection), ThreadPoolExecutor(max_workers=2) as workers:
+            attempts = [workers.submit(self.store.claim_effect_with_deadline, owner, 30)
+                        for owner in ("worker-a", "worker-b")]
+            results = [attempt.result(timeout=3) for attempt in attempts]
+        self.assertFalse(candidate_read.broken)
+        self.assertEqual(sum(claim is not None for claim, _ in results), 1)
+        wake_at = next(deadline for claim, deadline in results if claim is None)
+        self.assertGreaterEqual(wake_at, before + 30)
+        self.assertLessEqual(wake_at, time.monotonic() + 30)
 
     def test_applied_effect_completes_run_and_only_then_cleans_large_details(self):
         effect = GenerationRunEffect(
