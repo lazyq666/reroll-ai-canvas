@@ -170,6 +170,7 @@
     if (!target.src) target.src = target.dataset.src;
     syncCanvasEditorShellState();
     updateCurrentNavigation(id);
+    window.StudioFeedbackDiagnostics?.record('navigation', id);
     if (!options.skipRemember) localStorage.setItem(ACTIVE_PAGE_KEY, id);
 
 
@@ -261,6 +262,7 @@
       syncLanguageToFrame(frame);
       syncScaleToFrame(frame);
       try { frame.contentDocument?.addEventListener('pointerdown', closeShellMenus, true); } catch (_) {}
+      window.StudioFeedbackDiagnostics?.observe(frame.contentWindow);
     });
   }
 
@@ -291,6 +293,10 @@
     accountTrigger?.addEventListener('click', () => toggleMenu(accountMenu, accountTrigger));
     byId('lang-toggle-btn')?.addEventListener('click', toggleLanguage);
     byId('theme-toggle-btn')?.addEventListener('click', toggleTheme);
+    byId('studioFeedbackButton')?.addEventListener('click', () => {
+      closeShellMenus();
+      void window.StudioFeedback?.open({page:document.querySelector('.stage iframe.active')?.contentWindow});
+    });
     byId('studioSidebar')?.addEventListener('pointerenter', () => pauseScaleInFrames());
     document.querySelectorAll('.stage iframe').forEach(bindFrame);
     window.addEventListener('message', event => {

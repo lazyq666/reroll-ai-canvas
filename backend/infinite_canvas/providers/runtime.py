@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from ..layer_decomposition import layer_output_image
 from .core import (
     Capability,
     Completed,
@@ -205,6 +206,8 @@ def _http_image_native_count(
     provider: dict[str, Any],
     request: Mapping[str, Any],
 ) -> bool:
+    if request.get("single_output_submission") is True:
+        return False
     mode = str(
         provider.get("image_request_mode") or "auto"
     ).strip().lower()
@@ -249,10 +252,7 @@ def _image_output(value: Any) -> ProviderOutput:
         layers = value["layers"]
         upstream_task_id = str(value.get("upstream_task_id") or "")
         return ProviderOutput(
-            media=tuple(
-                {"type": "url", "value": item["url"]}
-                for item in (base, *layers)
-            ),
+            media=tuple(layer_output_image(item) for item in (base, *layers)),
             raw=dict(value.get("provider_raw_metadata") or {}),
             remote_refs=(upstream_task_id,) if upstream_task_id else (),
             metadata={"kind": "image_layer_decomposition"},
@@ -373,6 +373,7 @@ def _image_call(
         resolution_tier: str | None = "",
         aspect_ratio: str | None = "",
         image_format: dict[str, Any] | None = None,
+        image_options: dict[str, Any] | None = None,
     ) -> ExecutionResult:
         if not include_quality and str(quality or "auto").strip().lower() not in {"auto", "low", "medium", "high"}:
             raise HTTPException(status_code=422, detail={"code": "parameter_value", "field": "quality"})
@@ -393,6 +394,8 @@ def _image_call(
                 operation_kwargs["aspect_ratio"] = aspect_ratio
             if resolution_tier != "":
                 operation_kwargs["resolution_tier"] = resolution_tier
+        if image_options:
+            operation_kwargs["image_options"] = image_options
         if include_quality:
             args = (
                 prompt,
@@ -872,6 +875,7 @@ class ProviderRuntime:
         preserve_geometry: bool = False,
         aspect_ratio: str | None = "",
         image_format: dict[str, Any] | None = None,
+        image_options: dict[str, Any] | None = None,
     ) -> ExecutionResult:
         provider = self.provider_lookup(provider_id)
         return await self.image_registry.execute(
@@ -892,6 +896,7 @@ class ProviderRuntime:
             resolution_tier=resolution_tier,
             aspect_ratio=aspect_ratio,
             **({"image_format": image_format} if image_format else {}),
+            **({"image_options": image_options} if image_options else {}),
         )
 
     async def generate_image(

@@ -198,6 +198,7 @@ We don't recommend doing that directly. Reroll is built for individuals and smal
 
 ## Going further
 
+- **Generate, split, and repair images with Nano Banana 3.** Enable `gemini-nano-banana-3` for a configured provider in API settings. Compatible relays may use an alias such as `nano-banana-3`. For Google Cloud, use the Gemini protocol, the project's `locations/global` path, and an OAuth access token. APIMart uses its image API. A generic HTTP relay needs to support typed `image_references`. Select a canvas image to split it into layers for PSD export or paint the area and shadows you want to redraw. [Google model guide](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-nano-banana-3) · [APIMart API guide](https://docs.apimart.ai/en/api-reference/images/gemini-nano-banana-3/generation)
 - **Generate video with a local ComfyUI:** connect your ComfyUI and workflows in **Workflow settings**; see the H3 workflow notes.
 - **Connect your AI assistant** Open **Agent access** in the account menu and copy the install prompt for this computer or a LAN colleague. Authorize with a one-time code after installation. [Reroll CLI guide](tools/reroll-mcp/README.md#reroll-cli)
 - **Generate images and video from a terminal** Find models with `reroll models`, then run `reroll generate`. Check progress and download results with the browser closed.

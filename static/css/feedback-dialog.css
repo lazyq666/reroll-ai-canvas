@@ -1,0 +1,91 @@
+.feedback-fields {
+    display: grid;
+    gap: var(--ui-space-4);
+}
+
+.feedback-fields > ic-input,
+.feedback-fields > ic-textarea {
+    width: 100%;
+}
+
+.feedback-screenshot-picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ui-space-2);
+    color: var(--ui-color-text-secondary);
+    font: var(--ui-text-caption);
+}
+
+.feedback-screenshots {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--ui-space-16), 1fr));
+    gap: var(--ui-space-2);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.feedback-screenshots:empty,
+.feedback-status:empty {
+    display: none;
+}
+
+.feedback-screenshots li {
+    position: relative;
+    aspect-ratio: 1;
+    min-width: 0;
+}
+
+.feedback-screenshots img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: var(--ui-color-surface-subtle);
+    border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary);
+    border-radius: var(--ui-radius-s);
+}
+
+.feedback-screenshots ic-icon-button {
+    position: absolute;
+    inset: var(--ui-space-1) var(--ui-space-1) auto auto;
+}
+
+.feedback-diagnostics {
+    display: grid;
+    gap: var(--ui-space-2);
+}
+
+.feedback-diagnostics summary {
+    width: fit-content;
+    color: var(--ui-color-text-secondary);
+    font: var(--ui-text-caption);
+    cursor: pointer;
+}
+
+.feedback-diagnostics pre {
+    max-height: var(--ui-space-24);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    margin: var(--ui-space-2) 0 0;
+    padding: var(--ui-space-3);
+    border-radius: var(--ui-radius-s);
+    background: var(--ui-color-surface-subtle);
+    font: var(--ui-text-code);
+}
+
+.feedback-status {
+    margin: 0;
+    color: var(--ui-color-text-secondary);
+    font: var(--ui-text-caption);
+}
+
+.feedback-copy-field {
+    position: absolute;
+    inline-size: var(--ui-border-width-thin);
+    block-size: var(--ui-border-width-thin);
+    inset: 0 auto auto 0;
+    opacity: 0;
+}

@@ -26,14 +26,23 @@ const path = require('node:path');
  const later=JSON.parse(JSON.stringify(next));later.mode='regions';assert.equal(merge(merged,next,later).prompts.auto,'remote');
  assert.equal(merge(undefined,undefined,next).prompts.custom,'local');
  vm.runInContext(fs.readFileSync(path.join(root,'static/js/smart-canvas/layer-decomposition.js'),'utf8'),context);
- const controller=context.window.SmartCanvasModules.layerDecomposition.create({capability:{load:async()=>({support_state:'supported',parameters:{resolution_tier:{values:['2K']}}})}});
+ const sourceModes={official:'regions',custom:'regions',gemini:'prompt'};
+ const controller=context.window.SmartCanvasModules.layerDecomposition.create({capability:{load:async(provider)=>({
+  support_state:sourceModes[provider]?'supported':'unknown',
+  media_contract:{layer_decomposition_mode:sourceModes[provider]},
+  inputs:{text:{minimum:provider==='gemini'?1:0}},
+  parameters:{resolution_tier:{values:provider==='gemini'?['1K','2K']:['auto','1K','1.5K','2K']}}
+ })}});
  const entries=await controller.supportedModels([
-  {id:'official',provider_id:'apimart',model:'seedream-5-0-pro'},
-  {id:'custom',provider_id:'custom',base_url:'https://api.apimart.ai/v1',model:'seedream-5-0-pro'},
+  {id:'official',provider_id:'official',model:'seedream-5-0-pro'},
+  {id:'custom',provider_id:'custom',model:'seedream-layer-pro'},
+  {id:'gemini',provider_id:'gemini',model:'nano-banana-3'},
   {id:'unknown',provider_id:'other',model:'seedream-5-0-pro'},
   {id:'other-model',provider_id:'apimart',model:'other-model'},
  ]);
+ assert.equal(entries.length,3);
  assert.equal(entries[0].supportsLayerRegions,true);assert.equal(entries[1].supportsLayerRegions,true);
- assert.equal(entries[2].supportsLayerRegions,false);assert.equal(entries[3].supportsLayerRegions,false);
+ assert.equal(entries[2].supportsLayerRegions,false);assert.equal(entries[2].requiresLayerPrompt,true);
+ assert.equal(JSON.stringify(entries[2].resolutionTiers),JSON.stringify(['1K','2K']));
  console.log('PASS: layer draft identity, field reconciliation, serialization and bbox geometry');
 })().catch(error=>{console.error(error);process.exitCode=1;});

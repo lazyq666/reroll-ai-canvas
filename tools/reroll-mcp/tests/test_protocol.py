@@ -33,6 +33,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue({"get_image_repair", "update_image_repair", "run_image_repair"} <= names)
                 prompt = await session.get_prompt("author_canvas")
                 self.assertIn("dry_run", prompt.messages[0].content.text)
+                self.assertIn("binary PNG mask", prompt.messages[0].content.text)
                 result = await session.call_tool("find_local_files", {})
                 self.assertFalse(result.isError)
 

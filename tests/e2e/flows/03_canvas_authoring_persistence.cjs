@@ -95,7 +95,10 @@ async function run({ browser, registerPage, milestone, addCleanup }) {
   await waitForCanvasSynced(page);
 
   // 3. Create a Frame (分区) via context menu
-  await page.mouse.click(shellBox.x + shellBox.width * 0.65, shellBox.y + shellBox.height * 0.45, {
+  // The upload now reserves space to the right of the prompt, leaving the upper canvas open.
+  const framePoint = {x:shellBox.x + shellBox.width * 0.65,y:shellBox.y + shellBox.height * 0.18};
+  assert.ok(await page.evaluate(({x,y}) => !document.elementFromPoint(x,y)?.closest('.image-node'),framePoint));
+  await page.mouse.click(framePoint.x, framePoint.y, {
     button: 'right',
   });
   await page.locator('#createMenu').waitFor({ state: 'visible', timeout: 10000 });

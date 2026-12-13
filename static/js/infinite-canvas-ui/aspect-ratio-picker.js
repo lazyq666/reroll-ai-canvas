@@ -363,9 +363,9 @@ export class IcAspectRatioPicker extends HTMLElement {
         :host([data-component-variant="outpaint"]) .ratio-options .glyph { inline-size: var(--ui-icon-size-s); block-size: var(--ui-icon-size-s); }
         :host([data-component-variant="outpaint"]) button { font: var(--ui-text-body-compact); }
       </style>
-      <fieldset ${this.disabled ? 'disabled' : ''}>
+      <fieldset part="fieldset" ${this.disabled ? 'disabled' : ''}>
         <legend>${htmlEscape(label)}</legend>
-        <div class="options">
+        <div class="options" part="options">
           ${sourceOption ? `<div class="source-option">${optionMarkup(sourceOption)}</div>` : ''}<div class="ratio-options">${ratioOptions.map(optionMarkup).join('')}</div>
         </div>
         ${selectedValues.has('custom') ? `
