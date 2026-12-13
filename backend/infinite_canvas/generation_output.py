@@ -246,4 +246,29 @@ def apply_generation_result_nodes(
     return updated
 
 
-__all__ = ["apply_generation_node_changes", "apply_generation_result_nodes"]
+def generation_node_delta(
+    peers: list[Mapping[str, Any]],
+    updated_nodes: list[Dict[str, Any]],
+) -> dict[str, list[dict[str, Any]]]:
+    """Diff the committed slots, including generated names and removed task fields."""
+    updates = []
+    unsets = []
+    targets = {node["id"]: node for node in updated_nodes}
+    for before in peers:
+        after = targets.get(before.get("id"))
+        if after is None:
+            continue
+        for key, value in after.items():
+            if key != "id" and (key not in before or before[key] != value):
+                updates.append({"id": after["id"], "path": [key], "value": value})
+        for key in before:
+            if key not in after:
+                unsets.append({"id": after["id"], "path": [key]})
+    return {"node_updates": updates, "node_unsets": unsets}
+
+
+__all__ = [
+    "apply_generation_node_changes",
+    "apply_generation_result_nodes",
+    "generation_node_delta",
+]

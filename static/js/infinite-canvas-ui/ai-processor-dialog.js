@@ -1,18 +1,18 @@
 import './text-entry/input.js?v=asset-6cf5d62d6003';
 import './text-entry/textarea.js?v=asset-f9f584b86582';
-import './selection-adjustment/switch.js?v=asset-a472d1910ac9';
-import './selection-adjustment/slider.js?v=asset-71e89d1ebd3f';
-import './selection-adjustment/select.js?v=asset-5e340297ea80';
+import './selection-adjustment/switch.js?v=asset-1fcdabc352e6';
+import './selection-adjustment/slider.js?v=asset-03cd280b2e7c';
+import './selection-adjustment/select.js?v=asset-85b01601ca1e';
 import './navigation-command/segmented-control.js?v=asset-d9b9a98a9a18';
-import './selection-adjustment/number-input.js?v=asset-e6e148ae8cea';
+import './selection-adjustment/number-input.js?v=asset-3cb8ec5906d4';
 import './actions/icon-button.js?v=asset-249d39e8cfd9';
 import './icon.js?v=asset-ca9087e7a5bd';
 import './heading.js?v=asset-8d443bc38b14';
 import './generation-settings-picker.js?v=asset-e45ab778877f';
 import './text-entry/form-field.js?v=asset-82400f498f04';
 import './containers-data.js?v=asset-aa797404de2a';
-import './selection-adjustment/color-field.js?v=asset-f59ce4f65784';
-import './selection-adjustment/checkbox.js?v=asset-2ec17659bb1d';
+import './selection-adjustment/color-field.js?v=asset-b7a32151f566';
+import './selection-adjustment/checkbox.js?v=asset-8b4fe0b84136';
 import './actions/button.js?v=asset-c7c7f34d98f4';
 import './feedback-progress.js?v=asset-740a17d32bcd';
 import { define } from './registration.js?v=asset-8c35a8eca837';
@@ -194,6 +194,7 @@ export class IcAiProcessorDialog extends IcDialog {
     selectedGroup:{attribute:'selected-group',reflect:true},
     selectedTemplate:{attribute:'selected-template',reflect:true},
     selectedModel:{attribute:'selected-model',reflect:true},
+    defaultModel:{attribute:false},
     prompt:{reflect:false},
     fillColor:{attribute:'fill-color',reflect:true},
     outpaintAspectRatio:{attribute:'outpaint-aspect-ratio',reflect:true},
@@ -220,6 +221,7 @@ export class IcAiProcessorDialog extends IcDialog {
     this.selectedGroup = '';
     this.selectedTemplate = '';
     this.selectedModel = '';
+    this.defaultModel = '';
     this.prompt = '';
     this.fillColor = '#ffffff';
     this.customFillColor = '';
@@ -331,7 +333,10 @@ export class IcAiProcessorDialog extends IcDialog {
   }
   resetForOpen(){
     this.gridGif.reset();
-    this.errorMessage=''; this.pending=false; this.selectedModel=this.models[0]?.id||'';
+    this.errorMessage=''; this.pending=false;
+    this.selectedModel=(this.defaultModel && this.models.some(model=>model.id===this.defaultModel))
+      ? this.defaultModel
+      : (this.models[0]?.id||'');
     this.selectedTemplate=''; this.selectedGroup=''; this.fillColor='#ffffff'; this.customFillColor=''; this.outpaintAspectRatio='adaptive'; this.outpaintResolution='auto';
     this.angleAspectRatio='source'; this.angleResolution='auto';
     this.layerResolution='';

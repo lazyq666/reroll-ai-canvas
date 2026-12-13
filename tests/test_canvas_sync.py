@@ -1361,7 +1361,7 @@ class CanvasGenerationApplyTests(unittest.IsolatedAsyncioTestCase):
             ),
             encoding="utf-8",
         )
-        self.notifier = RecordingNotifier(self.path)
+        self.notifier = RealtimeNotifier(self.path)
         self.sync = CanvasSync(
             content=lambda: FakeContent(self.directory),
             now_ms=lambda: 400,
@@ -1370,6 +1370,21 @@ class CanvasGenerationApplyTests(unittest.IsolatedAsyncioTestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    async def test_json_generation_reaches_realtime_session_after_write(self):
+        session = await self.sync.open_realtime(object(), "smart-generation", ADMIN)
+        result = await self.sync.apply_generation_result_if_current(
+            "smart-generation", ADMIN, node_id="node-1", operation_id="operation-1",
+            request_index=0, run_id="run-1", node_changes={"pending": 0},
+        )
+        await self.sync.receive_realtime(session, ADMIN, {"type": "ping"})
+        self.assertEqual(self.notifier.sent[-1][1]["revision"], result.revision)
+        [(canvas_id, message, written)] = self.notifier.broadcasts
+        self.assertEqual(canvas_id, session.canvas_id)
+        self.assertEqual(message["revision"], written["revision"])
+        self.assertEqual(message["changes"]["node_updates"], [
+            {"id": "node-1", "path": ["pending"], "value": 0},
+        ])
 
     async def test_current_generation_result_applies_atomically_then_notifies(self):
         result = await self.sync.apply_generation_result_if_current(
@@ -1724,6 +1739,50 @@ class CanvasSyncSqliteGenerationTests(unittest.IsolatedAsyncioTestCase):
         }
         values.update(overrides)
         return await self.sync.apply_generation_result_if_current(**values)
+
+    async def test_generation_broadcasts_one_committed_delta_and_advances_pong(self):
+        canvas_id = "smart-generation-sqlite"
+        session = await self.sync.open_realtime(object(), canvas_id, OTHER_ADMIN, "viewer")
+        self.assertEqual(session.revision, 3)
+        result = await self.apply()
+        await self.apply()
+        await self.sync.receive_realtime(session, OTHER_ADMIN, {"type": "ping"})
+        self.assertEqual(self.notifier.sent[-1][1], {"type": "pong", "revision": 4})
+        [(target, event)] = self.notifier.broadcasts
+        self.assertEqual(target, canvas_id)
+        self.assertEqual(event["type"], "canvas_mutation")
+        self.assertEqual(event["revision"], result.revision)
+        self.assertFalse(event["undoable"])
+        self.assertNotIn("generation-log-1", json.dumps(event))
+        changes = event["changes"]
+        self.assertEqual(changes["node_unsets"], [{"id": "node-1", "path": ["pendingTasks"]}])
+        fields = {entry["path"][0]: entry["value"] for entry in changes["node_updates"]}
+        stored = self.snapshot()["nodes"][0]
+        self.assertEqual(fields, {k: stored[k] for k in ("images", "pending", "running")})
+        self.assertEqual(len(self.notifier.updates), 2)
+
+    async def test_generation_no_change_log_or_stale_target_emits_no_mutation(self):
+        await self.apply(node_changes={})
+        await self.apply(run_id="ignored", node_id="deleted")
+        await self.apply(run_id="stale", operation_id="old")
+        self.assertEqual(self.notifier.broadcasts, [])
+        self.assertEqual(self.snapshot()["revision"], 3)
+
+    async def test_missed_generation_broadcast_is_recoverable_by_heartbeat(self):
+        session = await self.sync.open_realtime(
+            object(), "smart-generation-sqlite", OTHER_ADMIN, "watcher"
+        )
+        with patch.object(self.notifier, "broadcast_canvas_message", side_effect=OSError):
+            with self.assertRaises(OSError):
+                await self.apply()
+        self.assertEqual(self.snapshot()["revision"], 4)
+        duplicate = await self.apply()
+        self.assertEqual(duplicate.reason, "already_applied")
+        self.assertEqual(self.notifier.broadcasts, [])
+        with patch.object(self.store, "read", side_effect=AssertionError("extra read")):
+            await self.sync.receive_realtime(session, OTHER_ADMIN, {"type": "ping"})
+        self.assertEqual(self.notifier.sent[-1][1]["revision"], 4)
+        self.assertEqual(self.store.integrity()["counts"]["events"], 1)
 
     async def test_sqlite_generation_output_log_event_and_retry(self):
         result = await self.apply()

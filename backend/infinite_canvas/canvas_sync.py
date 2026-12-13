@@ -25,9 +25,11 @@ from .canvas_permissions import (
     set_canvas_visibility,
 )
 from .canvas_realtime import (
+    CanvasMutationResult,
     CanvasRealtimeError,
     apply_operation,
     enable_realtime,
+    normalize_changes,
     public_snapshot,
 )
 from .canvas_store import (
@@ -43,7 +45,7 @@ from .canvas_store import (
     corpus_media_urls,
 )
 from .realtime_presence import NullRealtimePresence
-from .generation_output import apply_generation_result_nodes
+from .generation_output import apply_generation_result_nodes, generation_node_delta
 from .workspace_storage import WorkspaceStorageError
 
 from .content import WorkspaceContent
@@ -2059,6 +2061,26 @@ class CanvasSync:
                 return self._purge_canvas(canvas_id, actor)
         raise ValueError(f"unsupported Canvas command: {command.action}")
 
+    async def _broadcast_generation_delta(
+        self,
+        canvas_id: str,
+        actor: Mapping[str, Any],
+        operation_id: str,
+        revision: int,
+        changes: Mapping[str, Any],
+    ) -> None:
+        """Queue the committed revision under the same lock as ordinary edits."""
+        self._remember_revision(canvas_id, revision)
+        message = CanvasMutationResult(
+            operation_id=operation_id,
+            revision=revision,
+            actor_id=str(actor.get("id") or ""),
+            changes=normalize_changes(changes),
+            undoable=False,
+        ).message()
+        message.update(canvas_id=canvas_id, client_id="")
+        await self._notifier.broadcast_canvas_message(canvas_id, message)
+
     async def apply_generation_result_if_current(
         self,
         canvas_id: str,
@@ -2134,6 +2156,14 @@ class CanvasSync:
                         500,
                         "CanvasStore 未返回 Generation Output 结果",
                     )
+                if committed.changed and not committed.duplicate:
+                    await self._broadcast_generation_delta(
+                        canvas_id, actor or {}, committed.operation_id,
+                        committed.revision, committed.generation_changes or {},
+                    )
+                elif committed.duplicate:
+                    # A previous delivery can have stopped just after commit.
+                    self._remember_revision(canvas_id, committed.revision)
                 if isinstance(committed.event, Mapping):
                     await self._notifier.broadcast_canvas_updated(
                         canvas_id,
@@ -2198,6 +2228,7 @@ class CanvasSync:
                     run_id=run_id,
                     naming_state=canvas.setdefault("_realtime", {}),
                 )
+                changes = generation_node_delta(canvas["nodes"], updated_nodes)
                 updates = {item["id"]: item for item in updated_nodes}
                 for candidate in canvas.get("nodes") or []:
                     if candidate.get("id") in updates:
@@ -2222,6 +2253,10 @@ class CanvasSync:
                 self._write_locked(path, canvas, suffix="generation")
                 revision = int(canvas["revision"])
                 updated_at = int(canvas["updated_at"])
+            await self._broadcast_generation_delta(
+                canvas_id, actor, effect_id or f"generation:{run_id or operation_id}",
+                revision, changes,
+            )
             await self._notifier.broadcast_canvas_updated(
                 canvas_id,
                 updated_at,

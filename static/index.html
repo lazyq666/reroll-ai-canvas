@@ -90,7 +90,8 @@
 
         <ic-menu id="settings-menu" label="设置" data-i18n-label="common.settingsMenu" trigger="dropdown" selection="command" placement="inline-end" alignment="end" hidden>
           <ic-icon-button id="settings-fold-toggle" class="settings-trigger" slot="trigger" type="button" hierarchy="quiet" icon="settings" label="设置" data-i18n-label="common.settings" aria-haspopup="menu"></ic-icon-button>
-          <ic-menu-item id="preferences-entry" value="preferences" kind="command" icon="settings" label="保存位置" data-i18n-label="common.dataStorageLocation" onclick="openPreferencesModal()"></ic-menu-item>
+          <ic-menu-item id="preferences-entry" class="admin-settings-entry" value="preferences" kind="command" icon="settings" label="保存位置" data-i18n-label="common.dataStorageLocation" onclick="openPreferencesModal()"></ic-menu-item>
+          <ic-menu-item id="agent-access-entry" value="agent-access" kind="command" icon="link" label="Agent 接入" data-i18n-label="agent.title" onclick="openAgentAccess()"></ic-menu-item>
           <span class="admin-settings-divider" role="separator" aria-hidden="true"></span>
           <ic-menu-item id="account-management-entry" class="admin-settings-entry" value="account-management" kind="command" icon="people" label="账号管理" data-i18n-label="common.accountManagement" onclick="switchUI(this, 'account-management')"></ic-menu-item>
           <ic-menu-item class="admin-settings-entry" value="model-providers" kind="command" icon="models" label="模型供应商" data-i18n-label="providers.title" onclick="switchUI(this, 'model-providers')"></ic-menu-item>
@@ -112,7 +113,6 @@
             </ic-button>
           </section>
           <span role="separator" aria-hidden="true"></span>
-          <ic-menu-item value="agent-access" kind="command" label="Agent 接入" data-i18n-label="agent.title" onclick="openAgentAccess()"></ic-menu-item>
           <ic-menu-item id="account-logout" value="logout" kind="command" icon="logout" tone="danger" label="退出登录" data-i18n-label="auth.logout"></ic-menu-item>
         </ic-menu>
       </div>
@@ -145,10 +145,10 @@
   <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/segmented-control.js?v=asset-d9b9a98a9a18"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/tabs.js?v=asset-75bf09e6f8c5"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/toolbar.js?v=asset-d8234754a469"></script>
-  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/checkbox.js?v=asset-2ec17659bb1d"></script>
-  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/number-input.js?v=asset-e6e148ae8cea"></script>
-  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-5e340297ea80"></script>
-  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-a472d1910ac9"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/checkbox.js?v=asset-8b4fe0b84136"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/number-input.js?v=asset-3cb8ec5906d4"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-85b01601ca1e"></script>
+  <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-1fcdabc352e6"></script>
   <script type="module" src="/static/js/studio-entry-motion.js?v=asset-8d79c8a86e25"></script>
   <script src="/static/js/feedback-report.js?v=asset-6ce6ec1d55f0" defer></script>
   <script src="/static/js/feedback-dialog.js?v=asset-671a71f91777" defer></script>
@@ -157,7 +157,7 @@
   <script src="/static/js/preferences.js?v=asset-912ce7bf1912" defer></script>
   <script src="/static/js/account-avatar.js?v=asset-e24180e8c9db" defer></script>
   <script src="/static/js/account-session.js?v=asset-488cce3783d2" defer></script>
-  <script src="/static/js/account-ui.js?v=asset-b09cd1b2bc3b" defer></script>
+  <script src="/static/js/account-ui.js?v=asset-fa0764c96b63" defer></script>
   <script src="/static/js/cli-updates.js?v=asset-d4babf060948" defer></script>
   <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 </body>

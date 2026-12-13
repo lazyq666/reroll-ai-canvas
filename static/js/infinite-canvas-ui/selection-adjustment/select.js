@@ -1,5 +1,5 @@
 import '../icon.js?v=asset-ca9087e7a5bd';
-import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-56efdd541a22';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-a05839812cd6';
 ensureSelectionAdjustmentStyles();
 import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaSelect from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/select/select.js';
@@ -15,7 +15,7 @@ import {
   GENERIC_MODEL_SVG,
   isSplitModelPickerSelect,
   ModelPickerPanel,
-} from './model-picker-panel.js?v=asset-f1154bf1f7e0';
+} from './model-picker-panel.js?v=asset-615df78d7914';
 
 
 export class IcSelect extends withProjectEvents(WaSelect, {

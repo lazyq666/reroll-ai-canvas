@@ -949,6 +949,15 @@ class SqliteCanvasStoreContractTests(unittest.TestCase):
                 snapshot = reloaded.read(
                     "canvas-1", ADMIN, CanvasProjection.public_snapshot(),
                 ).canvas
+                # The observer must be able to reconstruct every slot from
+                # the commit delta alone, including partial and failed runs.
+                projected = {node["id"]: dict(node) for node in document["nodes"]}
+                for entry in result.generation_changes["node_updates"]:
+                    projected[entry["id"]][entry["path"][0]] = entry["value"]
+                for entry in result.generation_changes["node_unsets"]:
+                    projected[entry["id"]].pop(entry["path"][0])
+                self.assertEqual(list(projected.values()), snapshot["nodes"])
+                self.assertNotIn("changes", result.event)
                 nodes = snapshot["nodes"]
                 self.assertEqual(
                     [[img["url"] for img in node["images"]] for node in nodes],
@@ -967,6 +976,7 @@ class SqliteCanvasStoreContractTests(unittest.TestCase):
                     "effect:shared-run-retry", run_id="shared-run",
                     node_changes={"images": outputs},
                 )
+                self.assertIsNone(retry.generation_changes)
                 self.assertTrue(retry.duplicate)
                 self.assertEqual(retry.revision, 8)
                 self.assertEqual(reloaded.read(
