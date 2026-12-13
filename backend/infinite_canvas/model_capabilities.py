@@ -985,6 +985,8 @@ class ModelCapabilityCatalog:
                 "editable": False,
             },
         }
+        if media.get("backend_path", {}).get("id") in {"agnes_openai_video", "generic_json_video"}:
+            parameters["fps"] = {"type": "integer", "minimum": 1, "maximum": 60}
         for key, mode in option_modes.items():
             if key == "generate_audio" and mode != "user_toggle":
                 continue

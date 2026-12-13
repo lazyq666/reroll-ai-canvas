@@ -6,6 +6,7 @@ from urllib.parse import quote
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent
 from bridge import Bridge, BridgeError
+from targets import DEFAULT_URL, Profiles, TargetError, canonical_url, probe
 
 mcp = FastMCP("Reroll Canvas")
 bridge = None
@@ -20,13 +21,23 @@ def client():
                 name = mcp.get_context().session.client_params.clientInfo.name
             except (LookupError, ValueError, AttributeError):
                 name = 'MCP Agent'
+        url = os.environ.get('REROLL_URL')
+        override = os.environ.get('REROLL_TARGET')
+        target = Profiles().resolve(override or url or None)
+        token = os.environ.get('REROLL_AGENT_TOKEN', '')
+        if (url and canonical_url(url) != target.url) or (not url and (override or target.name or target.url != DEFAULT_URL)):
+            token = ''
+        if target.service_id or override or not token:
+            health = probe(target.url)
+            if health or target.service_id or override:
+                target = target.bind(health)
         bridge = Bridge(
-            os.environ["REROLL_URL"],
-            os.environ.get("REROLL_AGENT_TOKEN", ""),
+            target.url, token,
             json.loads(os.environ.get("REROLL_ALLOWED_DIRS", "[]")),
             os.environ.get("REROLL_DOWNLOAD_DIR"),
             client_name=name,
             credential_directory=os.environ.get("REROLL_CREDENTIAL_DIR"),
+            binding=target,
         )
     return bridge
 
@@ -35,7 +46,7 @@ def call(function):
     try:
         client().authorize()
         return function()
-    except BridgeError as error:
+    except (BridgeError, TargetError) as error:
         return {"code": error.code, "message": str(error), "details": error.details}
 
 

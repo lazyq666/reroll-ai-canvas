@@ -804,23 +804,31 @@ export class IcMentionPicker extends HTMLElement {
     const gap = rootFontSize * 0.25;
     const viewportInset = rootFontSize;
     const preferredHeight = rootFontSize * 18;
-    surface.dataset.motionSide = this._placement === 'block-end' ? 'bottom' : 'top';
-    surface.style.setProperty('--ic-mention-picker-width', `${anchor.width}px`);
-    const availableHeight = this._placement === 'overlay-block-end'
+    const minimumHeight = rootFontSize * 4;
+    const above = anchor.top - gap - viewportInset;
+    const below = window.innerHeight - anchor.bottom - gap - viewportInset;
+    let placement = this._placement;
+    if (placement === 'block-start' && above < minimumHeight && below > above) placement = 'block-end';
+    else if (placement === 'block-end' && below < minimumHeight && above > below) placement = 'block-start';
+
+    surface.dataset.motionSide = placement === 'block-end' ? 'bottom' : 'top';
+    const fittedWidth = Math.min(anchor.width, Math.max(0, window.innerWidth - 2 * viewportInset));
+    surface.style.setProperty('--ic-mention-picker-width', `${fittedWidth}px`);
+    const availableHeight = placement === 'overlay-block-end'
       ? anchor.bottom - viewportInset
-      : this._placement === 'block-end'
-        ? window.innerHeight - anchor.bottom - gap - viewportInset
-        : anchor.top - gap - viewportInset;
-    const fittedHeight = Math.min(preferredHeight, Math.max(0, availableHeight));
+      : placement === 'block-end' ? below : above;
+    const viewportHeight = Math.max(0, window.innerHeight - 2 * viewportInset);
+    const fittedHeight = Math.min(preferredHeight, viewportHeight, Math.max(minimumHeight, availableHeight));
     surface.style.setProperty('--ic-mention-picker-height', `${fittedHeight}px`);
     surface.style.setProperty('--ic-mention-picker-max-height', `${fittedHeight}px`);
-    const overlay = surface.getBoundingClientRect();
-    const left = anchor.left;
-    const top = this._placement === 'overlay-block-end'
-      ? anchor.bottom - overlay.height
-      : this._placement === 'block-end'
+    const menuHeight = surface.offsetHeight;
+    const preferredTop = placement === 'overlay-block-end'
+      ? anchor.bottom - menuHeight
+      : placement === 'block-end'
         ? anchor.bottom + gap
-        : anchor.top - overlay.height - gap;
+        : anchor.top - menuHeight - gap;
+    const left = Math.max(viewportInset, Math.min(anchor.left, window.innerWidth - viewportInset - surface.offsetWidth));
+    const top = Math.max(viewportInset, Math.min(preferredTop, window.innerHeight - viewportInset - menuHeight));
     surface.style.left = `${Math.round(left)}px`;
     surface.style.top = `${Math.round(top)}px`;
   }

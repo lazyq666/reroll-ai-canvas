@@ -3,7 +3,7 @@
     {
       "path": "static/vendor/webawesome/3.10.0",
       "reason": "Fixed third-party snapshot; see static/vendor/MANIFEST.md and THIRD_PARTY_NOTICES.md. Updates require deliberate lock review.",
-      "sha256": "44e13192ee9b555fb694fa5c7ba20c2859e30029c2a5888601b7cf2d6950e1c0"
+      "sha256": "80c75e32d64251b63593250e08117abaf8a94d82eb5e8a051d284d16c08d383f"
     },
     {
       "path": "static/vendor/js",

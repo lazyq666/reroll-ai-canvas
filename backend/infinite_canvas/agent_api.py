@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import html
@@ -13,18 +14,21 @@ import base64
 import io
 import heapq
 from collections import defaultdict, deque
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Callable
 
 from fastapi import Request, UploadFile, File
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 
 from .canvas_realtime import NODE_GAP, apply_operation, CanvasRealtimeError
 from .canvas_sync import CanvasSyncError
+from .canvas_corpus import CORPUS_MEDIA_PREFIX, NO_STORE, CanvasCorpus, install_corpus_routes
 from . import agent_inputs
+from .agent_inputs import IMAGE_PARAMS, IMAGE_RATIOS, VIDEO_PARAMS, task_state
+from .media import finish_media_io, import_media_kind, plausible_audio, plausible_video
 from .node_references import parse_reference, NodeReferenceError
 from .workspace_storage import WorkspaceStorageError
 
@@ -41,27 +45,6 @@ def digest(value):
             value, sort_keys=True, ensure_ascii=False, separators=(",", ":")
         ).encode()
     ).hexdigest()
-
-
-def task_state(node):
-    if node.get("pending") or node.get("queued"):
-        return "pending"
-    if node.get("running"):
-        return "running"
-    if (
-        node.get("error")
-        or node.get("failed")
-        or node.get("generationFailed")
-        or node.get("generationError")
-        or (
-            node.get("generationRunFeedback", {}).get("failedCount", 0) > 0
-            and not node.get("generationRunFeedback", {}).get("successfulCount")
-        )
-    ):
-        return "failed"
-    if node.get("images") or node.get("runAt") or node.get("generationOutputNode"):
-        return "succeeded"
-    return "draft"
 
 
 def node_role(node):
@@ -182,48 +165,6 @@ def mention_html(prompt, refs):
     return "".join(chunks).replace("\n", "<br>"), warnings
 
 
-# Capability parameter names map to the existing Generation Settings contract.
-IMAGE_PARAMS = {
-    "aspect_ratio": "ratio",
-    "resolution_tier": "resolution",
-    "count": "count",
-    "quality": "quality",
-    "thinking_level": "thinking_level",
-    "background": "background",
-    "output_format": "outputFormat",
-    "output_compression": "outputCompression",
-    "frame_size": "frameSize",
-    "frame_count": "frameCount",
-    "frame_duration_ms": "frameDurationMs",
-    "svg_model": "svgModel",
-    "transparent_png": "transparentPng",
-    "custom_size": "customSize",
-}
-VIDEO_PARAMS = {
-    "duration_seconds": "videoDuration",
-    "aspect_ratio": "videoAspect",
-    "resolution": "videoResolution",
-    "generate_audio": "videoGenerateAudio",
-    "enhance_prompt": "videoEnhancePrompt",
-    "enable_upsample": "videoEnableUpsample",
-    "watermark": "videoWatermark",
-    "camera_fixed": "videoCameraFixed",
-    "reference_mode": "videoReferenceMode",
-    "fps": "videoFps",
-}
-IMAGE_RATIOS = {
-    "square": "1:1",
-    "portrait": "2:3",
-    "landscape": "3:2",
-    "portrait43": "3:4",
-    "landscape43": "4:3",
-    "story": "9:16",
-    "wide": "16:9",
-    "ultrawide": "21:9",
-    "ultratall": "9:21",
-}
-
-
 class AgentAPI:
     def __init__(
         self,
@@ -240,11 +181,16 @@ class AgentAPI:
         upload_extensions,
         max_upload_bytes,
         version="",
+        generation_runs=None,
         image_runs=None,
         compile_image=None,
+        compile_video=None,
+        workspace_name=None,
         image_prompt_maximum=20000,
+        video_prompt_maximum=20000,
     ):
         self.auth, self.sync, self.catalog = auth, sync, catalog
+        self.corpus = CanvasCorpus(sync.read_corpus)
         self.resolve_model, self.models = resolve_model, list_models
         self.media, self.assets, self.database, self.media_path = (
             media,
@@ -258,9 +204,14 @@ class AgentAPI:
             version,
         )
         self.image_prompt_maximum = image_prompt_maximum
+        self.video_prompt_maximum = video_prompt_maximum
+        self.workspace_name = workspace_name
+        self.generation_runs, self.compile_video = generation_runs, compile_video
         self.image_runs, self.compile_image = image_runs, compile_image
         from .agent_image_runs import AgentImageRuns
         self.direct_images = AgentImageRuns(self)
+        from .agent_video_runs import AgentVideoRuns
+        self.direct_videos = AgentVideoRuns(self)
         from .agent_image_repairs import AgentImageRepairs
         self.image_repairs = AgentImageRepairs(self)
         self.contexts = {}
@@ -314,6 +265,50 @@ class AgentAPI:
                 "rate_limited", {"retry_after": math.ceil(60 - (now - queue[0]))}, 429
             )
         queue.append(now)
+
+    def uploaded_media(self, owner):
+        if self.sync._canvas_store is not None:
+            state = self.sync._canvas_store().read_agent_state()
+        else:
+            import sqlite3
+
+            path = Path(self.database())
+            if not path.is_file():
+                return {}
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
+                table = connection.execute("SELECT 1 FROM sqlite_master WHERE name='store_metadata'").fetchone()
+                row = connection.execute("SELECT value FROM store_metadata WHERE key='agent_v1'").fetchone() if table else None
+            state = json.loads(row[0]) if row else {}
+        return state.get("media", {}).get(owner, {})
+
+    def import_media_bytes(self, owner, operation_id, name, mime, content):
+        kind = import_media_kind(name)
+        if kind in {"video", "audio"}:
+            validator = plausible_video if kind == "video" else plausible_audio
+            if ((mime not in {"", "application/octet-stream"} and not mime.lower().startswith(f"{kind}/"))
+                    or not validator(content[:512], Path(name).suffix.lower())):
+                raise AgentError("unsupported_media", status=422)
+        media_id = hashlib.sha256(content).hexdigest()
+        request_hash = digest([media_id, name, mime])
+        with self.data() as state:
+            receipt = state["receipts"].get(operation_id)
+            if receipt:
+                if receipt["hash"] != request_hash:
+                    raise AgentError("operation_collision", status=409)
+                return receipt["result"]
+            existing = next(
+                (items[media_id] for items in state["media"].values()
+                 if media_id in items and items[media_id].get("kind") == kind),
+                None,
+            )
+            try:
+                result = ({**existing, "name": name} if existing else
+                          self.media().import_bytes(content, name=name, content_type=mime).public())
+            except WorkspaceStorageError as error:
+                raise AgentError("unsupported_media", status=422) from error
+            state["media"].setdefault(owner, {})[media_id] = result
+            state["receipts"][operation_id] = {"hash": request_hash, "result": result}
+        return result
 
     def operation(self, request, body):
         key = request.headers.get("idempotency-key") or body.get("idempotency_key")
@@ -393,7 +388,8 @@ class AgentAPI:
     def selection(self, actor, canvas):
         contexts = self.context(actor, canvas["id"])
         if not contexts:
-            raise AgentError("no_editor_context", status=409)
+            raise AgentError("no_editor_context", {"canvas": self.identity(canvas),
+                                                    "instruction": "Open the Canvas in Reroll using this account."}, 409)
         selected = contexts[0]["selection"]
         lookup = {item["node_id"]: item for item in selected}
         # Same stable row-major visual order used by the multi-input owner.
@@ -562,7 +558,11 @@ class AgentAPI:
 
     def capability(self, provider, model, operation):
         capability = copy.deepcopy(self.resolve_model(provider, model, operation))
-        commands = capability.get("media_contract", {}).get("commands", {})
+        media_contract = capability.get("media_contract", {})
+        if (capability.get("provider_id") == "jimeng" and operation.startswith("image.")
+                and media_contract.get("known") and operation not in media_contract.get("operations", ())):
+            raise AgentError("image_operation_unsupported", {"operation": operation}, 422)
+        commands = media_contract.get("commands", {})
         if operation == "video.generate" and commands:
             modes = [
                 mode
@@ -1737,16 +1737,15 @@ class AgentAPI:
                 and t["revoked_at"] is None
                 and (not t["expires_at"] or t["expires_at"] > time.time())
                 and "run" in t["scopes"]
-                for t in self.auth.list_agent_tokens(actor)
+                for t in self.auth.list_agent_tokens(actor, workspace_id=self.sync.workspace_identity())
             )
             if not valid:
                 row["state"] = "cancelled"
                 return
             kind = message["type"]
             if kind == "agent_run_confirm" and row["state"] == "awaiting_confirmation":
-                row["state"] = (
-                    "queued" if message.get("accept") is True else "cancelled"
-                )
+                # An already held request still belongs to its previous approval flow.
+                row["state"] = "queued" if message.get("accept") is True else "cancelled"
             elif kind == "agent_run_cancel" and row["state"] in (
                 "queued",
                 "awaiting_confirmation",
@@ -1778,16 +1777,11 @@ class AgentAPI:
                 elif not node or not repair and task_state(node) != "draft":
                     row["state"] = "submitted" if node else "failed"
                 else:
-                    active = sum(
-                        r["user_id"] == actor["id"] and r["state"] == "claimed"
-                        for r in state["runs"].values()
+                    row.update(
+                        state="claimed",
+                        client_id=session.client_id,
+                        lease_until=time.time() + 60,
                     )
-                    if active < self.auth.agent_settings(actor["id"])["concurrency"]:
-                        row.update(
-                            state="claimed",
-                            client_id=session.client_id,
-                            lease_until=time.time() + 60,
-                        )
             elif row["state"] == "claimed" and row["client_id"] == session.client_id:
                 if kind == "agent_run_renew":
                     row["lease_until"] = time.time() + 60
@@ -1824,11 +1818,17 @@ class AgentAPI:
         await self.sync._notifier.send_canvas_message(session.websocket, response)
 
     def install(self, app):
-        from .agent_pairing import AgentPairing
-        self.pairing = AgentPairing(self.auth)
-        self.pairing.install(app)
-        from .agent_installer import install_routes
+        service_id = self.auth.agent_service_id()
+
+        def agent_identity():
+            return {'service_id': service_id, 'workspace_id': self.sync.workspace_identity()}
+
+        app.state.agent_identity = agent_identity
+        from .agent_bootstrap import AgentBootstrap
+        AgentBootstrap(self.auth, agent_identity).install(app)
+        from .agent_installer import NO_STORE, install_routes, lan_addresses
         install_routes(app)
+        install_corpus_routes(app, self.corpus)
 
         @app.exception_handler(RequestValidationError)
         async def invalid_request(request, error):
@@ -1851,8 +1851,10 @@ class AgentAPI:
         @app.exception_handler(AgentError)
         async def error_handler(request, error):
             message = str(error)
-            if request.url.path.startswith("/api/agent/v1/image-runs"):
-                message = self.direct_images.message(error.code, self.direct_images.language(request))
+            if request.url.path.startswith(("/api/agent/v1/image-runs", "/api/agent/v1/video-runs")):
+                message = await asyncio.to_thread(
+                    self.direct_images.message, error.code, self.direct_images.language(request),
+                )
             return JSONResponse(
                 status_code=error.status,
                 content={"code": error.code, "message": message, "details": error.details},
@@ -1862,11 +1864,16 @@ class AgentAPI:
             return request.state.user
 
         @app.get("/api/account/agent-access")
-        async def settings(request: Request):
-            return {
+        def settings(request: Request):
+            return JSONResponse({
                 **self.auth.agent_settings(actor(request)["id"]),
-                "tokens": self.auth.list_agent_tokens(actor(request)),
-            }
+                "tokens": [
+                    {key: token[key] for key in ("id", "name", "created_at", "last_used_at")}
+                    for token in self.auth.list_agent_tokens(actor(request), workspace_id=self.sync.workspace_identity())
+                    if token["revoked_at"] is None and (not token["expires_at"] or token["expires_at"] > time.time())
+                ],
+                "lan_addresses": lan_addresses(request),
+            }, headers=NO_STORE)
 
         @app.patch("/api/account/agent-access")
         async def save_settings(request: Request):
@@ -1880,26 +1887,10 @@ class AgentAPI:
                     status=403 if isinstance(error, PermissionError) else 400,
                 )
 
-        @app.post("/api/account/agent-tokens")
-        async def create_token(request: Request):
-            body = await self.body(request)
-            try:
-                return self.auth.create_agent_token(
-                    actor(request),
-                    body.get("name", ""),
-                    body.get("scopes", ["authoring"]),
-                    body.get("days", 0),
-                )
-            except (ValueError, PermissionError) as error:
-                raise AgentError(
-                    str(error),
-                    status=403 if isinstance(error, PermissionError) else 400,
-                )
-
         @app.delete("/api/account/agent-tokens/{token_id}")
         async def revoke_token(token_id: str, request: Request):
             try:
-                self.auth.revoke_agent_token(actor(request), token_id)
+                self.auth.revoke_agent_token(actor(request), token_id, workspace_id=self.sync.workspace_identity())
             except PermissionError:
                 raise AgentError("forbidden", status=403)
             return {"revoked": True}
@@ -1913,6 +1904,7 @@ class AgentAPI:
                 "version": self.version,
                 "account": actor(request),
                 "scopes": request.state.agent_token["scopes"],
+                "workspace_name": self.workspace_name() if self.workspace_name else "",
             }
 
         @app.get(prefix + "/canvases")
@@ -1943,6 +1935,23 @@ class AgentAPI:
         @app.get(prefix + "/context/target")
         async def get_target(request: Request):
             return self.target(actor(request))
+
+        @app.get(prefix + "/context/resolve-canvas")
+        def resolve_canvas(value: str, request: Request):
+            if not 1 <= len(value) <= 320:
+                raise AgentError("invalid_request")
+            user = actor(request)
+            try:
+                exact = self.sync.read(value, user, write=True, metadata_only=True)
+            except CanvasSyncError:
+                exact = None
+            if exact and exact.get("kind", "smart") == "smart":
+                return {"canvas": self.identity(exact)}
+            matches = [self.identity(item) for item in self.canvases(user)
+                       if value.casefold() in item.get("title", "").casefold()]
+            if len(matches) != 1:
+                raise AgentError("canvas_ambiguous", {"candidates": matches[:20]}, 409)
+            return {"canvas": matches[0]}
 
         def read_canvas(request, canvas_id):
             try:
@@ -2065,28 +2074,40 @@ class AgentAPI:
                 )
             }
 
-        @app.post(prefix + "/image-runs")
-        async def submit_image_run(request: Request):
-            self.rate_limit(actor(request))
-            return await self.direct_images.submit(actor(request), request.state.agent_token, await self.body(request), self.direct_images.language(request))
+        def install_direct_runs(service):
+            run_prefix = f"{prefix}/{service.kind}-runs"
 
-        @app.get(prefix + "/image-runs/by-request")
-        async def lookup_image_run(request_id: str, request: Request):
-            run = await self.direct_images.lookup(actor(request), request.state.agent_token, request_id)
-            return self.direct_images.public(run, self.direct_images.language(request))
+            @app.post(run_prefix, name=f"submit_{service.kind}_run")
+            async def submit_run(request: Request):
+                self.rate_limit(actor(request))
+                return await service.submit(actor(request), request.state.agent_token,
+                                            await self.body(request), service.language(request))
 
-        @app.get(prefix + "/image-runs/{run_id}")
-        async def get_image_run(run_id: str, request: Request):
-            return self.direct_images.public(await self.direct_images.query(actor(request), request.state.agent_token, run_id), self.direct_images.language(request))
+            @app.get(run_prefix + "/by-request", name=f"lookup_{service.kind}_run")
+            async def lookup_run(request_id: str, request: Request):
+                run = await service.lookup(actor(request), request.state.agent_token, request_id)
+                return await service.public(run, service.language(request))
 
-        @app.get(prefix + "/image-runs/{run_id}/outputs/{index}")
-        async def download_image_run(run_id: str, index: int, request: Request):
-            return await self.direct_images.download(actor(request), request.state.agent_token, run_id, index)
+            @app.get(run_prefix + "/{run_id}", name=f"get_{service.kind}_run")
+            async def get_run(run_id: str, request: Request):
+                run = await service.query(actor(request), request.state.agent_token, run_id)
+                return await service.public(run, service.language(request))
+
+            @app.get(run_prefix + "/{run_id}/outputs/{index}", name=f"download_{service.kind}_run")
+            async def download_run(run_id: str, index: int, request: Request):
+                return await service.download(actor(request), request.state.agent_token, run_id, index)
+
+        install_direct_runs(self.direct_images)
+        install_direct_runs(self.direct_videos)
 
         @app.get(prefix + "/models")
         async def models():
-            return {"models": self.models(), "image_prompt_maximum": self.image_prompt_maximum, "media_upload": {"maximum_bytes": self.max_upload_bytes,
-                    "extensions": sorted(self.upload_extensions)}}
+            return {
+                "models": await asyncio.to_thread(self.models),
+                "image_prompt_maximum": self.image_prompt_maximum,
+                "video_prompt_maximum": self.video_prompt_maximum,
+                "media_upload": {"maximum_bytes": self.max_upload_bytes, "extensions": sorted(self.upload_extensions)},
+            }
 
         @app.get(prefix + "/models/{provider}/{model:path}")
         async def capability(
@@ -2094,7 +2115,7 @@ class AgentAPI:
         ):
             if operation not in ("image.generate", "image.edit", "video.generate"):
                 raise AgentError("invalid_operation")
-            return self.capability(provider, model, operation)
+            return await asyncio.to_thread(self.capability, provider, model, operation)
 
         @app.get(prefix + "/media/search")
         async def search_media(request: Request, canvas: str, query: str = ""):
@@ -2139,38 +2160,25 @@ class AgentAPI:
             content = await file.read(self.max_upload_bytes + 1)
             if not content or len(content) > self.max_upload_bytes:
                 raise AgentError("media_size_limit", status=413)
-            media_id = hashlib.sha256(content).hexdigest()
-            request_hash = digest([media_id, name, mime])
-            with self.data() as state:
-                receipt = state["receipts"].get(operation_id)
-                if receipt:
-                    if receipt["hash"] != request_hash:
-                        raise AgentError("operation_collision", status=409)
-                    return receipt["result"]
-                existing = next(
-                    (
-                        items[media_id]
-                        for items in state["media"].values()
-                        if media_id in items
-                    ),
-                    None,
-                )
-                result = (
-                    {**existing, "name": name}
-                    if existing
-                    else self.media()
-                    .import_bytes(content, name=name, content_type=mime)
-                    .public()
-                )
-                state["media"].setdefault(actor(request)["id"], {})[media_id] = result
-                state["receipts"][operation_id] = {
-                    "hash": request_hash,
-                    "result": result,
-                }
-            return result
+            return await finish_media_io(
+                self.import_media_bytes, actor(request)["id"], operation_id, name, mime, content,
+            )
 
         @app.get(prefix + "/media/{media_id}/content")
         async def content(media_id: str, request: Request, canvas: str = ""):
+            if media_id.startswith(CORPUS_MEDIA_PREFIX):
+                found = await asyncio.to_thread(self.corpus.media, actor(request), media_id, canvas)
+                if not found:
+                    raise AgentError("forbidden", status=403)
+                headers = {**NO_STORE, "X-Content-Type-Options": "nosniff"}
+                if "text" in found:
+                    return PlainTextResponse(found["text"], headers={
+                        **headers, "Content-Disposition": 'attachment; filename="output.txt"',
+                    })
+                path = self.available_media_path(found["url"])
+                if not path:
+                    raise AgentError("media_unavailable", status=404)
+                return FileResponse(path, filename=Path(found["name"]).name, headers=headers)
             document = read_canvas(request, canvas) if canvas else {"nodes": []}
             refs = self.known_media(actor(request), document)
             found = next(
@@ -2387,11 +2395,6 @@ class AgentAPI:
                         for r in state["runs"].values()
                     ):
                         raise AgentError("run_already_requested", status=409)
-                initial = (
-                    "awaiting_confirmation"
-                    if self.auth.agent_settings(actor(request)["id"])["confirmation"]
-                    else "queued"
-                )
                 for index, nid in enumerate(ids):
                     rid = f"{operation_id}:{index}"
                     state["runs"][rid] = {
@@ -2402,7 +2405,7 @@ class AgentAPI:
                         "node_id": nid,
                         "operation_id": operation_id,
                         "request_hash": digest([canvas_id, body]),
-                        "state": initial,
+                        "state": "queued",
                         "created_at": time.time(),
                         "lease_until": 0,
                         "client_id": "",

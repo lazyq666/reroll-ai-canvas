@@ -198,8 +198,8 @@ Reroll 本身不收费，个人和公司内部都可以用。用在线模型生�
 
 - **用 Nano Banana 3 生图、拆图和局部重绘：** 在 API 设置里为已配置的供应商启用 `gemini-nano-banana-3`，兼容中转也可使用 `nano-banana-3` 等别名。Google Cloud 使用 Gemini 协议、项目的 `locations/global` 路径和 OAuth 访问令牌。APIMart 使用其图片接口，通用 HTTP 中转需支持带角色的 `image_references`。选中画布图片即可拆图并导出 PSD，或涂抹要重绘的区域，包含想更新的投影。 [Google 模型指南](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-nano-banana-3) · [APIMart 接口指南](https://docs.apimart.ai/en/api-reference/images/gemini-nano-banana-3/generation)
 - **用本地 ComfyUI 生成视频：** 在“工作流设置”里接入你的 ComfyUI 和工作流，见 H3 工作流说明。
-- **让 Codex 或 Claude 帮你操作画布：** 在账号菜单的“应用连接”里下载安装包，装好后在网页上点一次“同意”就能连上，管理员需要先开启这项功能。见 [MCP 桥接说明](tools/reroll-mcp/README.md)。
-- **在终端里直接生成图片：** 用 `reroll generate "提示词" …` 生成并下载图片。CLI 生图不设应用层并发上限；升级服务端并重启后生效，已有 CLI 无需重装。“画布并发”仅控制 Agent 画布任务，见 Reroll CLI 说明。
+- **让 AI 助手接入 Reroll** 在账号菜单打开「Agent 接入」，选择本机或局域网，点击「复制接入 Prompt」并粘贴给 AI。AI 会自动安装、授权并报告连接和可用模型。[Reroll CLI 指南](tools/reroll-mcp/README.md#reroll-cli)
+- **在终端直接生成图片或视频** 用 `reroll models` 找到模型，用 `reroll generate` 生成。浏览器关闭后也能查看进度和下载。
 - **用 LaunchManager 等工具在后台启动：** 如果在线服务需要代理，要给启动项单独配置网络环境，见后台启动的网络环境。
 - **在两台电脑之间轮流使用（OneDrive）：** 换电脑前用“保存位置 → 安全关闭并交接”，见工作区安全交接；也可以用 Turso 在线交接，省去手动输入交接编号。真实双设备验收仍在进行中。
 

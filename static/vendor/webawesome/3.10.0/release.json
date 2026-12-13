@@ -20,7 +20,7 @@
   "packageRoot": "package",
   "runtimeDistribution": "package/dist-cdn",
   "prunedRuntimeOnly": true,
-  "expectedFileCount": 103,
+  "expectedFileCount": 124,
   "includesPro": false,
   "automaticUpdates": false
 }

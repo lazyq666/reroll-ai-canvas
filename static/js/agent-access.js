@@ -1,158 +1,225 @@
-/* App connection installer and account preferences. */
+/* Reroll CLI onboarding and device access. */
 (() => {
     const tr = key => window.StudioI18n?.t?.(key) || key;
+    const trf = (key, values) => window.StudioI18n?.format?.(key, values) || tr(key);
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    const downloadErrors = {'download_failed':'agent.install.downloadFailed','download_outdated':'agent.install.serverOutdated'};
-    let dialog, state, user, busy = false, error = '', downloaded = false, downloading = false;
-    let pending = {}, saving = false, saveError = false, invalidNumber = false, revision = 0;
-    async function api(path, method='GET', body) {
-        const response = await fetch(path, {method, headers:{'Content-Type':'application/json'}, ...(body ? {body:JSON.stringify(body)} : {})});
+    const settings = '/api/account/agent-access';
+    let dialog, state, user, mode, refreshTimer;
+    let loading = false, copying = false, saving = false, revoking = '', status = '';
+
+    async function api(path, method = 'GET', body, headers = {}) {
+        const response = await fetch(path, {method, credentials: 'same-origin', cache: 'no-store',
+            ...(body ? {headers: {'Content-Type': 'application/json', ...headers}, body: JSON.stringify(body)} : {})});
+        if (response.status === 204) return;
         const result = await response.json();
-        if(!response.ok) throw new Error(result.code || 'operationFailed');
+        if (!response.ok) throw new Error(result.code || 'operationFailed');
         return result;
     }
-    async function perform(fn, isDownload=false) {
-        if(busy) return;
-        busy = true; downloading = isDownload; if(isDownload) downloaded=false; error = ''; render();
-        try { await fn(); } catch(e) { error = e.message; }
-        finally { busy = false; downloading = false; render(); }
+
+    function origin(value) {
+        if (!/^https?:\/\/[A-Za-z0-9.:[\]-]+$/.test(value || '')) return '';
+        try { return new URL(value).origin; } catch (_) { return ''; }
     }
-    const selected = (id, fallback) => dialog?.querySelector(id)?.getAttribute?.('value') || dialog?.querySelector(id)?.value || fallback;
+
+    const browserOrigin = () => origin(window.location?.origin);
+    const lanOrigins = () => (state?.lan_addresses || []).map(origin).filter(address => {
+        if (!address) return false;
+        const host = new URL(address).hostname.replace(/[\[\]]/g, '');
+        return !['localhost', '::1', '::', '0.0.0.0'].includes(host) && !host.startsWith('127.');
+    });
+    const target = () => mode === 'lan'
+        ? lanOrigins().find(address => address === browserOrigin()) || lanOrigins()[0]
+        : browserOrigin();
+
+    function installPrompt(url, bootstrap) {
+        if (origin(url) !== url || typeof bootstrap !== 'string' || !/^[A-Za-z0-9_-]{1,2048}$/.test(bootstrap)) {
+            throw new Error('invalid_bootstrap');
+        }
+        const script = `${url}/api/agent/installer/install`;
+        const posix = `(set +x; set -o pipefail; reroll_setup=$(mktemp) && trap 'rm -f -- "$reroll_setup"' EXIT && curl -q -fsS --noproxy '*' --globoff --proto '=http,https' --output "$reroll_setup" -- '${script}.sh' && printf '%s\\n' '${bootstrap}' | bash "$reroll_setup" --bootstrap-stdin) && export PATH="$HOME/.local/bin:$PATH"`;
+        const windows = `& { $ErrorActionPreference='Stop'; $script=curl.exe -q -fsS --noproxy '*' --globoff --proto '=http,https' -- '${script}.ps1'; if ($LASTEXITCODE -ne 0) { throw 'Reroll installer download failed.' }; '${bootstrap}' | & ([ScriptBlock]::Create(($script -join "` + '`n' + `"))) -BootstrapStdin }`;
+        const commands = `macOS / Linux (Bash / Zsh)\n${posix}\n\nWindows (PowerShell)\n${windows}`;
+        return trf('agent.onboarding.prompt', {url, commands});
+    }
+
+    async function copyPrompt() {
+        const url = target();
+        if (!url || !state?.enabled || copying || saving) return;
+        copying = true;
+        status = '';
+        const prompt = api('/api/account/agent-bootstrap', 'POST', {target: url},
+            {'X-Reroll-Intent': 'agent-bootstrap'}).then(result => installPrompt(url, result.bootstrap));
+        // Start the clipboard write inside the click gesture, while the server signs the grant.
+        let write;
+        try {
+            if (navigator.clipboard?.write && typeof ClipboardItem === 'function') {
+                write = navigator.clipboard.write([new ClipboardItem({
+                    'text/plain': prompt.then(value => new Blob([value], {type: 'text/plain'})),
+                })]).then(() => true, () => false);
+            }
+        } catch (_) {}
+        render();
+        try {
+            const value = await prompt;
+            if (!dialog.open || url !== target()) return;
+            const copied = await write || await copyFallback(value);
+            status = copied ? 'agent.onboarding.copied' : 'agent.onboarding.copyFailed';
+        } catch (error) {
+            status = error.message === 'token_limit' ? 'agent.cli.token_limit' : 'agent.error';
+        } finally {
+            copying = false;
+            render();
+        }
+    }
+
+    async function copyFallback(value) {
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(value);
+                return true;
+            }
+        } catch (_) {}
+        // On a LAN over HTTP, Chromium exposes only the selection-based clipboard API.
+        const selection = document.createElement('textarea');
+        selection.className = 'cli-update-clipboard-selection';
+        selection.value = value;
+        selection.readOnly = true;
+        const focused = document.activeElement;
+        dialog.append(selection);
+        try {
+            selection.focus();
+            selection.select();
+            return document.execCommand('copy');
+        } catch (_) { return false; }
+        finally {
+            selection.remove();
+            focused?.focus?.({preventScroll: true});
+        }
+    }
+
+    function renderDevices() {
+        const devices = (state.tokens || []).map(device => {
+            const lastUsed = device.last_used_at
+                ? new Date(device.last_used_at * 1000).toLocaleString(document.documentElement.lang || undefined)
+                : tr('agent.devices.neverUsed');
+            return `<li class="agent-settings-row">
+                <div><strong>${esc(device.name)}</strong><p class="preferences-note">${esc(trf('agent.devices.lastUsed', {time: lastUsed}))}</p></div>
+                <ic-button data-action="revoke" data-id="${esc(device.id)}" ${revoking ? 'disabled' : ''}>${esc(tr('agent.devices.revoke'))}</ic-button>
+            </li>`;
+        }).join('');
+        return `<section class="preferences-section">
+            <h3>${esc(tr('agent.devices.title'))}</h3>
+            ${devices ? `<ul class="agent-device-list">${devices}</ul>` : `<p class="preferences-note">${esc(tr('agent.devices.empty'))}</p>`}
+        </section>`;
+    }
+
     function render() {
-        if(!dialog) return;
-        invalidNumber = false;
-        const client = selected('#agent-install-client','codex');
-        const platform = selected('#agent-install-platform', /Win/i.test(globalThis.navigator?.userAgent || '') ? 'windows' : 'macos');
-        const origin = globalThis.location?.origin || '';
+        const url = target();
         dialog.label = tr('agent.title');
         dialog.innerHTML = `<div class="preferences-body">
-            <div id="agent-pairing-notice" aria-live="polite"></div>
-            ${!state ? `<p role="status">${esc(tr('agent.loading'))}</p>` : `
-            <section class="preferences-section">
-            <div class="agent-settings-row">
-                <span>${esc(tr('agent.install.client'))}</span>
-                <ic-tabs id="agent-install-client" label="${esc(tr('agent.install.client'))}" value="${esc(client)}" size="small" orientation="horizontal" activation="automatic" data-legal-combination="horizontal-automatic-label">
-                    <button type="button" data-value="codex" ${busy?'disabled':''}>${esc(tr('agent.install.codex'))}</button>
-                    <button type="button" data-value="claude-desktop" ${busy?'disabled':''}>${esc(tr('agent.install.desktop'))}</button>
-                    <button type="button" data-value="claude-code" ${busy?'disabled':''}>${esc(tr('agent.install.code'))}</button>
-                </ic-tabs>
-            </div>
-            <div class="agent-settings-row">
-                <span>${esc(tr('agent.install.platform'))}</span>
-                <ic-tabs id="agent-install-platform" label="${esc(tr('agent.install.platform'))}" value="${esc(platform)}" size="small" orientation="horizontal" activation="automatic" data-legal-combination="horizontal-automatic-label">
-                    <button type="button" data-value="macos" ${busy?'disabled':''}>${esc(tr('agent.install.macos'))}</button>
-                    <button type="button" data-value="windows" ${busy?'disabled':''}>${esc(tr('agent.install.windows'))}</button>
-                </ic-tabs>
-            </div>
-            <div class="agent-settings-row"><span>${esc(tr('agent.install.address'))}</span><span class="agent-address">${esc(origin)}</span></div>
-            <ic-button hierarchy="primary" data-action="download-installer" ${busy?'disabled':''}>${esc(tr(downloading?'agent.install.downloading':'agent.install.download'))}</ic-button>
-            ${downloaded ? `<p role="status">${esc(tr('agent.install.downloaded'))}</p>` : ''}
-            <ol>
-                <li>${esc(tr('agent.install.steps'))}</li>
-                <li id="agent-install-launch">${esc(tr(platform==='windows'?'agent.install.launchWindows':'agent.install.launchMac'))}</li>
-                <li>${esc(tr('agent.install.restart'))}</li>
-                <li>${esc(tr('agent.install.approve'))}</li>
-            </ol>
-            ${downloadErrors[error] ? `<ic-alert tone="danger">${esc(tr(downloadErrors[error]))}</ic-alert>` : ''}
+            ${state ? `<section class="preferences-section">
+                <div class="agent-settings-row"><span id="agent-enabled-label">${esc(tr('agent.enabled'))}</span>
+                    <ic-switch id="agent-enabled" label="${esc(tr('agent.enabled'))}" aria-labelledby="agent-enabled-label" ${state.enabled ? 'checked' : ''} ${user?.role !== 'admin' || saving || copying ? 'disabled' : ''}></ic-switch>
+                </div>
+                <div class="agent-settings-row">
+                    <ic-tabs id="agent-install-mode" label="${esc(tr('agent.onboarding.mode'))}" value="${mode || 'local'}" size="small" orientation="horizontal" activation="automatic" data-legal-combination="horizontal-automatic-label">
+                        <button type="button" data-value="local" ${copying ? 'disabled' : ''}>${esc(tr('agent.onboarding.local'))}</button>
+                        <button type="button" data-value="lan" ${copying ? 'disabled' : ''}>${esc(tr('agent.onboarding.lan'))}</button>
+                    </ic-tabs>
+                    ${url ? `<code class="agent-address">${esc(url)}</code>` : ''}
+                </div>
+                ${!url ? `<p class="preferences-note">${esc(tr('agent.onboarding.noLan'))}</p>` : ''}
+                <ic-button hierarchy="primary" data-action="copy-prompt" ${url && state.enabled && !copying && !saving ? '' : 'disabled'}>${esc(tr('agent.onboarding.copy'))}</ic-button>
+                <p class="preferences-note">${esc(tr(mode === 'lan' ? 'agent.onboarding.lanScope' : 'agent.onboarding.scope'))}</p>
+                <p class="preferences-note" id="agent-prompt-status" role="status">${status ? esc(tr(status)) : ''}</p>
             </section>
-            <section class="preferences-section">
-            <h3>${esc(tr('agent.settings'))}</h3>
-            ${user?.role==='admin' ? `<div class="agent-settings-row"><div class="agent-settings-copy"><span id="agent-enabled-label">${esc(tr('agent.enabled'))}</span><p class="preferences-note">${esc(tr('agent.enabledHint'))}</p></div><ic-switch id="agent-enabled" label="${esc(tr('agent.enabled'))}" aria-labelledby="agent-enabled-label" ${state.enabled?'checked':''}></ic-switch></div>` : `<p>${esc(tr(state.enabled?'agent.available':'agent.disabled'))}</p>`}
-            <div class="agent-settings-row"><span id="agent-concurrency-label">${esc(tr('agent.concurrency'))}</span><ic-number-input id="agent-concurrency" name="agent-concurrency" label="${esc(tr('agent.concurrency'))}" label-hidden aria-labelledby="agent-concurrency-label" min="1" max="8" value="${state.concurrency}"></ic-number-input></div>
-            <div class="agent-settings-row"><span id="agent-confirmation-label">${esc(tr('agent.confirmation'))}</span><ic-switch id="agent-confirmation" label="${esc(tr('agent.confirmation'))}" aria-labelledby="agent-confirmation-label" ${state.confirmation?'checked':''}></ic-switch></div>
-            <div id="agent-save-status" aria-live="polite"></div>
-            </section>
-            `}
-            ${error && !downloadErrors[error] ? `<ic-alert tone="danger">${esc(tr('agent.error'))}</ic-alert><ic-button data-action="retry">${esc(tr('agent.retry'))}</ic-button>` : ''}
+            ${renderDevices()}` : ''}
+            ${loading ? `<p role="status">${esc(tr('agent.loading'))}</p>` : ''}
+            ${!state && !loading ? `<p role="status">${esc(tr(status))}</p><ic-button data-action="retry">${esc(tr('agent.retry'))}</ic-button>` : ''}
         </div>`;
-        renderSaveStatus();
-        renderPairingNotice();
     }
-    function renderPairingNotice() {
-        const notice = dialog?.querySelector('#agent-pairing-notice');
-        if (!notice) return;
-        const content = window.AgentPairing?.pending() ? `<ic-alert tone="warning">${esc(tr('agent.pair.pending'))}</ic-alert><ic-button data-action="review-pairing">${esc(tr('agent.pair.review'))}</ic-button>` : '';
-        if (notice.innerHTML !== content) notice.innerHTML = content;
-    }
-    function renderSaveStatus() {
-        const status = dialog?.querySelector('#agent-save-status');
-        if(!status) return;
-        status.innerHTML = invalidNumber ? `<ic-alert tone="danger">${esc(tr('agent.numberInvalid'))}</ic-alert>` : '';
-        if(saveError) status.innerHTML += `<ic-alert tone="danger">${esc(tr('agent.saveFailed'))}</ic-alert><ic-button data-action="retry-save">${esc(tr('agent.retry'))}</ic-button>`;
-        else if(saving) status.innerHTML += `<span role="status">${esc(tr('agent.saving'))}</span>`;
-    }
-    async function flushSettings() {
-        if(saving || !Object.keys(pending).length) return;
-        saving = true; saveError = false; renderSaveStatus();
-        while(Object.keys(pending).length) {
-            const values = pending; pending = {};
-            try { await api('/api/account/agent-access','PATCH',values); }
-            catch(_) {
-                pending = {...values,...pending}; saveError = true; break;
-            }
-        }
-        saving = false; renderSaveStatus();
-    }
-    function changeSetting(event) {
-        const fields = {'agent-enabled':'enabled','agent-concurrency':'concurrency','agent-confirmation':'confirmation'};
-        const target = (event.composedPath?.() || [event.target]).find(el=>fields[el.id]);
-        const key = fields[target?.id];
-        if(!state || !key || (key==='enabled' && user?.role!=='admin')) return;
-        if(event.type==='input' && key!=='concurrency') return;
-        const value = key==='concurrency' ? Number(target.value) : target.checked;
-        if(key==='concurrency') {
-            invalidNumber = !Number.isInteger(value) || value<1 || value>8;
-            renderSaveStatus();
-            if(invalidNumber) { target.value = String(state.concurrency); return; }
-        }
-        if(state[key]===value) return;
-        state[key] = value; pending[key] = value; revision++;
-        return flushSettings();
-    }
+
     async function reload() {
-        const startedAt = revision;
-        const result = await api('/api/account/agent-access');
-        if(startedAt===revision && !saving && !Object.keys(pending).length) state = result;
+        if (loading) return;
+        loading = true;
+        status = '';
+        render();
+        try {
+            const [me, result] = await Promise.all([api('/api/auth/me'), api(settings)]);
+            user = me.user;
+            state = result;
+            mode ??= lanOrigins().includes(browserOrigin()) ? 'lan' : 'local';
+        } catch (_) { status = 'agent.error'; }
+        finally { loading = false; render(); }
     }
+
+    async function refreshDevices() {
+        if (!dialog.open || loading || !state || saving || revoking || copying) return;
+        const previous = state;
+        try {
+            const current = await api(settings);
+            if (state !== previous || saving || revoking || copying) return;
+            if (current.enabled !== state.enabled || JSON.stringify(current.tokens) !== JSON.stringify(state.tokens)) {
+                state = current;
+                render();
+            }
+        } catch (_) {}
+    }
+
     window.openAgentAccess = async () => {
-        if(!dialog) {
-            dialog=document.createElement('ic-dialog'); dialog.id='agent-access-dialog'; dialog.className='preferences-dialog'; dialog.setAttribute('size','medium');
-            dialog.addEventListener('click',async event=>{
-                const action=event.target.closest('[data-action]')?.dataset.action;
-                if(action==='review-pairing') {
-                    await dialog.hide();
-                    return window.AgentPairing?.review();
-                }
-                if(action==='download-installer') {
-                    const client=selected('#agent-install-client','codex');
-                    const platform=selected('#agent-install-platform','macos');
-                    return perform(async()=>{
-                        downloaded=false;
-                        try {
-                            const response=await fetch('/api/account/agent-installer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client,platform,language:window.StudioI18n?.lang?.()==='en'?'en':'zh',url:location.origin})});
-                            if(response.status===404 || response.status===405) throw new Error('download_outdated');
-                            if(!response.ok) throw new Error('download_failed');
-                            const url=URL.createObjectURL(await response.blob());
-                            const link=document.createElement('a');link.href=url;link.download=`Reroll-MCP-${client}-${platform}.zip`;
-                            document.body.appendChild(link);link.click();link.remove();
-                            setTimeout(()=>URL.revokeObjectURL(url),60000);
-                            downloaded=true;
-                        } catch(e) { throw new Error(e.message==='download_outdated'?'download_outdated':'download_failed'); }
-                    },true);
-                }
-                if(action==='retry') return perform(reload);
-                if(action==='retry-save') return flushSettings();
+        if (!dialog) {
+            dialog = document.createElement('ic-dialog');
+            dialog.id = 'agent-access-dialog';
+            dialog.className = 'preferences-dialog';
+            dialog.setAttribute('size', 'medium');
+            dialog.addEventListener('click', async event => {
+                const button = event.target.closest('[data-action]');
+                if (button?.dataset.action === 'copy-prompt') return copyPrompt();
+                if (button?.dataset.action === 'retry') return reload();
+                if (button?.dataset.action !== 'revoke' || revoking) return;
+                const id = button.dataset.id;
+                if (!state?.tokens?.some(device => device.id === id)) return;
+                revoking = id;
+                status = '';
+                render();
+                try {
+                    await api(`/api/account/agent-tokens/${encodeURIComponent(id)}`, 'DELETE');
+                    state = {...state, tokens: state.tokens.filter(device => device.id !== id)};
+                    status = 'agent.devices.revoked';
+                } catch (_) { status = 'agent.error'; }
+                finally { revoking = ''; render(); }
             });
-            dialog.addEventListener('input', changeSetting);
-            dialog.addEventListener('change', changeSetting);
-            dialog.addEventListener('ic-change', event=>{
-                if(event.target.id==='agent-install-platform') dialog.querySelector('#agent-install-launch').textContent=tr(event.detail.value==='windows'?'agent.install.launchWindows':'agent.install.launchMac');
+            dialog.addEventListener('change', async event => {
+                if (event.target.id !== 'agent-enabled' || !state || user?.role !== 'admin' || saving || copying) return;
+                const enabled = event.target.checked;
+                if (enabled === state.enabled) return;
+                saving = true;
+                status = '';
+                render();
+                try {
+                    await api(settings, 'PATCH', {enabled});
+                    state = {...state, enabled};
+                } catch (_) { status = 'agent.saveFailed'; }
+                finally { saving = false; render(); }
             });
+            dialog.addEventListener('ic-change', event => {
+                const value = event.detail?.value;
+                if (!copying && event.target.id === 'agent-install-mode' && (value === 'lan' || value === 'local') && mode !== value) {
+                    mode = value;
+                    status = '';
+                    render();
+                    dialog.querySelector(`#agent-install-mode [data-value="${value}"]`)?.focus();
+                }
+            });
+            dialog.addEventListener('ic-after-hide', () => { clearInterval(refreshTimer); status = ''; });
             document.body.appendChild(dialog);
         }
-        render(); await customElements.whenDefined('ic-dialog'); await dialog.show();
-        await perform(async()=>{user=(await api('/api/auth/me')).user; await reload();});
+        render();
+        await customElements.whenDefined('ic-dialog');
+        await dialog.show();
+        await reload();
+        clearInterval(refreshTimer);
+        if (dialog.open) refreshTimer = setInterval(refreshDevices, 3000);
     };
-    window.addEventListener('studio-lang-change',()=>{if(dialog?.open) render();});
-    window.addEventListener('agent-pairing-change',renderPairingNotice);
+    window.addEventListener('studio-lang-change', () => { if (dialog?.open) render(); });
 })();

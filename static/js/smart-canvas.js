@@ -210,6 +210,7 @@ const smartNodePackageImportDialog = document.getElementById('smartNodePackageIm
 const selectionBox = document.getElementById('selectionBox');
 const promptTemplateDialog = document.getElementById('promptTemplateDialog');
 const promptTemplatePanel = document.getElementById('promptTemplatePanel');
+const canvasCorpusHistory = document.getElementById('canvasCorpusHistory');
 const composerTemplateBtn = document.getElementById('composerTemplateBtn');
 const promptTemplateDockToggle = document.getElementById('promptTemplateDockToggle');
 const workspaceAssetDockToggle = document.getElementById('workspaceAssetDockToggle');
@@ -4586,6 +4587,7 @@ async function openPromptTemplatePanel(nodeId='', templateId='', options={}){
     const target = options.target === 'composer' ? 'composer' : options.target === 'library' ? 'library' : 'node';
     promptTemplatePanel.dataset.target = target;
     promptTemplatePanel.dataset.nodeId = nodeId || '';
+    if(canvasCorpusHistory) canvasCorpusHistory.promptTarget = target === 'library' ? 'new' : 'current';
     if(!options.preserveScope){
         activePromptLibraryId = 'common';
         promptTemplateCategory = 'all';
@@ -4618,9 +4620,54 @@ async function closePromptTemplatePanel(event=null){
     promptTemplatePanel?.closeEditor?.();
     promptTemplatePanel?.closeCategoryEditor?.();
     promptTemplatePanel?.closePromotion?.();
+    promptTemplatePanel?.setHistoryOpen?.(false, {focus:false});
     syncComposerTemplateButton();
     render();
-    requestAnimationFrame(() => (target === 'composer' ? composerTemplateBtn : promptTemplateDockToggle)?.focus?.({preventScroll:true}));
+    if(event.detail?.reason !== 'history-reuse'){
+        requestAnimationFrame(() => (target === 'composer' ? composerTemplateBtn : promptTemplateDockToggle)?.focus?.({preventScroll:true}));
+    }
+}
+
+async function reuseCanvasCorpusResult({item, media}={}){
+    if(!item || !canvasPersistence.editable()) return;
+    const text = media?.text || item.prompt || item.model_prompt || '';
+    if(!media?.url && !text.trim()) return;
+    const target = promptTemplatePanel.dataset.target;
+    const nodeId = promptTemplatePanel.dataset.nodeId;
+    await promptTemplateDialog.hide('history-reuse');
+    // The dialog schedules restoration to its trigger after closing.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if(!canvasPersistence.editable()) return;
+    if(media){
+        if(media.text) createPromptNodeFromContextText(media.text, '', {preserveWhitespace:true});
+        else createImageNodeAt(null, [{
+            url:media.url, name:media.name, kind:media.kind, media_id:media.media_id,
+            natural_w:media.width, natural_h:media.height, sourceCanvasId:media.source_canvas_id || item.canvas_id
+        }], {select:true});
+        shell?.focus({preventScroll:true});
+        return;
+    }
+    if(target === 'composer' && isSmartRunnableNode(activeComposerNode()) && promptInput?.isContentEditable && promptInput.dataset.promptLocked !== '1'){
+        const separator = promptAuthoring.plainText(promptInput).trim() ? '\n\n' : '';
+        setPromptCaretToEnd(promptInput);
+        const selection = window.getSelection();
+        const range = selection.getRangeAt(0);
+        const inserted = document.createTextNode(separator + text);
+        range.insertNode(inserted);
+        range.setStartAfter(inserted);
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        promptInput.dispatchEvent(new Event('input', {bubbles:true}));
+        return;
+    }
+    const node = target === 'node' ? nodes.find(candidate => candidate.id === nodeId && candidate.type === 'smart-prompt') : null;
+    if(node){
+        appendPromptTextToNode(node, text);
+        render();
+        canvasPersistence.schedule();
+    } else createPromptNodeFromContextText(text, '', {preserveWhitespace:true});
+    shell?.focus({preventScroll:true});
 }
 let workspaceAssetOpening = false;
 async function openWorkspaceAssetLibrary(){
@@ -4709,14 +4756,7 @@ async function activatePromptTemplateFromPanel(templateId=''){
         const nodeId = promptTemplatePanel?.dataset.nodeId || '';
         const node = nodes.find(item => item.id === nodeId && item.type === 'smart-prompt');
         if(node){
-            if(node.llmEnabled){
-                node.llmInstruction = [String(node.llmInstruction || node.text || '').trim(), text].filter(Boolean).join('\n\n');
-                node.llmInstructionHtml = escapeHtml(node.llmInstruction);
-                node.text = node.llmInstruction;
-            } else {
-                node.text = [String(node.text || '').trim(), text].filter(Boolean).join('\n\n');
-                node.textHtml = escapeHtml(node.text);
-            }
+            appendPromptTextToNode(node, text);
             render();
             canvasPersistence.schedule();
             await closePromptTemplatePanel();
@@ -4728,6 +4768,16 @@ async function activatePromptTemplateFromPanel(templateId=''){
         return true;
     }
     return copyPromptTemplateText(templateId);
+}
+function appendPromptTextToNode(node, text){
+    if(node.llmEnabled){
+        node.llmInstruction = [String(node.llmInstruction || node.text || '').trim(), text].filter(Boolean).join('\n\n');
+        node.llmInstructionHtml = escapeHtml(node.llmInstruction);
+        node.text = node.llmInstruction;
+    } else {
+        node.text = [String(node.text || '').trim(), text].filter(Boolean).join('\n\n');
+        node.textHtml = escapeHtml(node.text);
+    }
 }
 async function createBlankPromptTemplate(){
     const library = activePromptLibrary();
@@ -12567,9 +12617,9 @@ async function openAiProcessorForSmartImage(processor,nodeId,imageIndex){
         aiProcessorDialogContext = null;
     }
 }
-function createPromptNodeFromContextText(text, targetNodeId=''){
+function createPromptNodeFromContextText(text, targetNodeId='', {preserveWhitespace=false}={}){
     const target = nodes.find(node => node.id === targetNodeId);
-    const value = String(text || '').trim();
+    const value = preserveWhitespace ? String(text || '') : String(text || '').trim();
     const center = window.SmartCanvasModules.viewportSelection.viewport.center();
     const node = canvasMutation.create({
         kind:'prompt',
@@ -15257,18 +15307,11 @@ function promptQuickRank(items, fieldsForItem){
 }
 function promptQuickTriggerAtCaret(editor=promptQuickEditor()){
     const before = textBeforeCaret(editor);
-    const validTrigger = promptAuthoring.quickTrigger({
-        text:before,
+    const match = promptAuthoring.quickTriggerMatch({
+        text:promptQuickDomText(editor),
         caret:before.length
     });
-    const match = /(?:^|\s)([@/])([^@/\n]*)$/.exec(before);
-    if(!match || !validTrigger || match[1] !== validTrigger) return null;
-    return {
-        trigger:match[1],
-        rawQuery:match[2] || '',
-        query:promptQuickNormalize(match[2] || ''),
-        start:before.length - String(match[2] || '').length - 1
-    };
+    return match ? {...match, query:promptQuickNormalize(match.rawQuery)} : null;
 }
 function promptQuickDomPointAtTextOffset(editor, targetOffset){
     if(!editor) return null;
@@ -17461,6 +17504,7 @@ promptTemplatePanel?.addEventListener('ic-category-edit', event => renamePromptT
 promptTemplatePanel?.addEventListener('ic-category-delete', event => deletePromptTemplateGroup(event.detail?.categoryId || ''));
 promptTemplatePanel?.addEventListener('ic-close', closePromptTemplatePanel);
 promptTemplateDialog?.addEventListener('ic-hide', closePromptTemplatePanel);
+canvasCorpusHistory?.addEventListener('ic-history-reuse', event => reuseCanvasCorpusResult(event.detail));
 if(composerTemplateBtn) composerTemplateBtn.onclick = event => {
     event.preventDefault();
     event.stopPropagation();
@@ -18223,6 +18267,15 @@ window.onload = async () => {
     ]);
     const openedCanvas = await canvasPersistence.load();
     if(!openedCanvas) return;
+    const sourceNodeId = params.get('node_id');
+    const sourceNode = sourceNodeId && nodes.find(node => node.id === sourceNodeId);
+    if(sourceNode){
+        selectedId = sourceNode.id;
+        selectedIds = [];
+        selectedImage = {nodeId:'', index:-1};
+        window.SmartCanvasModules.viewportSelection.viewport.reveal(nodeRect(sourceNode), {smooth:false});
+        render();
+    }
     smartLayerDecomposition.resume();
     await supportingData;
     syncApiKindToggleVisibility();

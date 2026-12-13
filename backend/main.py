@@ -193,10 +193,12 @@ from infinite_canvas.model_capability_matrix import (
     ModelCapabilityMatrix,
 )
 from infinite_canvas.video_capabilities import VideoCapabilityRegistry
+from infinite_canvas.agent_generation_runtime import AgentGenerationRuntime, LEGACY_AGENT_SURFACE
 from infinite_canvas.generation_runs import (
     Background,
     CanvasGenerationTargetGuard,
     GenerationEffectPorts,
+    GenerationOutputMaterializer,
     GenerationOutputPorts,
     GenerationRunError,
     GenerationRunLifecycleProjectionError,
@@ -411,6 +413,7 @@ async def startup_event():
         remember_current_workspace_identity()
     GLOBAL_LOOP = asyncio.get_running_loop()
     await asyncio.to_thread(_prepare_startup_state)
+    await _start_agent_generation_runs()
     if _GENERATION_SQLITE_RUNTIME is not None:
         await _GENERATION_RUNS.restore_lifecycle_authority()
         await _GENERATION_SQLITE_RUNTIME.start()
@@ -465,11 +468,13 @@ async def startup_event():
 @app.on_event("shutdown")
 async def shutdown_event(*, release=True):
     global MATTING_WORKER_TASKS, _CLI_UPDATE_TASK, _WORKSPACE_BACKGROUND_STOPPED
-    if _WORKSPACE_BACKGROUND_STOPPED:
-        if release:
-            release_workspace_occupation()
-        return
     try:
+        try:
+            await _stop_agent_generation_runs()
+        except GenerationRunLifecycleProjectionError:
+            logging.exception("Could not flush Agent Generation Runs during shutdown")
+        if _WORKSPACE_BACKGROUND_STOPPED:
+            return
         await AUTO_MEDIA_CLEANUP_SCHEDULER.stop()
         local_submissions = globals().get("_LOCAL_GENERATION_SUBMISSIONS")
         if local_submissions is not None:
@@ -1186,6 +1191,7 @@ async def _prepare_workspace_move():
 
     source = pending["source"]
     target = pending["target"]
+    restart_agent = _AGENT_GENERATION_RUNS is not None
     promoted = False
     try:
         current = WORKSPACE_SERVICE.current().directory
@@ -1251,7 +1257,7 @@ async def _prepare_workspace_move():
             finished=False,
         )
 
-        def rollback() -> None:
+        async def rollback() -> None:
             global PENDING_WORKSPACE_MOVE
             try:
                 WORKSPACE_STORAGE.reconnect_parent(source)
@@ -1271,6 +1277,8 @@ async def _prepare_workspace_move():
                     related_path="",
                     finished=True,
                 )
+            if restart_agent:
+                await _start_agent_generation_runs()
 
         with WORKSPACE_MOVE_LOCK:
             if PENDING_WORKSPACE_MOVE is not None:
@@ -1287,6 +1295,8 @@ async def _prepare_workspace_move():
             ensure_workspace_occupation(str(source))
         except Exception:
             pass
+        if restart_agent and WORKSPACE_OCCUPATION is not None:
+            await _start_agent_generation_runs()
         detail = (
             str(exc).strip()
             if isinstance(exc, WorkspaceStorageError)
@@ -1322,21 +1332,36 @@ async def _prepare_workspace_move():
         raise WorkspaceStorageError(message) from exc
 
 
-def prepare_controlled_restart():
+async def prepare_controlled_restart():
     """Apply a confirmed Workspace operation at the runtime safe point."""
 
     if PENDING_CLOUD_SWITCH is not None:
-        return prepare_cloud_storage_switch()
+        return await prepare_cloud_storage_switch()
     with WORKSPACE_MOVE_LOCK:
-        if PENDING_WORKSPACE_MOVE is not None:
-            return _prepare_workspace_move()
+        moving = PENDING_WORKSPACE_MOVE is not None
+    if moving:
+        return await _prepare_workspace_move()
 
     global PENDING_WORKSPACE_OPEN
     with WORKSPACE_OPEN_LOCK:
         pending = PENDING_WORKSPACE_OPEN
         if pending is None or pending.get("prepared"):
             return
+    restart_agent = _AGENT_GENERATION_RUNS is not None
+
+    async def rollback() -> None:
         try:
+            selected = Path(WORKSPACE_STORAGE.configured_parent_hint()).resolve()
+            if selected == pending["target"]:
+                WORKSPACE_STORAGE.reconnect_parent(pending["source"])
+        finally:
+            cancel_pending_workspace_open()
+        if restart_agent:
+            await _start_agent_generation_runs()
+
+    try:
+        await _stop_agent_generation_runs()
+        with WORKSPACE_OPEN_LOCK:
             if not pending["occupation"].active:
                 raise WorkspaceStorageError(
                     "目标工作区不再可用，请重新选择"
@@ -1358,10 +1383,11 @@ def prepare_controlled_restart():
                 )
             WORKSPACE_SERVICE.open_existing(pending["target"])
             pending["prepared"] = True
-        except Exception:
-            PENDING_WORKSPACE_OPEN = None
-            pending["occupation"].release()
-            raise
+    except Exception:
+        await rollback()
+        raise
+
+    return rollback
 
 
 atexit.register(release_workspace_occupation)
@@ -3587,6 +3613,7 @@ class CanvasVideoRequest(BaseModel):
     provider_id: str = "comfly"
     model: str = "veo3-fast"
     duration: int = 5
+    fps: Optional[int] = Field(default=None, ge=1, le=60)
     aspect_ratio: str = "16:9"
     resolution: str = ""
     size: str = ""
@@ -3601,6 +3628,7 @@ class CanvasVideoRequest(BaseModel):
     return_last_frame: bool = False
     generate_audio: bool = False
     multimodal: bool = False
+    reference_mode: str = ""
     trusted_asset: bool = False
     catalog_revision: str = ""
     canvas_id: str = ""
@@ -7481,6 +7509,7 @@ def _compile_agent_image_run(intent):
     )
     return _compile_flat_image_run(
         payload, provider=get_api_provider_exact(payload.provider_id), infer_aspect_ratio=False,
+        publication="agent-image",
     )
 
 
@@ -8768,6 +8797,8 @@ def validate_canvas_video_capability(payload: CanvasVideoRequest) -> dict:
         parameters["resolution"] = payload.resolution
     if payload.seed is not None:
         parameters["seed"] = payload.seed
+    if payload.fps is not None:
+        parameters["fps"] = payload.fps
     for field, value in (
         ("enhance_prompt", payload.enhance_prompt),
         ("enable_upsample", payload.enable_upsample),
@@ -8775,8 +8806,10 @@ def validate_canvas_video_capability(payload: CanvasVideoRequest) -> dict:
         ("camera_fixed", payload.camerafixed),
         ("generate_audio", payload.generate_audio),
     ):
-        if value:
-            parameters[field] = True
+        option = "camerafixed" if field == "camera_fixed" else field
+        if value or (payload.reference_mode and field in {"camera_fixed", "generate_audio"}
+                     and option in payload.model_fields_set):
+            parameters[field] = value
     result = MODEL_CAPABILITY_CATALOG.validate(
         capability,
         input_counts={
@@ -8813,6 +8846,16 @@ def validate_canvas_video_capability(payload: CanvasVideoRequest) -> dict:
         )
     payload.catalog_revision = capability["catalog_revision"]
     return capability
+
+
+def _compile_agent_video_run(intent):
+    options = dict(intent)
+    if "camera_fixed" in options:
+        options["camerafixed"] = options.pop("camera_fixed")
+    options["multimodal"] = options["reference_mode"] == "multimodal_all_around"
+    payload = CanvasVideoRequest(**options)
+    validate_canvas_video_capability(payload)
+    return VideoRun(payload, publication="agent-video")
 
 
 # ---- 玉玉API（yuli.host）OpenAI 视频格式：/v1/videos（multipart，支持 seconds 时长）----
@@ -11426,8 +11469,56 @@ _GENERATION_RUNS = GenerationRuns(
         if _GENERATION_SQLITE_RUNTIME is not None
         else None
     ),
+    excluded_surface=LEGACY_AGENT_SURFACE,
 )
 generation_run_control.install(_GENERATION_RUNS)
+
+_AGENT_GENERATION_RUNTIME = None
+_AGENT_GENERATION_RUNS = None
+_AGENT_GENERATION_RUNTIME_LOCK = asyncio.Lock()
+
+
+async def _start_agent_generation_runs():
+    global _AGENT_GENERATION_RUNTIME, _AGENT_GENERATION_RUNS
+    async with _AGENT_GENERATION_RUNTIME_LOCK:
+        if not WORKSPACE_CONFIGURED or _AGENT_GENERATION_RUNTIME is not None:
+            return
+        try:
+            workspace = WORKSPACE_SERVICE.current()
+            if (WORKSPACE_OCCUPATION is None or not WORKSPACE_OCCUPATION.active
+                    or WORKSPACE_OCCUPATION.directory != workspace.directory):
+                raise WorkspaceStorageError("Agent Generation Runs require the active Workspace occupation")
+            content = WorkspaceContent(workspace)
+            _AGENT_GENERATION_RUNTIME = await AgentGenerationRuntime.open(
+                content.agent_run_store,
+                workspace_id=WORKSPACE_SERVICE.identity(workspace.directory),
+                executor=ProviderGenerationExecutor(_PROVIDER_RUNTIME),
+                effects=GenerationOutputMaterializer(_GENERATION_OUTPUT_PORTS),
+                legacy_json=content.generation_runs,
+                legacy_store=(
+                    WORKSPACE_STORAGE_COMPOSITION.generation_run_store
+                    if _GENERATION_SQLITE_RUNTIME is not None else None
+                ),
+            )
+        except Exception:
+            logging.exception("Could not open the Agent Generation Run store")
+            return
+        _AGENT_GENERATION_RUNS = _AGENT_GENERATION_RUNTIME.runs
+        generation_run_control.install_agent_runs(_AGENT_GENERATION_RUNS)
+
+
+async def _stop_agent_generation_runs():
+    global _AGENT_GENERATION_RUNTIME, _AGENT_GENERATION_RUNS
+    async with _AGENT_GENERATION_RUNTIME_LOCK:
+        runtime = _AGENT_GENERATION_RUNTIME
+        if runtime is None:
+            return
+        _AGENT_GENERATION_RUNS = None
+        try:
+            await runtime.close()
+        finally:
+            _AGENT_GENERATION_RUNTIME = None
+            generation_run_control.install_agent_runs(None)
 
 
 async def _delete_music_record(run_id: str, owner: str):
@@ -11674,12 +11765,13 @@ _BATCH_GENERATION = (TursoBatchGeneration if CLOUD_WORKSPACE_RUNTIME else BatchG
 )
 
 
-# Account-scoped authoring and headless flat image Generation Run routes.
+# Account-scoped authoring and direct image/video Generation Run routes.
 from infinite_canvas.agent_api import AgentAPI
 
 
 def agent_available_models():
-    return [{"id": entry["id"], "provider_id": entry["provider_id"], "model": entry["model"], "kind": kind}
+    return [{"id": entry["id"], "provider_id": entry["provider_id"], "model": entry["model"],
+             "name": entry["name"], "kind": kind}
             for kind, entries in available_models(include_hidden=False).items()
             if kind in ("image", "video") for entry in entries]
 
@@ -11687,10 +11779,19 @@ def agent_available_models():
 def agent_media_path(url):
     from urllib.parse import unquote, urlsplit
     parsed = urlsplit(str(url))
-    if parsed.scheme or parsed.netloc or not parsed.path.startswith("/assets/"):
+    if parsed.scheme or parsed.netloc:
         return None
-    root = Path(managed_media_directory()).resolve()
-    candidate = (root / unquote(parsed.path[len("/assets/"):])).resolve()
+    if parsed.path.startswith("/assets/"):
+        root = Path(managed_media_directory()).resolve()
+        relative = parsed.path.removeprefix("/assets/")
+    elif parsed.path.startswith("/api/storage-files/"):
+        kind, _, relative = parsed.path.removeprefix("/api/storage-files/").partition("/")
+        if kind not in {"generated", "upload", "local"} or not relative:
+            return None
+        root = Path(storage_kind_dir(kind)).resolve()
+    else:
+        return None
+    candidate = (root / unquote(relative)).resolve()
     return candidate if candidate.is_relative_to(root) else None
 
 
@@ -11702,8 +11803,11 @@ AGENT_API = AgentAPI(
     media_path=agent_media_path, upload_extensions=AI_REFERENCE_EXTENSIONS,
     max_upload_bytes=MAX_UPLOAD_BYTES,
     version=Path(BASE_DIR, "VERSION").read_text().strip(),
-    image_runs=lambda: _GENERATION_RUNS,
+    generation_runs=lambda: _AGENT_GENERATION_RUNS,
     compile_image=_compile_agent_image_run,
+    compile_video=_compile_agent_video_run,
+    workspace_name=lambda: Path(WORKSPACE_SERVICE.current().directory).name,
     image_prompt_maximum=ONLINE_IMAGE_PROMPT_MAX_LENGTH,
+    video_prompt_maximum=VIDEO_PROMPT_MAX_LENGTH,
 )
 AGENT_API.install(app)

@@ -149,7 +149,7 @@ class AgentImageRepairTests(unittest.TestCase):
         models.pop()
         self.assertEqual("repair_model_unavailable", self.save({"prompt": "Hidden model"}, key="hidden").json()["code"])
 
-    def test_undo_and_run_confirmation_scope_and_duplicate(self):
+    def test_undo_and_run_legacy_confirmation_scope_and_duplicate(self):
         saved = self.save().json()
         undo = self.client.post(self.endpoint + "/submissions/" + saved["submission_id"] + "/undo", json={}, headers={"Idempotency-Key": "undo"})
         self.assertEqual(200, undo.status_code, undo.text)
@@ -157,8 +157,8 @@ class AgentImageRepairTests(unittest.TestCase):
         saved = self.save(key="again").json()
         self.auth.save_agent_settings(self.admin, {"confirmation": True})
         row = self.enqueue().json()["requests"][0]
-        self.assertEqual("awaiting_confirmation", row["state"])
-        self.assertFalse(self.claim(row)["claimed"])
+        self.assertEqual("queued", row["state"])
+        self.assertTrue(self.claim(row)["claimed"])
         self.assertEqual(row["id"], self.enqueue().json()["requests"][0]["id"])
         undo = self.client.post(self.endpoint + "/submissions/" + saved["submission_id"] + "/undo", json={}, headers={"Idempotency-Key": "undo-running"})
         self.assertEqual("undo_blocked_by_run", undo.json()["code"])

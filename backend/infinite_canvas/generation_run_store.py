@@ -150,7 +150,8 @@ class GenerationRunStore(Protocol):
     def load_unfinished(
         self,
         *,
-        limit: int = 1000,
+        limit: int | None = 1000,
+        excluded_surface: str = "",
     ) -> tuple[GenerationRunState, ...]: ...
 
     def claim_effect(
@@ -963,10 +964,21 @@ class SqliteGenerationRunStore:
             """, params)
             return tuple(str(row["run_id"]) for row in rows)
 
+    def load_surface(self, surface: str) -> tuple[GenerationRunState, ...]:
+        with self._connect() as connection:
+            run_ids = [row["run_id"] for row in connection.execute(
+                """
+                SELECT run_id FROM generation_run_payloads
+                WHERE json_extract(public_metadata_json, '$.surface') = ?
+                """, (surface,),
+            )]
+        return tuple(run for run_id in run_ids if (run := self.load(run_id)) is not None)
+
     def load_unfinished(
         self,
         *,
-        limit: int = 1000,
+        limit: int | None = 1000,
+        excluded_surface: str = "",
     ) -> tuple[GenerationRunState, ...]:
         placeholders = ",".join("?" for _ in TERMINAL_RUN_STATUSES)
         with self._connect() as connection:
@@ -975,7 +987,7 @@ class SqliteGenerationRunStore:
                 for row in connection.execute(
                     f"""
                     SELECT runs.run_id FROM generation_runs AS runs
-                    WHERE runs.status NOT IN ({placeholders})
+                    WHERE (runs.status NOT IN ({placeholders})
                        OR EXISTS (
                             SELECT 1 FROM generation_effect_outbox AS effects
                             WHERE effects.run_id = runs.run_id
@@ -986,10 +998,16 @@ class SqliteGenerationRunStore:
                             FROM generation_publication_receipts AS receipts
                             WHERE receipts.run_id = runs.run_id
                               AND receipts.state <> 'completed'
-                       )
+                       ))
+                       AND (? = '' OR NOT EXISTS (
+                            SELECT 1 FROM generation_run_payloads AS payloads
+                            WHERE payloads.run_id = runs.run_id
+                              AND json_extract(payloads.public_metadata_json, '$.surface') = ?
+                       ))
                     ORDER BY runs.created_at, runs.run_id LIMIT ?
                     """,
-                    (*sorted(TERMINAL_RUN_STATUSES), max(1, int(limit))),
+                    (*sorted(TERMINAL_RUN_STATUSES), excluded_surface, excluded_surface,
+                     -1 if limit is None else max(1, int(limit))),
                 )
             ]
         return tuple(

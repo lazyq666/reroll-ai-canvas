@@ -32,12 +32,15 @@ from .canvas_realtime import (
 )
 from .canvas_store import (
     CANVAS_METADATA_FIELDS,
+    CORPUS_NODE_REFERENCE_FIELDS,
+    CanvasCorpusRead,
     CanvasIntent,
     CanvasProjection,
     CanvasShareGrant,
     CanvasStore,
     CanvasStoreError,
     apply_prompt_template_intent,
+    corpus_media_urls,
 )
 from .realtime_presence import NullRealtimePresence
 from .generation_output import apply_generation_result_nodes
@@ -922,6 +925,48 @@ class CanvasSync:
                     continue
                 records.append(copy.deepcopy(canvas))
         return records
+
+    def read_corpus(self, actor: Dict[str, Any], canvas_id: str = "") -> CanvasCorpusRead:
+        """Read history without running the Canvas list's trash cleanup."""
+        if self._canvas_store is not None:
+            return self._canvas_store().read_corpus(actor, canvas_id)
+
+        documents, accessible, denied, protected = [], set(), [], set()
+        if not actor or actor.get("status", "active") != "active":
+            return CanvasCorpusRead((), frozenset(), frozenset())
+        with self._file_lock:
+            for path in self._directory().glob("*.json"):
+                try:
+                    canvas = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if not isinstance(canvas, dict) or not canvas.get("id"):
+                    continue
+                self._ensure_access_fields(canvas)
+                cid = str(canvas["id"])
+                if not canvas.get("deleted_at") and can_access_canvas(actor, canvas):
+                    accessible.add(cid)
+                    if (not canvas_id or canvas_id == cid) and canvas.get("kind", "smart") == "smart":
+                        documents.append(canvas)
+                    continue
+                denied.append(canvas)
+            for canvas in denied:
+                for node in canvas.get("nodes") or []:
+                    if isinstance(node, dict):
+                        for field in ("images", *CORPUS_NODE_REFERENCE_FIELDS):
+                            protected.update(corpus_media_urls(node.get(field), accessible_ids=accessible))
+                        snapshot = node.get("generationInputSnapshot")
+                        if isinstance(snapshot, dict):
+                            protected.update(corpus_media_urls(snapshot.get("refs"), accessible_ids=accessible))
+                for log in canvas.get("logs") or []:
+                    if isinstance(log, dict):
+                        for field in ("outputs", "refs"):
+                            protected.update(corpus_media_urls(log.get(field), accessible_ids=accessible))
+                protected.update(corpus_media_urls([
+                    template.get("cover") for template in canvas.get("prompt_templates") or []
+                    if isinstance(template, dict)
+                ]))
+        return CanvasCorpusRead(tuple(documents), frozenset(accessible), frozenset(protected))
 
     def migrate_all_access(self) -> None:
         """Migrate every historical Canvas or fail startup with its filename."""

@@ -1,78 +1,27 @@
-"""Account-owned direct image Runs using the shared GenerationRuns authority."""
+"""Compile direct Agent image requests and inspect their managed outputs."""
 from __future__ import annotations
 
-import asyncio
-import copy
-from collections import defaultdict
-from pathlib import Path
-
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import ValidationError
 
-from .generation_runs import Background, ACTIVE_STATUSES, GenerationRunError
+from .agent_media_runs import AgentMediaRuns
 from .image_capabilities import AUTOMATIC_ASPECT_RATIO_TOLERANCE, normalize_image_aspect
+from .image_originals import SVG_HEADERS, inspect_image
 
 
-class AgentImageRuns:
-    surface = "agent-image"
-
-    def __init__(self, api):
-        self.api = api
-        self._submission_locks = defaultdict(asyncio.Lock)
-
-    @staticmethod
-    def language(request):
-        return "zh" if request.headers.get("accept-language", "").lower().startswith("zh") else "en"
-
-    @staticmethod
-    def message(code, language):
-        from .agent_installer import catalog
-        messages = catalog(language, namespace="agent.cli.")
-        return messages.get("agent.cli." + code, messages.get("agent.cli.api_error", code))
-
-    @staticmethod
-    def fail(code, details=None, status=422):
-        from .agent_api import AgentError
-        raise AgentError(code, details, status)
-
-    def service(self):
-        runs = self.api.image_runs() if callable(self.api.image_runs) else None
-        if runs is None or not callable(self.api.compile_image):
-            self.fail("image_runs_unavailable", status=503)
-        return runs
-
-    def permission(self, actor, token):
-        if "run" not in token.get("scopes", []):
-            self.fail("run_scope_required", status=403)
-        if actor.get("role") not in ("admin", "designer"):
-            self.fail("forbidden", status=403)
+class AgentImageRuns(AgentMediaRuns):
+    kind = "image"
 
     def request(self, body):
         if set(body) - {"request_id", "prompt", "provider_id", "model", "images", "ratio", "resolution",
                         "quality", "thinking_level", "background", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg", "n"}:
             self.fail("invalid_request")
-        for key in ("request_id", "provider_id", "model"):
-            if not isinstance(body.get(key), str) or not body[key].strip() or len(body[key]) > 160:
-                self.fail("invalid_request", {"field": key})
-        if not body["request_id"].isprintable():
-            self.fail("invalid_request_id")
-        if not isinstance(body.get("prompt"), str) or not body["prompt"].strip():
-            self.fail("prompt_required")
+        self.validate_identity(body)
         images = body.get("images", [])
         if not isinstance(images, list) or len(images) > 100:
             self.fail("invalid_refs")
-        inputs = []
-        for index, image in enumerate(images, 1):
-            if (not isinstance(image, dict) or set(image) - {"media_id", "name"}
-                    or not isinstance(image.get("media_id"), str) or not image["media_id"]
-                    or not isinstance(image.get("name", ""), str)):
-                self.fail("invalid_refs")
-            name = image.get("name", "")
-            if len(name) > 512 or "/" in name or "\\" in name:
-                self.fail("invalid_refs")
-            inputs.append({"index": index, "media_id": image["media_id"], "name": name})
+        inputs = [self.input_reference(image, index) for index, image in enumerate(images, 1)]
         value = {**body, "images": inputs}
         for key in ("ratio", "resolution"):
             if key in value and value[key] is not None and (not isinstance(value[key], str) or not value[key].strip()):
@@ -81,16 +30,13 @@ class AgentImageRuns:
         return value
 
     def capability(self, value):
-        if not any(row.get("provider_id") == value["provider_id"] and row.get("model") == value["model"]
-                   and row.get("kind") == "image" for row in self.api.models()):
-            self.fail("model_unavailable", status=409)
+        self.require_model(value)
         operation = "image.edit" if value["images"] else "image.generate"
         capability = self.api.capability(value["provider_id"], value["model"], operation)
         return operation, capability
 
     def references(self, actor, inputs):
-        with self.api.data() as state:
-            available = copy.deepcopy(state["media"].get(actor["id"], {}))
+        available = self.api.uploaded_media(actor["id"]) if inputs else {}
         # Only media explicitly imported by this Account may enter this flat
         # request. Canvas-only attachments need a Canvas authorization boundary.
         refs = []
@@ -193,97 +139,15 @@ class AgentImageRuns:
                 ) if key in request.settings}},
             "inputs": [{**item, "name": item["name"] or ref.get("name", "")} for item, ref in zip(value["images"], refs)]}
 
-    async def submit(self, actor, token, body, language="en"):
-        from .agent_api import digest
-        self.permission(actor, token)
-        if self.api.auth.agent_settings(actor["id"])["confirmation"]:
-            self.fail("confirmation_required", status=409)
-        value = self.request(body)
-        signature = digest(value)
-        owner, key = str(actor["id"]), self.surface + ":" + value["request_id"]
-        runs = self.service()
-        # Serialize receipt checks for idempotency, not background generation.
-        async with self._submission_locks[owner]:
-            existing = await runs.find_by_key(owner=owner, key=key)
-            if existing is not None:
-                if existing.public_metadata.get("input_hash") != signature:
-                    self.fail("request_conflict", status=409)
-                return self.public(existing, language)
-            request, metadata = self.compile(actor, value)
-            try:
-                run = await runs.start(request, owner=owner, key=key, delivery=Background(),
-                    public_metadata={"surface": self.surface, "request_id": value["request_id"],
-                                     "input_hash": signature, "image_request": metadata})
-            except GenerationRunError:
-                self.fail("image_run_submission_failed", status=409)
-            await runs.wait_for_lifecycle_projection(through_current=True)
-            return self.public(run, language)
+    @staticmethod
+    def outputs(run):
+        if run.status == "succeeded" and isinstance(run.result, dict):
+            return run.result.get("images") or []
+        return []
 
-    async def lookup(self, actor, token, request_id):
-        self.permission(actor, token)
-        if not request_id or len(request_id) > 160 or not request_id.isprintable():
-            self.fail("invalid_request_id")
-        run = await self.service().find_by_key(owner=str(actor["id"]), key=self.surface + ":" + request_id)
-        if run is None or run.public_metadata.get("surface") != self.surface:
-            self.fail("run_not_found", status=404)
-        return run
-
-    async def query(self, actor, token, run_id):
-        self.permission(actor, token)
+    def inspect_output(self, path):
         try:
-            run = await self.service().query(run_id, owner=str(actor["id"]))
-        except GenerationRunError:
-            self.fail("run_not_found", status=404)
-        if run.public_metadata.get("surface") != self.surface:
-            self.fail("run_not_found", status=404)
-        if run.status in ACTIVE_STATUSES and run.recoverable and run.error:
-            run = await self.service().resume(run.id, owner=str(actor["id"]), delivery=Background())
-        return run
-
-    def output(self, run, index):
-        if not isinstance(index, int) or index < 0 or run.status != "succeeded" or not isinstance(run.result, dict):
-            self.fail("output_unavailable", status=404)
-        images = run.result.get("images") or []
-        if index >= len(images):
-            self.fail("output_unavailable", status=404)
-        url = images[index].get("url") if isinstance(images[index], dict) else images[index]
-        path = self.api.available_media_path(url)
-        if path is None:
-            self.fail("output_unavailable", status=404)
-        try:
-            from .image_originals import inspect_image
-            metadata = inspect_image(Path(path).read_bytes())
-            width, height = metadata["width"], metadata["height"]
+            metadata = inspect_image(path.read_bytes())
         except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
             self.fail("output_unavailable", status=404)
-        return path, width, height
-
-    def public(self, run, language="en"):
-        metadata = copy.deepcopy(run.public_metadata.get("image_request", {}))
-        status = "succeeded" if run.status == "succeeded" else "pending" if run.status in ACTIVE_STATUSES else "failed"
-        result = {"status": status, "request_id": run.public_metadata.get("request_id"), "run_id": run.id,
-                  **metadata, "outputs": [], "error": None}
-        if status == "succeeded":
-            from .agent_api import AgentError
-            try:
-                for index in range(len((run.result or {}).get("images", []))):
-                    path, width, height = self.output(run, index)
-                    from .image_originals import inspect_image
-                    metadata = inspect_image(Path(path).read_bytes())
-                    result["outputs"].append({"download_url": f"/api/agent/v1/image-runs/{run.id}/outputs/{index}",
-                        "name": path.name, "width": width, "height": height, **metadata})
-            except AgentError:
-                result.update(status="failed", error={"code": "output_unavailable", "message": self.message("output_unavailable", language), "details": {}})
-        elif status == "failed":
-            # Provider exception text may contain credentials. Expose a stable
-            # public code; diagnostics remain in the existing protected Run log.
-            result["error"] = {"code": "generation_failed", "message": self.message("generation_failed", language), "details": {}}
-        return result
-
-    async def download(self, actor, token, run_id, index):
-        run = await self.query(actor, token, run_id)
-        path, _, _ = self.output(run, index)
-        from .image_originals import SVG_HEADERS, inspect_image
-        metadata = inspect_image(Path(path).read_bytes())
-        return FileResponse(path, filename=Path(path).name, media_type=metadata["mime"],
-                            headers=SVG_HEADERS if metadata["format"] == "svg" else None)
+        return metadata, SVG_HEADERS if metadata["format"] == "svg" else None

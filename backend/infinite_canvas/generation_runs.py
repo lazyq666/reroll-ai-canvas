@@ -115,7 +115,8 @@ class GenerationRunLifecycleStore(Protocol):
     async def load_unfinished(
         self,
         *,
-        limit: int = 1000,
+        limit: int | None = 1000,
+        excluded_surface: str = "",
     ) -> tuple[GenerationRunState, ...]: ...
 
 
@@ -536,7 +537,7 @@ def _requires_managed_media(request: RunRequest) -> bool:
         and request.effect_context.get("require_managed_media") is True
     ) or (
         isinstance(request, ImageRun) and bool(request.settings.get("output_format"))
-    )
+    ) or (isinstance(request, VideoRun) and request.publication == "agent-video")
 
 
 def _prepared_media_urls(
@@ -1389,10 +1390,11 @@ class GenerationRuns:
         self,
         *,
         executor: GenerationExecutor,
-        effects: GenerationEffects,
+        effects: GenerationEffects | GenerationOutputMaterializer | None,
         store_path: Callable[[], str | Path | None] | None = None,
         target_guard: GenerationTargetGuard | None = None,
         lifecycle_store: GenerationRunLifecycleStore | None = None,
+        excluded_surface: str = "",
         now: Callable[[], float] = time.time,
     ) -> None:
         self._executor = executor
@@ -1400,9 +1402,11 @@ class GenerationRuns:
         self._store_path = store_path
         self._target_guard = target_guard
         self._lifecycle_store = lifecycle_store
+        self._excluded_surface = excluded_surface
         self._now = now
         self._lock = threading.RLock()
         self._loaded_path: Path | None = None
+        self._excluded_json_runs: list[Mapping[str, Any]] = []
         self._runs: dict[str, _Run] = {}
         self._keys: dict[tuple[str, str], str] = {}
         self._remote_runs: dict[tuple[str, str], list[str]] = {}
@@ -1412,9 +1416,12 @@ class GenerationRuns:
         self._owners: dict[str, asyncio.Task[Any]] = {}
         self._runtime_results: dict[str, Any] = {}
         self._pausing: set[str] = set()
+        self._stopped = False
         self._lifecycle_projection_tail: asyncio.Task[Exception | None] | None = None
 
-    async def restore_lifecycle_authority(self, *, limit: int = 1000) -> int:
+    async def restore_lifecycle_authority(
+        self, *, limit: int | None = 1000, persist_recovered_failures: bool = False,
+    ) -> int:
         """Load unfinished Runs when SQLite is the sole lifecycle authority."""
 
         if self._path() is not None:
@@ -1425,7 +1432,8 @@ class GenerationRuns:
         if lifecycle_store is None:
             raise GenerationRunConflict("缺少 lifecycle authority Store")
         states = await lifecycle_store.load_unfinished(
-            limit=max(1, int(limit)),
+            limit=limit,
+            **({"excluded_surface": self._excluded_surface} if self._excluded_surface else {}),
         )
         restored = [_Run.from_stored(_lifecycle_run_value(state)) for state in states]
         with self._lock:
@@ -1440,7 +1448,7 @@ class GenerationRuns:
             self._events = {}
             self._runtime_results = {}
             self._pausing = set()
-            for run in restored:
+            for state, run in zip(states, restored):
                 if not run.id:
                     raise GenerationRunConflict(
                         "lifecycle authority 包含无效 Run identity"
@@ -1449,6 +1457,10 @@ class GenerationRuns:
                 if run.key:
                     self._keys[(run.owner, run.key)] = run.id
                 self._index_remote_refs_locked(run)
+                if persist_recovered_failures and run.status != state.status:
+                    self._persist_terminal_locked(run)
+        if persist_recovered_failures:
+            await self.wait_for_lifecycle_projection()
         return len(restored)
 
     def _path(self) -> Path | None:
@@ -1464,6 +1476,7 @@ class GenerationRuns:
         if path == self._loaded_path:
             return
         self._loaded_path = path
+        self._excluded_json_runs = []
         self._runs = {}
         self._keys = {}
         self._remote_runs = {}
@@ -1484,6 +1497,9 @@ class GenerationRuns:
                 continue
             run = _Run.from_stored(value)
             if not run.id:
+                continue
+            if self._excluded_surface and run.public_metadata.get("surface") == self._excluded_surface:
+                self._excluded_json_runs.append(value)
                 continue
             self._runs[run.id] = run
             if run.key:
@@ -1515,7 +1531,7 @@ class GenerationRuns:
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "version": _STORE_VERSION,
-            "runs": [
+            "runs": self._excluded_json_runs + [
                 run.stored()
                 for run in sorted(
                     self._runs.values(),
@@ -1641,6 +1657,8 @@ class GenerationRuns:
                         self._index_remote_refs_locked(restored)
         with self._lock:
             self._load_locked()
+            if self._stopped:
+                raise GenerationRunConflict("Generation Runs are closed")
             existing_id = self._keys.get((owner, key)) if key else None
             existing = self._runs.get(existing_id or "")
             if existing is not None:
@@ -1734,6 +1752,7 @@ class GenerationRuns:
                 and run is not None
                 and run.status in ACTIVE_STATUSES
                 and run.recoverable
+                and not self._stopped
                 and run_id not in self._pausing
             ):
                 monitor = asyncio.create_task(
@@ -2697,7 +2716,7 @@ class GenerationRuns:
             # Another query/recovery may have populated a newer runtime state
             # while the database read was in flight; never overwrite it.
             if run_id not in self._runs:
-                if state is None:
+                if state is None or (self._excluded_surface and state.public_metadata.get("surface") == self._excluded_surface):
                     raise GenerationRunNotFound("Generation Run 不存在")
                 run = _Run.from_stored(_lifecycle_run_value(state))
                 self._require_owner(run, owner)
@@ -2858,7 +2877,14 @@ class GenerationRuns:
         """Reconcile a staged submission without executing its Provider again."""
         if self._lifecycle_store is not None:
             state = await self._lifecycle_store.load_by_key(owner, key)
-            return _Run.from_stored(_lifecycle_run_value(state)).snapshot() if state is not None else None
+            if state is None:
+                return None
+            with self._lock:
+                run = self._runs.get(state.run_id)
+                if run is not None and (run.owner, run.key) == (owner, key):
+                    # The key is durable and a live submission may still be waiting for its remote ID.
+                    return run.snapshot()
+            return _Run.from_stored(_lifecycle_run_value(state)).snapshot()
         with self._lock:
             self._load_locked()
             run_id = self._keys.get((owner, key))
@@ -2928,6 +2954,8 @@ class GenerationRuns:
         delivery = delivery or Inline()
         with self._lock:
             self._load_locked()
+            if self._stopped:
+                raise GenerationRunConflict("Generation Runs are closed")
             run = self._runs.get(str(run_id or ""))
             if run is None:
                 raise GenerationRunNotFound("Generation Run 不存在")
@@ -3423,6 +3451,13 @@ class GenerationRuns:
             for run_id, _task in tasks:
                 self._pausing.discard(run_id)
 
+    async def stop(self) -> None:
+        """Close admission, pause active work and flush its last durable state."""
+        with self._lock:
+            self._stopped = True
+        await self.pause_active()
+        await self.wait_for_lifecycle_projection()
+
 
 class ProviderGenerationExecutor:
     """Private adapter from Generation Run types to ProviderRuntime."""
@@ -3593,96 +3628,11 @@ class GenerationEffectPorts(GenerationOutputPorts):
     notify: Callable[[dict[str, Any]], Awaitable[None]]
 
 
-class WorkspaceGenerationEffects:
-    """Materialize outputs, then delegate History/notification publication."""
+class GenerationOutputMaterializer:
+    """Prepare managed outputs for a Generation Run."""
 
-    def __init__(
-        self,
-        ports: GenerationOutputPorts,
-        *,
-        publication: GenerationPublication | None = None,
-    ) -> None:
+    def __init__(self, ports: GenerationOutputPorts) -> None:
         self._ports = ports
-        if publication is None:
-            if not isinstance(ports, GenerationEffectPorts):
-                raise ValueError(
-                    "Generation publication is required without legacy JSON ports"
-                )
-            publication = LegacyGenerationPublication(
-                LegacyGenerationPublicationPorts(
-                    history_path=ports.history_path,
-                    journal_path=ports.journal_path,
-                    history_lock=ports.history_lock,
-                    notify=ports.notify,
-                    now=ports.now,
-                    output_file_from_url=ports.output_file_from_url,
-                )
-            )
-        self._publication = publication
-
-    def legacy_pending_receipts(self) -> dict[str, tuple[str, ...]]:
-        pending = getattr(self._publication, "legacy_pending_receipts", None)
-        try:
-            return pending() if callable(pending) else {}
-        except GenerationPublicationError as exc:
-            raise GenerationRunConflict(str(exc)) from exc
-
-    def discard_legacy_pending_receipts(
-        self,
-        run_id: str,
-        names: tuple[str, ...] | list[str],
-    ) -> None:
-        discard = getattr(
-            self._publication, "discard_legacy_pending_receipts", None
-        )
-        if callable(discard):
-            discard(run_id, names)
-
-    async def history_page(
-        self,
-        *,
-        media_type: str = "",
-        limit: int = 50,
-        cursor: str = "",
-    ):
-        return await self._publication.history_page(
-            media_type=media_type,
-            limit=limit,
-            cursor=cursor,
-        )
-
-    async def history(
-        self, media_type: str | None = None
-    ) -> list[dict[str, Any]]:
-        page = await self.history_page(
-            media_type=str(media_type or ""),
-            limit=5000,
-        )
-        return [dict(item) for item in page.items]
-
-    async def history_by_id(
-        self, history_id: str
-    ) -> Mapping[str, Any] | None:
-        return await self._publication.history_by_id(history_id)
-
-    async def delete_history(
-        self,
-        timestamp: float | None = None,
-        *,
-        history_id: str = "",
-    ) -> dict[str, Any]:
-        deleted = await self._publication.delete_history(
-            history_id=history_id,
-            timestamp=timestamp,
-        )
-        if not deleted:
-            return {"success": False, "message": "Record not found"}
-        return {"success": True}
-
-    async def recover_pending_publications(
-        self, *, limit: int = 1000
-    ) -> dict[str, Any]:
-        return await self._publication.recover_pending(limit=limit)
 
     @staticmethod
     def _outputs(output: ProviderOutput) -> tuple[ProviderOutput, ...]:
@@ -4118,6 +4068,7 @@ class WorkspaceGenerationEffects:
             )
         if isinstance(request, ImageRun) and request.publication in {
             "online-image",
+            "agent-image",
             "batch-generation",
             "chat-image",
             "history",
@@ -4422,6 +4373,98 @@ class WorkspaceGenerationEffects:
 
         return replace_known(legacy)
 
+
+class WorkspaceGenerationEffects(GenerationOutputMaterializer):
+    """Materialize outputs, then delegate History/notification publication."""
+
+    def __init__(
+        self,
+        ports: GenerationOutputPorts,
+        *,
+        publication: GenerationPublication | None = None,
+    ) -> None:
+        super().__init__(ports)
+        if publication is None:
+            if not isinstance(ports, GenerationEffectPorts):
+                raise ValueError(
+                    "Generation publication is required without legacy JSON ports"
+                )
+            publication = LegacyGenerationPublication(
+                LegacyGenerationPublicationPorts(
+                    history_path=ports.history_path,
+                    journal_path=ports.journal_path,
+                    history_lock=ports.history_lock,
+                    notify=ports.notify,
+                    now=ports.now,
+                    output_file_from_url=ports.output_file_from_url,
+                )
+            )
+        self._publication = publication
+
+    def legacy_pending_receipts(self) -> dict[str, tuple[str, ...]]:
+        pending = getattr(self._publication, "legacy_pending_receipts", None)
+        try:
+            return pending() if callable(pending) else {}
+        except GenerationPublicationError as exc:
+            raise GenerationRunConflict(str(exc)) from exc
+
+    def discard_legacy_pending_receipts(
+        self,
+        run_id: str,
+        names: tuple[str, ...] | list[str],
+    ) -> None:
+        discard = getattr(
+            self._publication, "discard_legacy_pending_receipts", None
+        )
+        if callable(discard):
+            discard(run_id, names)
+
+    async def history_page(
+        self,
+        *,
+        media_type: str = "",
+        limit: int = 50,
+        cursor: str = "",
+    ):
+        return await self._publication.history_page(
+            media_type=media_type,
+            limit=limit,
+            cursor=cursor,
+        )
+
+    async def history(
+        self, media_type: str | None = None
+    ) -> list[dict[str, Any]]:
+        page = await self.history_page(
+            media_type=str(media_type or ""),
+            limit=5000,
+        )
+        return [dict(item) for item in page.items]
+
+    async def history_by_id(
+        self, history_id: str
+    ) -> Mapping[str, Any] | None:
+        return await self._publication.history_by_id(history_id)
+
+    async def delete_history(
+        self,
+        timestamp: float | None = None,
+        *,
+        history_id: str = "",
+    ) -> dict[str, Any]:
+        deleted = await self._publication.delete_history(
+            history_id=history_id,
+            timestamp=timestamp,
+        )
+        if not deleted:
+            return {"success": False, "message": "Record not found"}
+        return {"success": True}
+
+    async def recover_pending_publications(
+        self, *, limit: int = 1000
+    ) -> dict[str, Any]:
+        return await self._publication.recover_pending(limit=limit)
+
     async def publish_prepared(
         self,
         run_id: str,
@@ -4569,6 +4612,7 @@ class GenerationRunControl:
 
     def __init__(self) -> None:
         self._runs: GenerationRuns | None = None
+        self._agent_runs: GenerationRuns | None = None
         self._submissions = None
         self._lock = threading.Lock()
 
@@ -4580,20 +4624,23 @@ class GenerationRunControl:
         with self._lock:
             self._runs = runs
 
+    def install_agent_runs(self, runs: GenerationRuns | None) -> None:
+        with self._lock:
+            self._agent_runs = runs
+
     def active_count(self) -> int:
         with self._lock:
-            runs = self._runs
-            submissions = self._submissions
-        return (runs.active_count() if runs is not None else 0) + (submissions.active_count() if submissions is not None else 0)
+            queues = (self._runs, self._agent_runs, self._submissions)
+        return sum(queue.active_count() for queue in queues if queue is not None)
 
     async def cancel_active(self) -> None:
         with self._lock:
             runs = self._runs
+            agent_runs = self._agent_runs
             submissions = self._submissions
         if submissions is not None:
             await submissions.cancel_active()
-        if runs is not None:
-            await runs.cancel_active()
+        await asyncio.gather(*(queue.cancel_active() for queue in (runs, agent_runs) if queue is not None))
 
     async def pause_active(self) -> None:
         with self._lock:

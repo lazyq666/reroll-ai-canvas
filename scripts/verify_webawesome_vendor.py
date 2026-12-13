@@ -6,14 +6,22 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import posixpath
+import re
 import sys
 import tarfile
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_ROOT = ROOT / "static" / "vendor" / "webawesome" / "3.10.0"
 METADATA_PATH = RELEASE_ROOT / "release.json"
+CSS_IMPORTS = re.compile(
+    r"""@import\s+(?:url\(\s*)?(?:(?P<quote>["'])(?P<quoted>[^"']+)(?P=quote)|(?P<bare>[^"'()\s;]+))"""
+    r"""|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def digest(path: Path, algorithm: str) -> str:
@@ -22,6 +30,26 @@ def digest(path: Path, algorithm: str) -> str:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             hasher.update(chunk)
     return hasher.hexdigest()
+
+
+def verify_stylesheet_imports(installed: dict[str, Path]) -> None:
+    # Checking each retained stylesheet also covers imports of imported styles.
+    missing = []
+    for name, source in sorted(installed.items()):
+        if source.suffix != ".css":
+            continue
+        for match in CSS_IMPORTS.finditer(source.read_text(encoding="utf-8")):
+            reference = match["quoted"] or match["bare"]
+            if not reference:
+                continue
+            url = urlsplit(reference)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(url.path)))
+            if target not in installed:
+                missing.append(f"{name} -> {target}")
+    if missing:
+        raise ValueError("missing stylesheet imports:\n" + "\n".join(missing))
 
 
 def verify_release() -> dict[str, object]:
@@ -79,6 +107,8 @@ def verify_release() -> dict[str, object]:
             actual = hashlib.sha256(path.read_bytes()).digest()
             if actual != expected:
                 raise ValueError(f"package file differs from archive: {relative}")
+
+    verify_stylesheet_imports(installed)
 
     package = json.loads((package_root / "package.json").read_text(encoding="utf-8"))
     if package["name"] != metadata["package"]:
