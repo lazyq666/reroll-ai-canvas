@@ -141,8 +141,12 @@ body {
   display: none;
 }
 
-html[data-ui-theme="dark"] .sidebar-logo-image{
-  filter: invert(1);
+html[data-ui-theme="dark"] .sidebar-logo-wordmark {
+  content: url('/static/images/brand/wordmark-dark.svg?v=asset-5a271747d1e5');
+}
+
+html[data-ui-theme="dark"] .sidebar-logo-mark {
+  content: url('/static/images/brand/logo-dark.svg?v=asset-99166edd44bb');
 }
 
 .global-navigation {

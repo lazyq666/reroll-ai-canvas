@@ -24,7 +24,7 @@ const [contract] = await Promise.all([
     if (!response.ok) throw new Error(`Heading contract failed: HTTP ${response.status}`);
     return response.json();
   }),
-  import('/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb'),
+  import('/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a'),
 ]);
 await customElements.whenDefined('ic-heading');
 

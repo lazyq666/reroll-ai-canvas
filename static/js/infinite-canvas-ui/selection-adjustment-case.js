@@ -8,7 +8,7 @@ import './selection-adjustment/color-field.js?v=asset-f59ce4f65784';
 import './selection-adjustment/checkbox.js?v=asset-2ec17659bb1d';
 import './generation-settings-picker.js?v=asset-e45ab778877f';
 import './aspect-ratio-picker.js?v=asset-2f5a9ad5b7b1';
-import '/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb';
+import '/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a';
 
 const params = new URLSearchParams(location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
