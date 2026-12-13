@@ -469,6 +469,10 @@ function createSmartConnectionLayerModule(dependencies={}){
         }
         const presentation = smartConnectionLayerPresentation(item,view,geometry);
         const group = existing || smartConnectionLayerEnsureMaterialization(svg,item);
+        if(!existing){
+            group.dataset.connectionFrom = item.from;
+            group.dataset.connectionTo = item.toId;
+        }
         const dataIndex = item.indices.join(',');
         const renderSig = `${geometry.curve}|${geometry.tx}|${geometry.ty}|${presentation.lineClass}|${presentation.color}|${presentation.opacity}|${presentation.isSelected ? `${presentation.controlX},${presentation.controlY}` : '0'}|${presentation.isRunning ? 1 : 0}|${presentation.isRelated ? 1 : 0}|${dataIndex}`;
         if(group._connRenderSig === renderSig){

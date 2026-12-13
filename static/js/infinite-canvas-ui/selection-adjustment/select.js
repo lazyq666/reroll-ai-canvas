@@ -1,5 +1,5 @@
 import '../icon.js?v=asset-ca9087e7a5bd';
-import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-a05839812cd6';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-4be85e5b1bb0';
 ensureSelectionAdjustmentStyles();
 import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaSelect from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/select/select.js';
@@ -14,8 +14,9 @@ import {
 import {
   GENERIC_MODEL_SVG,
   isSplitModelPickerSelect,
+  modelPickerCountLabel,
   ModelPickerPanel,
-} from './model-picker-panel.js?v=asset-615df78d7914';
+} from './model-picker-panel.js?v=asset-130d3eb36397';
 
 
 export class IcSelect extends withProjectEvents(WaSelect, {
@@ -97,6 +98,10 @@ export class IcSelect extends withProjectEvents(WaSelect, {
 
   syncQuietMultipleSummary() {
     if (!this.multiple || this.hierarchy !== 'quiet' || !this.selectedOptions.length) return;
+    if (this.selectedOptions.length > 1 && isSplitModelPickerSelect(this)) {
+      this.displayLabel = modelPickerCountLabel(this.selectedOptions.length);
+      return;
+    }
     const separator = document.documentElement.lang?.toLowerCase().startsWith('zh') ? '、' : ', ';
     this.displayLabel = this.selectedOptions.map(option => option.label).filter(Boolean).join(separator);
   }
@@ -189,13 +194,14 @@ export class IcSelect extends withProjectEvents(WaSelect, {
       existingTag?.remove();
       return;
     }
-    const currentValue = Array.isArray(this.value) ? this.value[0] : this.value;
+    const values = Array.isArray(this.value) ? this.value : [this.value];
+    const currentValue = values[0];
     const options = this.authoredOptions;
     const selected = options.find(option => option.value === currentValue)
-      || options.find(option => option.selected || option.hasAttribute('selected'))
+      || (!this.multiple && options.find(option => option.selected || option.hasAttribute('selected')))
       || null;
     const providerName = selected?.dataset.providerName?.trim() || '';
-    if (providerName) {
+    if (providerName && values.length < 2) {
       let tag = existingTag;
       if (!tag) {
         tag = document.createElement('span');
@@ -213,11 +219,13 @@ export class IcSelect extends withProjectEvents(WaSelect, {
     }
 
     const startSlot = this.querySelector(':scope > [slot="start"]');
-    if (startSlot && selected && (selected.hasAttribute('data-brand-id') || selected.hasAttribute('data-brand-icon-src'))) {
-      const src = selected.dataset.brandIconSrc?.trim() || '';
-      const monochrome = selected.hasAttribute('data-brand-icon-monochrome');
-      const brandMark = selected.hasAttribute('data-brand-icon-brand-mark');
-      const brandLabel = selected.dataset.brandLabel?.trim() || '';
+    if (this.multiple && startSlot) startSlot.hidden = values.length > 1;
+    if (startSlot && (this.multiple || selected?.hasAttribute('data-brand-id') || selected?.hasAttribute('data-brand-icon-src'))) {
+      const iconKind = this.multiple ? 'provider' : 'brand';
+      const src = selected?.getAttribute(`data-${iconKind}-icon-src`)?.trim() || '';
+      const monochrome = selected?.hasAttribute(`data-${iconKind}-icon-monochrome`) || false;
+      const brandMark = selected?.hasAttribute(`data-${iconKind}-icon-brand-mark`) || false;
+      const brandLabel = this.multiple ? providerName : selected?.dataset.brandLabel?.trim() || '';
       const signature = `${src}\u0000${monochrome}\u0000${brandMark}\u0000${brandLabel}`;
       if (startSlot.dataset.icBrandIconSignature !== signature) {
         startSlot.dataset.icBrandIconSignature = signature;

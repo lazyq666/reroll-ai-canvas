@@ -16,6 +16,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -50,9 +51,12 @@ def _make_solid_png_bytes(width: int, height: int, rgb: tuple[int, int, int]) ->
     )
 
 
-def _start_mock_provider_server(model_id: str, chat_model_id: str):
+def _start_mock_provider_server(model_id: str, chat_model_id: str, *, canvas_batch: bool = False):
     """Run a tiny loopback OpenAI-compatible AI provider for deterministic E2E generation."""
     recorded_requests: list[dict] = []
+    batch_failure = threading.Event()
+    if canvas_batch:
+        batch_failure.set()
     lock = threading.Lock()
 
     class MockProviderHandler(BaseHTTPRequestHandler):
@@ -90,6 +94,10 @@ def _start_mock_provider_server(model_id: str, chat_model_id: str):
 
         def do_POST(self):
             path = self.path.split("?", 1)[0]
+            if canvas_batch and path == "/__allow_batch_retry":
+                batch_failure.clear()
+                self._send_json(200, {"ok": True})
+                return
             length = int(self.headers.get("Content-Length") or "0")
             raw_body = self.rfile.read(length) if length > 0 else b""
             content_type = (self.headers.get("Content-Type") or "").lower()
@@ -124,6 +132,13 @@ def _start_mock_provider_server(model_id: str, chat_model_id: str):
                 "/images/edits",
             }:
                 prompt = str(parsed.get("prompt") or "e2e-image")
+                if canvas_batch and prompt.startswith("Batch queued"):
+                    time.sleep(1)
+                if batch_failure.is_set() and prompt == "Batch retry test":
+                    self._send_json(400, {"error": {
+                        "message": "E2E batch retry fixture", "payload": "upstream-fixture-payload",
+                    }})
+                    return
                 digest = hashlib.sha256(prompt.encode("utf-8")).digest()
                 rgb = (60 + digest[0] % 150, 60 + digest[1] % 150, 60 + digest[2] % 150)
                 count = max(1, min(int(parsed.get("n") or 1), 4))
@@ -185,11 +200,12 @@ def main() -> int:
     mode = (os.environ.get("E2E_BOOT_MODE") or "seeded").strip().lower()
     admin_username = os.environ.get("E2E_ADMIN_USERNAME") or "e2e_admin"
     admin_password = os.environ.get("E2E_ADMIN_PASSWORD") or "RerollE2E!2026"
-    provider_id = "e2e-stub"
+    canvas_batch = os.environ.get("E2E_CANVAS_BATCH") == "1"
+    provider_id = "e2e-openai" if canvas_batch else "e2e-stub"
     image_model_id = "e2e-image-v1"
     chat_model_id = "e2e-chat-v1"
 
-    mock_server = _start_mock_provider_server(image_model_id, chat_model_id)
+    mock_server = _start_mock_provider_server(image_model_id, chat_model_id, canvas_batch=canvas_batch)
     stub_port = mock_server.server_address[1]
     stub_base_url = f"http://127.0.0.1:{stub_port}"
 
@@ -233,22 +249,23 @@ def main() -> int:
                 display_name="E2E Admin",
             )
             os.environ[application.provider_key_env(provider_id)] = "e2e-local-stub-key"
-            application.save_api_providers(
-                [
-                    {
-                        "id": provider_id,
-                        "name": "E2E Stub Studio",
-                        "protocol": "openai",
-                        "image_request_mode": "openai",
-                        "base_url": stub_base_url,
-                        "api_key": "e2e-local-stub-key",
-                        "enabled": True,
-                        "image_models": [image_model_id],
-                        "video_models": [],
-                        "chat_models": [chat_model_id],
-                    }
-                ]
-            )
+            provider = {
+                "id": provider_id,
+                "name": "OpenAI" if canvas_batch else "E2E Stub Studio",
+                "protocol": "openai",
+                "image_request_mode": "openai",
+                "base_url": stub_base_url,
+                "api_key": "e2e-local-stub-key",
+                "enabled": True,
+                "image_models": [image_model_id],
+                "video_models": [],
+                "chat_models": [chat_model_id],
+            }
+            providers = [provider]
+            if canvas_batch:
+                os.environ[application.provider_key_env("e2e-google")] = "e2e-local-stub-key"
+                providers.append({**provider,"id":"e2e-google","name":"Google","chat_models":[]})
+            application.save_api_providers(providers)
             application.save_prompt_optimization_settings(
                 Path(application.api_providers_file()).with_name("prompt-optimization.json"),
                 application.PromptOptimizationSettings(

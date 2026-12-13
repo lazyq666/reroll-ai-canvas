@@ -77,6 +77,7 @@
     directory_picker_failed:'auth.chooseDirectoryFailed', directory_required:'auth.directoryRequired',
     workspace_directory_required:'auth.directoryRequired', workspace_directory_unavailable:'auth.directoryUnavailable',
     workspace_storage_unknown:'auth.workspaceStorageUnknown', workspace_storage_network_unsupported:'auth.workspaceNetworkUnsupported',
+    workspace_local_copy_required:'runtime.localCopyRequired',
     workspace_storage_unsupported:'auth.workspaceStorageUnsupported', workspace_source_repository_overlap:'auth.workspaceSourceRepositoryOverlap',
     workspace_directory_non_empty:'auth.workspaceNonEmpty', workspace_directory_incomplete:'auth.workspaceIncomplete',
     workspace_inspection_failed:'auth.inspectRetry', workspace_open_failed:'auth.openWorkspaceRetry',

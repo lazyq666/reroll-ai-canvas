@@ -11,7 +11,6 @@ const files = [
     'static/js/i18n/workspace.js',
     'static/js/i18n/model-management.js',
     'static/js/i18n/preferences.js',
-    'static/js/i18n/cloud-storage.js',
     'static/js/i18n/batch-generation.js',
     'static/js/i18n/runtime.js',
     'static/js/i18n/studio.js',
@@ -20,6 +19,7 @@ const files = [
     'static/js/i18n/api-settings.js',
     'static/js/i18n/canvas.js',
     'static/js/i18n/smart-canvas.js',
+    'static/js/i18n/canvas-batch.js',
     'static/js/i18n.js',
 ];
 

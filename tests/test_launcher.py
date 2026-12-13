@@ -615,55 +615,6 @@ class LauncherSupervisionTests(unittest.TestCase):
                     if path.read_bytes() != content:
                         path.write_bytes(content)
 
-    def test_takeover_flag_is_forwarded_only_to_the_spawned_application(self):
-        child = mock.Mock()
-        child.pid = 2468
-        runtime = launcher.Runtime(Path("/python"), (3, 12, 0), "test")
-
-        with (
-            mock.patch.object(
-                launcher.subprocess,
-                "Popen",
-                return_value=child,
-            ) as popen,
-            mock.patch.object(launcher.threading, "Thread"),
-        ):
-            launcher._spawn_application(
-                runtime,
-                takeover_workspace=True,
-            )
-
-        self.assertEqual(
-            popen.call_args.kwargs["env"][
-                "INFINITE_CANVAS_WORKSPACE_TAKEOVER"
-            ],
-            "1",
-        )
-
-    def test_takeover_environment_is_removed_without_the_cli_confirmation(self):
-        child = mock.Mock()
-        child.pid = 2468
-        runtime = launcher.Runtime(Path("/python"), (3, 12, 0), "test")
-
-        with (
-            mock.patch.dict(
-                os.environ,
-                {"INFINITE_CANVAS_WORKSPACE_TAKEOVER": "1"},
-            ),
-            mock.patch.object(
-                launcher.subprocess,
-                "Popen",
-                return_value=child,
-            ) as popen,
-            mock.patch.object(launcher.threading, "Thread"),
-        ):
-            launcher._spawn_application(runtime)
-
-        self.assertNotIn(
-            "INFINITE_CANVAS_WORKSPACE_TAKEOVER",
-            popen.call_args.kwargs["env"],
-        )
-
     def test_runtime_health_requires_the_expected_installation_identity(self):
         with mock.patch.object(
             launcher,

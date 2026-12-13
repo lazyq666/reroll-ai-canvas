@@ -1187,7 +1187,7 @@ function normalizeLegacySmartNode(node){
     if(node.type === 'smart-frame' && !SMART_FRAME_COLORS.includes(node.frameColor)){
         node.frameColor = SMART_FRAME_DEFAULT_COLOR;
     }
-    if(node.type === 'smart-frame'){
+    if(node.type === 'smart-frame' && !node.batchPartition){
         const defaultTitle = String(node.title || '').match(/^(?:画布|Frame)(?:\s+(\d+))?$/i);
         if(defaultTitle){
             node.title = `${tr('smart.frameDefault')}${defaultTitle[1] ? ` ${defaultTitle[1]}` : ''}`;
@@ -1589,6 +1589,7 @@ function promptNodeEditorSurface(target){
 }
 function isEditableTarget(target, options={}){
     const el = target || document.activeElement;
+    if(el?.closest?.('.canvas-batch-node :is(button,ic-button,ic-icon-button)')) return true;
     const inactivePromptSurface = el?.closest?.(
         '.prompt-node-text[contenteditable="false"],'
         + '.prompt-llm-instruction[readonly]'
@@ -2300,6 +2301,10 @@ function imageLayout(images, scale=1, node=null){
     }
     if(node?.type === 'smart-prompt') return {cols:1, rows:1, ...promptNodeLayoutSize(node), thumb:96, single:true};
     if(node?.type === 'smart-splitter') return {cols:1, rows:1, ...splitterNodeLayoutSize(node), thumb:96, single:true};
+    if(nodeKinds.isBatch(node)){
+        const height = window.SmartCanvasModules.canvasBatchControls?.height(node.id);
+        return {cols:1,rows:1,width:Math.max(440,Number(node.w) || 0),height:height || Math.max(280,Number(node.h) || 0),thumb:96,single:true};
+    }
     if(node?.type === 'smart-loop'){
         const explicitW = Number(node.w);
         const explicitH = Number(node.h);
@@ -3016,10 +3021,10 @@ function smartModelProviderIconMarkup(providerId='', providerName=''){
     }
     return smartModelVendorIconMarkup('', providerId, providerName);
 }
-function smartModelPickerOptionAttributes(model='', providerId='', providerName=''){
+function smartModelPickerOptionAttributes(model='', providerId='', providerName='', preferProvider=false){
     const taxonomy = window.ModelProviderTaxonomy;
-    const brand = taxonomy?.resolveBrand?.(model, providerId, providerName) || null;
     const provider = taxonomy?.resolveProvider?.(providerId, providerName) || null;
+    const brand = preferProvider && provider?.src ? provider : taxonomy?.resolveBrand?.(model, providerId, providerName);
     const resolvedProviderName = String(provider?.label || providerName || providerId || '').trim();
     const attrs = [
         smartModelVendorOptionAttributes(model, providerId, providerName),
@@ -3094,23 +3099,24 @@ function notifySmartApiSelectionFallback(before, target=settings, {notify=false}
     }
     return modelChanged || before.resolution !== after.resolution;
 }
-function renderCatalogModelControl(kind){
+function renderCatalogModelControl(kind,batch=null){
     const video = kind === 'video';
     const providerId = video ? settings.videoProvider : settings.provider_id;
     const model = video ? settings.videoModel : settings.model;
-    const current = smartCatalogEntry(kind, providerId, model);
-    const entries = smartModelCatalog(kind);
-    const param = video ? 'videoModelChoice' : 'modelChoice';
-    const title = video ? tr('smart.videoModel') : tr('smart.imageModel');
+    const entries = batch?.entries || smartModelCatalog(kind);
+    const current = batch ? entries.find(entry => batch.selected.includes(entry.id)) : smartCatalogEntry(kind,providerId,model);
+    const selected = new Set(batch?.selected || [current?.id]);
+    const param = batch ? 'batchModels' : video ? 'videoModelChoice' : 'modelChoice';
+    const title = batch ? tr('smart.batch.models') : video ? tr('smart.videoModel') : tr('smart.imageModel');
     const noModelLabel = video ? tr('smart.noVideoModel') : tr('smart.noImageModel');
     const available = entries.length;
-    const unavailable = !current && model
+    const unavailable = !batch && !current && model
         ? `<option value="__unavailable_model__" selected disabled>${escapeHtml(trf('smart.modelUnavailableLabel', {model:smartModelSelectionLabel(providerId, model)}))}</option>`
         : '';
-    const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model, entry.provider_id, entry.provider_name)} ${entry.id === current?.id ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('');
-    return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${available ? '' : 'disabled'}>
+    const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model, entry.provider_id, entry.provider_name,Boolean(batch))} ${selected.has(entry.id) ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('');
+    return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${batch ? 'multiple value="' + escapeAttr(batch.selected.join(' ')) + '"' : ''} ${available ? '' : 'disabled'}>
         ${options || `<option value="__no_model__" selected disabled>${escapeHtml(noModelLabel)}</option>`}
-        <span slot="start" aria-hidden="true">${smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)}</span>
+        <span slot="start" aria-hidden="true">${batch ? smartModelProviderIconMarkup(current?.provider_id,current?.provider_name) : smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)}</span>
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
     </ic-select>`;
 }
@@ -3890,19 +3896,19 @@ function renderImageFormatControls(){
     }
     return html;
 }
-function renderCountVisualControl(){
-    const value = Number(settings.count || 1);
-    const unit = count => tr(settings.outputFormat === 'gif'
+function renderCountVisualControl(batch=null){
+    const source = batch || settings;
+    const value = Number(source.count || 1);
+    const unit = count => tr(source.outputFormat === 'gif'
         ? count === 1 ? 'smart.animationUnitOne' : 'smart.animationUnit'
         : count === 1 ? 'smart.countUnitOne' : 'smart.countUnit');
-    const capability = smartCurrentImageCapability('');
-    const maximum = settings.outputFormat === 'svg' ? 1 : window.SmartCanvasModules.modelCapabilities
-        ?.outputCountMaximum?.(capability, 4) || 4;
+    const maximum = batch?.maximum ?? (source.outputFormat === 'svg' ? 1 : window.SmartCanvasModules.modelCapabilities
+        ?.outputCountMaximum?.(smartCurrentImageCapability(''), 4) || 4);
     const values = Array.from({length:maximum}, (_item,index) => index + 1);
     const unsupportedCurrent = value >= 1 && !values.includes(value)
         ? `<option value="${escapeAttr(value)}" selected disabled>${escapeHtml(trf('smart.countUnsupported', {count:value}))}</option>`
         : '';
-    return `<ic-select class="generation-count-select" name="generation-count" aria-label="${escapeAttr(tr('smart.count'))}" hierarchy="quiet" size="small" placement="top" data-component-variant="generation-count" data-smart-select-param="count">
+    return `<ic-select class="generation-count-select" name="generation-count" aria-label="${escapeAttr(tr(batch ? 'smart.batch.count' : 'smart.count'))}" hierarchy="quiet" size="small" placement="top" data-component-variant="generation-count" data-smart-select-param="count">
         ${unsupportedCurrent}
         ${values.map(n => `<option value="${n}" ${n === value ? 'selected' : ''}>${n} ${escapeHtml(unit(n))}</option>`).join('')}
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
@@ -4275,6 +4281,7 @@ async function loadConfig(){
         apiProviders = Array.isArray(cfg.api_providers) ? cfg.api_providers : [];
         availableModels = cfg.available_models && typeof cfg.available_models === 'object' ? cfg.available_models : availableModels;
         sanitizeSmartApiSelection(settings, {notify:true});
+        window.SmartCanvasModules.canvasBatchControls?.refreshModels();
         await Promise.all([
             loadSmartImageCapabilityForCurrentSettings(),
             window.SmartCanvasModules.videoCapabilities.load('jimeng', '')
@@ -5853,19 +5860,25 @@ function imageModelMetadataBadgeHtml(node=null){
         ? `<span class="image-model-metadata-tag">${escapeHtml(meta.providerName)}</span>`
         : '';
     const aria = meta.providerName ? `${meta.modelName} (${meta.providerName})` : meta.modelName;
-    return `<span class="image-model-metadata-badge" role="img" aria-label="${escapeAttr(aria)}" title="${escapeAttr(aria)}">${iconHtml}<span class="image-model-metadata-name">${escapeHtml(meta.modelName)}</span>${providerTag}</span>`;
+    const title = node?.batchImage && node.runPrompt ? `${aria} · ${node.runPrompt}` : aria;
+    return `<span class="image-model-metadata-badge" role="img" aria-label="${escapeAttr(aria)}" title="${escapeAttr(title)}">${iconHtml}<span class="image-model-metadata-name">${escapeHtml(meta.modelName)}</span>${providerTag}</span>`;
 }
 function imageResolutionBadgeHtml(img, node=null){
     const metadata = window.SmartCanvasModules.imageMetadata;
     const size = metadata.dimensions(img);
     const modelBadge = imageModelMetadataBadgeHtml(node);
-    if(!size && !modelBadge) return '';
+    const batchPrompt = node?.batchImage && node.runPrompt
+        ? `<span class="canvas-batch-prompt-badge" title="${escapeAttr(node.runPrompt)}" data-batch-result-prompt>${escapeHtml(node.runPrompt)}</span>` : '';
+    if(!size && !modelBadge && !batchPrompt) return '';
     const resolution = size ? trf('smart.imageResolutionBadge', size) : '';
     const resolutionDescription = size ? trf('smart.imageResolutionDescription', size) : '';
     const ratio = size && mediaKindForItem(img) === 'image' ? metadata.aspectRatio(size.width, size.height) : null;
     const ratioLabel = ratio ? trf(ratio.approximate ? 'smart.imageApproximateRatioBadge' : 'smart.imageRatioBadge', ratio) : '';
     const ratioDescription = ratio ? trf(ratio.approximate ? 'smart.imageApproximateRatioDescription' : 'smart.imageRatioDescription', ratio) : '';
-    return `<span class="image-metadata-badges">${size ? `<span class="image-resolution-badge" role="img" aria-label="${escapeAttr(resolutionDescription)}">${escapeHtml(resolution)}</span>` : ''}${ratio ? `<span class="image-aspect-ratio-badge" role="img" aria-label="${escapeAttr(ratioDescription)}"><ic-icon name="aspect-ratio" size="x-small" aria-hidden="true"></ic-icon>${escapeHtml(ratioLabel)}</span>` : ''}${modelBadge}</span>`;
+    const sizeBadge = size ? `<span class="image-resolution-badge" role="img" aria-label="${escapeAttr(resolutionDescription)}">${escapeHtml(resolution)}</span>` : '';
+    const ratioBadge = ratio ? `<span class="image-aspect-ratio-badge" role="img" aria-label="${escapeAttr(ratioDescription)}"><ic-icon name="aspect-ratio" size="x-small" aria-hidden="true"></ic-icon>${escapeHtml(ratioLabel)}</span>` : '';
+    const badges = batchPrompt ? modelBadge + batchPrompt + sizeBadge + ratioBadge : sizeBadge + ratioBadge + modelBadge;
+    return `<span class="image-metadata-badges${batchPrompt ? ' canvas-batch-result-badges' : ''}">${badges}</span>`;
 }
 function imageNameLabel(img, fallback='image'){
     const raw = String(img?.name || fileNameFromUrl(img?.url || '') || fallback || 'image').trim();
@@ -7435,6 +7448,7 @@ function syncPromptNodeEditor(node, editor){
     node.textHtml = /^(?:<br>|<div><br><\/div>)$/i.test(rawHtml.trim()) ? '' : rawHtml;
     node.text = promptAuthoring.plainText(editor);
     refreshAllSplitterNodePreviews();
+    window.SmartCanvasModules.canvasBatchHost?.refreshSources(node);
     canvasPersistence.schedule();
 }
 let promptCharacterCountId = 0;
@@ -7670,9 +7684,6 @@ function smartLoopBodyHtml(node){
     const promptFields = smartLoopPromptFieldValues(node);
     const promptCount = Math.max(promptItems.length, smartLoopActivePromptFieldValues(node).length);
     const visiblePromptFields = promptFields.length ? promptFields : [''];
-    const promptHint = promptItems.length
-        ? trf('smart.loopPromptHintFound', {n:promptItems.length})
-        : tr('smart.loopPromptHintVariable');
     const currentUpstreamPrompt = smartLoopSelectedInputPrompt(node, {index:node.loopStart});
     const defaultPrompt = smartLoopDefaultPromptText();
     const loopRunState = generationRun.status({node});
@@ -7681,10 +7692,7 @@ function smartLoopBodyHtml(node){
     return `<div class="loop-smart-card ${node.imageInput ? 'has-image' : ''} ${node.showPrompt ? 'has-prompt' : ''}" data-compact-label="${escapeAttr(tr('smart.loop'))}">
         <div class="loop-smart-header">
             <span class="loop-smart-header-icon" aria-hidden="true"><ic-icon name="loop" size="medium"></ic-icon></span>
-            <div class="loop-smart-heading">
-                <div class="loop-smart-title">${escapeHtml(tr('smart.loop'))}</div>
-                <div class="loop-smart-subtitle">${escapeHtml(tr('smart.batchRunDescription'))}</div>
-            </div>
+            <div class="loop-smart-title">${escapeHtml(tr('smart.loop'))}</div>
         </div>
         <div class="loop-smart-section loop-smart-variables">
             <div class="loop-smart-section-label">${escapeHtml(tr('smart.batchVariables'))}</div>
@@ -7702,7 +7710,6 @@ function smartLoopBodyHtml(node){
             </div>
         ${node.showPrompt ? `<div class="loop-smart-panel prompt-panel">
             ${currentUpstreamPrompt ? `<div class="loop-smart-upstream">
-                <div class="loop-smart-upstream-label">${escapeHtml(promptHint)}</div>
                 <div class="loop-smart-upstream-text">${escapeHtml(currentUpstreamPrompt)}</div>
             </div>` : ''}
             <div class="loop-smart-prompt-list">
@@ -7717,11 +7724,9 @@ function smartLoopBodyHtml(node){
             </div>
             <div class="loop-smart-row loop-smart-prompt-actions">
                 <ic-button class="loop-smart-control loop-smart-token loop-smart-counter-token" type="button" size="small" hierarchy="secondary" data-loop-token="《计数》">${escapeHtml(tr('smart.batchTaskIndex'))}</ic-button>
-                <span class="loop-smart-note">${escapeHtml(promptHint)}</span>
                 <ic-icon-button class="loop-smart-control loop-smart-add-prompt" type="button" size="xs" hierarchy="quiet" icon="add" label="${escapeAttr(tr('smart.addNew'))}" data-loop-prompt-add="1"></ic-icon-button>
             </div>
         </div>` : ''}
-            <div class="loop-smart-combination-note"><ic-icon name="link" size="small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.batchPairing'))}</span></div>
         </div>
         <div class="loop-smart-section loop-smart-execution">
             <div class="loop-smart-section-label">${escapeHtml(tr('smart.batchExecution'))}</div>
@@ -7729,7 +7734,7 @@ function smartLoopBodyHtml(node){
                 <span class="loop-smart-setting-label">${escapeHtml(tr('smart.batchExecutionMode'))}</span>
                 <ic-segmented-control class="loop-smart-control loop-smart-seg" density="compact" label="${escapeAttr(`${tr('smart.batchSequential')} / ${tr('smart.batchConcurrent')}`)}" value="${escapeAttr(node.mode)}" data-legal-combination="single-label">
                     <button type="button" data-value="serial">${escapeHtml(tr('smart.batchSequential'))}</button>
-                    <button type="button" data-value="parallel" title="${escapeAttr(tr('smart.loopParallelTip'))}">${escapeHtml(tr('smart.batchConcurrent'))}</button>
+                    <button type="button" data-value="parallel">${escapeHtml(tr('smart.batchConcurrent'))}</button>
                 </ic-segmented-control>
             </div>
             <div class="loop-smart-setting-grid">
@@ -7739,7 +7744,6 @@ function smartLoopBodyHtml(node){
             </div>
         </div>
         <div class="loop-smart-footer">
-            <div class="loop-smart-run-summary">${escapeHtml(trf('smart.batchWillRun', {n:node.count}))}</div>
             <ic-button class="loop-smart-control loop-smart-run ${loopRunning ? 'is-stop' : ''}" type="button" size="small" hierarchy="${loopRunning ? 'secondary' : 'primary'}" data-loop-run="${escapeHtml(node.id)}" ${loopStopping ? 'disabled' : ''}><ic-icon slot="start" name="${loopRunning ? 'stop' : 'workflow'}" size="small" aria-hidden="true"></ic-icon><span data-loop-run-label>${escapeHtml(loopRunning ? tr(loopStopping ? 'smart.batchStopping' : 'smart.batchStop') : trf('smart.loopRunAll', {n:node.count}))}</span></ic-button>
         </div>
     </div>`;
@@ -7880,6 +7884,7 @@ function nodeBodyHtml(node, layout){
     if(node.type === 'smart-prompt') return promptNodeBodyHtml(node);
     if(node.type === 'smart-splitter') return splitterNodeBodyHtml(node);
     if(node.type === 'smart-loop') return smartLoopBodyHtml(node);
+    if(nodeKinds.isBatch(node)) return window.SmartCanvasModules.canvasBatchControls.body(node);
     const imgs = (node.images || []).map(imageForDisplay);
     const localSubmissions = window.SmartCanvasModules?.localGenerationSubmissions;
     const localSubmission = localSubmissions?.forNode(node);
@@ -7923,7 +7928,8 @@ function nodeBodyHtml(node, layout){
     if(recoverTask && imgs.length === 0){
         return imageTaskRecoverBodyHtml(node, recoverTask, layout);
     }
-    if(node.queued && imgs.length === 0 && !node.pending){
+    const batchQueued = node.batchImage && window.SmartCanvasModules.canvasBatchHost?.queued(node.id);
+    if((node.queued || batchQueued) && imgs.length === 0 && !node.pending){
         const kind = generationPendingNodeKind(node);
         return generationPendingNodeHtml({
             kind,
@@ -8552,6 +8558,7 @@ function smartGroupToolbarHtml(node){
         .filter(ref => ref.item?.url).length;
     const hasContent = imageCount > 0 || smartContainer.groupMembers(node).length > 0;
     const actions = [
+        {key:'batch', icon:'layout-grid', label:tr('smart.batch.title'), enabled:true},
         {key:'arrange', icon:'arrange', label:tr('smart.contextArrange'), enabled:hasContent},
         {key:'preview', icon:'preview', label:tr('smart.contextPreview'), enabled:imageCount > 0},
         {key:'grid', icon:'join-grid', label:tr('smart.contextGridJoin'), enabled:imageCount > 1},
@@ -8592,6 +8599,9 @@ function smartMultiSelectionToolbarHtml(ids=[]){
     return `<ic-smart-node-toolbar label="${escapeAttr(tr('smart.multiSelectionActions'))}" data-smart-multi-menu="1">
         <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="generate" title="${escapeAttr(generateReason)}" aria-label="${escapeAttr(generateReason)}" ${generate.ok ? '' : 'disabled'}>
             <ic-icon slot="start" name="online-generate" size="x-small" aria-hidden="true"></ic-icon><span>${escapeHtml(tr('smart.action.generateMedia'))}</span>
+        </ic-button>
+        <ic-button type="button" size="xs" hierarchy="quiet" data-smart-multi-action="batch" title="${escapeAttr(tr('smart.batch.title'))}">
+            <ic-icon slot="start" name="layout-grid" size="x-small"></ic-icon>${escapeHtml(tr('smart.batch.title'))}
         </ic-button>
         <ic-divider orientation="vertical"></ic-divider>
         ${layouts.map(([layout,icon,label]) => `
@@ -8826,6 +8836,10 @@ function bindSmartNodeFloatingPortal(){
             arrangeSelectedSmartNodes(multiLayout.dataset.smartMultiLayout || 'grid');
         } else if(multiAction?.dataset.smartMultiAction === 'generate'){
             smartMultiInputFromToolbar(window.SmartCanvasModules.viewportSelection.selection.ids());
+        } else if(multiAction?.dataset.smartMultiAction === 'batch'){
+            window.SmartCanvasModules.canvasBatchHost.create({
+                ids:window.SmartCanvasModules.viewportSelection.selection.ids(),trigger:button
+            });
         } else if(multiAction?.dataset.smartMultiAction === 'group'){
             smartContainer.group(canvasViewportSelection.selection.ids());
         } else if(multiAction?.dataset.smartMultiAction === 'frame'){
@@ -8936,6 +8950,10 @@ smartMultiSelectionBox?.addEventListener('contextmenu',event => {
 function runSmartGroupToolbarAction(nodeId, action){
     const group = nodes.find(n => n.id === nodeId);
     if(!smartContainer.isGroup(group)) return;
+    if(action === 'batch'){
+        window.SmartCanvasModules.canvasBatchHost.create({ids:[nodeId]});
+        return;
+    }
     selectedId = nodeId;
     selectedIds = [];
     selectedImage = {nodeId:'', index:-1};
@@ -9187,7 +9205,7 @@ function smartCanvasTrimWarmNodeCache(){
 }
 function smartCanvasRememberWarmNode(nodeId, element){
     const id = String(nodeId || '');
-    const media = smartCanvasWarmMediaElements(element);
+    const media = element?.getAttribute('kind') === 'batch' ? [] : smartCanvasWarmMediaElements(element);
     if(!id || !media.length || media.length > SMART_CANVAS_WARM_MEDIA_LIMIT){
         element?.remove?.();
         return false;
@@ -9356,6 +9374,9 @@ function render(options={}){
         const mountedExisting = mountedNodeEls.get(node.id) || null;
         const existing = mountedExisting || smartCanvasWarmNodeCache.get(node.id)?.element || null;
         const activeEditor = smartCanvasActiveEditorWithin(existing);
+        const isBatch = nodeKinds.isBatch(node);
+        const isCompactMember = smartContainer.isCompactMember(node);
+        const batchLayoutChanged = isBatch && existing?.classList.contains('smart-group-member-node') !== isCompactMember;
         const retainsInteractiveDom = Boolean(activeEditor)
             || Boolean(smartFrameCapture?.valid() && existing?.contains(smartFrameCapture.video))
             || Boolean(existing?.contains(smartPlaybackSession.previewPresentation?.placeholder || null))
@@ -9363,8 +9384,10 @@ function render(options={}){
             || preserveMountedNodes;
         if(
             existing
+            && !batchLayoutChanged
             && (
-                existing._smartCanvasRenderSignature === signature
+                isBatch
+                || existing._smartCanvasRenderSignature === signature
                 || retainsInteractiveDom
             )
         ){
@@ -9426,7 +9449,6 @@ function render(options={}){
         const isLayerDecomposition = nodeKinds.isLayerDecomposition(node);
         const isFrame = smartContainer.isFrame(node);
         const isAnnotation = isSmartAnnotationNode(node);
-        const isCompactMember = smartContainer.isCompactMember(node);
         const isImageNode = node.type === 'smart-image' || !node.type;
         const isJimengPending = Boolean(node.jimengPending && node.jimengPending.submitId && imgs.length === 0);
         const isMattingJob = Boolean(node.mattingJob && imgs.length === 0);
@@ -9437,9 +9459,11 @@ function render(options={}){
         const isHistory = isHistoryGroupNode(node);
         const isGroup = isImageNode && imgs.length > 1;
         const isPending = ((node.pending || isQueued || isJimengPending || hasLocalSubmission || smartMatting.isActive({job:node.mattingJob})) && imgs.length === 0);
-        const nodeFarMode = smartCanvasNodeUsesFarPresentation(node.id);
+        const nodeFarMode = !nodeKinds.isBatch(node) && smartCanvasNodeUsesFarPresentation(node.id);
         const nodeRole = nodeKinds.roleOf(node);
-        const body = nodeFarMode ? farNodeBodyHtml(node, layout) : nodeBodyHtml(node, layout);
+        const farBatchBadge = nodeFarMode && node.batchImage && imgs[0]?.url
+            ? `<span class="canvas-batch-far-label">${imageResolutionBadgeHtml(imageForDisplay(imgs[0]),node)}</span>` : '';
+        const body = nodeFarMode ? farNodeBodyHtml(node, layout) + farBatchBadge : nodeBodyHtml(node, layout);
         const feedbackReason = node.generationRunFeedback?.reasonCategories?.[0]
             ? tr(`smart.error.${node.generationRunFeedback.reasonCategories[0]}.title`)
             : node.generationRunFeedback?.reasons?.[0] || '';
@@ -9451,7 +9475,7 @@ function render(options={}){
         const html = smartCanvasNodeComponentFamily().render({
             id:node.id,
             kind:nodeRole,
-            title,
+            title:nodeKinds.isBatch(node) ? escapeHtml(tr('smart.batch.title')) : title,
             body,
             layout,
             position,
@@ -9470,7 +9494,7 @@ function render(options={}){
                 failed:isFailed
             },
             focusControl:'',
-            runtimeStatus:canvasFarMode
+            runtimeStatus:canvasFarMode || node.batchPartition
                 ? smartContainerNavigationBadgeHtml(node, navigationTitle)
                 : window.SmartCanvasModules?.agentEditor?.waiting(node.id) ? `<ic-badge kind="label" size="small">${escapeHtml(tr('agent.waiting'))}</ic-badge>` : nodeFarMode || body.includes('data-generation-pending-node') ? '' : runTimePillHtml(node),
             annotationSelection:isAnnotation
@@ -9479,7 +9503,7 @@ function render(options={}){
             compactGrab:isCompactMember && (isPrompt || isSplitter || isLoop)
                 ? `<div class="smart-group-member-grab" title="${escapeAttr(tr('smart.dragOutOfGroup'))}"></div>`
                 : '',
-            hint,
+            hint:nodeKinds.isBatch(node) ? '' : hint,
             controls:{
                 resizable:(!nodeFarMode || isFrame) && !isCompactMember && Boolean(imgs.length || generationKind || node.pending || isQueued || isJimengPending || isMattingJob || isPrompt || isSplitter || isLoop || isSmartGroup || isFrame),
                 quickAdd:showQuickAdd ? {
@@ -9517,6 +9541,7 @@ function render(options={}){
         const activeEditor = meta.activeEditor;
         if(
             activeEditor
+            && !nodeKinds.isBatch(entry.node)
             && existing?._smartCanvasRenderSignature !== signature
         ){
             smartCanvasDeferRenderUntilEditorBlur(activeEditor);
@@ -9539,6 +9564,9 @@ function render(options={}){
         }
         const fresh = renderedNodeEls.get(entry.node.id);
         if(!fresh) return;
+        fresh.toggleAttribute('data-batch-partition', entry.node.batchPartition === true);
+        fresh.toggleAttribute('data-batch-output-slot', Boolean(entry.node.batchImage
+            && entry.node.batchRepeatIndex != null && entry.node.generationStableOuterSize));
         fresh._smartCanvasRenderSignature = signature;
         let materialized = fresh;
         if(existing && reconcileGenerationPendingNode(existing, fresh)){
@@ -9574,6 +9602,7 @@ function render(options={}){
     if(freshNodeEls.length){
         bindNodeEvents(freshNodeEls);
     }
+    window.SmartCanvasModules.canvasBatchControls?.sync(materializedNodeEls,renderNodesById);
     if(focusedPromptNodeId){
         const focusedNode = renderNodesById.get(focusedPromptNodeId);
         if(!focusedNode || !nodeKinds.isPromptFamily(focusedNode) || focusedNode.textGenerationPending){
@@ -9977,8 +10006,6 @@ function bindLoopNodeControls(el, node){
             cell.classList.toggle('active', Number(cell.dataset.loopValue) === value);
         });
         if(key === 'count'){
-            const summary = el.querySelector('.loop-smart-run-summary');
-            if(summary) summary.textContent = trf('smart.batchWillRun', {n:value});
             const runLabel = el.querySelector('[data-loop-run-label]');
             if(runLabel && !generationRun.status({node}).loopRunning){
                 runLabel.textContent = trf('smart.loopRunAll', {n:value});
@@ -14912,6 +14939,7 @@ function smartLoopPreviewImages(node){
     }).filter(img => img?.url);
 }
 function outputImagesForNode(node, consume=false, ctx=smartLoopContext){
+    if(node?.type === 'smart-batch') return window.SmartCanvasModules.canvasBatchHost.outputs(node);
     if(node?.type === 'smart-group') return imagesForNode(node).filter(img => img?.url);
     if(node?.type === 'smart-loop') return smartLoopInputImages(node, ctx);
     const roundOutputs = ctx?.roundOutputs;
@@ -14929,6 +14957,8 @@ function outputImagesForNode(node, consume=false, ctx=smartLoopContext){
 function outputImagesForConnection(connection, consume=false, ctx=smartLoopContext){
     const source = nodes.find(candidate => candidate.id === connection?.from);
     if(!source) return [];
+    if(source.type === 'smart-batch' && connection.kind === 'flow'
+        && nodes.some(node => node.id === connection.to && node.generationBatchSourceNodeId === source.id)) return [];
     const pinnedOutputId = String(connection?.sourceOutputId || '');
     if(pinnedOutputId && isSmartImageNode(source) && source.generationOutputNode){
         window.SmartCanvasModules?.generationOutput?.ensureNodeState?.({node:source});
@@ -16311,6 +16341,13 @@ function createNodeFromMenu(type, {point=createMenuPoint, groupId=createMenuGrou
         return true;
     }
     closeCreateMenu();
+    if(type === 'canvas-batch'){
+        window.SmartCanvasModules.canvasBatchHost.create({
+            ids:groupId ? [groupId] : [],
+            point:p
+        });
+        return true;
+    }
     if(type === 'paste') return pasteNodes(p);
     if(type === 'upload' || type === 'upload-image'){
         if(!fileInput?.open) return false;
@@ -16351,12 +16388,6 @@ function createNodeFromMenu(type, {point=createMenuPoint, groupId=createMenuGrou
             data:{x:0,y:0},
             options:{placement,reveal:true}
         });
-    } else if(type === 'loop'){
-        created = canvasMutation.create({
-            kind:'loop',
-            data:{x:0,y:0},
-            options:{placement,reveal:true}
-        });
     } else if(type === 'generate'){
         created = createImageNodeAt(p);
         created.referenceGenerationKind = 'image';
@@ -16383,7 +16414,7 @@ function createNodeFromMenu(type, {point=createMenuPoint, groupId=createMenuGrou
 function smartCanvasChromeTarget(target){
     return canvasInteraction.ownsTarget(target);
 }
-clickSparkFeedback?.install({root:shell});
+clickSparkFeedback?.install({root:shell,shouldIgnore:target => Boolean(target?.closest?.('.canvas-batch-node :is(input,textarea,button,ic-button,ic-icon-button,ic-select,ic-generation-settings-picker)'))});
 function beginSmartTemporaryPanPointer(event){
     reconcileSmartTemporaryPanButtons(event);
     if(panState){
@@ -18245,6 +18276,7 @@ function loadSmartCanvasNodeReview(){
 window.SmartCanvasModules.pageRefreshBlocked = () => {
     if(!canvasPersistence.online()) return 'frontendUpdate.unsynced';
     if(smartUploadsInFlight || window.SmartCanvasModules.canvasInteraction?.active()
+        || window.SmartCanvasModules.canvasBatchHost?.running()
         || nodes.some(node => smartNodeInFlight(node) || node.textGenerationPending)
         || window.SmartCanvasModules.promptGenerationComposer?.pageRefreshBlocked()) return 'frontendUpdate.busy';
     return '';

@@ -7,10 +7,6 @@
         saving: false,
         active: {},
         configured: {},
-        cloud: {},
-        automaticHandoff: false,
-        cloudBusy: false,
-        cloudError: '',
         intent: "",
         selected: {},
         summary: null,
@@ -57,6 +53,7 @@
         const response = await fetch(url, options);
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
+            if (data.code === "workspace_local_copy_required") throw new Error(tr("runtime.localCopyRequired"));
             throw new Error(data.detail || data.message || tr("preferences.operationFailed"));
         }
         return data;
@@ -95,18 +92,26 @@
     function renderSummary() {
         const summary = state.summary;
         if (!summary) return "";
-        const sourceRepositoryOverlap =
-            summary.message_code === "workspace_source_repository_overlap";
-        const summaryWarnings = sourceRepositoryOverlap
-            ? [tr("preferences.workspaceSourceRepositoryOverlap")]
-            : (summary.warnings || []);
+        const warningKey = {
+            workspace_source_repository_overlap: "preferences.workspaceSourceRepositoryOverlap",
+            workspace_local_copy_required: "runtime.localCopyRequired",
+        }[summary.message_code];
+        const moving = summary.operation === "move";
+        const summaryWarnings = warningKey ? [tr(warningKey)] : [...(summary.warnings || [])];
+        if (summary.can_continue && summaryWarnings.length) {
+            if (moving) summaryWarnings[summaryWarnings.length - 1] = tr("preferences.moveDescription");
+            else if (summary.type === "existing") summaryWarnings[0] = tr("preferences.openDescription");
+        }
         const warnings = summaryWarnings
             .map((warning) => `<li>${escapeHtml(warning)}</li>`)
             .join("");
-        const typeLabel = sourceRepositoryOverlap
-            ? tr("preferences.unavailableDirectory")
-            : (summary.type_label || tr("preferences.workspaceDirectory"));
-        if (summary.operation === "move") {
+        const typeLabel = summary.type === "existing"
+            ? tr("preferences.existingWorkspace")
+            : warningKey ? tr("preferences.unavailableDirectory")
+                : (summary.type_label || tr("preferences.workspaceDirectory"));
+        if (moving) {
+            const storageLabel = summary.storage_kind === "external"
+                ? tr("preferences.externalStorage") : tr("preferences.localStorage");
             return `
                 <ic-card class="preferences-summary" label="${tr("preferences.moveConfirmation")}" tone="subtle" size="small">
                     <div class="preferences-summary-head">
@@ -117,14 +122,14 @@
                         <ic-badge kind="status" tone="success">${tr("preferences.canContinue")}</ic-badge>
                     </div>
                     <div class="preferences-move-paths">
-                        <span><b>${tr("preferences.sourceDirectory")}</b>${escapeHtml(summary.source_workspace_directory || "")}</span>
-                        <span><b>${tr("preferences.targetDirectory")}</b>${escapeHtml(summary.target_workspace_directory || "")}</span>
+                        <span><b>${tr("preferences.sourceDirectory")}</b> ${escapeHtml(summary.source_workspace_directory || "")}</span>
+                        <span><b>${tr("preferences.targetDirectory")}</b> ${escapeHtml(summary.target_workspace_directory || "")}</span>
                     </div>
                     <div class="preferences-summary-grid">
                         <div><b>${Number(summary.file_count || 0)}</b><span>${tr("preferences.fileCount")}</span></div>
                         <div><b>${escapeHtml(formatBytes(summary.total_bytes))}</b><span>${tr("preferences.totalSize")}</span></div>
                         <div><b>${Number(summary.active_generation_tasks || 0)}</b><span>${tr("preferences.activeTasks")}</span></div>
-                        <div><b>${escapeHtml(summary.storage_label || tr("preferences.localStorage"))}</b><span>${tr("preferences.targetLocation")}</span></div>
+                        <div><b>${escapeHtml(storageLabel)}</b><span>${tr("preferences.targetLocation")}</span></div>
                     </div>
                     <div class="preferences-warnings">
                         <b>${tr("preferences.reminders")}</b>
@@ -144,13 +149,15 @@
                         ${summary.can_continue ? tr("preferences.canContinue") : tr("preferences.chooseAgain")}
                     </ic-badge>
                 </div>
-                <div class="preferences-summary-grid">
-                    <div><b>${Number(summary.smart_canvas_count || 0)}</b><span>Smart Canvas</span></div>
-                    <div><b>${Number(summary.managed_media_count || 0)}</b><span>${tr("preferences.media")}</span></div>
-                    <div><b>${Number(summary.file_count || 0)}</b><span>${tr("preferences.fileCount")}</span></div>
-                    <div><b>${escapeHtml(formatBytes(summary.total_bytes))}</b><span>${tr("preferences.size")}</span></div>
-                    <div><b>${escapeHtml(formatDate(summary.recent_modified_at))}</b><span>${tr("preferences.recentlyModified")}</span></div>
-                </div>
+                ${summary.type === "unavailable" ? "" : `
+                    <div class="preferences-summary-grid">
+                        <div><b>${Number.isInteger(summary.smart_canvas_count) ? summary.smart_canvas_count : "—"}</b><span>Smart Canvas</span></div>
+                        <div><b>${Number(summary.managed_media_count || 0)}</b><span>${tr("preferences.media")}</span></div>
+                        <div><b>${Number(summary.file_count || 0)}</b><span>${tr("preferences.fileCount")}</span></div>
+                        <div><b>${escapeHtml(formatBytes(summary.total_bytes))}</b><span>${tr("preferences.size")}</span></div>
+                        <div><b>${escapeHtml(formatDate(summary.recent_modified_at))}</b><span>${tr("preferences.recentlyModified")}</span></div>
+                    </div>
+                `}
                 <div class="preferences-warnings">
                     <b>${tr("preferences.reminders")}</b>
                     <ul>${warnings || `<li>${tr("preferences.reviewDirectory")}</li>`}</ul>
@@ -174,7 +181,7 @@
             dialog.setAttribute("size", "medium");
             dialog.setAttribute("dismiss-policy", "explicit");
             dialog.addEventListener('ic-hide', event => {
-                if (state.cleanupBusy || state.cloudBusy || state.autoCleanupSaving) event.preventDefault();
+                if (state.saving || state.cleanupBusy || state.autoCleanupSaving) event.preventDefault();
             });
             dialog.addEventListener("ic-after-hide", () => {
                 if (state.open) closePreferencesModal();
@@ -182,12 +189,12 @@
             document.body.appendChild(dialog);
         }
         dialog.setAttribute("label", tr("preferences.title"));
-        const busy = state.loading || state.saving || state.cloudBusy || Boolean(state.cleanupBusy);
+        const busy = state.loading || state.saving || Boolean(state.cleanupBusy);
         const autoCleanup = state.autoCleanup || {};
         const autoDays = Number.isInteger(autoCleanup.retention_days) ? autoCleanup.retention_days : 30;
         const autoMinDays = Number.isInteger(autoCleanup.min_retention_days) ? autoCleanup.min_retention_days : 1;
         const autoMaxDays = Number.isInteger(autoCleanup.max_retention_days) ? autoCleanup.max_retention_days : 365;
-        const autoControlsDisabled = busy || state.autoCleanupSaving || Boolean(state.cloud.enabled);
+        const autoControlsDisabled = busy || state.autoCleanupSaving;
         const autoRuleKey = autoDays === 1 ? "preferences.autoCleanupNoteSingle" : "preferences.autoCleanupNote";
         const autoDaysDirty = String(state.autoCleanupDaysDraft ?? autoDays).trim() !== String(autoDays);
         const selectedDirectory = state.selected.workspace_directory || "";
@@ -207,21 +214,9 @@
                             <span id="workspaceDirectory">${escapeHtml(state.active.workspace_directory || tr("preferences.loading"))}</span>
                         </div>
                     </section>
-                    ${state.cloud.visible ? `<section class="preferences-section" aria-label="${tr('cloudStorage.title')}">
-                        <h3>${tr('cloudStorage.title')}</h3>
-                        <ic-switch data-cloud-storage label="${tr('cloudStorage.enable')}" ${state.cloud.enabled ? 'checked' : ''} ${busy || (!state.cloud.enabled && !state.cloud.prepared) ? 'disabled' : ''}></ic-switch>
-                        <p class="preferences-note">${tr('cloudStorage.note')}</p>
-                        <p class="preferences-note">${tr('cloudStorage.rotation')}</p>
-                        <p class="preferences-note">${tr(state.cloud.enabled ? 'cloudStorage.localExport' : 'cloudStorage.prepareFirst')}</p>
-                        <div role="status" aria-live="polite">
-                            <p>${tr('cloudStorage.' + (state.cloudBusy ? 'switching' : (state.cloud.enabled ? (['connected', 'reconnecting'].includes(state.cloud.status) ? state.cloud.status : 'unavailable') : 'local')))}</p>
-                            ${state.cloudError ? `<ic-alert tone="danger">${tr('cloudStorage.' + state.cloudError)}</ic-alert>` : ''}
-                        </div>
-                    </section>` : ''}
                     <section class="preferences-section" aria-label="${tr('preferences.cleanupTitle')}">
                         <h3>${tr('preferences.cleanupTitle')}</h3>
                         <p class="preferences-note">${tr('preferences.cleanupNote')}</p>
-                        ${state.cloud.enabled ? `<p class="preferences-note">${tr('cloudStorage.cleanupDisabled')}</p>` : ''}
                         <div class="preferences-auto-cleanup">
                             <div class="preferences-setting-row">
                                 <div class="preferences-setting-copy">
@@ -244,7 +239,7 @@
                                 ${state.autoCleanupSaving ? `<p class="preferences-note">${tr('preferences.autoCleanupSaving')}</p>` : ''}
                                 ${!state.autoCleanupSaving && state.autoCleanupSaved ? `<p class="preferences-note">${tr('preferences.autoCleanupSaved')}</p>` : ''}
                                 ${state.autoCleanupError ? `<ic-alert tone="danger">${escapeHtml(state.autoCleanupError)}</ic-alert>` : ''}
-                                ${!state.cloud.enabled && autoCleanup.enabled ? `
+                                ${autoCleanup.enabled ? `
                                     <p class="preferences-note">${autoCleanup.last_checked_at ? tf('preferences.autoCleanupLastChecked', { time: formatDate(autoCleanup.last_checked_at) }) : tr('preferences.autoCleanupNotChecked')}</p>
                                     ${autoCleanup.tracked_count ? `<p class="preferences-note">${tf('preferences.autoCleanupTracked', { count: autoCleanup.tracked_count, size: formatBytes(autoCleanup.tracked_bytes) })}</p>` : ''}
                                     ${autoCleanup.last_cleanup?.file_count ? `<p class="preferences-note">${tf('preferences.autoCleanupLastCleaned', { time: formatDate(autoCleanup.last_cleaned_at), count: autoCleanup.last_cleanup.file_count, size: formatBytes(autoCleanup.last_cleanup.total_bytes) })}</p>` : ''}
@@ -262,14 +257,11 @@
                             ${state.cleanupError ? `<ic-alert tone="danger">${tr('preferences.' + state.cleanupError)}</ic-alert>` : ''}
                         </div>
                         <ic-toolbar appearance="plain" label="${tr('preferences.cleanupTitle')}">
-                            <ic-button hierarchy="secondary" data-cleanup-scan ${busy || state.cloud.enabled ? 'disabled' : ''}>${tr('preferences.cleanupScan')}</ic-button>
+                            <ic-button hierarchy="secondary" data-cleanup-scan ${busy ? 'disabled' : ''}>${tr('preferences.cleanupScan')}</ic-button>
                             ${state.cleanup?.file_count ? `<ic-button hierarchy="primary" data-cleanup-confirm ${busy ? 'disabled' : ''}>${tr('preferences.cleanupConfirm')}</ic-button>` : ''}
                         </ic-toolbar>
                     </section>
                     <section class="preferences-section preferences-operation-section">
-                        <h3>${tr('handoff.title')}</h3>
-                        <p class="preferences-note">${tr('handoff.intro')}</p>
-                        <ic-button hierarchy="secondary" data-workspace-handoff ${busy || state.cloud.enabled ? 'disabled' : ''}>${tr(state.automaticHandoff ? 'handoff.closeServer' : 'handoff.close')}</ic-button>
                         <h3>${tr("preferences.chooseAction")}</h3>
                         <p class="preferences-note">${tr("preferences.inspectNote")}</p>
                         <ic-toolbar class="preferences-intents" label="${tr("preferences.chooseAction")}" appearance="plain">
@@ -289,7 +281,7 @@
                                         </ic-button>
                                         ${
                                             selectedDirectory
-                                                ? `<span><b>${tr("preferences.selectedDirectory")}</b>${escapeHtml(selectedDirectory)}</span>`
+                                                ? `<span><b>${tr("preferences.selectedDirectory")}</b> ${escapeHtml(selectedDirectory)}</span>`
                                                 : `<span>${tr("preferences.pickerLocation")}</span>`
                                         }
                                     </div>
@@ -297,11 +289,11 @@
                                 : ""
                         }
                         ${renderSummary()}
-                        ${state.error ? `<ic-alert class="preferences-message" tone="danger">${escapeHtml(state.error.startsWith('handoff.') ? tr(state.error) : state.error)}</ic-alert>` : ""}
+                        ${state.error ? `<ic-alert class="preferences-message" tone="danger">${escapeHtml(state.error)}</ic-alert>` : ""}
                         ${state.message ? `<ic-alert class="preferences-message" tone="info">${escapeHtml(state.message)}</ic-alert>` : ""}
                     </section>
                 </div>
-                <ic-button slot="footer" hierarchy="secondary" type="button" data-preferences-close ${state.cleanupBusy || state.cloudBusy || state.autoCleanupSaving ? 'disabled' : ''}>${state.summary ? tr("preferences.exitNoChanges") : tr("common.close")}</ic-button>
+                <ic-button slot="footer" hierarchy="secondary" type="button" data-preferences-close ${state.saving || state.cleanupBusy || state.autoCleanupSaving ? 'disabled' : ''}>${state.summary ? tr("preferences.exitNoChanges") : tr("common.close")}</ic-button>
                     ${
                         state.summary
                             ? `<ic-button slot="footer" hierarchy="primary" type="button" data-preferences-confirm ${busy || !state.summary.can_continue ? "disabled" : ""}>${confirmLabel}</ic-button>`
@@ -332,8 +324,6 @@
             const data = await apiJson("/api/workspace-storage-settings");
             state.active = data.active || {};
             state.configured = data.configured || {};
-            state.cloud = data.cloud_records || {};
-            state.automaticHandoff = Boolean(data.automatic_handoff);
             applyAutoCleanupState(data.auto_cleanup);
         } catch (error) {
             state.error = error.message || tr("preferences.readFailed");
@@ -356,14 +346,14 @@
     function syncAutoCleanupSaveButton() {
         const button = document.querySelector("[data-cleanup-auto-save]");
         if (!button) return;
-        const busy = state.loading || state.saving || state.cloudBusy || Boolean(state.cleanupBusy) || state.autoCleanupSaving || Boolean(state.cloud.enabled);
+        const busy = state.loading || state.saving || Boolean(state.cleanupBusy) || state.autoCleanupSaving;
         const savedDays = Number.isInteger(state.autoCleanup?.retention_days) ? state.autoCleanup.retention_days : 30;
         const dirty = String(state.autoCleanupDaysDraft ?? savedDays).trim() !== String(savedDays);
         button.disabled = busy || !state.autoCleanup?.enabled || !dirty;
     }
 
     async function saveAutoCleanupSettings({ enabled, retentionDays }) {
-        if (state.autoCleanupSaving || state.loading || state.saving || state.cloudBusy || state.cleanupBusy || state.cloud.enabled) {
+        if (state.autoCleanupSaving || state.loading || state.saving || state.cleanupBusy) {
             return;
         }
         const min = Number.isInteger(state.autoCleanup?.min_retention_days) ? state.autoCleanup.min_retention_days : 1;
@@ -410,7 +400,7 @@
     }
 
     async function cleanupMedia(confirm = false) {
-        if (state.cleanupBusy || state.loading || state.saving || state.cloudBusy || state.cloud.enabled) return;
+        if (state.cleanupBusy || state.loading || state.saving) return;
         const scanId = state.cleanup?.scan_id;
         if (confirm && !scanId) return;
         state.cleanupBusy = confirm ? 'Cleaning' : 'Scanning';
@@ -510,6 +500,25 @@
         }
     }
 
+    async function waitForWorkspaceRestart() {
+        // Loading /startup from the retiring process can strand its module
+        // requests mid-shutdown. Keep this dialog until the new server answers.
+        const deadline = Date.now() + 30000;
+        while (Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 1200));
+            try {
+                const response = await fetch("/api/runtime/status", {
+                    cache: "no-store",
+                    signal: AbortSignal.timeout(3000),
+                });
+                if (response.ok && (await response.json()).stage !== "stopping") return;
+            } catch {
+                // The socket is unavailable between processes.
+            }
+        }
+        throw new Error(tr("frontendUpdate.unavailable"));
+    }
+
     async function confirmWorkspaceAction() {
         const workspaceDirectory =
             state.selected.workspace_directory || "";
@@ -542,7 +551,9 @@
                     opening.stage === "restart_waiting"
                         ? tf("preferences.waitingOpen", { count:opening.blocking_generation_runs || 0 })
                         : tr("preferences.restarting");
+                state.summary = null;
                 render();
+                if (opening.stage === "stopping") await waitForWorkspaceRestart();
                 window.location.assign("/startup");
                 return;
             }
@@ -580,7 +591,7 @@
     }
 
     function closePreferencesModal() {
-        if (state.cleanupBusy || state.cloudBusy || state.autoCleanupSaving) return;
+        if (state.saving || state.cleanupBusy || state.autoCleanupSaving) return;
         state.open = false;
         state.intent = "";
         state.selected = {};
@@ -598,41 +609,10 @@
 
     async function openPreferencesModal() {
         state.open = true;
-        state.cloud = {};
-        state.cloudError = '';
         state.message = "";
         state.error = "";
         render();
         await loadPreferences();
-    }
-
-    async function switchCloudStorage(enabled) {
-        if (state.cloudBusy || state.saving || state.loading || state.cleanupBusy) return;
-        if (!state.cloud.enabled && !state.cloud.prepared) { render(); return; }
-        state.cloudBusy = true;
-        state.cloudError = '';
-        render();
-        try {
-            const response = await fetch('/api/workspace-storage-settings/cloud', {
-                method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({enabled}),
-            });
-            const data = await response.json();
-            if (!response.ok) {
-                const code = data.code || data.detail?.code;
-                const key = 'cloudStorage.' + code;
-                state.cloudError = tr(key) === key ? 'cloud_storage_query_failed' : code;
-            } else if (data.restart_required) {
-                window.location.assign('/startup');
-                return;
-            } else {
-                state.cloud.enabled = Boolean(data.enabled);
-            }
-        } catch (_) {
-            state.cloudError = 'cloud_storage_query_failed';
-        } finally {
-            state.cloudBusy = false;
-            render();
-        }
     }
 
     document.addEventListener("input", (event) => {
@@ -645,11 +625,6 @@
 
     document.addEventListener('change', event => {
         const path = event.composedPath ? event.composedPath() : [event.target];
-        const cloudSwitch = path.find((node) => node instanceof Element && node.matches?.('[data-cloud-storage]'));
-        if (cloudSwitch) {
-            void switchCloudStorage(cloudSwitch.checked);
-            return;
-        }
         const autoSwitch = path.find((node) => node instanceof Element && node.matches?.('[data-cleanup-auto-enabled]'));
         if (autoSwitch) {
             const draftDays = parseAutoCleanupDays(state.autoCleanupDaysDraft) ?? state.autoCleanup?.retention_days ?? 30;
@@ -663,43 +638,6 @@
     document.addEventListener("click", (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
-        if (target.closest('[data-workspace-handoff]')) {
-            if (state.saving || state.loading || state.cloudBusy || state.cleanupBusy || state.cloud.enabled) return;
-            state.saving = true;
-            state.error = '';
-            render();
-            void (async () => {
-                try {
-                    const pages = [];
-                    const visit = page => {
-                        pages.push(page);
-                        for (const frame of page.document.querySelectorAll('iframe')) {
-                            try { if (frame.contentWindow?.location.origin === location.origin) visit(frame.contentWindow); }
-                            catch (_) { /* External frames do not own this Workspace. */ }
-                        }
-                    };
-                    visit(window);
-                    const documents = pages.map(page => page.document);
-                    for (const page of pages) {
-                        page.document.activeElement?.blur?.();
-                        if (page.location.pathname === '/static/smart-canvas.html') {
-                            const prepare = page.SmartCanvasModules?.preparePageRefresh;
-                            if (!prepare) throw new Error('handoff.unsaved');
-                            await prepare();
-                        }
-                    }
-                    for (const [index, page] of pages.entries()) {
-                        if (page.document !== documents[index]
-                            || page.SmartCanvasModules?.pageRefreshBlocked?.()
-                            || page.SmartCanvasModules?.canvasPersistence?.status?.().pending) throw new Error('handoff.unsaved');
-                    }
-                    window.location.assign(state.automaticHandoff ? '/workspace-handoff?close=1' : '/workspace-handoff');
-                } catch (_) {
-                    state.error = 'handoff.unsaved';
-                } finally { state.saving = false; render(); }
-            })();
-            return;
-        }
         if (target.closest('[data-cleanup-auto-save]')) {
             const daysInput = document.querySelector('[data-cleanup-auto-days]');
             void saveAutoCleanupSettings({

@@ -1,7 +1,7 @@
 import asyncio
 from pathlib import Path
 from unittest import TestCase
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 from infinite_canvas.local_generation_submissions import LocalGenerationSubmissions, LocalSubmissionJournal
 from tests import test_media_cleanup_http as http_fixtures
@@ -16,11 +16,6 @@ class LocalGenerationHttpTests(TestCase):
         created = self.client.post('/api/canvases', json={'title': 'Local submission fixture', 'kind': 'smart'})
         self.assertEqual(created.status_code, 200, created.text)
         self.canvas_id = created.json()['canvas']['id']
-        self.cloud = Mock()
-        self.cloud.public.return_value = {'status': 'connected'}
-        self.cloud_patch = patch.object(self.main, 'CLOUD_WORKSPACE_RUNTIME', self.cloud)
-        self.cloud_patch.start()
-        self.addCleanup(self.cloud_patch.stop)
         self.prepare_started = self.client.portal.call(asyncio.Event)
         self.release = self.client.portal.call(asyncio.Event)
         self.submitted = []
@@ -114,7 +109,7 @@ class LocalGenerationHttpTests(TestCase):
         body['actor_id'] = 'another-account'
         self.assertEqual(self.stage(body).status_code, 403)
         body = self.command()
-        body['endpoint'] = '/api/workspace-storage-settings/cloud'
+        body['endpoint'] = '/api/workspace-storage-settings/move'
         self.assertEqual(self.stage(body).status_code, 422)
         record = self.stage(self.command()).json()
         self.fixture.login('cleanup-designer')
@@ -129,8 +124,8 @@ class LocalGenerationHttpTests(TestCase):
         self.assertEqual(result.json()['error'], 'local_generation_permission_lost')
         self.assertEqual(self.submitted, [])
 
-    def test_storage_switch_counts_the_local_pending_commands(self):
+    def test_workspace_maintenance_counts_the_local_pending_commands(self):
         self.stage(self.command())
-        with patch.object(self.main, '_RUNTIME_ASYNC_RESTART_REQUESTER', AsyncMock()):
-            response = self.client.post('/api/workspace-storage-settings/cloud', json={'enabled': False})
-        self.assertEqual(response.json()['code'], 'cloud_storage_tasks_pending')
+        self.assertGreater(self.main.active_generation_run_count(), 0)
+        response = self.client.post('/api/workspace-storage-settings/cleanup/scan')
+        self.assertEqual(response.status_code, 409)

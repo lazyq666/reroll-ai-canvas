@@ -368,6 +368,10 @@ ic-select[data-component-variant="model-picker"][data-model-picker-split] > [slo
       align-self: center;
     }
 
+ic-select[data-component-variant="model-picker"][multiple] > [slot="start"][hidden] {
+      display: none;
+    }
+
 ic-select[data-component-variant="model-picker"] > [data-ic-model-picker-provider-tag] {
       box-sizing: border-box;
       display: inline-flex;

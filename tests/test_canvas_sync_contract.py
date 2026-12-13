@@ -15,7 +15,6 @@ from infinite_canvas.canvas_list_index import CanvasListIndex
 from infinite_canvas.canvas_store import CanvasIntent, SqliteCanvasStore
 from infinite_canvas.canvas_sync import CanvasSync
 from infinite_canvas.canvas_sync import CanvasSyncError
-from infinite_canvas.turso_sqlite import TursoError
 from tests.runtime_env import (
     configure_test_workspace,
     ensure_test_workspace,
@@ -156,7 +155,6 @@ class CanvasSyncContractTests(unittest.TestCase):
         canvas = self.create_canvas('smart')
         path = f"/ws/canvases/{canvas['id']}?layout_gap=64&client_id=storage-test"
         for error, code in (
-            (TursoError('cloud_storage_lease_lost'), 1013),
             (CanvasSyncError(500, 'Storage event unavailable'), 1011),
             (CanvasSyncError(403, 'Permission denied'), 4403),
         ):
@@ -168,16 +166,6 @@ class CanvasSyncContractTests(unittest.TestCase):
                         with self.assertRaises(WebSocketDisconnect) as closed:
                             receive_canvas_message(socket, 'canvas_mutation')
                     self.assertEqual(closed.exception.code, code)
-
-    def test_cloud_failure_during_realtime_open_has_retryable_close(self):
-        canvas = self.create_canvas('smart')
-        path = f"/ws/canvases/{canvas['id']}?layout_gap=64&client_id=storage-test"
-        with patch.object(self.main.CANVAS_SYNC, 'open_realtime', side_effect=TursoError('cloud_storage_lease_lost')):
-            with self.client.websocket_connect(path) as socket:
-                with self.assertRaises(WebSocketDisconnect) as closed:
-                    socket.receive_json()
-        self.assertEqual(closed.exception.code, 1013)
-        self.assertEqual(closed.exception.reason, 'cloud_storage_lease_lost')
 
     def test_slow_canvas_reads_leave_navigation_requests_responsive(self):
         created = self.create_canvas("smart")
@@ -207,7 +195,7 @@ class CanvasSyncContractTests(unittest.TestCase):
                     try:
                         self.assertTrue(entered.wait(2))
                         navigation = pool.submit(navigate)
-                        self.assertTrue(navigation_done.wait(2), "Navigation waited for the cloud read")
+                        self.assertTrue(navigation_done.wait(2), "Navigation waited for the storage read")
                     finally:
                         release.set()
                     self.assertEqual(navigation.result().status_code, 200)

@@ -155,6 +155,25 @@ class GeminiChatRoutingTests(unittest.TestCase):
         ) as result:
             self.assertEqual(result.size, (300, 100))
 
+    def test_gemini_output_ignores_interim_thought_images(self):
+        thought_data = base64.b64encode(b"thought").decode()
+        final_data = base64.b64encode(b"final").decode()
+        thought = {
+            "thought": True,
+            "inlineData": {"mimeType": "image/png", "data": thought_data},
+        }
+        final = {"inlineData": {"mimeType": "image/png", "data": final_data}}
+        parts = [thought, final]
+        response = {"candidates": [{"content": {"parts": parts}}]}
+
+        self.assertEqual(final_data, main.extract_image(response)["value"])
+        self.assertEqual(
+            [final_data], [image["value"] for image in main.extract_images(response)]
+        )
+        parts.pop()
+        with self.assertRaises(main.HTTPException):
+            main.extract_image(response)
+
     def test_online_gemini_run_preserves_exact_custom_size(self):
         provider = provider_config()
         payload = main.OnlineImageRequest(

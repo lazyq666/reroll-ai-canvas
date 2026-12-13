@@ -3,7 +3,7 @@
     window.history.scrollRestoration = 'manual';
   }
 
-  const SURFACE_MANIFEST_URL = '/static/design-system/infinite-canvas-ui/surface-manifest.json?v=asset-883d0ab6d5f2';
+  const SURFACE_MANIFEST_URL = '/static/design-system/infinite-canvas-ui/surface-manifest.json?v=asset-bc3908647031';
   const LEGACY_MANIFEST_URL = '/static/design-system/live-catalog/manifest.json?v=asset-f388f250cb79';
   const SEMANTIC_BASELINE_URL = '/static/design-system/infinite-canvas-ui/semantic-baseline-v1.json?v=asset-34ac7e8b77f8';
   const model = window.InfiniteCanvasUiSurfaceModel;

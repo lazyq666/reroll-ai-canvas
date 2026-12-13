@@ -35,6 +35,7 @@ const SMART_CANVAS_CHROME_SELECTOR = [
     '.smart-shortcut-toggle',
     '.smart-workflow-toggle',
     '.create-menu',
+    '.canvas-batch-node :is(input,textarea,button,ic-button,ic-icon-button,ic-select,ic-generation-settings-picker)',
     '.reference-generate-menu',
     '.smart-minimap',
     '[data-generation-failure-queue]'
@@ -254,6 +255,12 @@ function smartCanvasInteractionCanConnect(sourceNode, targetNode){
         || canvasInteractionContainerModule.isGroup(targetNode)
     ){
         return false;
+    }
+    if(targetNode.type === 'smart-batch'){
+        return window.SmartCanvasModules.canvasBatchHost?.accepts(sourceNode,targetNode) === true;
+    }
+    if(sourceNode.type === 'smart-batch'){
+        return isSmartImageNode(targetNode) || targetNode.type === 'smart-prompt';
     }
     if(isSmartImageNode(sourceNode)){
         return isSmartImageNode(targetNode)

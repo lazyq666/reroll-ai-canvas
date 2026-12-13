@@ -215,7 +215,11 @@ function canvasMutationPlanDrafts(drafts=[], intent={}, snapshotNodes=nodes){
     }
     const planner = window.SmartCanvasModules?.nodePlacement;
     if(!planner?.plan) throw new Error('Node Placement Module failed to load');
-    const plan = planner.plan({snapshot:{nodes:snapshotNodes},drafts,intent:context});
+    const measuredNodes = snapshotNodes.map(node=>{
+        const height = node.type === 'smart-batch' && window.SmartCanvasModules.canvasBatchControls?.height(node.id);
+        return height ? {...node,h:height} : node;
+    });
+    const plan = planner.plan({snapshot:{nodes:measuredNodes},drafts,intent:context});
     if(!plan?.ok){
         const error = new Error('Canvas Mutation could not place draft Nodes');
         error.diagnostics = plan?.diagnostics || [];
@@ -559,6 +563,12 @@ function canvasMutationCloneNode(node){
     copy.x = Number(node.x) || 0;
     copy.y = Number(node.y) || 0;
     clearSmartNodeTransientRunState(copy, {clearRunHistory:true});
+    if(copy.type === 'smart-batch') delete copy.batchLastRun;
+    if(copy.batchPartition){
+        delete copy.batchPartition;
+        delete copy.generationBatchId;
+        delete copy.generationBatchSourceNodeId;
+    }
     delete copy.placementSourceNodeId;
     const generationOutputModule = window.SmartCanvasModules?.generationOutput;
     if(isSmartImageNode(node) && node.generationOutputNode && generationOutputModule?.prepareDuplicate){

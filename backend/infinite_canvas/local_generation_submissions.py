@@ -1,4 +1,4 @@
-"""Device-local submission journal; cloud Run and Canvas stores stay authoritative.
+"""Device-local submission journal for immutable generation commands.
 
 Only immutable commands are staged here. The worker confirms their Canvas
 operations before dispatch, and never replays an uncertain Provider submission.
@@ -257,7 +257,7 @@ class LocalGenerationSubmissions:
                 elif record["status"] in {"submitting", "uncertain"}:
                     # Even a lost response may have started a billable Run.
                     await self._update(record, "uncertain", error="local_generation_uncertain")
-                elif code.startswith("cloud_storage_"):
+                elif status == 503:
                     await self._update(record, "syncing", error=code)
                 else:
                     await self._update(record, "failed", error=code)
@@ -301,9 +301,7 @@ class LocalGenerationSubmissions:
         tasks = tuple(self._tasks.values())
         try:
             if drain and tasks:
-                # Cloud reconciliation may wait for connectivity indefinitely.
-                # Keep the durable intent and cancel process work after a bounded
-                # drain so shutdown can release the lease and resume next time.
+                # Preserve durable intent if pending work outlives the bounded drain.
                 await asyncio.wait(tasks, timeout=max(0.0, float(drain_timeout)))
         finally:
             for task in tasks:

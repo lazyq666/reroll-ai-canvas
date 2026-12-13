@@ -319,7 +319,7 @@ async function loadAll(){
         canvasListLoadError = e;
         renderBoardEmptyState();
         setStatus(tr('workspace.loadFailed'), 'danger');
-        if(e.status === 503 && e.code !== 'cloud_storage_lease_lost'){
+        if(e.status === 503){
             canvasListLoadRetryTimer = setTimeout(() => {
                 if(!canvasListPageLeaving) refreshCanvasListSession().catch(handleCanvasListSessionError);
             }, 3000);
@@ -704,11 +704,8 @@ function renderBoardEmptyState(){
         boardEmptyHint.setAttribute('title', tr('workspace.loadFailed'));
         boardEmptyHint.setAttribute('label', tr('workspace.loadFailed'));
         const description = boardEmptyHint.querySelector(':scope > span:not([slot])');
-        const code = String(canvasListLoadError.code || '');
-        const key = 'cloudStorage.' + code;
-        const translated = code.startsWith('cloud_storage_') ? tr(key) : '';
         if(description){
-            const descriptionKey = translated && translated !== key ? key : 'workspace.loadFailedHint';
+            const descriptionKey = 'workspace.loadFailedHint';
             description.setAttribute('data-i18n', descriptionKey);
             description.textContent = tr(descriptionKey);
         }

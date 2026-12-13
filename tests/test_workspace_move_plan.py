@@ -49,10 +49,10 @@ class WorkspaceMovePlanHttpTests(unittest.TestCase):
                     main = importlib.import_module("main")
                     main.WORKSPACE_SERVICE._storage_classifier = (
                         lambda _path: WorkspaceLocationCapability(
-                            kind="synchronized_local",
-                            label="已同步到本机的云盘目录",
+                            kind="external",
+                            label="外接磁盘",
                             supported=True,
-                            warnings=("请确认内容已完整同步到本机。",),
+                            warnings=("搬家期间请保持外接磁盘连接。",),
                         )
                     )
                     main.WORKSPACE_SERVICE._disk_usage = (
@@ -95,7 +95,7 @@ class WorkspaceMovePlanHttpTests(unittest.TestCase):
                         self.assertGreater(payload["total_bytes"], 0)
                         self.assertEqual(3, payload["active_generation_tasks"])
                         self.assertEqual(
-                            "已同步到本机的云盘目录",
+                            "外接磁盘",
                             payload["storage_label"],
                         )
                         self.assertTrue(payload["warnings"])

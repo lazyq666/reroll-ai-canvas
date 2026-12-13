@@ -385,7 +385,8 @@ async function settleGenerationProviderResult(node, submission, options={}){
         submission,
         archiveExisting:Boolean(options.archiveExisting),
         logContext:options.logContext || {},
-        submissionSnapshot:options.submissionSnapshot || null
+        submissionSnapshot:options.submissionSnapshot || null,
+        batchManaged:Boolean(options.batchManaged)
     });
 }
 function generationSubmissionAcceptance(targets, operationId, options={}){
@@ -418,7 +419,7 @@ async function generationRunVideoNamingPrefix(runSettings, refs){
 }
 async function submitAndSettleGenerationProvider(node, prompt, refs, runSettings=null, options={}){
     const settingsSnapshot = generationSettingsModule.snapshot(runSettings);
-    const generationOperationId = [
+    const generationOperationId = options.operationId || [
         smartClientId || 'smart-client',
         'generation',
         Date.now().toString(36),
@@ -474,7 +475,7 @@ async function submitAndSettleGenerationProviderBatch(slotNodes, prompt, refs, r
         throw new Error('Generation Batch requires at least two output slots');
     }
     const settingsSnapshot = generationSettingsModule.snapshot(runSettings);
-    const generationOperationId = [
+    const generationOperationId = options.operationId || [
         smartClientId || 'smart-client',
         'generation-batch',
         Date.now().toString(36),
@@ -1572,6 +1573,10 @@ window.SmartCanvasModules.generationRun = Object.freeze({
             selectedImage = {nodeId:'', index:-1};
         }
         return runGeneration({node, onAccepted, onQueued, onLocalAccepted, fromDraft});
+    },
+    submitImageSlots({targets, prompt, refs, settings, operationId}){
+        if(targets.length > 1) return submitAndSettleGenerationProviderBatch(targets,prompt,refs,settings,{operationId});
+        return submitAndSettleGenerationProvider(targets[0],prompt,refs,settings,{operationId,batchManaged:true});
     },
     processor({nodeId='',imageIndex=0,input=null,references=[],width=0,height=0,prompt='',runSettings={},localRepair=null,processorKind=null,onPrepared=null,onAccepted=null,throwOnSubmissionFailure=true,agentRepairRequestId='',validateSource=null}={}){
         const node=nodeId?nodes.find(item=>item.id===nodeId):null;

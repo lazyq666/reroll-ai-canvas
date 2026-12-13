@@ -378,9 +378,11 @@
         snapshotNodes=snapshotNodes.filter(node=>!owners.has(String(node.id)));
         const downRight = intent.batchPlacement==='down-right' && !intent.fixedNodeId
             && intent.relation!=='upstream' && intent.anchor?.kind!=='point';
+        const partitioned = intent.arrangement==='partitioned-batch';
         const requestedArrangement=['single','horizontal-batch','vertical-batch','rigid'].includes(intent.arrangement)
             ? intent.arrangement : drafts.length>1 ? 'rigid' : 'single';
-        const arrangement=downRight && intent.arrangement!=='rigid' ? 'vertical-batch' : requestedArrangement;
+        const arrangement=partitioned ? 'rigid'
+            : downRight && intent.arrangement!=='rigid' ? 'vertical-batch' : requestedArrangement;
         const {measuredSnapshot,measuredDrafts}=measureNodes(snapshotNodes,drafts);
         const diagnostics=diagnosticsFor(measuredSnapshot,measuredDrafts);
         if(diagnostics.length) return Object.freeze({ok:false,placements:[],bounds:null,diagnostics});
@@ -395,13 +397,15 @@
         if(intent.fixedNodeId && !fixed) {
             return Object.freeze({ok:false,placements:[],bounds:null,diagnostics:[{code:'missing-source-node'}]});
         }
-        const frame=containingFrame(measuredSnapshot,fixed
+        const parentFrame=containingFrame(measuredSnapshot,fixed
             ? {...intent,anchor:{kind:'source',sourceNodeId:fixed.node.id}} : intent);
+        const isImageBatch = drafts[0].batchPartition || drafts[0].batchRepeatIndex != null;
+        const frame = isImageBatch && parentFrame?.node.batchPartition ? null : parentFrame;
         const obstacles=measuredSnapshot.filter(item=>item.measurement.placementObstacle)
             .map(item=>rect(item.measurement.interactionFootprint));
         const viewport=intent.viewport && Number(intent.viewport.width)>0 && Number(intent.viewport.height)>0
             ? rect(intent.viewport) : null;
-        const sourceColumn = downRight && arrangement!=='rigid' && Boolean(preferred.sourceRect);
+        const sourceColumn = downRight && (partitioned || arrangement!=='rigid') && Boolean(preferred.sourceRect);
         if(sourceColumn) preferred.x = nextBatchColumnX(measuredSnapshot,outerDrafts,intent.anchor,preferred.x);
         const collisionDirection = downRight
             ? (sourceColumn ? 'vertical' : 'right')

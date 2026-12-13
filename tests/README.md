@@ -56,6 +56,29 @@ Shell navigation is covered by the T30 server/test pair below and the full-stack
 
 ## Browser tests
 
+`node --test tests/smart_canvas_batch_browser_smoke.cjs` opens Smart Canvas
+with two mock image models and an editable canvas. For manual testing, run
+`SMART_CANVAS_PORT=0 SMART_CANVAS_BATCH_FIXTURE=1 python3.12 tests/smart_canvas_manual_server.py`
+and open the printed URL. Select **Reference set** and click **Batch images**,
+or right-click an empty part of the canvas and choose **Batch images**.
+The card contains the inputs, model and size pickers, and run controls.
+Add a second model to **Reference set** for model partitions. Switch to
+**Together** for two varying inputs, or keep **Per image** and set two copies
+for four varying inputs. With only one varying input, results stay in a column.
+Its wires, configuration and results survive refresh until the fixture restarts.
+Use `id=canvas-batch-wiring-mock` to connect four separate source nodes, or
+`id=canvas-batch-legacy-mock` to run a saved splitter and loop.
+
+`node --test tests/smart_canvas_batch_live_browser_smoke.cjs` uses the real
+local application, a temporary SQLite workspace, and two loopback providers.
+It checks manual connections at 1440×900 and 390×780, duplicate model names
+across providers, generation parameters, batch placement, persistence and
+node editing. It also checks native batch partitions, retry, cancellation, and
+one-step undo while a provider response is still pending.
+Both suites support `PYTHON`, `SMART_CANVAS_BROWSER` and a
+`SMART_BATCH_SCREENSHOTS` output directory. The live suite needs the locked
+Python dependencies. Neither suite needs provider credentials.
+
 `node --test tests/smart_canvas_usability_browser_smoke.cjs` opens the production
 Smart Canvas against mocked browser routes. It covers the add menu and empty
 canvas, shortcuts and selection, connection gestures, Image Studio draft
@@ -227,16 +250,14 @@ then verifies that returning to the list preserves the sidebar preference.
 fixture for the Chrome browser plugin; the hidden `#openingShellResult` output
 contains the measured bounds and pass/fail verdict after opening the fixture Canvas.
 
-## Workspace handoff
+## Local workspace storage
 
-`.venv/bin/python -m unittest tests.test_workspace_handoff tests.test_workspace_handoff_http`
-checks snapshot consistency, WAL, failure retention, occupation/startup gates, real Store shutdown,
-conflict listing, verified archival, stale confirmation, sync replacement retention and recovery permissions.
-Stopped-session cleanup covers byte-identical recommendations, node differences, explicitly selected
-copy removal with verified backups, forbidden paths, WAL blockers, backup failures and cancellation/stop ordering.
-`node tests/workspace_handoff_browser.cjs` checks the production handoff page with controlled HTTP
-responses, language switching, themes, keyboard and narrow-window states. Real two-device OneDrive
-acceptance remains a separate gate in the spec.
+Run `python3 -m unittest tests.test_local_workspace tests.test_workspace_occupation`
+for real process locking, restart persistence and compatibility checks.
+Run `node --test tests/workspace_storage_browser.cjs` to exercise Storage location
+on a disposable loopback application. Set `PYTHON` and `SMART_CANVAS_BROWSER` to
+the Python and Chrome executables. Set `WORKSPACE_SCREENSHOTS` to save screenshots.
+
 
 ## End-to-End (E2E) core user flows
 

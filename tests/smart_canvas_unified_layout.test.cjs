@@ -434,6 +434,24 @@ test('four generated images stay in their column even in an old document with a 
     }
 });
 
+test('a partitioned batch avoids an obstacle between sections and continues right of the previous footprint',()=>{
+    const intent = {...downstream,batchPlacement:'down-right',arrangement:'partitioned-batch'};
+    const original = [source('p'),{...source('obstacle',418,2),w:30,h:70}];
+    const makeFrame = (id,x,run) => ({id,type:'smart-frame',batchPartition:true,x,y:0,w:240,h:180,
+        generationBatchSourceNodeId:'p',generationBatchId:run});
+    const drafts = [makeFrame('first',0,'one'),makeFrame('second',280,'one'),source('output',22,54)];
+    const placed = plan(original,drafts,intent);
+    assert.equal(placed.ok,true);
+    assert.deepEqual(placed.placements.map(({x})=>x),[164,444,186]);
+    const top = placed.placements[0].y;
+    assert.ok(top >= 136 || top <= -242,'The full span must clear the obstacle, including the space between frames');
+    assert.deepEqual(placed.placements.map(({y})=>y-top),[0,0,54]);
+    const occupied = drafts.map(draft=>({...draft,...placed.placements.find(({id})=>id===draft.id)}));
+    const later = plan([...original,...occupied],[makeFrame('next',0,'two'),makeFrame('last',280,'two')],intent);
+    assert.equal(later.placements[0].x,748);
+    assert.equal(later.placements[1].x,1028);
+});
+
 test('fresh generated batches wrap in either direction',()=>{
     const snapshot=[{...source('p',0,100),w:300,h:300}];
     const drafts=Array.from({length:4},(_,i)=>({...source('new'+i),w:400,h:300}));

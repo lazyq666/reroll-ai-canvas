@@ -94,7 +94,7 @@ sandbox.generationRun={run:async options=>{
     assert.equal(sandbox.nodes.length,3);
     assert.equal(persistence.status().pending,false);
     // Automatic queue resume has no host composerSubmission flag. A delayed
-    // cloud acknowledgement beyond the former five-second deadline still admits once.
+    // server acknowledgement beyond the former five-second deadline still admits once.
     receiptDelay=15;
     virtualElapsed=5500;
     assert.equal(await sandbox.generationRun.run({}),true);

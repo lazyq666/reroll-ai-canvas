@@ -1,5 +1,5 @@
-import './radio.js?v=asset-f57a9676aaf5';
-import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-a05839812cd6';
+import './radio.js?v=asset-39c1808c4f17';
+import { SELECTION_STYLES, ensureSelectionAdjustmentStyles } from './styles.js?v=asset-4be85e5b1bb0';
 ensureSelectionAdjustmentStyles();
 import { define, engineStyles } from '../registration.js?v=asset-8c35a8eca837';
 import WaRadioGroup from '../../../vendor/webawesome/3.10.0/package/dist-cdn/components/radio-group/radio-group.js';

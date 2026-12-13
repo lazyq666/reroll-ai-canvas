@@ -90,9 +90,9 @@ class SmartCanvasTaskModalTests(unittest.TestCase):
         panel = dock.split('id="smartSettingsPanel"', 1)[1]
         self.assertIn('id="smartShortcutSettingsAction"', panel)
         self.assertNotIn('id="smartNodeImportSettingsAction"', panel)
-        create_menu = self.page.split('id="createMenu"', 1)[1].split('id="fileInput"', 1)[0]
+        create_menu = self.page.split('id="createMenu"', 1)[1].split('</ic-menu>', 1)[0]
         self.assertLess(create_menu.index('value="paste"'), create_menu.index('value="batch-import"'))
-        self.assertIn('label="批量导入节点" data-i18n-label="smart.batchImportNodes"', create_menu)
+        self.assertIn('label="导入节点包" data-i18n-label="smart.importNodePackageTitle"', create_menu)
         self.assertIn("if(type === 'batch-import')", self.canvas_app)
         self.assertIn('importLauncher:null', self.canvas_app)
         self.assertNotIn('id="smartShortcutToggle"', self.page)

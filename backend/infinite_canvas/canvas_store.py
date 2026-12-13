@@ -2453,8 +2453,6 @@ class SqliteCanvasStore:
     def agent_state(self):
         """Private Workspace Agent intents, on the selected SQLite authority.
 
-        Metadata storage also works through the fenced cloud adapter without
-        silently creating a local fallback or doing runtime schema migration.
         These intents do not constitute Canvas content or advance its Revision.
         """
         with self._connect() as connection:
@@ -2721,6 +2719,15 @@ class SqliteCanvasStore:
                     canvas_id,
                     result.reverts_operation_id,
                 ),
+            )
+        if result.amended_operation_id:
+            amended = next(record for record in history if record.get("operation_id") == result.amended_operation_id)
+            yield (
+                """
+                UPDATE canvas_mutations SET inverse_json = ?
+                WHERE canvas_id = ? AND operation_id = ?
+                """,
+                (_json(amended["inverse"]), canvas_id, result.amended_operation_id),
             )
         if history_ids:
             placeholders = ",".join("?" for _item in history_ids)

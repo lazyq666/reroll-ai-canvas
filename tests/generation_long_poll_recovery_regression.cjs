@@ -7,7 +7,7 @@ const box={generationRecoveryActiveTaskPolls:new Map(),generationRecoveryTaskSti
     generationRecoveryProjectImageProcessor(){},tr:key=>key,setTimeout:fn=>fn(),
     fetch:async()=>{
         calls++;
-        if(calls===50) return {ok:false,status:503,text:async()=>'temporary cloud failure'};
+        if(calls===50) return {ok:false,status:503,text:async()=>'temporary service failure'};
         return {ok:true,json:async()=>({status:calls<52?'running':'succeeded',result:{images:['output.png']}})};
     }};
 vm.createContext(box);vm.runInContext(source.slice(start,end),box);

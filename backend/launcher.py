@@ -806,13 +806,8 @@ def _wait_for_runtime_health(
 def _spawn_application(
     runtime: Runtime,
     port: int = PORT,
-    *,
-    takeover_workspace: bool = False,
 ) -> subprocess.Popen:
     environment = os.environ.copy()
-    environment.pop("INFINITE_CANVAS_WORKSPACE_TAKEOVER", None)
-    if takeover_workspace:
-        environment["INFINITE_CANVAS_WORKSPACE_TAKEOVER"] = "1"
     environment["PYTHONUNBUFFERED"] = "1"
     environment.setdefault("INFINITE_CANVAS_HOST", server_bind_host())
     environment["INFINITE_CANVAS_PORT"] = str(port)
@@ -921,21 +916,10 @@ def wait_for_child(
 def supervise_application(
     runtime: Runtime,
     port: int = PORT,
-    *,
-    takeover_workspace: bool = False,
 ) -> int:
     """Allow later controlled restarts after each replacement becomes healthy."""
-    def spawn() -> subprocess.Popen:
-        if takeover_workspace:
-            return _spawn_application(
-                runtime,
-                port,
-                takeover_workspace=True,
-            )
-        return _spawn_application(runtime, port)
-
     restarted = False
-    child = spawn()
+    child = _spawn_application(runtime, port)
     while True:
         exit_code = wait_for_child(child, grace_period_seconds=10.0)
         _clear_instance_state(child.pid)
@@ -948,7 +932,7 @@ def supervise_application(
             )
         restarted = True
         print("[重启] 已收到受控重启请求，正在原终端重新启动。")
-        child = spawn()
+        child = _spawn_application(runtime, port)
         try:
             healthy = _wait_for_runtime_health(
                 timeout_seconds=30.0,
@@ -1038,7 +1022,6 @@ def start_application(
     open_browser: bool = True,
     *,
     launch_claim: Optional[_LaunchClaim] = None,
-    takeover_workspace: bool = False,
 ) -> int:
     if not MAIN_FILE.is_file():
         raise LauncherError("项目中缺少 main.py。")
@@ -1099,11 +1082,6 @@ def start_application(
             if lan_ip:
                 print(f"局域网访问：http://{lan_ip}:{selected_port}/")
         print("按 Ctrl+C 停止服务。")
-        if takeover_workspace:
-            print(
-                "[接管] 已确认原设备服务关闭；"
-                "本次启动将替换其他设备残留的工作区占用状态。"
-            )
         print("")
         if open_browser:
             threading.Thread(
@@ -1111,12 +1089,6 @@ def start_application(
                 args=(selected_url,),
                 daemon=True,
             ).start()
-        if takeover_workspace:
-            return supervise_application(
-                runtime,
-                port=selected_port,
-                takeover_workspace=True,
-            )
         return supervise_application(runtime, port=selected_port)
     finally:
         if owns_launch_claim:
@@ -1176,13 +1148,6 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="启动后不自动打开浏览器",
     )
-    parser.add_argument(
-        "--takeover-workspace",
-        action="store_true",
-        help=(
-            "确认原设备服务已经关闭，并接管 OneDrive 中残留的工作区占用状态"
-        ),
-    )
     return parser
 
 
@@ -1221,7 +1186,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             runtime,
             open_browser=not args.no_browser,
             launch_claim=launch_claim,
-            takeover_workspace=args.takeover_workspace,
         )
     except LauncherError as exc:
         print("")

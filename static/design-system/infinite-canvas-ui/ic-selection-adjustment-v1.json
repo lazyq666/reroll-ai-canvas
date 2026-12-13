@@ -20,7 +20,7 @@
       "status": "implemented",
       "implementedOn": "2026-08-09",
       "evidence": [
-        "/static/js/infinite-canvas-ui/selection-adjustment.js?v=asset-75bdce46b0be",
+        "/static/js/infinite-canvas-ui/selection-adjustment.js?v=asset-81286d949647",
         "/static/design-system/infinite-canvas-ui/selection-adjustment.html",
         "/tests/infinite_canvas_ui_selection_adjustment_browser_harness.html"
       ]

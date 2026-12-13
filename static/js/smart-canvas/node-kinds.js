@@ -17,6 +17,7 @@
     const PROMPT = 'smart-prompt';
     const SPLITTER = 'smart-splitter';
     const LOOP = 'smart-loop';
+    const BATCH = 'smart-batch';
     const SMART_GROUP = 'smart-group';
     const FRAME = 'smart-frame';
     const TEXT_ANNOTATION = 'smart-text';
@@ -29,6 +30,7 @@
         Object.freeze({role:'prompt-generation', type:PROMPT, discriminator:'llmEnabled'}),
         Object.freeze({role:'splitter', type:SPLITTER}),
         Object.freeze({role:'loop', type:LOOP}),
+        Object.freeze({role:'batch', type:BATCH}),
         Object.freeze({role:'smart-group', type:SMART_GROUP}),
         Object.freeze({role:'frame', type:FRAME}),
         Object.freeze({role:'text-annotation', type:TEXT_ANNOTATION}),
@@ -77,6 +79,10 @@
         return node?.type === LOOP;
     }
 
+    function isBatch(node){
+        return node?.type === BATCH;
+    }
+
     function isSmartGroup(node){
         return node?.type === SMART_GROUP;
     }
@@ -97,6 +103,7 @@
         if(isImage(node)) return 'image';
         if(isSplitter(node)) return 'splitter';
         if(isLoop(node)) return 'loop';
+        if(isBatch(node)) return 'batch';
         if(isSmartGroup(node)) return 'smart-group';
         if(isFrame(node)) return 'frame';
         if(isTextAnnotation(node)) return 'text-annotation';
@@ -115,6 +122,7 @@
         PROMPT,
         SPLITTER,
         LOOP,
+        BATCH,
         SMART_GROUP,
         FRAME,
         TEXT_ANNOTATION,
@@ -128,6 +136,7 @@
         isPromptGeneration,
         isSplitter,
         isLoop,
+        isBatch,
         isSmartGroup,
         isFrame,
         isTextAnnotation,

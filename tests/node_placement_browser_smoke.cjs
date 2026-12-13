@@ -95,7 +95,7 @@ async function openMockGenerationCanvas(t,{width=1440,height=900}={}){
                 catalog_revision:'fixture',support_state:'supported',
                 inputs:{image:{minimum:0,maximum:4}},output:{count:{maximum:8}},
                 parameters:{count:{type:'integer',minimum:1,maximum:8},aspect_ratio:{values:['1:1']},resolution_tier:{values:['1K']}},
-                media_contract:{aspect_ratios:['1:1'],resolution_tiers:['1K'],default_resolution_tier:'1K'}
+                media_contract:{supports_binary_mask:true,aspect_ratios:['1:1'],resolution_tiers:['1K'],default_resolution_tier:'1K'}
             }});
         }
         if(url.pathname === '/api/ai/upload'){
@@ -116,7 +116,7 @@ async function openMockGenerationCanvas(t,{width=1440,height=900}={}){
             const images = Array.from({length:entry.payload.n || 1},(_,index)=>({
                 url:`/assets/composite.png?output=${entry.id}-${index}`,kind:'image',
                 natural_w:repair?.width || (index%2 ? 800 : 1600),natural_h:repair?.height || 800,
-                ...(repair ? {local_repair:{version:2,width:repair.width,height:repair.height}} : {})
+                ...(repair ? {local_repair:{version:3,width:repair.width,height:repair.height}} : {})
             }));
             return route.fulfill({json:entry.finished
                 ? {status:'succeeded',result:{image_items:images}}
@@ -731,9 +731,9 @@ test('submitting a fullscreen repair reveals the pending node after the editor c
         if(url.pathname === '/api/model-capabilities'){
             return route.fulfill({json:{
                 catalog_revision:'fixture',support_state:'supported',
-                inputs:{image:{minimum:1,maximum:1}},output:{count:{maximum:1}},
+                inputs:{image:{minimum:1,maximum:2}},output:{count:{maximum:1}},
                 parameters:{count:{type:'integer'},aspect_ratio:{values:['1:1']},resolution_tier:{values:['1K']}},
-                media_contract:{aspect_ratios:['1:1'],resolution_tiers:['1K'],default_resolution_tier:'1K'}
+                media_contract:{supports_binary_mask:true,aspect_ratios:['1:1'],resolution_tiers:['1K'],default_resolution_tier:'1K'}
             }});
         }
         if(url.pathname === '/api/ai/upload'){
@@ -747,7 +747,7 @@ test('submitting a fullscreen repair reveals the pending node after the editor c
             return route.fulfill({json:finish ? {
                 status:'succeeded',result:{image_items:[{
                     url:'/assets/composite.png',kind:'image',natural_w:1600,natural_h:800,
-                    local_repair:{version:2,width:1600,height:800}
+                    local_repair:{version:3,width:1600,height:800}
                 }]}
             } : {status:'running'}});
         }
@@ -795,7 +795,8 @@ test('submitting a fullscreen repair reveals the pending node after the editor c
     }
     assert.deepEqual([pending.rect.width,pending.rect.height],[520,260]);
     assert.equal(payload.node_id,pending.id);
-    assert.equal(payload.local_repair.crop.width,payload.local_repair.crop.height);
+    assert.equal(payload.local_repair.version,3);
+    assert.equal(payload.local_repair.mask.url,'/assets/crop.png');
     assert.deepEqual([payload.local_repair.width,payload.local_repair.height],[1600,800]);
     finish = true;
     await page.waitForFunction(()=>nodes[2]?.images?.[0]?.url==='/assets/composite.png');

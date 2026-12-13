@@ -265,6 +265,7 @@ function smartViewportSelectionApply({persist=true}={}){
     if(shell?.dataset) shell.dataset.canvasLod = lodState.mode;
     world.classList.toggle('canvas-lod-far', lodState.mode === 'far');
     world.classList.toggle('canvas-lod-detail', lodState.mode !== 'far');
+    world.classList.toggle('canvas-batch-overview',viewport.scale <= .303 || lodState.mode === 'far');
     world.style.transform = `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
     scheduleSmartAdaptiveImageResolution();
     world.style.setProperty('--smart-overlay-inverse-scale', String(Math.min(1, 1 / viewport.scale)));
@@ -305,10 +306,10 @@ function smartViewportSelectionCenter(){
 function smartViewportSelectionState(){
     return {x:viewport.x,y:viewport.y,scale:viewport.scale};
 }
-function smartViewportSelectionReveal(bounds,{padding=24,smooth=true,fit=false,context=null}={}){
+function smartViewportSelectionReveal(bounds,{padding=24,smooth=true,fit=false,context=null,contextMinScale,insets}={}){
     const target = smartViewportReveal.target(viewport, {
         width:shell.clientWidth,height:shell.clientHeight
-    }, bounds, {padding,fit,context,minScale:SMART_VIEWPORT_MIN_SCALE});
+    }, bounds, {padding,fit,context,contextMinScale,insets,minScale:SMART_VIEWPORT_MIN_SCALE});
     if(!target || ['x','y','scale'].every(key=>Math.abs(target[key]-viewport[key])<1e-6)) return false;
     smartViewportReveal.move(world, () => {
         Object.assign(viewport,target);
@@ -316,13 +317,13 @@ function smartViewportSelectionReveal(bounds,{padding=24,smooth=true,fit=false,c
     }, {smooth});
     return true;
 }
-function smartViewportSelectionRevealNodes({nodeIds=[],sourceNodeId='',smooth=true}={}){
+function smartViewportSelectionRevealNodes({nodeIds=[],sourceNodeId='',smooth=true,contextMinScale,insets}={}){
     const bounds = smartViewportSelectionBounds(nodeIds);
     if(!bounds) return false;
     if(window.SmartCanvasModules?.imageStudio?.deferCanvasReveal?.({nodeIds,sourceNodeId,smooth})) return true;
     return smartViewportSelectionReveal(bounds, {
         context:smartViewportSelectionBounds([sourceNodeId,...nodeIds]),
-        fit:true,padding:40,smooth
+        fit:true,padding:40,smooth,contextMinScale,insets
     });
 }
 function smartViewportSelectionMinimapViewport(){

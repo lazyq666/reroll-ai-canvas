@@ -12,11 +12,11 @@
       "status": "implemented",
       "implementedOn": "2026-08-26",
       "evidence": [
-        "/static/js/infinite-canvas-ui/nodes.js?v=asset-e4b6a397ce5c",
-        "/static/js/infinite-canvas-ui/nodes/node.js?v=asset-e53d74e8883a",
+        "/static/js/infinite-canvas-ui/nodes.js?v=asset-39c801724a28",
+        "/static/js/infinite-canvas-ui/nodes/node.js?v=asset-f7cb6ba0bc3c",
         "/static/js/infinite-canvas-ui/nodes/multi-selection.js?v=asset-df17c5e9aae2",
         "/static/js/infinite-canvas-ui/nodes/prompt-focus-surface.js?v=asset-8973b2096e95",
-        "/static/js/infinite-canvas-ui/nodes/shared.js?v=asset-9cead60a8e18",
+        "/static/js/infinite-canvas-ui/nodes/shared.js?v=asset-99ba4dfea0d8",
         "/static/smart-canvas.html?componentReview=nodes",
         "/static/js/smart-canvas/node-review-fixture.js?v=asset-3ee47130fcb1"
       ]

@@ -32,7 +32,6 @@
 "music.deleteUnavailable": {"zh": "删除服务未就绪，请重启 Reroll 后重试", "en": "Deletion is unavailable. Restart Reroll and try again."},
 "music.cannotDelete": {"zh": "只能删除已结束的失败记录", "en": "Only finished, failed records can be deleted."},
 "music.deleteBusy": {"zh": "工作区正在处理任务，请稍后重试删除", "en": "The workspace is processing tasks. Try deleting again shortly."},
-"music.deleteCloudUnsupported": {"zh": "云端工作区暂不支持删除记录及本地文件", "en": "Deleting records and local files is not yet supported in cloud workspaces."},
 "music.deleteCheckFailed": {"zh": "无法确认关联文件是否仍在使用，记录未删除，请稍后重试", "en": "Unable to check whether linked files are still in use. The record was kept. Try again later."},
 "music.deleteFilesFailed": {"zh": "部分本地文件未能删除，记录已保留，请重试", "en": "Some local files could not be deleted. The record was kept. Try again."},
 "music.deleteFailed": {"zh": "未能确认删除结果，请重试；已完成的删除不会重复执行", "en": "Unable to confirm deletion. Try again; completed deletions will not run twice."},

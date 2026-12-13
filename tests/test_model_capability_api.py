@@ -201,12 +201,12 @@ class ModelCapabilityApiTests(unittest.IsolatedAsyncioTestCase):
             "base_url": "https://api.apimart.ai",
             "protocol": "apimart",
             "image_request_mode": "openai",
-            "image_models": ["gpt-image-2"],
+            "image_models": ["gpt-image-2-official"],
         }
         payload = main.OnlineImageRequest(
             prompt="test",
             provider_id="apimart",
-            model="gpt-image-2",
+            model="gpt-image-2-official",
             target_aspect_ratio="1:1",
             resolution_tier="1K",
             n=3,

@@ -35,6 +35,61 @@ def operation(operation_id, base_revision, **change_values):
 
 
 class CanvasRealtimeTests(unittest.TestCase):
+    def test_batch_progress_and_queue_cancellation_keep_one_guarded_canvas_undo(self):
+        self.node("node-b")["type"] = "smart-batch"
+        identity = {"generationBatchId": "run", "generationBatchSourceNodeId": "node-b"}
+        frames = [{**identity, "id": "first-frame", "type": "smart-frame", "batchPartition": True,
+                   "items": ["first", "second"]},
+                  {**identity, "id": "last-frame", "type": "smart-frame", "batchPartition": True,
+                   "items": ["third"]}]
+        slots = [{**identity, "id": name, "type": "smart-image", "batchImage": True, "batchRepeatIndex": 0}
+                 for name in ("first", "second", "third")]
+        edges = [{"from": "node-b", "to": frame["id"], "kind": "flow"} for frame in frames]
+        apply_operation(self.canvas, operation(
+            "client:reserve", 0, node_creates=[*frames, *slots], connection_adds=edges,
+            node_updates=[{"id": "node-b", "path": ["batchLastRun"], "value": {"id": "run", "total": 3}}],
+        ), "actor-a")
+        progress = apply_operation(self.canvas, operation("client:submit", 1, node_updates=[
+            {"id": "first", "path": ["generationOperationId"], "value": "canvas-batch-run_test"},
+            {"id": "first", "path": ["pending"], "value": 1},
+        ]), "actor-a")
+        self.assertFalse(progress.undoable)
+        self.assertEqual(self.node("first")["pending"], 1)
+        cancelled = apply_operation(self.canvas, operation(
+            "client:batch-cancellation:time:3", 2,
+            node_deletes=["second", "third", "last-frame"], connection_removes=[edges[1]],
+            node_updates=[{"id": "first-frame", "path": ["items"], "value": ["first"]}],
+        ), "actor-a")
+        self.assertFalse(cancelled.undoable)
+        self.assertEqual(self.node("first-frame")["items"], ["first"])
+
+        apply_operation(self.canvas, operation("other:move", 3, node_updates=[
+            {"id": "first", "path": ["x"], "value": 32},
+        ]), "actor-b")
+        revert = {"operation_id": "client:undo", "base_revision": 4, "reverts_operation_id": "client:reserve"}
+        with self.assertRaisesRegex(CanvasRealtimeError, "协作修改"):
+            apply_operation(self.canvas, revert, "actor-a")
+        apply_operation(self.canvas, {"operation_id": "other:undo", "base_revision": 4,
+                                     "reverts_operation_id": "other:move"}, "actor-b")
+        apply_operation(self.canvas, {**revert, "base_revision": 5}, "actor-a")
+        self.assertEqual([node["id"] for node in self.canvas["nodes"]], ["node-a", "node-b"])
+        self.assertEqual(self.canvas["connections"], [])
+        self.assertNotIn("batchLastRun", self.node("node-b"))
+
+    def test_collaborative_placement_treats_a_batch_frame_margin_as_occupied(self):
+        apply_operation(self.canvas, operation("client-a:move", 0, node_updates=[
+            {"id": "node-a", "path": ["x"], "value": 2000},
+            {"id": "node-a", "path": ["y"], "value": 100},
+        ]), "actor-a")
+        frame = {"id": "partition", "type": "smart-frame", "batchPartition": True,
+                 "x": 1960, "y": -65, "w": 480, "h": 160}
+        with self.assertRaises(CanvasRealtimeError) as rejected:
+            apply_operation(self.canvas, operation("client-b:place", 0, node_creates=[frame]), "actor-b")
+        self.assertEqual(rejected.exception.code, "placement_conflict")
+        ordinary = apply_operation(self.canvas, operation("client-b:frame", 0,
+                                   node_creates=[{**frame, "batchPartition": False}]), "actor-b")
+        self.assertTrue(ordinary.undoable)
+
     def test_undo_restores_exact_history_even_when_original_slot_is_occupied(self):
         created = apply_operation(
             self.canvas,
