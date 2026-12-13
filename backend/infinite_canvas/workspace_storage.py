@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from .installation import installation_directory
+from .storage_authority import StorageAuthorityError, read_local_manifest
 
 
 SETTINGS_VERSION = 3
@@ -29,6 +30,20 @@ SOURCE_REPOSITORY_OVERLAP_MESSAGE = (
 
 class WorkspaceStorageError(ValueError):
     """Raised when a workspace location is unsafe, missing, or unusable."""
+
+    def __init__(self, message: str, *, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def require_local_workspace(directory: Path) -> None:
+    """Check the selected directory before writing files or changing selection."""
+    try:
+        read_local_manifest(directory / "data" / "storage-authority.json")
+    except StorageAuthorityError as exc:
+        raise WorkspaceStorageError(
+            str(exc), code=getattr(exc, "code", "workspace_directory_unavailable")
+        ) from exc
 
 
 def _git_source_tree_root(base_dir: Path) -> Path | None:
@@ -307,6 +322,7 @@ class WorkspaceStorage:
         if not text:
             raise WorkspaceStorageError("请选择工作区目录")
         parent = self.validate_workspace_parent(self._resolve(text))
+        require_local_workspace(parent)
         self._validate_directory(
             parent,
             "工作区目录",
@@ -352,6 +368,7 @@ class WorkspaceStorage:
         if not text:
             raise WorkspaceStorageError("请选择现有工作区目录")
         parent = self.validate_workspace_parent(self._resolve(text))
+        require_local_workspace(parent)
         self._validate_directory(
             parent,
             "工作区目录",
@@ -386,4 +403,5 @@ __all__ = [
     "WorkspaceStorageError",
     "application_state_directory",
     "choose_workspace_parent_directory",
+    "require_local_workspace",
 ]

@@ -56,9 +56,7 @@ from infinite_canvas.auth_system import (
     require_current_user,
     background_actor,
 )
-from infinite_canvas.local_generation_submissions import (
-    LocalGenerationSubmissions, LocalSubmissionJournal, LocalSubmissionError,
-)
+from infinite_canvas.local_generation_submissions import LocalSubmissionError
 from infinite_canvas.local_generation_http import install_local_generation_routes
 from infinite_canvas.batch_generation import (
     BatchGeneration,
@@ -91,6 +89,7 @@ from infinite_canvas.workspace_storage import (
     WorkspaceStorageError,
     application_state_directory,
     choose_workspace_parent_directory,
+    require_local_workspace,
 )
 from infinite_canvas.artifacts import (
     APPLICATION_UPDATE_ROOT_FILES,
@@ -130,10 +129,7 @@ from infinite_canvas.workspace_storage_composition import (
     WorkspaceStorageCompositionError,
     compose_workspace_storage,
 )
-from infinite_canvas.storage_authority import resolve_storage_authority
-from infinite_canvas.turso_runtime import TursoWorkspaceRuntime
-from infinite_canvas.turso_sqlite import TursoError
-from infinite_canvas.turso_stores import TursoBatchGeneration
+from infinite_canvas.storage_authority import read_local_manifest, resolve_storage_authority
 from infinite_canvas.sqlite_workspace_bootstrap import (
     bootstrap_fresh_workspace_sqlite,
     fresh_workspace_sqlite_bootstrap_required,
@@ -330,19 +326,10 @@ logging.getLogger("uvicorn.access").addFilter(QuietAccessLogFilter())
 app = FastAPI()
 MEDIA_CLEANUP = WorkspaceMediaCleanup()
 MEDIA_CLEANUP_GATE = MediaCleanupGate()
-PENDING_CLOUD_SWITCH = None
-CLOUD_TRANSITION_PUBLISHED = False
-
-
-def cloud_transition_admission(path):
-    if CLOUD_TRANSITION_PUBLISHED and path.startswith('/api/') and not path.startswith(('/api/auth/', '/api/runtime/', '/api/workspace-storage-settings/cloud')):
-        return 'cloud_storage_restart_required'
-
 
 app.add_middleware(
     MediaCleanupTraffic, gate=MEDIA_CLEANUP_GATE,
     lease=lambda value: MEDIA_CLEANUP.lease(value),
-    admission=cloud_transition_admission,
 )
 
 app.add_middleware(
@@ -391,7 +378,6 @@ def _prepare_startup_state():
         startup_composition = compose_workspace_storage(
             current_workspace_content(),
             workspace_id=current_workspace_id(),
-            cloud_runtime=cloud_workspace_runtime,
         )
         if (
             WORKSPACE_STORAGE_COMPOSITION is None
@@ -461,12 +447,12 @@ async def startup_event():
         # Discovery must never hold the application startup gate.  The manager
         # keeps the completed snapshot for administrators who sign in later.
         _CLI_UPDATE_TASK = asyncio.create_task(cli_update_manager.check_all())
-    if WORKSPACE_CONFIGURED and CLOUD_WORKSPACE_RUNTIME is None:
+    if WORKSPACE_CONFIGURED:
         AUTO_MEDIA_CLEANUP_SCHEDULER.start()
 
 
 @app.on_event("shutdown")
-async def shutdown_event(*, release=True):
+async def shutdown_event():
     global MATTING_WORKER_TASKS, _CLI_UPDATE_TASK, _WORKSPACE_BACKGROUND_STOPPED
     try:
         try:
@@ -499,54 +485,8 @@ async def shutdown_event(*, release=True):
         _WORKSPACE_BACKGROUND_STOPPED = True
     finally:
         cancel_pending_workspace_open()
-        close_cloud_workspace_runtime()
-        if release:
-            release_workspace_occupation()
+        release_workspace_occupation()
 
-
-def workspace_handoff_controller():
-    from infinite_canvas.workspace_handoff import WorkspaceHandoff
-    return WorkspaceHandoff(
-        WORKSPACE_SERVICE.current().directory, Path(DEVICE_STATE_DIR),
-        current_workspace_id(), WORKSPACE_SERVER_ID,
-    )
-
-
-def can_cleanup_workspace_conflicts():
-    return bool(_WORKSPACE_BACKGROUND_STOPPED and WORKSPACE_OCCUPATION and WORKSPACE_OCCUPATION.active)
-
-
-def cleanup_workspace_conflicts(snapshot, selected):
-    from infinite_canvas.workspace_handoff import HandoffError
-    if not can_cleanup_workspace_conflicts():
-        raise HandoffError("unavailable")
-    return workspace_handoff_controller().cleanup_conflicts(snapshot, selected)
-
-
-def check_workspace_handoff():
-    from infinite_canvas.workspace_handoff import HandoffError
-    if not WORKSPACE_OCCUPATION or not WORKSPACE_OCCUPATION.active:
-        raise HandoffError("unavailable")
-    if any(manager.canvas_connections.values()):
-        raise HandoffError("editors")
-    if generation_run_control.active_count() or any(
-        job.get("status") in {"queued", "running"} for job in MATTING_JOBS.values()
-    ):
-        raise HandoffError("tasks")
-    if PENDING_WORKSPACE_OPEN or PENDING_WORKSPACE_MOVE:
-        raise HandoffError("unavailable")
-    workspace_handoff_controller().check_databases()
-
-
-async def prepare_workspace_handoff():
-    # RuntimeGateway has already frozen admission and drained requests. The
-    # occupation stays held even if sealing fails, so a retry cannot race a writer.
-    controller = workspace_handoff_controller()
-    await manager.close_for_workspace_move()
-    await shutdown_event(release=False)
-    result = await asyncio.to_thread(controller.seal)
-    release_workspace_occupation()
-    return result
 
 @app.websocket("/ws/stats")
 async def websocket_endpoint(websocket: WebSocket, client_id: str = None):
@@ -594,10 +534,6 @@ async def canvas_realtime_endpoint(
             actor,
             client_id,
         )
-    except TursoError as exc:
-        await websocket.accept()
-        await websocket.close(code=1013, reason=exc.code)
-        return
     except CanvasSyncError as exc:
         await websocket.close(code=1011 if exc.status_code >= 500 else 4404)
         return
@@ -621,10 +557,6 @@ async def canvas_realtime_endpoint(
             )
             try:
                 async with MEDIA_CLEANUP_GATE.activity():
-                    if CLOUD_TRANSITION_PUBLISHED:
-                        close_code, close_category = 1012, "cloud-transition"
-                        await websocket.close(code=1012)
-                        return
                     if await AGENT_API.receive(session, actor, message):
                         continue
                     await CANVAS_SYNC.receive_realtime(
@@ -633,11 +565,6 @@ async def canvas_realtime_endpoint(
                         message,
                         raw_size=len(raw.encode("utf-8")),
                     )
-            except TursoError as exc:
-                print(f"Canvas cloud storage unavailable: {exc.code}")
-                close_code, close_category = 1013, "cloud-storage"
-                await websocket.close(code=1013, reason=exc.code)
-                return
             except CanvasSyncError as exc:
                 close_code = 1011 if exc.status_code >= 500 else 4403
                 close_category = "canvas-sync"
@@ -702,6 +629,12 @@ _CONFIGURED_WORKSPACE, WORKSPACE_CONFIGURATION_ERROR = (
 )
 WORKSPACE_CONFIGURED = _CONFIGURED_WORKSPACE is not None
 WORKSPACE_SELECTION_PRESENT = WORKSPACE_STORAGE.has_configuration()
+if WORKSPACE_SELECTION_PRESENT and not WORKSPACE_CONFIGURED:
+    # An incomplete old directory may lack assets. Check its declaration
+    # before entering setup or initializing any replacement stores.
+    selected = Path(WORKSPACE_STORAGE.configured_parent_hint())
+    if not WORKSPACE_STORAGE.overlaps_source_repository(selected):
+        read_local_manifest(selected / "data" / "storage-authority.json")
 DEVICE_STATE = DeviceState(DEVICE_STATE_DIR)
 DEVICE_CACHE = DeviceCache(DEVICE_CACHE_DIR)
 AUTO_MEDIA_CLEANUP_STORE = AutomaticMediaCleanupStore(
@@ -718,10 +651,6 @@ MODEL_CAPABILITY_MATRIX = ModelCapabilityMatrix(
 )
 WORKSPACE_SERVER_ID = DEVICE_STATE.server_identity()
 WORKSPACE_OCCUPATION = None
-CLOUD_WORKSPACE_RUNTIME = None
-WORKSPACE_TAKEOVER_CONFIRMED = str(
-    os.getenv("INFINITE_CANVAS_WORKSPACE_TAKEOVER") or ""
-).strip().lower() in {"1", "true", "yes", "on"}
 WORKSPACE_OPEN_LOCK = Lock()
 PENDING_WORKSPACE_OPEN = None
 WORKSPACE_MOVE_LOCK = Lock()
@@ -846,41 +775,8 @@ def workspace_move_status() -> Dict[str, Any]:
     return status
 
 
-def cloud_workspace_runtime(authority):
-    global CLOUD_WORKSPACE_RUNTIME
-    if CLOUD_WORKSPACE_RUNTIME is None:
-        CLOUD_WORKSPACE_RUNTIME = TursoWorkspaceRuntime(
-            Path(DEVICE_STATE_DIR) / "turso-connection.json",
-            workspace_id=authority.workspace_id,
-            binding_id=authority.binding_id,
-            device_id=WORKSPACE_SERVER_ID,
-        )
-        CLOUD_WORKSPACE_RUNTIME.start()
-    return CLOUD_WORKSPACE_RUNTIME
-
-
-def close_cloud_workspace_runtime():
-    global CLOUD_WORKSPACE_RUNTIME
-    runtime = CLOUD_WORKSPACE_RUNTIME
-    CLOUD_WORKSPACE_RUNTIME = None
-    if runtime is not None:
-        try:
-            submissions = globals().get("_LOCAL_GENERATION_SUBMISSIONS")
-            if submissions is not None and submissions.active_count() == 0:
-                runtime.finish_local_submissions(WORKSPACE_SERVER_ID)
-        except Exception:
-            logging.warning("Local submission handoff was not confirmed; the original device may be required")
-        finally:
-            try:
-                runtime.close()
-            except Exception:
-                logging.warning("Cloud Workspace release was not confirmed; the lease will expire")
-
-
 def ensure_workspace_occupation(
     workspace_directory: str = "",
-    *,
-    allow_foreign_takeover: bool = False,
 ):
     """Hold unique write ownership before any Workspace Data writer starts."""
 
@@ -899,21 +795,12 @@ def ensure_workspace_occupation(
     workspace_directory = requested or WORKSPACE_SERVICE.current().directory
     identity = WORKSPACE_SERVICE.identity(workspace_directory)
     authority_path = workspace_directory / "data" / "storage-authority.json"
-    authority = resolve_storage_authority(
-        authority_path, identity, supported_modes=("json", "sqlite", "turso"),
-    ) if authority_path.exists() else None
+    if authority_path.exists():
+        resolve_storage_authority(authority_path, identity, supported_modes=("json", "sqlite"))
     WORKSPACE_OCCUPATION = WORKSPACE_SERVICE.acquire_occupation(
         WORKSPACE_SERVER_ID,
         directory=str(requested) if requested is not None else "",
-        allow_foreign_takeover=allow_foreign_takeover,
-        remote_authority=authority is not None and authority.mode == "turso",
     )
-    if authority is not None and authority.mode == "turso":
-        try:
-            cloud_workspace_runtime(authority)
-        except BaseException:
-            release_workspace_occupation()
-            raise
     return WORKSPACE_OCCUPATION
 
 
@@ -974,7 +861,8 @@ def stage_workspace_open(
             raise WorkspaceStorageError(
                 summary.warnings[0]
                 if summary.warnings
-                else "所选目录不是可以打开的已有工作区"
+                else "所选目录不是可以打开的已有工作区",
+                code=summary.message_code,
             )
         occupation = WORKSPACE_SERVICE.acquire_occupation(
             WORKSPACE_SERVER_ID,
@@ -1042,6 +930,8 @@ def stage_workspace_move(
             raise WorkspaceStorageError(
                 "另一次工作区搬家已经在进行，请等待完成"
             )
+        require_local_workspace(WORKSPACE_SERVICE.current().directory)
+        require_local_workspace(target)
         previous = workspace_move_status()
         previous_target = str(
             previous.get("target_workspace_directory") or ""
@@ -1335,8 +1225,6 @@ async def _prepare_workspace_move():
 async def prepare_controlled_restart():
     """Apply a confirmed Workspace operation at the runtime safe point."""
 
-    if PENDING_CLOUD_SWITCH is not None:
-        return await prepare_cloud_storage_switch()
     with WORKSPACE_MOVE_LOCK:
         moving = PENDING_WORKSPACE_MOVE is not None
     if moving:
@@ -1391,14 +1279,11 @@ async def prepare_controlled_restart():
 
 
 atexit.register(release_workspace_occupation)
-atexit.register(close_cloud_workspace_runtime)
 atexit.register(cancel_pending_workspace_open)
 
 
 if WORKSPACE_CONFIGURED:
-    ensure_workspace_occupation(
-        allow_foreign_takeover=WORKSPACE_TAKEOVER_CONFIRMED,
-    )
+    ensure_workspace_occupation()
 
 CURRENT_WORKSPACE_ID = (
     remember_current_workspace_identity() if WORKSPACE_CONFIGURED else ""
@@ -2718,22 +2603,6 @@ install_access_control(
 )
 
 
-@app.exception_handler(TursoError)
-async def cloud_storage_error(_request: Request, error: TursoError):
-    return JSONResponse(status_code=503, content={"code": error.code, "detail": {"code": error.code}})
-
-
-@app.middleware("http")
-async def cloud_write_admission(request: Request, call_next):
-    runtime = globals().get("CLOUD_WORKSPACE_RUNTIME")
-    if runtime is not None and request.method not in {"GET", "HEAD", "OPTIONS"} and request.url.path.startswith("/api/"):
-        if not request.url.path.startswith(("/api/auth/", "/api/runtime/", "/api/workspace-storage-settings/cloud")):
-            try:
-                runtime.require_active()
-            except TursoError as error:
-                return await cloud_storage_error(request, error)
-    return await call_next(request)
-
 app.mount("/static", FrontendStaticFiles(directory=STATIC_DIR), name="static")
 @app.middleware("http")
 async def secure_svg_media(request: Request, call_next):
@@ -3903,7 +3772,6 @@ WORKSPACE_STORAGE_COMPOSITION = (
     compose_workspace_storage(
         current_workspace_content(),
         workspace_id=current_workspace_id(),
-        cloud_runtime=cloud_workspace_runtime,
     )
     if WORKSPACE_CONFIGURED
     else None
@@ -4826,6 +4694,13 @@ def _require_local_workspace_management(
     )
 
 
+def _workspace_selection_error(error: WorkspaceStorageError):
+    result = {"detail": str(error)}
+    if error.code:
+        result["code"] = error.code
+    return JSONResponse(status_code=400, content=result)
+
+
 def _workspace_storage_response(paths=None, **extra):
     paths = paths or WORKSPACE_STORAGE.paths()
     return {
@@ -4838,107 +4713,10 @@ def _workspace_storage_response(paths=None, **extra):
 @app.get("/api/workspace-storage-settings")
 async def get_workspace_storage_settings(request: Request):
     require_current_user("admin")
-    cloud = CLOUD_WORKSPACE_RUNTIME.public() if CLOUD_WORKSPACE_RUNTIME else {"enabled": False, "provider": "turso", "status": "local"}
-    from infinite_canvas.handoff_coordinator import OnlineHandoff
-    automatic_handoff = OnlineHandoff.configured(workspace_handoff_controller())
-    cloud['visible'] = cloud['enabled'] or os.environ.get('INFINITE_CANVAS_SHOW_CLOUD_RECORDS', '').strip() == '1'
-    try:
-        configuration = json.loads((Path(DEVICE_STATE_DIR) / 'turso-connection.json').read_text())
-        cloud['prepared'] = configuration.get('workspace_id') == current_workspace_id() and configuration.get('status') == 'verified'
-    except (OSError, ValueError):
-        cloud['prepared'] = False
-    if automatic_handoff:
-        cloud['prepared'] = False
     return _workspace_storage_response(
         restart_required=False,
-        cloud_records=cloud,
-        automatic_handoff=automatic_handoff,
         auto_cleanup=AUTO_MEDIA_CLEANUP_STORE.public_status(current_workspace_id()),
     )
-
-
-async def prepare_cloud_storage_switch():
-    from infinite_canvas.turso_switch import CloudStorageSwitch
-    global CLOUD_TRANSITION_PUBLISHED
-    pending = PENDING_CLOUD_SWITCH
-    if pending is None or pending.get('prepared'):
-        return
-    batch = globals().get('_BATCH_GENERATION')
-    generation = globals().get('_GENERATION_SQLITE_RUNTIME')
-    try:
-        async with MEDIA_CLEANUP_GATE.exclusive():
-            if active_generation_run_count():
-                raise TursoError('cloud_storage_tasks_pending')
-            await AUTO_MEDIA_CLEANUP_SCHEDULER.stop()
-            if batch:
-                await batch.stop_scheduler()
-            if generation:
-                await generation.pause_delivery()
-            if CLOUD_WORKSPACE_RUNTIME is not None:
-                await asyncio.to_thread(CLOUD_WORKSPACE_RUNTIME.finish_local_submissions, WORKSPACE_SERVER_ID)
-
-            def publish():
-                switch = CloudStorageSwitch(current_workspace_content(), workspace_id=current_workspace_id(), state_directory=DEVICE_STATE_DIR)
-                return switch.enable() if pending['enabled'] else switch.disable(CLOUD_WORKSPACE_RUNTIME)
-
-            work = asyncio.create_task(asyncio.to_thread(publish))
-            try:
-                await asyncio.shield(work)
-            except asyncio.CancelledError:
-                await work
-                raise
-            finally:
-                # Publication or a retired/uncertain cloud commit cannot resume
-                # the old process, even if the automatic restart later fails.
-                manifest = resolve_storage_authority(current_workspace_content().storage_authority, current_workspace_id(), supported_modes=('json', 'sqlite', 'turso'))
-                CLOUD_TRANSITION_PUBLISHED = manifest.mode != WORKSPACE_STORAGE_COMPOSITION.mode or bool(CLOUD_WORKSPACE_RUNTIME and CLOUD_WORKSPACE_RUNTIME.fence._revoked.is_set())
-            pending['prepared'] = True
-            CLOUD_TRANSITION_PUBLISHED = True
-    except BaseException as error:
-        pending['error'] = getattr(error, 'code', 'cloud_storage_query_failed')
-        if not CLOUD_TRANSITION_PUBLISHED:
-            if CLOUD_WORKSPACE_RUNTIME is not None:
-                await asyncio.to_thread(CLOUD_WORKSPACE_RUNTIME.protect_local_submissions, WORKSPACE_SERVER_ID)
-            if generation:
-                await generation.start()
-            if batch:
-                await batch.start_scheduler()
-            if WORKSPACE_CONFIGURED and CLOUD_WORKSPACE_RUNTIME is None:
-                AUTO_MEDIA_CLEANUP_SCHEDULER.start()
-        raise
-
-
-class CloudStorageSelection(BaseModel):
-    enabled: bool
-
-
-@app.post('/api/workspace-storage-settings/cloud')
-async def select_cloud_storage(payload: CloudStorageSelection, request: Request):
-    global PENDING_CLOUD_SWITCH
-    _require_local_workspace_management(request)
-    from infinite_canvas.handoff_coordinator import OnlineHandoff
-    if payload.enabled and OnlineHandoff.configured(workspace_handoff_controller()):
-        raise TursoError('cloud_storage_handoff_enabled')
-    if PENDING_WORKSPACE_OPEN is not None or PENDING_WORKSPACE_MOVE is not None or PENDING_CLOUD_SWITCH is not None:
-        raise TursoError('cloud_storage_workspace_busy')
-    if payload.enabled == bool(CLOUD_WORKSPACE_RUNTIME) and not CLOUD_TRANSITION_PUBLISHED:
-        return {'enabled': payload.enabled, 'restart_required': False}
-    if _RUNTIME_ASYNC_RESTART_REQUESTER is None:
-        raise TursoError('cloud_storage_restart_required')
-    if active_generation_run_count():
-        raise TursoError('cloud_storage_tasks_pending')
-    PENDING_CLOUD_SWITCH = {'enabled': payload.enabled}
-    status = {}
-    try:
-        result = await _RUNTIME_ASYNC_RESTART_REQUESTER(cancel_active=False)
-        status = result.public() if callable(getattr(result, 'public', None)) else dict(result or {})
-        if status.get('stage') not in {'restart_waiting', 'stopping'}:
-            raise TursoError('cloud_storage_restart_required' if CLOUD_TRANSITION_PUBLISHED else PENDING_CLOUD_SWITCH.get('error', 'cloud_storage_query_failed'))
-        return {**status, 'enabled': payload.enabled, 'restart_required': True}
-    finally:
-        # A waiting runtime still needs the pending operation at its safe point.
-        if status.get('stage') != 'restart_waiting':
-            PENDING_CLOUD_SWITCH = None
 
 
 class MediaCleanupConfirmation(BaseModel):
@@ -4953,11 +4731,8 @@ class AutoMediaCleanupSettingsPayload(BaseModel):
 async def run_automatic_media_cleanup_once() -> str:
     if (
         not WORKSPACE_CONFIGURED
-        or CLOUD_TRANSITION_PUBLISHED
-        or CLOUD_WORKSPACE_RUNTIME is not None
         or PENDING_WORKSPACE_OPEN is not None
         or PENDING_WORKSPACE_MOVE is not None
-        or PENDING_CLOUD_SWITCH is not None
     ):
         return "skipped"
     workspace_id = current_workspace_id()
@@ -4973,11 +4748,8 @@ async def run_automatic_media_cleanup_once() -> str:
     try:
         async with MEDIA_CLEANUP_GATE.exclusive(timeout=1.0, skip_if_active=True):
             if (
-                CLOUD_TRANSITION_PUBLISHED
-                or CLOUD_WORKSPACE_RUNTIME is not None
-                or PENDING_WORKSPACE_OPEN is not None
+                PENDING_WORKSPACE_OPEN is not None
                 or PENDING_WORKSPACE_MOVE is not None
-                or PENDING_CLOUD_SWITCH is not None
             ):
                 return "skipped"
             if active_generation_run_count() or any(
@@ -5019,10 +4791,6 @@ AUTO_MEDIA_CLEANUP_SCHEDULER = AutomaticMediaCleanupScheduler(
 
 async def _workspace_media_cleanup(scan_id: str = ""):
     actor = require_current_user("admin")
-    if CLOUD_TRANSITION_PUBLISHED:
-        raise TursoError('cloud_storage_restart_required')
-    if CLOUD_WORKSPACE_RUNTIME is not None:
-        raise HTTPException(status_code=409, detail={"code": "media_cleanup_cloud_unsupported"})
     try:
         async with MEDIA_CLEANUP_GATE.exclusive():
             if active_generation_run_count():
@@ -5069,10 +4837,6 @@ async def clean_unused_workspace_media(req: MediaCleanupConfirmation):
 @app.post("/api/workspace-storage-settings/cleanup/auto")
 async def update_auto_workspace_media_cleanup(req: AutoMediaCleanupSettingsPayload):
     require_current_user("admin")
-    if CLOUD_TRANSITION_PUBLISHED:
-        raise TursoError('cloud_storage_restart_required')
-    if CLOUD_WORKSPACE_RUNTIME is not None:
-        raise HTTPException(status_code=409, detail={"code": "media_cleanup_cloud_unsupported"})
     try:
         status = AUTO_MEDIA_CLEANUP_STORE.update_settings(
             current_workspace_id(),
@@ -5110,7 +4874,7 @@ async def inspect_workspace_storage_selection(
             intent=payload.intent,
         )
     except WorkspaceStorageError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _workspace_selection_error(exc)
     return summary.public()
 
 
@@ -5133,7 +4897,7 @@ async def open_workspace_storage_selection(
             actor_id=actor["id"],
         )
     except WorkspaceStorageError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _workspace_selection_error(exc)
     try:
         runtime_result = await restart_requester(
             cancel_active=payload.cancel_active
@@ -5145,7 +4909,7 @@ async def open_workspace_storage_selection(
         )
     except WorkspaceStorageError as exc:
         cancel_pending_workspace_open()
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _workspace_selection_error(exc)
     except Exception as exc:
         cancel_pending_workspace_open()
         raise HTTPException(
@@ -5183,7 +4947,7 @@ async def plan_workspace_storage_move(
             active_generation_tasks=active_generation_run_count(),
         )
     except WorkspaceStorageError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _workspace_selection_error(exc)
     return plan.public()
 
 
@@ -5252,7 +5016,7 @@ async def start_workspace_storage_move(
             return_url=payload.return_url,
         )
     except WorkspaceStorageError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _workspace_selection_error(exc)
     if not staged.get("existing_operation"):
         WORKSPACE_MOVE_RUNTIME_TASK = asyncio.create_task(
             _run_workspace_move_restart(
@@ -11355,12 +11119,8 @@ _GENERATION_SQLITE_RUNTIME = (
         ),
         worker_id=_GENERATION_WORKER_ID,
         idle_delay_seconds=5,
-        failure_delay_seconds=10 if CLOUD_WORKSPACE_RUNTIME is not None else 1,
-        claim_with_deadline=(
-            WORKSPACE_STORAGE_COMPOSITION.generation_run_store.claim_effect_with_deadline
-            if WORKSPACE_STORAGE_COMPOSITION.mode == "sqlite"
-            else None
-        ),
+        failure_delay_seconds=1,
+        claim_with_deadline=WORKSPACE_STORAGE_COMPOSITION.generation_run_store.claim_effect_with_deadline,
     )
     if (
         WORKSPACE_STORAGE_COMPOSITION is not None
@@ -11539,10 +11299,6 @@ async def _stop_agent_generation_runs():
 
 
 async def _delete_music_record(run_id: str, owner: str):
-    if CLOUD_TRANSITION_PUBLISHED:
-        raise TursoError('cloud_storage_restart_required')
-    if CLOUD_WORKSPACE_RUNTIME is not None:
-        raise HTTPException(409, detail={"code": "music.deleteCloudUnsupported"})
     try:
         async with MEDIA_CLEANUP_GATE.exclusive():
             if active_generation_run_count():
@@ -11608,7 +11364,7 @@ def _validate_local_generation(command):
 
 
 def _local_generation_actor(record):
-    if record["workspace_id"] != current_workspace_id() or not CLOUD_WORKSPACE_RUNTIME:
+    if record["workspace_id"] != current_workspace_id():
         raise LocalSubmissionError("local_generation_workspace_changed")
     actor = enrich_current_workspace_user(AUTH_SYSTEM.get_user(record["owner"]))
     if not actor or actor.get("status", "active") != "active" or actor.get("role") not in {"admin", "designer"}:
@@ -11658,25 +11414,14 @@ async def _reconcile_local_generation(record):
     return run.result if isinstance(run.result, dict) else None
 
 
-if CLOUD_WORKSPACE_RUNTIME is not None:
-    CLOUD_WORKSPACE_RUNTIME.protect_local_submissions(WORKSPACE_SERVER_ID)
-
-_LOCAL_GENERATION_SUBMISSIONS = LocalGenerationSubmissions(
-    journal=LocalSubmissionJournal(Path(DEVICE_STATE_DIR) / "local-generation-submissions.sqlite3"),
-    workspace_id=current_workspace_id(), prepare=_prepare_local_generation,
-    dispatch=_dispatch_local_generation, reconcile=_reconcile_local_generation,
-) if CLOUD_WORKSPACE_RUNTIME is not None else None
+# Local stores use direct generation. Never replay a previous installation's journal.
+_LOCAL_GENERATION_SUBMISSIONS = None
 generation_run_control.install_submissions(_LOCAL_GENERATION_SUBMISSIONS)
 install_local_generation_routes(
     app, service=lambda: _LOCAL_GENERATION_SUBMISSIONS,
     workspace_id=current_workspace_id, validate=_validate_local_generation,
-    available=lambda: bool(CLOUD_WORKSPACE_RUNTIME is not None
-                           and CLOUD_WORKSPACE_RUNTIME.local_submissions_protected
-                           and CLOUD_WORKSPACE_RUNTIME.public().get("status") == "connected"
-                           and not CLOUD_TRANSITION_PUBLISHED
-                           and PENDING_CLOUD_SWITCH is None
-                           and PENDING_WORKSPACE_OPEN is None
-                           and PENDING_WORKSPACE_MOVE is None),
+    available=lambda: (PENDING_WORKSPACE_OPEN is None
+                       and PENDING_WORKSPACE_MOVE is None),
 )
 
 
@@ -11761,13 +11506,10 @@ async def _submit_batch_generation_task(task, *, owner, batch_id):
     }
 
 
-_BATCH_GENERATION = (TursoBatchGeneration if CLOUD_WORKSPACE_RUNTIME else BatchGeneration)(
-    CLOUD_WORKSPACE_RUNTIME.connect if CLOUD_WORKSPACE_RUNTIME else (
-        current_workspace_content().batch_generation if WORKSPACE_CONFIGURED
-        else Path(SETUP_STATE_DIR) / "unavailable-batch-generation.sqlite3"
-    ),
-    **({"workspace_id": current_workspace_id()} if CLOUD_WORKSPACE_RUNTIME else {}),
-    scheduler_interval=5 if CLOUD_WORKSPACE_RUNTIME else 1,
+_BATCH_GENERATION = BatchGeneration(
+    current_workspace_content().batch_generation if WORKSPACE_CONFIGURED
+    else Path(SETUP_STATE_DIR) / "unavailable-batch-generation.sqlite3",
+    scheduler_interval=1,
     submit=_submit_batch_generation_task,
     inspect_run=lambda run_id, owner: _GENERATION_RUNS.get(
         run_id, owner=owner

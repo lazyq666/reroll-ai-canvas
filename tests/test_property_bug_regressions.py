@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import random
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -41,10 +40,8 @@ from infinite_canvas import (
     media_naming,
     node_references,
     realtime_presence,
-    turso_workspace_lease,
 )
 from infinite_canvas.providers import http_impl
-from infinite_canvas.turso_sqlite import TursoError
 
 
 def _unpackbits(packed: bytes) -> bytes:
@@ -438,45 +435,6 @@ class TestPropertyBackendBugRegressions(unittest.TestCase):
             else:
                 with self.assertRaises(image_repair.ImageRepairError):
                     image_repair.validate_recipe(recipe_in)
-
-    def test_p10_workspace_lease_monotonic_epoch_and_strict_fencing(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "lease.db"
-
-            def connect():
-                conn = sqlite3.connect(str(db_path))
-                conn.isolation_level = None
-                return conn
-
-            with connect() as conn:
-                conn.executescript(turso_workspace_lease.LEASE_SCHEMA)
-                conn.execute(
-                    "INSERT INTO reroll_workspace_lease (workspace_id, binding_id, state, owner, epoch, expires_at) "
-                    "VALUES ('ws1', 'b1', 'active', '', 0, 0)"
-                )
-
-            previous_epoch = 0
-            previous_fences = []
-            for _ in range(8):
-                lease = turso_workspace_lease.WorkspaceLease(connect, workspace_id="ws1", binding_id="b1", ttl_seconds=30)
-                fence = lease.acquire()
-                self.assertGreater(fence.epoch, previous_epoch)
-                previous_epoch = fence.epoch
-                fence_again = lease.acquire()
-                self.assertEqual(fence_again.epoch, fence.epoch)
-                rival = turso_workspace_lease.WorkspaceLease(connect, workspace_id="ws1", binding_id="b1", ttl_seconds=30)
-                with self.assertRaises(TursoError):
-                    rival.acquire()
-                for old_fence in previous_fences:
-                    with self.assertRaises(TursoError):
-                        with old_fence.transaction(connect):
-                            pass
-                with fence.transaction(connect):
-                    pass
-                previous_fences.append(fence)
-                lease.release()
-                with self.assertRaises(TursoError):
-                    lease.acquire()
 
     def test_p12_cli_updates_version_total_preorder(self) -> None:
         rng = random.Random(763094)

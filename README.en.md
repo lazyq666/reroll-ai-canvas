@@ -203,7 +203,7 @@ We don't recommend doing that directly. Reroll is built for individuals and smal
 - **Connect your AI assistant** Open **Agent access** in the account menu and copy the install prompt for this computer or a LAN colleague. Authorize with a one-time code after installation. [Reroll CLI guide](tools/reroll-mcp/README.md#reroll-cli)
 - **Generate images and video from a terminal** Find models with `reroll models`, then run `reroll generate`. Check progress and download results with the browser closed.
 - **Start Reroll in the background with LaunchManager or similar:** if your online services need a proxy, configure that job's network environment; see network setup for background launches.
-- **Take turns on two computers (OneDrive):** before switching, use **Storage location → Close workspace for handoff**; see workspace handoff. Turso online handoff skips typing the handoff code. Real two-device acceptance is still in progress.
+- **Change the storage location.** In the settings menu, open **Storage location** to open an existing workspace or move it to an empty folder. Only one local server can use a workspace at a time. Back up your work before moving it.
 
 ## Troubleshooting
 

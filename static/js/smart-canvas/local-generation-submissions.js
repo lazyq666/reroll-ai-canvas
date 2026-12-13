@@ -59,7 +59,6 @@
     function keyFor(record) {
         if(record.status === 'uncertain') return 'smart.localGenerationUncertain';
         if(record.status === 'failed') return errorKey(record.error);
-        if(record.error?.startsWith('cloud_storage_')) return 'smart.localGenerationReconnecting';
         return record.status === 'submitting' ? 'smart.generationSubmitting' : 'smart.localGenerationWaiting';
     }
     async function poll(record) {

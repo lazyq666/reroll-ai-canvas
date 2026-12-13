@@ -5,7 +5,6 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -82,14 +81,6 @@ class MusicRecordDeletionHttpTests(unittest.TestCase):
         response = self.client.delete(self.url)
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()['detail']['code'], 'music.deleteCheckFailed')
-        self.assertTrue(self.path.exists())
-        self.assertEqual(self.client.get(self.url).status_code, 200)
-
-    def test_cloud_authority_cannot_run_local_only_reclamation(self):
-        with patch.object(self.main, 'CLOUD_WORKSPACE_RUNTIME', SimpleNamespace(require_active=lambda: None)):
-            response = self.client.delete(self.url)
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()['detail']['code'], 'music.deleteCloudUnsupported')
         self.assertTrue(self.path.exists())
         self.assertEqual(self.client.get(self.url).status_code, 200)
 

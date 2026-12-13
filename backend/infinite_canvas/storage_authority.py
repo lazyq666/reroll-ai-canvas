@@ -11,7 +11,7 @@ from typing import Literal
 
 
 STORAGE_AUTHORITY_SCHEMA_VERSION = 1
-StorageMode = Literal["json", "sqlite", "turso"]
+StorageMode = Literal["json", "sqlite"]
 _MIGRATION_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 
 
@@ -25,8 +25,34 @@ class StorageAuthority:
     workspace_id: str
     migration_id: str = ""
     explicit: bool = False
-    binding_id: str = ""
-    return_epoch: str = ""
+
+
+class UnsupportedStorageError(StorageAuthorityError):
+    """A previous release kept authoritative records outside this directory."""
+
+    code = "workspace_local_copy_required"
+
+
+def read_local_manifest(manifest_path: Path | str) -> dict | None:
+    """Reject remote records before creating files, even without an identity."""
+    try:
+        raw = json.loads(Path(manifest_path).read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise StorageAuthorityError(
+            "storage-authority.json 无法读取或不是有效 JSON"
+        ) from exc
+    if not isinstance(raw, dict):
+        raise StorageAuthorityError("storage-authority.json 根节点必须是对象")
+    if any(
+        str(raw.get(field, "")).strip().lower() == "turso"
+        for field in ("canvas", "generation_runs", "batch_generation")
+    ):
+        raise UnsupportedStorageError(
+            "此工作区的记录保存在 Turso，当前版本无法打开或迁移。请选择完整的本地工作区。"
+        )
+    return raw
 
 
 def resolve_storage_authority(
@@ -42,29 +68,12 @@ def resolve_storage_authority(
     closed instead of falling back to a different writer.
     """
 
-    path = Path(manifest_path)
+    raw = read_local_manifest(manifest_path)
     expected_workspace_id = str(workspace_id or "").strip()
     if not expected_workspace_id:
         raise StorageAuthorityError("无法确认当前工作区身份，拒绝选择存储权威")
-    try:
-        manifest_text = path.read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        return StorageAuthority(
-            mode="json",
-            workspace_id=expected_workspace_id,
-        )
-    except (OSError, UnicodeError) as exc:
-        raise StorageAuthorityError(
-            "storage-authority.json 无法读取或不是有效 JSON"
-        ) from exc
-    try:
-        raw = json.loads(manifest_text)
-    except json.JSONDecodeError as exc:
-        raise StorageAuthorityError(
-            "storage-authority.json 无法读取或不是有效 JSON"
-        ) from exc
-    if not isinstance(raw, dict):
-        raise StorageAuthorityError("storage-authority.json 根节点必须是对象")
+    if raw is None:
+        return StorageAuthority(mode="json", workspace_id=expected_workspace_id)
 
     schema_version = raw.get("schema_version")
     if (
@@ -89,7 +98,7 @@ def resolve_storage_authority(
     generation_runs_mode = str(
         raw.get("generation_runs") or ""
     ).strip().lower()
-    valid_modes = {"json", "sqlite", "turso"}
+    valid_modes = {"json", "sqlite"}
     if canvas_mode not in valid_modes or generation_runs_mode not in valid_modes:
         raise StorageAuthorityError(
             "storage-authority.json 存储类型必须是 json 或 sqlite"
@@ -98,15 +107,6 @@ def resolve_storage_authority(
         raise StorageAuthorityError(
             "不允许 Canvas 与 Generation Run 使用不同的存储权威"
         )
-    binding_id = str(raw.get("cloud_binding_id") or "")
-    return_epoch = str(raw.get("cloud_return_epoch") or "")
-    if return_epoch and (canvas_mode != "sqlite" or not _MIGRATION_ID.fullmatch(return_epoch)):
-        raise StorageAuthorityError("cloud_storage_binding_invalid")
-    if canvas_mode == "turso" and (
-        not _MIGRATION_ID.fullmatch(binding_id)
-        or raw.get("batch_generation") != "turso"
-    ):
-        raise StorageAuthorityError("cloud_storage_binding_invalid")
     supported = {
         str(value or "").strip().lower() for value in supported_modes
     }
@@ -119,8 +119,6 @@ def resolve_storage_authority(
         workspace_id=expected_workspace_id,
         migration_id=migration_id,
         explicit=True,
-        binding_id=binding_id,
-        return_epoch=return_epoch,
     )
 
 
@@ -128,5 +126,7 @@ __all__ = [
     "STORAGE_AUTHORITY_SCHEMA_VERSION",
     "StorageAuthority",
     "StorageAuthorityError",
+    "UnsupportedStorageError",
+    "read_local_manifest",
     "resolve_storage_authority",
 ]

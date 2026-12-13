@@ -2453,8 +2453,6 @@ class SqliteCanvasStore:
     def agent_state(self):
         """Private Workspace Agent intents, on the selected SQLite authority.
 
-        Metadata storage also works through the fenced cloud adapter without
-        silently creating a local fallback or doing runtime schema migration.
         These intents do not constitute Canvas content or advance its Revision.
         """
         with self._connect() as connection:

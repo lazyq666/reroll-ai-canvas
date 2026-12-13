@@ -1,5 +1,6 @@
 """Fault injection at the shared Run/Store and batch submission boundaries."""
 import asyncio
+import sqlite3
 import tempfile
 import subprocess
 import unittest
@@ -8,9 +9,8 @@ from pathlib import Path
 from infinite_canvas.batch_generation import BatchGeneration
 from infinite_canvas.canvas_sync import CanvasSyncError
 from infinite_canvas.generation_run_lifecycle import AsyncGenerationRunLifecycleStore
-from infinite_canvas.generation_run_store import SqliteGenerationRunStore, EffectResolution
+from infinite_canvas.generation_run_store import SqliteGenerationRunStore
 from infinite_canvas.generation_runs import CanvasGenerationTargetGuard, GenerationRuns, ImageRun, RunTarget
-from infinite_canvas.turso_sqlite import TursoError
 from tests.test_batch_generation import PendingGenerationRuns
 from tests import test_generation_run_lifecycle as fixtures
 
@@ -20,37 +20,7 @@ class InlineStoreExecutor:
         return fn(*args, **kwargs)
 
 
-class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
-    async def test_terminal_save_recovers_before_and_after_unknown_commit(self):
-        for committed in (False, True):
-            with self.subTest(committed=committed), tempfile.TemporaryDirectory() as temp:
-                class FaultStore(SqliteGenerationRunStore):
-                    attempts = 0
-                    def save(self, run, *, effect=None):
-                        if effect is not None:
-                            self.attempts += 1
-                            if self.attempts == 1:
-                                if committed:
-                                    super().save(run, effect=effect)
-                                raise TursoError('cloud_storage_outcome_unknown')
-                        super().save(run, effect=effect)
-                store = FaultStore(Path(temp)/'runs.sqlite3', workspace_id='workspace')
-                lifecycle = AsyncGenerationRunLifecycleStore(store=store, store_executor=InlineStoreExecutor())
-                runs = GenerationRuns(executor=fixtures.GenerationRunsLifecycleProjectionTests.CompletedExecutor(), effects=fixtures.GenerationRunsLifecycleProjectionTests.PreparedEffects(),
-                    lifecycle_store=lifecycle, target_guard=fixtures.GenerationRunsLifecycleProjectionTests.CurrentTargetGuard())
-                result = await runs.start(ImageRun(prompt='test', settings={}), owner='owner',
-                    target=RunTarget(canvas_id='canvas', node_id='node', operation_id='operation'))
-                await asyncio.wait_for(runs.wait_for_lifecycle_projection(), 5)
-                self.assertEqual(store.load(result.id).phase, 'finished')
-                claim = store.claim_effect('worker', lease_seconds=30)
-                self.assertIsNotNone(claim)
-                store.settle_effect(claim, EffectResolution.APPLIED)
-                self.assertIsNone(store.claim_effect('worker', lease_seconds=30))
-                self.assertEqual(store.attempts, 1 if committed else 2)
-                # A recovered failure must not poison the next submission's receipt.
-                await runs.start(ImageRun(prompt='next', settings={}), owner='owner')
-                await runs.wait_for_lifecycle_projection()
-
+class GenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_target_read_failure_is_not_stale_target(self):
         class Canvas:
             failure = None
@@ -61,7 +31,7 @@ class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
         guard = CanvasGenerationTargetGuard(canvas_sync=canvas, actor_by_id=lambda _: {'id':'owner'})
         target = RunTarget(canvas_id='canvas', node_id='node', operation_id='operation')
         self.assertTrue(guard.is_current('owner', target))
-        for error in (TursoError('cloud_storage_unavailable'), CanvasSyncError(503, 'temporary')):
+        for error in (sqlite3.OperationalError('database is locked'), CanvasSyncError(503, 'temporary')):
             canvas.failure = error
             with self.assertRaises(Exception):
                 guard.is_current('owner', target)
@@ -80,7 +50,7 @@ class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
                 nonlocal failures
                 if kwargs.get('run_id') and failures == 0:
                     failures += 1
-                    raise TursoError('cloud_storage_unavailable')
+                    raise sqlite3.OperationalError('database is locked')
                 return original(*args, **kwargs)
             batch._finish_task = finish
             created = await batch.start({'prompt_modules':[{'name':'subject','options':['test']}],
@@ -88,7 +58,7 @@ class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
                 'settings':{'outputs_per_run':1}}, owner='owner')
             try:
                 await batch._dispatch_available()
-            except TursoError:
+            except sqlite3.OperationalError:
                 pass
             await batch._dispatch_available()
             task = batch.get(created['id'], owner='owner')['tasks'][0]
@@ -145,7 +115,7 @@ class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
             reads = 0
             def read(self, *args, **kwargs):
                 self.reads += 1
-                if self.reads == 2: raise TursoError('cloud_storage_unavailable')
+                if self.reads == 2: raise sqlite3.OperationalError('database is locked')
                 return {'kind':'smart', 'nodes':[{'id':'node','generationOperationId':'operation'}]}
         class Executor(fixtures.GenerationRunsLifecycleProjectionTests.CompletedExecutor):
             calls = 0
@@ -156,7 +126,7 @@ class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
         lifecycle = fixtures.GenerationRunsLifecycleProjectionTests.RecordingLifecycle()
         guard = CanvasGenerationTargetGuard(canvas_sync=Canvas(), actor_by_id=lambda _: {'id':'owner'})
         runs = GenerationRuns(executor=executor, effects=fixtures.GenerationRunsLifecycleProjectionTests.PreparedEffects(), lifecycle_store=lifecycle, target_guard=guard)
-        with self.assertRaises(TursoError):
+        with self.assertRaises(sqlite3.OperationalError):
             await runs.start(ImageRun(prompt='test', settings={}), owner='owner',
                 target=RunTarget(canvas_id='canvas', node_id='node', operation_id='operation'))
         await runs.wait_for_lifecycle_projection()
@@ -166,42 +136,6 @@ class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
         await runs.wait_for_lifecycle_projection()
         self.assertEqual(second.status, 'succeeded')
         self.assertEqual(executor.calls, 1)
-
-    async def test_close_interrupts_transient_save_retry(self):
-        entered = asyncio.Event()
-        class Store:
-            def save(self, *args, **kwargs):
-                entered.set()
-                raise TursoError('cloud_storage_reconnecting')
-            def persistence_confirmed(self, *args, **kwargs):
-                raise TursoError('cloud_storage_reconnecting')
-        lifecycle = AsyncGenerationRunLifecycleStore(store=Store(), store_executor=InlineStoreExecutor())
-        task = asyncio.create_task(lifecycle.persist({'id':'run','kind':'image'}))
-        await entered.wait()
-        await asyncio.wait_for(lifecycle.close(), 1)
-        self.assertTrue(task.cancelled())
-
-    async def test_uncertain_terminal_commit_can_already_be_delivered(self):
-        with tempfile.TemporaryDirectory() as temp:
-            class Store(SqliteGenerationRunStore):
-                terminal_saves = 0
-                def save(self, state, *, effect=None):
-                    super().save(state, effect=effect)
-                    if effect:
-                        self.terminal_saves += 1
-                        claim = self.claim_effect("worker", lease_seconds=30)
-                        self.settle_effect(claim, EffectResolution.APPLIED)
-                        raise TursoError("cloud_storage_outcome_unknown")
-            store = Store(Path(temp)/"runs.sqlite3", workspace_id="workspace")
-            lifecycle = AsyncGenerationRunLifecycleStore(store=store, store_executor=InlineStoreExecutor())
-            runs = GenerationRuns(executor=fixtures.GenerationRunsLifecycleProjectionTests.CompletedExecutor(),
-                effects=fixtures.GenerationRunsLifecycleProjectionTests.PreparedEffects(), lifecycle_store=lifecycle,
-                target_guard=fixtures.GenerationRunsLifecycleProjectionTests.CurrentTargetGuard())
-            await runs.start(ImageRun(prompt="test", settings={}), owner="owner",
-                target=RunTarget(canvas_id="canvas", node_id="node", operation_id="operation"))
-            await asyncio.wait_for(runs.wait_for_lifecycle_projection(), 3)
-            self.assertEqual(store.terminal_saves, 1)
-            self.assertIsNone(store.claim_effect("worker", lease_seconds=30))
 
     async def test_pending_batch_association_is_flushed_before_cancel(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -214,7 +148,7 @@ class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
                 nonlocal attempts
                 attempts += 1
                 if attempts == 1:
-                    raise TursoError("cloud_storage_unavailable")
+                    raise sqlite3.OperationalError("database is locked")
                 return original(*args, **kwargs)
             batch._finish_task = finish
             with self.assertLogs(level="ERROR"):
@@ -226,7 +160,7 @@ class TursoGenerationReliabilityTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(runs.cancellations, [("pending-1", "owner")])
 
 
-class TursoGenerationBrowserRegressionTests(unittest.TestCase):
+class GenerationBrowserRegressionTests(unittest.TestCase):
     def test_browser_failure_recovery(self):
         root = Path(__file__).resolve().parents[1]
         for script, args in (

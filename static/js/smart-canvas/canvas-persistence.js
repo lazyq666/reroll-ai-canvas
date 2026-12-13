@@ -12,7 +12,6 @@ let canvasPersistenceReadyTimer = null;
 let canvasPersistenceStatusRevealTimer = null;
 let canvasPersistenceSocket = null;
 let canvasPersistenceStatusValue = 'idle';
-let canvasPersistenceStorageErrorCode = '';
 let canvasPersistenceReconnectAttempt = 0;
 let canvasPersistenceRevision = 0;
 let canvasPersistenceWorkspaceId = '';
@@ -886,12 +885,6 @@ function canvasPersistenceStatusElement(){
     return document.getElementById('canvasSyncStatus');
 }
 function canvasPersistenceSetStatus(status,message=''){
-    if(status === 'ready') canvasPersistenceStorageErrorCode = '';
-    if(canvasPersistenceStorageErrorCode && ['connecting','reconnecting'].includes(status)){
-        const key = 'cloudStorage.' + canvasPersistenceStorageErrorCode;
-        const detail = window.StudioI18n?.t?.(key);
-        if(detail && detail !== key) message = detail;
-    }
     const previousStatus = canvasPersistenceStatusValue;
     canvasPersistenceStatusValue = status;
     const element = canvasPersistenceStatusElement();
@@ -1822,8 +1815,6 @@ function canvasPersistenceConnect(){
             canvasPersistenceSetStatus('error',fatalMessage);
             return;
         }
-        const storageCode = String(event?.reason || '');
-        canvasPersistenceStorageErrorCode = storageCode.startsWith('cloud_storage_') ? storageCode : '';
         canvasPersistenceSetStatus('reconnecting');
         canvasPersistenceReconnectAttempt += 1;
         const delay = Math.min(

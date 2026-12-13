@@ -2729,7 +2729,7 @@ class GenerationRuns:
             target = run.target if run.status in ACTIVE_STATUSES else None
             target_owner = run.owner
 
-        # A cloud target check may wait on the network. Keep it outside both
+        # Keep potentially slow target reads outside both
         # the event loop and the runtime lock, then apply it only to the same
         # still-active target; a newer completion must never be discarded.
         current = True

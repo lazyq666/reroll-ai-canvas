@@ -7,14 +7,14 @@ const providerSource = fs.readFileSync('static/js/smart-canvas/generation-provid
 const hostSource = fs.readFileSync('static/js/smart-canvas.js', 'utf8');
 const functionSource = (source, name, next) => source.slice(source.indexOf(name), source.indexOf(next, source.indexOf(name) + 1));
 const staged = [];
-let cloudReady = false;
+let serverReady = false;
 let providerRequests = 0;
 let prompt = 'First prompt';
 const sourceNode = {id:'source', type:'smart-image', images:[]};
 const sandbox = {
     window:{SmartCanvasModules:{}}, nodes:[sourceNode], canvasId:'canvas', smartClientId:'client',
     generationSettingsModule:{snapshot:structuredClone}, generationRunReferenceSnapshot:structuredClone,
-    generationRunPersistenceModule:{save:async()=>{throw Error('Cloud composer must stage first');}, synced:()=>{throw Error('Do not wait for global canvas idleness');},
+    generationRunPersistenceModule:{save:async()=>{throw Error('Queued composer must stage first');}, synced:()=>{throw Error('Do not wait for global canvas idleness');},
         sealGeneration:()=>[{operation_id:'checkpoint-'+staged.length,base_revision:0,changes:{node_creates:[]}}]},
     settleGenerationProviderResult:async()=>({deferred:true}),
     runBtn:{disabled:false}, composerFocusRevision:0,
@@ -34,7 +34,7 @@ const sandbox = {
         }
         const record = staged.find(item=>url.endsWith('/'+item.id));
         assert.ok(record);
-        if(cloudReady && record.status !== 'accepted') {
+        if(serverReady && record.status !== 'accepted') {
             providerRequests++;
             record.status='accepted';record.result={task_id:'task-'+record.id,status:'queued'};
         }
@@ -73,21 +73,21 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
     assert.equal(sandbox.runBtn.disabled,true);
     await tick();
     assert.equal(staged.length,1);
-    assert.equal(sandbox.runBtn.disabled,false,'local receipt must unlock the actual composer while the cloud is pending');
+    assert.equal(sandbox.runBtn.disabled,false,'local receipt must unlock the actual composer while the server is pending');
     assert.equal(providerRequests,0);
     prompt='Second prompt';
     const second=vm.runInContext('submitComposerGeneration()',sandbox);
     await tick();
-    assert.equal(staged.length,2,'the second click must be accepted before the first cloud acknowledgement');
+    assert.equal(staged.length,2,'the second click must be accepted before the first server acknowledgement');
     assert.equal(sandbox.runBtn.disabled,false);
     assert.notEqual(staged[0].operation_id,staged[1].operation_id);
     assert.notDeepEqual(staged[0].target_ids,staged[1].target_ids);
     assert.equal(staged[0].command.payload.prompt,'First prompt');
     assert.equal(staged[1].command.payload.prompt,'Second prompt');
-    assert.equal(providerRequests,0,'cloud prerequisites still gate Provider execution');
-    cloudReady=true;
+    assert.equal(providerRequests,0,'save prerequisites still gate Provider execution');
+    serverReady=true;
     await Promise.all([first,second]);
     assert.equal(providerRequests,2);
     assert.equal(sandbox.runBtn.disabled,false,'a late acceptance must not relock the composer');
-    console.log('PASS: two actual composer submissions receive independent local receipts before cloud confirmation');
+    console.log('PASS: two actual composer submissions receive independent local receipts before server confirmation');
 })().catch(error=>{console.error(error);process.exitCode=1;});

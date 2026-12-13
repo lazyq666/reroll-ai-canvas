@@ -250,16 +250,14 @@ then verifies that returning to the list preserves the sidebar preference.
 fixture for the Chrome browser plugin; the hidden `#openingShellResult` output
 contains the measured bounds and pass/fail verdict after opening the fixture Canvas.
 
-## Workspace handoff
+## Local workspace storage
 
-`.venv/bin/python -m unittest tests.test_workspace_handoff tests.test_workspace_handoff_http`
-checks snapshot consistency, WAL, failure retention, occupation/startup gates, real Store shutdown,
-conflict listing, verified archival, stale confirmation, sync replacement retention and recovery permissions.
-Stopped-session cleanup covers byte-identical recommendations, node differences, explicitly selected
-copy removal with verified backups, forbidden paths, WAL blockers, backup failures and cancellation/stop ordering.
-`node tests/workspace_handoff_browser.cjs` checks the production handoff page with controlled HTTP
-responses, language switching, themes, keyboard and narrow-window states. Real two-device OneDrive
-acceptance remains a separate gate in the spec.
+Run `python3 -m unittest tests.test_local_workspace tests.test_workspace_occupation`
+for real process locking, restart persistence and compatibility checks.
+Run `node --test tests/workspace_storage_browser.cjs` to exercise Storage location
+on a disposable loopback application. Set `PYTHON` and `SMART_CANVAS_BROWSER` to
+the Python and Chrome executables. Set `WORKSPACE_SCREENSHOTS` to save screenshots.
+
 
 ## End-to-End (E2E) core user flows
 

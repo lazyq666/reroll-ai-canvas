@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import shutil
+import sqlite3
 import json
 import hashlib
 import subprocess
@@ -13,6 +14,7 @@ import threading
 import time
 import uuid
 import urllib.parse
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,11 +30,13 @@ try:
 except ImportError:  # pragma: no cover - POSIX adapter
     msvcrt = None
 
+from .storage_authority import StorageAuthorityError, read_local_manifest
 from .workspace_storage import (
     SOURCE_REPOSITORY_OVERLAP_MESSAGE,
     WorkspacePaths,
     WorkspaceStorage,
     WorkspaceStorageError,
+    require_local_workspace,
 )
 
 _OCCUPATION_DIRECTORY = ".infinite-canvas-service"
@@ -54,13 +58,6 @@ _NETWORK_FILESYSTEM_MARKERS = (
     "sshfs",
     "rclone",
     "9p",
-)
-_SYNCED_LOCAL_PATH_MARKERS = (
-    "/library/cloudstorage/",
-    "/library/mobile documents/",
-    "/onedrive/",
-    "/dropbox/",
-    "/google drive/",
 )
 
 
@@ -251,16 +248,6 @@ def _default_storage_capability(path: Path) -> WorkspaceLocationCapability:
                 label="无法确认的存储位置",
                 supported=False,
             )
-
-    if any(marker in f"{normalized}/" for marker in _SYNCED_LOCAL_PATH_MARKERS):
-        return WorkspaceLocationCapability(
-            kind="synchronized_local",
-            label="已同步到本机的云盘目录",
-            supported=True,
-            warnings=(
-                "请确认目标目录已经完整同步到本机，搬家期间保持同步工具运行。",
-            ),
-        )
 
     external = (
         (system == "Darwin" and normalized.startswith("/volumes/"))
@@ -490,7 +477,7 @@ class WorkspaceDirectorySummary:
     directory: Path
     kind: str
     kind_label: str
-    smart_canvas_count: int
+    smart_canvas_count: int | None
     managed_media_count: int
     file_count: int
     total_bytes: int
@@ -746,6 +733,8 @@ class WorkspaceMoveExecutor:
         )
 
     def copy_and_verify(self) -> WorkspaceMoveResult:
+        require_local_workspace(self.source)
+        require_local_workspace(self.target)
         current_stage = "preparing"
         if not self.source.is_dir():
             raise WorkspaceStorageError(
@@ -862,6 +851,7 @@ class WorkspaceMoveExecutor:
                 )
 
             current_stage = "switching"
+            require_local_workspace(stage)
             self.target.rmdir()
             target_removed = True
             os.replace(stage, self.target)
@@ -1153,17 +1143,15 @@ class WorkspaceService:
                 candidate,
                 "unavailable",
                 "choose_another",
-                "无法确认工作区存储位置，请选择本机磁盘、外接磁盘"
-                "或已同步到本机的云盘目录",
+                "无法确认工作区存储位置，请选择本机磁盘或外接磁盘",
                 "workspace_storage_unknown",
             )
         if not capability.supported:
             message = (
                 "出于工作区数据安全考虑，暂不支持 NAS 或局域网磁盘；"
-                "请选择本机磁盘、外接磁盘或已同步到本机的云盘目录"
+                "请选择本机磁盘或外接磁盘"
                 if capability.kind == "network"
-                else "无法确认工作区存储位置是否安全，请选择本机磁盘、"
-                "外接磁盘或已同步到本机的云盘目录"
+                else "无法确认工作区存储位置是否安全，请选择本机磁盘或外接磁盘"
             )
             return self._inspection(
                 candidate,
@@ -1186,6 +1174,12 @@ class WorkspaceService:
                 "workspace_directory_empty",
             )
 
+        try:
+            require_local_workspace(candidate)
+        except WorkspaceStorageError as exc:
+            return self._inspection(
+                candidate, "unavailable", "choose_another", str(exc), exc.code
+            )
         records = candidate / "data"
         media = candidate / "assets"
         records_present = records.exists()
@@ -1358,6 +1352,31 @@ class WorkspaceService:
                 continue
         return count
 
+    @staticmethod
+    def _smart_canvas_count(directory: Path, files: list[Path]) -> int | None:
+        """Preview local records without running migrations or creating sidecars."""
+        data = directory / "data"
+        try:
+            manifest = read_local_manifest(data / "storage-authority.json")
+            if manifest and str(manifest.get("canvas", "")).strip().lower() == "sqlite":
+                database = data / "canvas-content.sqlite3"
+                # Immutable reads cannot see pending WAL changes. Omit the
+                # count when a snapshot could give a misleading result.
+                wal = database.with_name(database.name + "-wal")
+                if database.is_symlink() or (wal.exists() and wal.stat().st_size):
+                    return None
+                uri = database.as_uri() + "?mode=ro&immutable=1"
+                with closing(sqlite3.connect(uri, uri=True)) as db:
+                    return db.execute(
+                        "SELECT count(*) FROM canvases WHERE kind = 'smart' AND deleted_at = 0"
+                    ).fetchone()[0]
+        except (OSError, sqlite3.Error, StorageAuthorityError):
+            return None
+        return sum(
+            1 for path in files
+            if path.suffix.lower() == ".json" and path.is_relative_to(data / "canvases")
+        )
+
     def summarize(
         self,
         directory: object,
@@ -1397,11 +1416,9 @@ class WorkspaceService:
 
         smart_canvas_root = candidate / "data" / "canvases"
         managed_media_root = candidate / "assets"
-        smart_canvas_count = sum(
-            1
-            for path in file_paths
-            if path.suffix.lower() == ".json"
-            and path.is_relative_to(smart_canvas_root)
+        smart_canvas_count = (
+            self._smart_canvas_count(candidate, file_paths)
+            if inspection.status == "existing" and not read_failed else None
         )
         managed_media_count = sum(
             1 for path in file_paths if path.is_relative_to(managed_media_root)
@@ -1450,13 +1467,13 @@ class WorkspaceService:
             )
 
         try:
-            if candidate == self.current().directory:
+            if inspection.status != "unavailable" and candidate == self.current().directory:
                 can_continue = False
                 warnings = ["当前已经在使用这个工作区目录"]
         except WorkspaceStorageError:
             pass
 
-        if read_failed:
+        if read_failed and inspection.status != "unavailable":
             can_continue = False
             warnings.append(
                 "部分内容无法读取，请检查工作区目录权限后重新选择"
@@ -1499,6 +1516,7 @@ class WorkspaceService:
         """Validate and summarize a move without changing either directory."""
 
         source = self.current().directory
+        require_local_workspace(source)
         raw_target = str(target_directory or "").strip()
         if not raw_target:
             raise WorkspaceStorageError("请选择搬家到新位置的工作区目录")
@@ -1516,18 +1534,16 @@ class WorkspaceService:
             capability = self._storage_classifier(target)
         except Exception as exc:
             raise WorkspaceStorageError(
-                "无法确认目标存储位置，请选择本机磁盘、外接磁盘"
-                "或已同步到本机的云盘目录"
+                "无法确认目标存储位置，请选择本机磁盘或外接磁盘"
             ) from exc
         if not capability.supported:
             if capability.kind == "network":
                 raise WorkspaceStorageError(
                     "出于工作区数据安全考虑，暂不支持 NAS 或局域网磁盘；"
-                    "请选择本机磁盘、外接磁盘或已同步到本机的云盘目录"
+                    "请选择本机磁盘或外接磁盘"
                 )
             raise WorkspaceStorageError(
-                "无法确认目标存储位置是否安全，请选择本机磁盘、"
-                "外接磁盘或已同步到本机的云盘目录"
+                "无法确认目标存储位置是否安全，请选择本机磁盘或外接磁盘"
             )
 
         inspection = self.inspect(target)
@@ -1537,7 +1553,7 @@ class WorkspaceService:
             )
         if inspection.status != "empty":
             if inspection.status == "unavailable":
-                raise WorkspaceStorageError(inspection.message)
+                raise WorkspaceStorageError(inspection.message, code=inspection.message_code)
             raise WorkspaceStorageError(
                 "搬家目标必须是空目录，请选择或新建一个空目录"
             )
@@ -1639,10 +1655,6 @@ class WorkspaceService:
         directory: object = "",
         pid: Optional[int] = None,
         process_alive: Optional[Callable[[int], bool]] = None,
-        allow_foreign_takeover: bool = False,
-        remote_authority: bool = False,
-        handoff_id: str = "",
-        handoff_conflict_snapshot: str = "",
     ) -> WorkspaceOccupation:
         """Acquire this server's unique write ownership before business writes."""
 
@@ -1656,6 +1668,7 @@ class WorkspaceService:
             if str(directory or "").strip()
             else self.current().directory
         )
+        require_local_workspace(workspace_directory)
         control_directory = workspace_directory / _OCCUPATION_DIRECTORY
         metadata_path = control_directory / _OCCUPATION_METADATA
         guard_path = control_directory / _OCCUPATION_GUARD
@@ -1686,17 +1699,7 @@ class WorkspaceService:
             )
 
         try:
-            from .workspace_handoff import WorkspaceHandoff
-            from .handoff_coordinator import OnlineHandoff
-            handoff = WorkspaceHandoff(workspace_directory, self._storage.state_dir,
-                                       self.identity(workspace_directory), server_id)
-            coordinated = OnlineHandoff.configured(handoff)
-            if remote_authority and coordinated:
-                from .workspace_handoff import HandoffError
-                raise HandoffError("unsupported")
-            # A stale replicated occupation file cannot override the online
-            # register. The OS lock above still prevents two local processes.
-            owner = None if remote_authority or coordinated else _read_occupation_metadata(metadata_path)
+            owner = _read_occupation_metadata(metadata_path)
             if owner is not None:
                 if not owner:
                     raise WorkspaceStorageError(
@@ -1713,35 +1716,26 @@ class WorkspaceService:
                     and owner_pid > 0
                     and not alive(owner_pid)
                 )
-                confirmed_foreign_takeover = bool(
-                    allow_foreign_takeover
-                    and owner_server
-                    and owner_server != server_id
-                )
-                if not same_server_stale and not confirmed_foreign_takeover:
+                if not same_server_stale:
                     if owner_server and owner_server != server_id:
                         raise WorkspaceStorageError(
-                            "此工作区记录为由另一台服务器使用，"
+                            "此工作区保留了其他服务的占用记录，"
                             "无法确认原服务已经安全退出。请回到原服务正常关闭后再试"
                         )
                     raise WorkspaceStorageError(
                         "工作区正在被另一个 Reroll 服务使用，"
                         "请先在原服务中正常关闭"
                     )
-            if not remote_authority:
-                if handoff_conflict_snapshot:
-                    handoff.archive_conflicts(handoff_id, handoff_conflict_snapshot)
-                handoff.acquire(handoff_id)
-                _write_occupation_metadata(
-                    metadata_path,
-                    {
-                        "version": 1,
-                        "server_id": server_id,
-                        "instance_id": instance_id,
-                        "pid": current_pid,
-                        "started_at": int(time.time()),
-                    },
-                )
+            _write_occupation_metadata(
+                metadata_path,
+                {
+                    "version": 1,
+                    "server_id": server_id,
+                    "instance_id": instance_id,
+                    "pid": current_pid,
+                    "started_at": int(time.time()),
+                },
+            )
             with _ACTIVE_OCCUPATIONS_LOCK:
                 if workspace_directory in _ACTIVE_OCCUPATIONS:
                     raise WorkspaceStorageError(

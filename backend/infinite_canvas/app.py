@@ -32,7 +32,6 @@ _RUNTIME_PATHS = (
     "/workspace-move",
     "/startup",
     "/recovery",
-    "/workspace-handoff",
 )
 _SETUP_PATHS = {
     "/",
@@ -47,7 +46,6 @@ _SETUP_PREFIXES = (
     "/static/",
 )
 _MAINTENANCE_INITIATOR_PATHS = {
-    "/api/workspace-storage-settings/cloud",
     "/api/setup/open-workspace",
     "/api/workspace-storage-settings/open",
     "/api/workspace-storage-settings/move",
@@ -56,17 +54,6 @@ _MAINTENANCE_INITIATOR_PATHS = {
 
 class RestartRequest(BaseModel):
     cancel_active: bool = False
-
-
-class HandoffRequest(BaseModel):
-    handoff_id: str = ""
-    conflict_snapshot: str = ""
-
-
-class HandoffCleanupRequest(BaseModel):
-    conflict_snapshot: str
-    selected: list[str]
-    confirmed: bool = False
 
 
 class RecoveryRequest(BaseModel):
@@ -159,7 +146,11 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
     if status.stage == RuntimeStage.RECOVERY_REQUIRED:
         title = "需要重新连接工作区"
         title_key = "runtime.reconnectTitle"
-        detail_key = "runtime.recoveryDetail"
+        detail_key = (
+            "runtime.localCopyRequired"
+            if status.message_code == "workspace_local_copy_required"
+            else "runtime.recoveryDetail"
+        )
         action = '<ic-button hierarchy="primary" href="/recovery" data-i18n="runtime.reconnectAction">重新连接工作区</ic-button>'
     elif status.stage == RuntimeStage.RESTART_WAITING:
         title = "正在等待安全重启"
@@ -193,11 +184,6 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
         detail_key = "runtime.failedDetail"
         action = '<ic-button id="copy-error" type="button" hierarchy="secondary" data-i18n="runtime.copyError">复制错误信息</ic-button>'
     safe_title = html.escape(title)
-    if status.message_code.startswith('cloud_storage_'):
-        detail_key = 'cloudStorage.' + status.message_code
-    if status.message_code.startswith('handoff.'):
-        detail_key = status.message_code
-        action = '<ic-button hierarchy="primary" href="/workspace-handoff" data-i18n="handoff.title"></ic-button>'
     safe_detail = html.escape(detail)
     error_id = html.escape(status.error_id)
     brand_mark = '<img src="/static/images/brand/logo.png?v=asset-8600cf83c611" alt="">'
@@ -246,7 +232,7 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
   <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-983f03d13149">
-  <script src="/static/js/i18n.js?v=asset-7eac188ef579"></script>
+  <script src="/static/js/i18n.js?v=asset-e0539d970302"></script>
 </head>
 <body class="runtime-page">
   {page_content}
@@ -258,7 +244,7 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
     function applyRuntimeDetail() {{
       const target = document.getElementById('runtime-detail');
       if (!target) return;
-      target.textContent = runtimeDetailKey.startsWith('handoff.') || runtimeDetailKey.startsWith('cloudStorage.') || window.StudioI18n?.lang?.() === 'en'
+      target.textContent = window.StudioI18n?.lang?.() === 'en'
         ? (window.StudioI18n?.format?.(runtimeDetailKey, {{count:{status.blocking_generation_runs}}}) || runtimeDetailFallback)
         : runtimeDetailFallback;
     }}
@@ -304,7 +290,7 @@ def _recovery_page() -> str:
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
-  <script src="/static/js/i18n.js?v=asset-7eac188ef579"></script>
+  <script src="/static/js/i18n.js?v=asset-e0539d970302"></script>
 </head>
 <body class="runtime-page recovery-page">
   <main class="runtime-shell recovery-shell">
@@ -376,6 +362,7 @@ def _recovery_page() -> str:
     let selectedIntent = 'reconnect';
     let checkedDirectory = '';
     function recoveryWarning(result, fallbackKey) {
+      if (result?.message_code === 'workspace_local_copy_required') return tr('runtime.localCopyRequired');
       if (result?.message_code === 'workspace_source_repository_overlap') {
         return tr('runtime.workspaceSourceRepositoryOverlap');
       }
@@ -384,13 +371,7 @@ def _recovery_page() -> str:
     }
     function showAlert(target, text, tone = 'warning') {
       if (text) {
-        if (typeof text === 'string' && text.startsWith('handoff.')) {
-          target.dataset.i18n = text;
-          target.textContent = tr(text);
-        } else {
-          delete target.dataset.i18n;
-          target.textContent = text;
-        }
+        target.textContent = text;
         target.setAttribute('tone', tone);
       }
       target.hidden = !text;
@@ -496,7 +477,7 @@ def _workspace_move_page() -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
   <title data-i18n="runtime.movePageTitle">工作区搬家进度 · Reroll</title>
-  <script src="/static/js/i18n.js?v=asset-7eac188ef579"></script>
+  <script src="/static/js/i18n.js?v=asset-e0539d970302"></script>
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
@@ -547,19 +528,15 @@ class RuntimeGateway:
         self.runtime = runtime
         self._business_write_condition = threading.Condition()
         self._active_business_writes = 0
-        self._active_business_sockets = 0
-        self._active_maintenance_requests = 0
-        runtime.handoff_preconditions.append(self._check_handoff_admission)
-        runtime.handoff_channel_drainers.append(self._wait_for_business_sockets)
         runtime.install_maintenance_drainer(
             self._wait_for_business_writes
         )
 
-    async def _wait_for_business_writes(self, *, sockets=False) -> None:
+    async def _wait_for_business_writes(self) -> None:
         def wait() -> None:
             deadline = time.monotonic() + 10
             with self._business_write_condition:
-                while (self._active_business_sockets if sockets else self._active_business_writes):
+                while self._active_business_writes:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise WorkspaceStorageError(
@@ -568,16 +545,6 @@ class RuntimeGateway:
                     self._business_write_condition.wait(remaining)
 
         await asyncio.to_thread(wait)
-
-    async def _wait_for_business_sockets(self):
-        await self._wait_for_business_writes(sockets=True)
-
-    def _check_handoff_admission(self):
-        # These requests cannot join the ordinary drain: they may themselves be
-        # waiting for the runtime maintenance lock. Refuse the competing handoff.
-        from .workspace_handoff import HandoffError
-        if self._active_maintenance_requests:
-            raise HandoffError("unavailable")
 
     def _begin_business_write(self) -> None:
         with self._business_write_condition:
@@ -606,31 +573,17 @@ class RuntimeGateway:
             status.stage == RuntimeStage.READY
             or (status.stage == RuntimeStage.SETUP_REQUIRED and setup_route)
         ):
-            method = str(scope.get("method") or "").upper()
             track_write = (
                 scope["type"] == "http"
                 and path not in _MAINTENANCE_INITIATOR_PATHS
             )
             if track_write:
                 self._begin_business_write()
-            track_socket = scope["type"] == "websocket"
-            track_maintenance = scope["type"] == "http" and path in _MAINTENANCE_INITIATOR_PATHS
-            if track_maintenance:
-                self._active_maintenance_requests += 1
-            if track_socket:
-                with self._business_write_condition:
-                    self._active_business_sockets += 1
             try:
                 await application(scope, receive, send)
             finally:
-                if track_maintenance:
-                    self._active_maintenance_requests -= 1
                 if track_write:
                     self._finish_business_write()
-                if track_socket:
-                    with self._business_write_condition:
-                        self._active_business_sockets -= 1
-                        self._business_write_condition.notify_all()
             return
         if scope["type"] == "websocket":
             await send({"type": "websocket.close", "code": 1013})
@@ -644,7 +597,6 @@ def create_app(
     workspace_recovery: Optional[WorkspaceRecovery] = None,
     runtime_authorization: Optional[RuntimeAuthorization] = None,
     installation_id: str = "",
-    workspace_handoff: Any = None,
     cli_service_url: str = "",
 ) -> RuntimeGateway:
     """Create the minimal HTTP shell without starting runtime dependencies."""
@@ -657,54 +609,11 @@ def create_app(
     if callable(recovery_preparer):
         runtime.install_restart_preparer(recovery_preparer)
 
-    def online_handoff_available():
-        provider = workspace_recovery if runtime.status().stage == RuntimeStage.RECOVERY_REQUIRED else workspace_handoff
-        check = getattr(provider, "online_handoff_status", None)
-        return bool(check and check())
-
-    async def resume_online_handoff():
-        """Retry only while startup is blocked, never poll during editing."""
-        from .workspace_handoff import HandoffError
-        from dataclasses import replace
-        while not runtime._stop_started:
-            if (runtime.status().stage == RuntimeStage.RECOVERY_REQUIRED
-                    and runtime.status().message_code.startswith("handoff.")
-                    and online_handoff_available()):
-                if runtime.status().message_code == "handoff.onlinePublished":
-                    runtime.handoff_result = {"state": "sealed", "automatic": True, "exit_server": True}
-                    runtime.finish_handoff_shutdown()
-                    return
-                work = asyncio.create_task(asyncio.to_thread(workspace_recovery.stage_handoff, ""))
-                try:
-                    await asyncio.shield(work)
-                    await runtime.request_restart()
-                    return
-                except asyncio.CancelledError:
-                    await asyncio.gather(work, return_exceptions=True)
-                    raise
-                except HandoffError as exc:
-                    if exc.code == "handoff.onlinePublished":
-                        runtime.handoff_result = {"state": "sealed", "automatic": True, "exit_server": True}
-                        runtime.finish_handoff_shutdown()
-                        return
-                    runtime._status = replace(runtime.status(), message_code=exc.code)
-                    # Conflicts and invalid/configuration states require action;
-                    # no repeated full hashing or silent conflict resolution.
-                    if exc.code not in {"handoff.onlineBusy", "handoff.onlineWaiting", "handoff.onlineUnavailable",
-                                        "handoff.changed", "handoff.wal"}:
-                        return
-                except (WorkspaceStorageError, OSError):
-                    return
-            elif runtime.status().stage not in {RuntimeStage.STARTING, RuntimeStage.RECOVERY_REQUIRED}:
-                return
-            await asyncio.sleep(5)
-
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         from .agent_installer import register_local_service
 
         start_task = asyncio.create_task(runtime.start())
-        online_task = asyncio.create_task(resume_online_handoff())
         await asyncio.sleep(0)
         try:
             with register_local_service(cli_service_url):
@@ -713,126 +622,10 @@ def create_app(
             if not start_task.done():
                 start_task.cancel()
             await asyncio.gather(start_task, return_exceptions=True)
-            online_task.cancel()
-            await asyncio.gather(online_task, return_exceptions=True)
             await runtime.stop()
 
     shell = FastAPI(lifespan=lifespan)
 
-    @shell.get("/workspace-handoff")
-    async def handoff_page():
-        return HTMLResponse(
-            (Path(__file__).resolve().parents[2] / "static/workspace-handoff.html").read_text(encoding="utf-8"),
-            headers={"Cache-Control": "no-store"},
-        )
-
-    @shell.get("/api/runtime/handoff")
-    async def handoff_status(request: Request):
-        if not _local_client(request):
-            return JSONResponse(status_code=403, content={"code": "handoff.local"})
-        if runtime.status().stage == RuntimeStage.RECOVERY_REQUIRED:
-            return JSONResponse(content={"state": "recovery", "code": runtime.status().message_code or "handoff.required",
-                                         **({"automatic": True} if online_handoff_available() else {})}, headers={"Cache-Control": "no-store"})
-        denied = _runtime_admin_error(request, runtime_authorization)
-        if denied is not None:
-            return JSONResponse(status_code=denied.status_code, content={"code": "handoff.auth"})
-        return JSONResponse(content={
-            **({"automatic": True} if online_handoff_available() else {}),
-            **(runtime.handoff_result or {
-                "state": "ready" if runtime.status().stage == RuntimeStage.READY else "checking"
-            })
-        }, headers={"Cache-Control": "no-store"})
-
-    @shell.post("/api/runtime/handoff")
-    async def handoff_close(request: Request):
-        from .workspace_handoff import HandoffError
-        if _cross_site_write(request) or not _local_client(request):
-            return JSONResponse(status_code=403, content={"code": "handoff.local"})
-        denied = _runtime_admin_error(request, runtime_authorization)
-        if denied is not None:
-            return JSONResponse(status_code=denied.status_code, content={"code": "handoff.auth"})
-        if workspace_handoff is None:
-            return JSONResponse(status_code=503, content={"code": "handoff.unavailable"})
-        try:
-            return await asyncio.shield(runtime.request_handoff(workspace_handoff))
-        except HandoffError as exc:
-            return JSONResponse(status_code=409, content={"code": exc.code})
-        except Exception:
-            return JSONResponse(status_code=409, content={"code": "handoff.failed"})
-
-    @shell.post("/api/runtime/handoff/conflicts")
-    async def handoff_close_conflicts(request: Request):
-        from .workspace_handoff import HandoffError
-        if _cross_site_write(request) or not _local_client(request):
-            return JSONResponse(status_code=403, content={"code": "handoff.local"})
-        denied = _runtime_admin_error(request, runtime_authorization)
-        if denied is not None:
-            return JSONResponse(status_code=denied.status_code, content={"code": "handoff.auth"})
-        if workspace_handoff is None or not (
-            runtime.status().stage == RuntimeStage.READY or runtime.handoff_result.get("state") == "failed"
-        ):
-            return JSONResponse(status_code=409, content={"code": "handoff.unavailable"})
-        try:
-            report = await asyncio.to_thread(workspace_handoff.handoff_conflicts)
-            # Receiving-device archival remains separate from owned-session cleanup.
-            return JSONResponse(content={**report, "can_archive": False}, headers={"Cache-Control": "no-store"})
-        except HandoffError as exc:
-            return JSONResponse(status_code=409, content={"code": exc.code})
-        except (OSError, WorkspaceStorageError):
-            return JSONResponse(status_code=409, content={"code": "handoff.failed"})
-
-    @shell.post("/api/runtime/handoff/conflicts/cleanup")
-    async def handoff_cleanup(request: Request, payload: HandoffCleanupRequest):
-        from .workspace_handoff import HandoffError
-        if _cross_site_write(request) or not _local_client(request):
-            return JSONResponse(status_code=403, content={"code": "handoff.local"})
-        denied = _runtime_admin_error(request, runtime_authorization)
-        if denied is not None:
-            return JSONResponse(status_code=denied.status_code, content={"code": "handoff.auth"})
-        if not payload.confirmed or workspace_handoff is None:
-            return JSONResponse(status_code=409, content={"code": "handoff.cleanupConfirmRequired"})
-        try:
-            return await runtime.cleanup_handoff_conflicts(workspace_handoff, payload.conflict_snapshot, payload.selected)
-        except HandoffError as exc:
-            return JSONResponse(status_code=409, content={"code": exc.code})
-        except (OSError, WorkspaceStorageError):
-            return JSONResponse(status_code=409, content={"code": "handoff.failed"})
-
-    @shell.post("/api/runtime/recovery/handoff")
-    async def handoff_accept(request: Request, payload: HandoffRequest):
-        from .workspace_handoff import HandoffError
-        rejected = recovery_write_error(request)
-        if rejected is not None:
-            return JSONResponse(status_code=rejected.status_code, content={"code": "handoff.local"})
-        if not payload.handoff_id.strip() and not online_handoff_available():
-            return JSONResponse(status_code=400, content={"code": "handoff.code"})
-        try:
-            if payload.conflict_snapshot:
-                await asyncio.to_thread(workspace_recovery.stage_handoff, payload.handoff_id,
-                                        conflict_snapshot=payload.conflict_snapshot)
-            else:
-                await asyncio.to_thread(workspace_recovery.stage_handoff, payload.handoff_id)
-            return (await runtime.request_restart()).public()
-        except HandoffError as exc:
-            return JSONResponse(status_code=409, content={"code": exc.code})
-        except WorkspaceStorageError:
-            return JSONResponse(status_code=409, content={"code": "handoff.occupied"})
-        except OSError:
-            return JSONResponse(status_code=409, content={"code": "handoff.failed"})
-
-    @shell.post("/api/runtime/recovery/handoff/conflicts")
-    async def handoff_conflicts(request: Request):
-        from .workspace_handoff import HandoffError
-        rejected = recovery_write_error(request)
-        if rejected is not None:
-            return JSONResponse(status_code=rejected.status_code, content={"code": "handoff.local"})
-        try:
-            return JSONResponse(content=await asyncio.to_thread(workspace_recovery.handoff_conflicts),
-                                headers={"Cache-Control": "no-store"})
-        except HandoffError as exc:
-            return JSONResponse(status_code=409, content={"code": exc.code})
-        except (OSError, WorkspaceStorageError):
-            return JSONResponse(status_code=409, content={"code": "handoff.failed"})
     shell.mount(
         "/static",
         FrontendStaticFiles(
@@ -910,7 +703,14 @@ def create_app(
                 if fingerprint != previous:
                     await websocket.send_json(status)
                     previous = fingerprint
-                await asyncio.sleep(0.4)
+                # A quiet progress stream must still notice the browser or
+                # server disconnecting, or the supervisor cannot restart.
+                try:
+                    event = await asyncio.wait_for(websocket.receive(), timeout=0.4)
+                except asyncio.TimeoutError:
+                    continue
+                if event["type"] == "websocket.disconnect":
+                    return
         except WebSocketDisconnect:
             return
 

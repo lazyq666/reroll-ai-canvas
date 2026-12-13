@@ -1,8 +1,4 @@
-"""Map Generation Run snapshots into the selected SQLite-compatible store.
-
-Local SQLite and Turso share this lifecycle/effect contract. Authority selection
-stays in the Workspace composition; successful effect commits notify delivery.
-"""
+"""Persist Generation Run snapshots and notify delivery after effect commits."""
 
 from __future__ import annotations
 
@@ -12,8 +8,6 @@ import hashlib
 import json
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Protocol
-
-from .turso_sqlite import TursoError
 
 from .generation_run_store import (
     GenerationRunAttempt,
@@ -80,43 +74,17 @@ class AsyncGenerationRunLifecycleStore:
         task = asyncio.current_task()
         self._pending_writes.add(task)
         try:
-            record = await self._persist_recoverably(value, effect)
+            record = await self._store_executor.call(
+                map_generation_run_lifecycle, value, effect=effect
+            )
+            await self._store_executor.call(
+                self._store.save, record.state, effect=record.effect
+            )
         finally:
             self._pending_writes.discard(task)
         if record.effect is not None and self._on_effect_saved is not None:
             self._on_effect_saved()
         return record
-
-    async def _persist_recoverably(
-        self, value: Mapping[str, Any], effect: GenerationRunEffectIntent | None
-    ) -> GenerationRunPersistenceRecord:
-        # Map once: every retry keeps the exact Run snapshot and effect identity.
-        record = await self._store_executor.call(map_generation_run_lifecycle, value, effect=effect)
-        retrying = False
-        delay = 0.25
-        while True:
-            try:
-                if retrying and await self._store_executor.call(
-                    self._store.persistence_confirmed, record.state, effect=record.effect
-                ):
-                    return record
-                await self._store_executor.call(
-                    self._store.save, record.state, effect=record.effect
-                )
-                return record
-            except TursoError as exc:
-                if exc.code not in {
-                    "cloud_storage_outcome_unknown", "cloud_storage_unavailable",
-                    "cloud_storage_connection_closed", "cloud_storage_limit_reached",
-                    "cloud_storage_lease_lost", "cloud_storage_reconnecting",
-                }:
-                    raise
-                # Never replay a Provider request. Read back the database receipt
-                # before retrying this idempotent snapshot transaction; fresh
-                # connections still enforce the current Workspace fence.
-                retrying = True
-                await asyncio.sleep(delay)
-                delay = min(5.0, delay * 2)
 
     async def close(self) -> None:
         self._closed = True

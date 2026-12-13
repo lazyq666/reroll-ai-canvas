@@ -801,7 +801,6 @@
         "smart.generationSavedOffline": { zh: "已保存，联网后提交", en: "Saved. Will submit when back online." },
         "smart.localGenerationAccepted": { zh: "任务已保存在本机，后台提交中，可继续生成", en: "Task saved on this device. You can start another generation." },
         "smart.localGenerationWaiting": { zh: "等待同步并提交", en: "Waiting to sync and submit" },
-        "smart.localGenerationReconnecting": { zh: "任务已保留，等待云端连接恢复", en: "Task saved. Waiting for the cloud connection." },
         "smart.localGenerationUncertain": { zh: "提交结果待确认，请先检查状态，避免重复生成", en: "Submission status is unknown. Check before generating again." },
         "smart.localGenerationFailed": { zh: "任务未能提交，请检查连接和目标节点后重试", en: "Could not submit the task. Check the connection and target, then retry." },
         "smart.localGenerationUnavailable": { zh: "暂时无法接收任务，请恢复连接后重试", en: "Tasks cannot be accepted right now. Reconnect and try again." },

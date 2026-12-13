@@ -70,7 +70,7 @@ class LocalWorkerTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(service._tasks[record["id"]], 2)
         return self.journal.read(record["id"], "workspace", "alice")
 
-    async def test_shutdown_bounds_cloud_wait_and_retains_original_intent(self):
+    async def test_shutdown_bounds_preparation_wait_and_retains_original_intent(self):
         entered = asyncio.Event()
         async def dispatch(record):
             entered.set()
@@ -202,7 +202,7 @@ class LocalWorkerTests(unittest.IsolatedAsyncioTestCase):
             started.set()
             release.wait(2)
             return original_accept(*args)
-        service = self.service(prepare=AsyncMock(side_effect=LocalSubmissionError("cloud_storage_reconnecting", 503)))
+        service = self.service(prepare=AsyncMock(side_effect=LocalSubmissionError("local_generation_unavailable", 503)))
         with patch.object(self.journal, "accept", side_effect=slow_accept):
             admission = asyncio.create_task(service.accept("alice", command()))
             await asyncio.to_thread(started.wait, 1)

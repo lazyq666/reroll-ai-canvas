@@ -39,7 +39,7 @@ const second=sandbox.window.SmartCanvasModules.canvasPersistence.sealGeneration(
 assert.equal(second.length,2);
 const originalIds=second.map(operation=>operation.operation_id);
 assert.equal(new Set(originalIds).size,2);
-// Run the real opening hydration sequence against an older cloud snapshot.
+// Run the real opening hydration sequence against an older server snapshot.
 sandbox.canvas=structuredClone(initial);sandbox.nodes=sandbox.canvas.nodes;
 vm.runInContext('canvasPersistenceInFlight=null;canvasPersistenceSealedOperations.length=0;',sandbox);
 const start=source.indexOf('        canvasPersistenceConfirmedDocument = canvasPersistenceCompactDocument(',source.indexOf('async function canvasPersistenceLoad('));

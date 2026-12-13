@@ -1,18 +1,14 @@
 import json
-import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 from infinite_canvas.canvas_corpus import CanvasCorpus, CorpusQuery
 from infinite_canvas.canvas_store import CanvasIntent, SqliteCanvasStore
 from infinite_canvas.canvas_sync import CanvasSync
-from infinite_canvas.turso_stores import FencedTursoConnection, TursoCanvasStore
 from tests import test_agent_api
 from tests.test_agent_api import SESSION_COOKIE
 from tests.test_canvas_sync import ADMIN, FakeContent
-from tests.test_turso_sqlite import SqlitePipeline
 
 
 DESIGNER = {"id": "designer", "username": "designer", "role": "designer", "project_ids": ["default"]}
@@ -204,23 +200,6 @@ class CorpusStorageTests(unittest.TestCase):
         expected = self.corpus.search(DESIGNER, filters)
         self.assertEqual(actual, expected)
         self.assertTrue((canvases / "deleted.json").is_file())
-
-    def test_turso_fenced_reads_never_issue_ddl_ctes_or_writes(self):
-        remote = SqlitePipeline()
-        self.addCleanup(remote.database.close)
-        with sqlite3.connect(self.store.database_path) as local:
-            remote.database.executescript("\n".join(local.iterdump()))
-        remote.database.execute("PRAGMA foreign_keys = ON")
-        fence = SimpleNamespace(workspace_id="workspace")
-        cloud = TursoCanvasStore(lambda: FencedTursoConnection(
-            "https://fixture.turso.io", "fixture", transport=remote, fence=fence,
-        ), workspace_id="workspace")
-        query = CorpusQuery(kind="all", q="lantern")
-        self.assertEqual(CanvasCorpus(cloud.read_corpus).search(DESIGNER, query), self.corpus.search(DESIGNER, query))
-        statements = [part["stmt"]["sql"] for _, call in remote.calls
-                      for part in call["requests"] if part["type"] == "execute"]
-        self.assertTrue(any("generation_log_outputs" in sql for sql in statements))
-        self.assertTrue(all(sql.strip().split()[0] in ("SELECT", "PRAGMA") for sql in statements))
 
 
 class CorpusHttpTests(unittest.TestCase):
