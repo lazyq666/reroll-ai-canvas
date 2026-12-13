@@ -190,6 +190,24 @@
     },
     {
       "provider_id": "jimeng",
+      "model_id": "3.0",
+      "operations": ["image.generate"],
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["1K", "2K"],
+      "confirmed_at": "2026-12-12"
+    },
+    {
+      "provider_id": "jimeng",
+      "model_id": "3.1",
+      "operations": ["image.generate"],
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["1K", "2K"],
+      "confirmed_at": "2026-12-12"
+    },
+    {
+      "provider_id": "jimeng",
       "model_id": "5.0",
       "operations": ["image.generate", "image.edit"],
       "image_input_maximum": 10,

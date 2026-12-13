@@ -558,7 +558,11 @@ class AgentAPI:
 
     def capability(self, provider, model, operation):
         capability = copy.deepcopy(self.resolve_model(provider, model, operation))
-        commands = capability.get("media_contract", {}).get("commands", {})
+        media_contract = capability.get("media_contract", {})
+        if (capability.get("provider_id") == "jimeng" and operation.startswith("image.")
+                and media_contract.get("known") and operation not in media_contract.get("operations", ())):
+            raise AgentError("image_operation_unsupported", {"operation": operation}, 422)
+        commands = media_contract.get("commands", {})
         if operation == "video.generate" and commands:
             modes = [
                 mode

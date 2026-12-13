@@ -2873,7 +2873,14 @@ class GenerationRuns:
         """Reconcile a staged submission without executing its Provider again."""
         if self._lifecycle_store is not None:
             state = await self._lifecycle_store.load_by_key(owner, key)
-            return _Run.from_stored(_lifecycle_run_value(state)).snapshot() if state is not None else None
+            if state is None:
+                return None
+            with self._lock:
+                run = self._runs.get(state.run_id)
+                if run is not None and (run.owner, run.key) == (owner, key):
+                    # The key is durable and a live submission may still be waiting for its remote ID.
+                    return run.snapshot()
+            return _Run.from_stored(_lifecycle_run_value(state)).snapshot()
         with self._lock:
             self._load_locked()
             run_id = self._keys.get((owner, key))

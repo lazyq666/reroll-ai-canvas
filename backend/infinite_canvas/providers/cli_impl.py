@@ -1546,6 +1546,13 @@ async def generate_jimeng_provider_image(
                 "actual": len(refs),
             },
         )
+    mode = "image2image" if refs else "text2image"
+    model_version = jimeng_image_model_version(model, mode)
+    if str(model or "").strip() and not model_version:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "image_operation_unsupported", "field": "model"},
+        )
     poll_seconds = (
         0 if on_remote is not None else jimeng_poll_seconds()
     )
@@ -1558,28 +1565,24 @@ async def generate_jimeng_provider_image(
                 image_path, created = await jimeng_prepare_local_media(ref.get("url"), "image")
                 image_paths.append(jimeng_cli_path_arg(image_path))
                 temp_paths.extend(created)
-            model_version = jimeng_image_model_version(model, "image2image")
             args = [
                 "image2image",
                 f"--images={','.join(image_paths)}",
                 f"--prompt={prompt}",
                 f"--poll={poll_seconds}",
             ]
-            if model_version:
-                args.append(f"--model_version={model_version}")
         else:
-            model_version = jimeng_image_model_version(model, "text2image")
             args = [
                 "text2image",
                 f"--prompt={prompt}",
                 f"--poll={poll_seconds}",
             ]
-            if model_version:
-                args.append(f"--model_version={model_version}")
+        if model_version:
+            args.append(f"--model_version={model_version}")
         selected_ratio = str(aspect_ratio or "").strip() or jimeng_ratio_from_size(size)
         selected_tier = (
             str(resolution_tier or "").strip()
-            or jimeng_image_resolution(model, size, "image2image" if refs else "text2image")
+            or jimeng_image_resolution(model, size, mode)
         )
         if selected_ratio:
             args.append(f"--ratio={selected_ratio}")
