@@ -526,3 +526,29 @@ test('disjoint model capabilities use compatible settings for each request', {ti
     assert.deepEqual([...new Set(mock.requests.map(item=>[item.model,item.target_aspect_ratio,item.resolution_tier].join('|')))].sort(),
         ['mock-image-1|1:1|1K','mock-image-2|16:9|2K']);
 });
+
+test('multi-selected image nodes can wire from the selection plus button onto a batch node', {timeout:60000}, async t => {
+    const page = await h.manual(t,{id:'canvas-batch-wiring-mock'});
+    const id = await h.create(page,'canvas-batch',{x:775,y:160});
+    const batch = h.node(page,id);
+    await h.node(page,'batch-a').click({position:{x:20,y:20}});
+    await h.node(page,'batch-b').click({position:{x:20,y:20},modifiers:['Shift']});
+    await page.waitForFunction(() => document.querySelector('#smartMultiSelectionBox')?.hasAttribute('quick-add-visible'));
+    const trigger = await page.evaluate(() => {
+        const rect = document.querySelector('#smartMultiSelectionBox').quickAddTrigger.getBoundingClientRect();
+        return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
+    });
+    const box = await batch.boundingBox();
+    const target = {x:box.x + 24, y:box.y + box.height / 2};
+    await page.mouse.move(trigger.x, trigger.y);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y, {steps:18});
+    const hover = await page.evaluate(() => portDragState?.hoverTargetId || '');
+    assert.equal(hover, id);
+    await page.mouse.up();
+    await h.edge(page,'batch-a',id);
+    await h.edge(page,'batch-b',id);
+    await page.waitForFunction(nodeId => document.querySelector(`[data-id="${nodeId}"] [data-batch-images]`)
+        ?.querySelectorAll('img').length === 2, id);
+    assert.equal(await h.part(page,'modes').isHidden(), false);
+});

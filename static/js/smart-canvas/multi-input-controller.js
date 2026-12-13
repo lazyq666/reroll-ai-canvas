@@ -22,10 +22,21 @@ function smartMultiInputAvailability(ids=window.SmartCanvasModules.viewportSelec
     return window.SmartCanvasModules.multiInput.capture(smartMultiInputOptions(ids));
 }
 function smartMultiInputTarget(snapshot,targetId){
-    return window.SmartCanvasModules.multiInput.target({
+    const plan = window.SmartCanvasModules.multiInput.target({
         snapshot,nodes,connections:canvas?.connections || [],targetId,
-        isGeneration:node => nodeKinds.isGeneration(node),running:smartMultiInputRunning
+        isGeneration:node => !smartContainer.isCompactMember(node)
+            && (nodeKinds.isGeneration(node) || nodeKinds.isBatch(node)),
+        running:smartMultiInputRunning
     });
+    if(!plan.ok) return plan;
+    const target = nodes.find(item => item.id === targetId);
+    if(nodeKinds.isBatch(target)){
+        const sourceIds = Object.keys(snapshot?.signatures || {});
+        if(sourceIds.some(id => window.SmartCanvasModules.canvasBatchHost?.accepts(nodes.find(item => item.id === id), target) !== true)){
+            return {ok:false,reason:'cycle'};
+        }
+    }
+    return plan;
 }
 async function smartMultiInputCommit(snapshot,{kind='image',point=null,targetId=''}={}){
     if(smartMultiInputCommitting) return null;

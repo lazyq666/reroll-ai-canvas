@@ -1472,7 +1472,7 @@
         "smart.multiInput.changed": { zh: "来源或目标已变化，请重新连接", en: "The source or target has changed. Connect again." },
         "smart.multiInput.alreadyConnected": { zh: "所选节点已全部连接", en: "All selected nodes are already connected." },
         "smart.multiInput.failed": { zh: "连接失败，未保留本次更改", en: "Couldn't connect the nodes. No changes from this action were kept." },
-        "smart.multiInput.target": { zh: "请连接到选区之外的图片或视频生成节点", en: "Connect to an image or video generation node outside the selection." },
+        "smart.multiInput.target": { zh: "请连接到选区之外的图片、视频或批量生成节点", en: "Connect to an image, video, or batch generation node outside the selection." },
         "smart.multiInput.cycle": { zh: "无法连接：这会形成循环", en: "Cannot connect these nodes because it would create a cycle." },
         "smart.multiInput.offline": { zh: "画布尚未同步，请恢复连接后重试", en: "The canvas is not synced. Reconnect and try again." },
         "smart.multiInput.busy": { zh: "正在连接节点，请稍候", en: "Connecting nodes. Please wait." },
