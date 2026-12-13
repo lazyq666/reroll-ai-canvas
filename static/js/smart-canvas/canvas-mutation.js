@@ -428,6 +428,7 @@ function canvasMutationCreate(kind='image', data={}, options={}){
     }
     canvasMutationReveal([node],options);
     if(options.save !== false) canvasMutationPersistenceModule.schedule();
+    window.StudioFeedbackDiagnostics?.record('canvas', 'create node');
     return node;
 }
 function canvasMutationCreateBatch({drafts=[],intent={},connections=[],options={}}={}){
@@ -471,6 +472,7 @@ function canvasMutationCreateBatch({drafts=[],intent={},connections=[],options={
         render({syncVirtualization:false,nodeIds:staged.map(node => node.id)});
     }
     canvasMutationReveal(staged,options);
+    window.StudioFeedbackDiagnostics?.record('canvas', 'create nodes');
     if(options.save !== false) canvasMutationPersistenceModule.schedule();
     return staged;
 }
@@ -725,6 +727,7 @@ function canvasMutationDuplicate(options={}){
     });
     if(options.save !== false) canvasMutationPersistenceModule.schedule();
     if(options.message) toast(options.message.replace('{count}', copies.length));
+    window.StudioFeedbackDiagnostics?.record('canvas', 'duplicate nodes');
     return {nodes:copies,anchor};
 }
 function canvasMutationRemove(nodeIds=[], options={}){
@@ -773,6 +776,7 @@ function canvasMutationRemove(nodeIds=[], options={}){
         render({syncVirtualization:false,nodeIds:[...deleteIds]});
     }
     if(options.save !== false) canvasMutationPersistenceModule.schedule();
+    window.StudioFeedbackDiagnostics?.record('canvas', 'remove nodes');
     return true;
 }
 function canvasMutationAddConnection(fromId, toId, kind='flow'){
