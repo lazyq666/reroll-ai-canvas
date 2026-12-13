@@ -9,6 +9,38 @@ const smartConnectionLayerSvgNamespace = 'http://www.w3.org/2000/svg';
 
 function createSmartConnectionLayerModule(dependencies={}){
     const worldElement = dependencies.world;
+    let dropPreview = null;
+    function previewDrop({node=null,port=null,kind='',label='',icon=''}={}){
+        if(dropPreview?.node === node && dropPreview?.port === port && dropPreview?.label === label) return;
+        dropPreview?.node.classList.remove('port-hover');
+        dropPreview?.port.classList.remove('is-active');
+        dropPreview?.zone.classList.remove('is-port-target');
+        dropPreview?.hint?.remove();
+        dropPreview = null;
+        const zone = port?.closest('.smart-node-quick-add-zone');
+        if(!node || !zone) return;
+        node.classList.add('port-hover');
+        port.classList.add('is-active');
+        zone.classList.add('is-port-target');
+        const hint = document.createElement('span');
+        hint.className = 'connection-drop-hint';
+        hint.dataset.inputKind = kind;
+        const mark = document.createElement('ic-icon');
+        mark.setAttribute('name', icon);
+        mark.setAttribute('aria-hidden', 'true');
+        hint.append(mark, label);
+        zone.append(hint);
+        const canvasBounds = worldElement.parentElement.getBoundingClientRect();
+        const hintBounds = hint.getBoundingClientRect();
+        const edge = 8;
+        const offset = Math.max(0, canvasBounds.left + edge - hintBounds.left)
+            - Math.max(0, hintBounds.right - canvasBounds.right + edge);
+        if(offset){
+            const scale = worldElement.getBoundingClientRect().width / worldElement.offsetWidth;
+            if(scale) hint.style.setProperty('--connection-drop-offset', `${offset / scale}px`);
+        }
+        dropPreview = {node,port,zone,hint,label};
+    }
     let nodeById = new Map();
     let materializationByKey = new Map();
     let materializationKeysByNodeId = new Map();
@@ -554,6 +586,7 @@ function createSmartConnectionLayerModule(dependencies={}){
     return Object.freeze({
         sync:smartConnectionLayerSync,
         refreshNodes:smartConnectionLayerRefreshNodes,
+        previewDrop,
         diagnostics:smartConnectionLayerDiagnostics
     });
 }

@@ -14,6 +14,7 @@
         {category:'provider_permission_denied', retryability:'modify_then_retry', statuses:[], signals:['dreamina_cli_permission_denied','current account is not allowed to use dreamina_cli','当前账号没有 dreamina_cli 使用权限']},
         {category:'credential_missing', retryability:'modify_then_retry', statuses:[], signals:['api key is not configured','api key not configured','missing api key','未配置 api key']},
         {category:'credential_invalid', retryability:'modify_then_retry', statuses:[401], signals:['invalid api key','incorrect api key','unauthorized api key','authentication failed']},
+        {category:'model_unavailable', retryability:'modify_then_retry', statuses:[], signals:['model_not_found','model_unavailable','model not found','model is not available','模型不存在','模型不可用']},
         {category:'quota_insufficient', retryability:'modify_then_retry', statuses:[], signals:['insufficient quota','quota exceeded','insufficient balance','balance insufficient','credits insufficient']},
         {category:'rate_limited', retryability:'retry_later', statuses:[429], signals:['rate-limiting requests','rate limit','too many requests']},
         {category:'provider_busy', retryability:'retry_later', statuses:[503], signals:['service busy','provider busy','all channels failed','no available channel']},
@@ -137,6 +138,19 @@
             description:tr(value.descriptionKey),
             action:tr(value.actionKey),
         };
+    }
+    const recoveryActions = Object.freeze({
+        model_unavailable:'models',
+        credential_missing:'credentials',
+        credential_invalid:'credentials',
+        provider_permission_denied:'credentials',
+        canvas_sync_incomplete:'reconnect',
+        prompt_too_long:'prompt',
+        unsupported_size:'output',
+        reference_role_invalid:'references',
+    });
+    function recoveryAction(error){
+        return recoveryActions[classify(error || {}).category] || recoveryActions[error?.category] || '';
     }
     function actionName(input={}, translate){
         const tr = typeof translate === 'function' ? translate : key => key;
@@ -337,6 +351,7 @@
         rules:RULES,
         classify,
         localize,
+        recoveryAction,
         actionName,
         aggregate,
         diagnosticReport,

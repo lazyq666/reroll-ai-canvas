@@ -6,8 +6,8 @@ import './selection-adjustment/radio-group.js?v=asset-32524a7970f2';
 import './selection-adjustment/number-input.js?v=asset-e6e148ae8cea';
 import './selection-adjustment/color-field.js?v=asset-f59ce4f65784';
 import './selection-adjustment/checkbox.js?v=asset-2ec17659bb1d';
-import './generation-settings-picker.js?v=asset-54ff99b3f403';
-import './aspect-ratio-picker.js?v=asset-632119306fce';
+import './generation-settings-picker.js?v=asset-e45ab778877f';
+import './aspect-ratio-picker.js?v=asset-2f5a9ad5b7b1';
 import '/static/js/infinite-canvas-ui/core.js?v=asset-0cce0aa0aeeb';
 
 const params = new URLSearchParams(location.search);

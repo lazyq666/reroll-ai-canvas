@@ -56,6 +56,11 @@ Shell navigation is covered by the T30 server/test pair below and the full-stack
 
 ## Browser tests
 
+`node --test tests/smart_canvas_usability_browser_smoke.cjs` opens the production
+Smart Canvas against mocked browser routes. It covers the add menu and empty
+canvas, shortcuts and selection, connection gestures, Image Studio draft
+confirmation, simultaneous alert and toast feedback, and log recovery.
+
 `node tests/nano_banana_3_browser_smoke.cjs` checks the production Canvas with an
 intercepted catalog and upload. It covers Gemini and HTTP relay submissions,
 switching between prompt and region-based decomposition, and the repair brush's
