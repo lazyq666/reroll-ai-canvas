@@ -1,4 +1,4 @@
-"""Agent access to Image Studio's existing local-repair draft, not pixel masks."""
+"""Agent access to Image Studio's binary mask repair drafts."""
 
 import copy
 import math
@@ -9,9 +9,7 @@ from PIL import Image
 
 from .agent_api import AgentError, digest
 from .canvas_sync import CanvasSyncError
-
-
-RATIOS = ("1:1", "2:3", "3:2", "16:9", "9:16")
+from .image_repair import BINARY_MASK_SOURCE_MAX_PIXELS, MAX_DIMENSION
 
 
 class AgentImageRepairs:
@@ -39,7 +37,7 @@ class AgentImageRepairs:
             raise AgentError("media_unavailable", status=404)
         try:
             with Image.open(path) as picture:
-                if picture.width * picture.height > 40_000_000 or max(picture.size) > 30000:
+                if picture.width * picture.height > BINARY_MASK_SOURCE_MAX_PIXELS or max(picture.size) > MAX_DIMENSION:
                     raise AgentError("repair_size_limit", status=413)
                 width, height = picture.size
                 if picture.getexif().get(274) in (5, 6, 7, 8):
@@ -75,7 +73,7 @@ class AgentImageRepairs:
                           "model": self.model_identity(draft), "aspect_ratio": draft.get("ratio", ""),
                           "resolution_tier": draft.get("resolution", ""), "count": draft.get("count", 1),
                           "transparent_png": draft.get("transparentPng", False)},
-                "crop": draft.get("box")}
+                "crop": None}
 
     def model(self, identity):
         models = [m for m in self.api.models() if m.get("kind") == "image"]
@@ -84,20 +82,17 @@ class AgentImageRepairs:
                     or any(not isinstance(v, str) or not v for v in identity.values())):
                 raise AgentError("invalid_model")
             models = [m for m in models if all(m.get(k) == v for k, v in identity.items())]
-        else:
-            def score(model):
-                name = str(model.get("model", "")).lower()
-                return 0 if any(value in name for value in ("gpt-image-2.5-sunburst", "gpt-image-2.5-suburst")) else 1 if "gpt-image-2" in name else 2
-            models = sorted(models, key=score)
         for model in models:
             try:
                 capability = self.api.capability(model["provider_id"], model["model"], "image.edit")
             except (HTTPException, AgentError):
                 continue
-            contract, params = capability.get("media_contract", {}), capability.get("parameters", {})
-            ratios = [r for r in RATIOS if r in (contract.get("aspect_ratios") or params.get("aspect_ratio", {}).get("values", []))]
-            if capability.get("inputs", {}).get("image", {}).get("maximum", 0) >= 1 and ratios:
-                return model, capability, ratios
+            if (
+                capability.get("support_state") == "supported"
+                and capability.get("media_contract", {}).get("supports_binary_mask")
+                and capability.get("inputs", {}).get("image", {}).get("maximum", 0) >= 2
+            ):
+                return model, capability
         raise AgentError("repair_model_unavailable", status=422)
 
     @staticmethod
@@ -139,8 +134,8 @@ class AgentImageRepairs:
         identity = changes.get("model", self.model_identity(draft))
         if "model" not in changes and draft.get("model") and identity is None:
             raise AgentError("repair_model_unavailable", status=422)
-        model, capability, ratios = self.model(identity)
-        params, contract = capability.get("parameters", {}), capability.get("media_contract", {})
+        model, capability = self.model(identity)
+        params = capability.get("parameters", {})
         draft.update(version=1, width=width, height=height, agentPrepared=True,
                      model=model.get("id") or model["provider_id"] + "|" + quote(model["model"], safe=""),
                      modelIdentity={"provider_id": model["provider_id"], "model": model["model"]})
@@ -151,24 +146,20 @@ class AgentImageRepairs:
         draft["prompt"] = prompt
         if "prompt" in changes and prompt != (old or {}).get("prompt", ""):
             draft.pop("promptHtml", None)
-        ratio = changes.get("aspect_ratio", draft.get("ratio", ""))
-        tiers = contract.get("resolution_tiers") or params.get("resolution_tier", {}).get("values", [])
-        resolution = changes.get("resolution_tier", draft.get("resolution", ""))
-        if not isinstance(ratio, str) or ratio and ratio not in ratios:
-            raise AgentError("invalid_repair_ratio", {"allowed": ratios})
-        if not isinstance(resolution, str) or resolution and resolution not in tiers:
-            raise AgentError("invalid_repair_resolution", {"allowed": tiers})
+        if changes.get("aspect_ratio", "") != "":
+            raise AgentError("invalid_repair_ratio", {"allowed": []})
+        if changes.get("resolution_tier", "") != "":
+            raise AgentError("invalid_repair_resolution", {"allowed": []})
         count = changes.get("count", draft.get("count", 1))
         maximum = min(8, capability.get("output", {}).get("count", {}).get("maximum")
                       or params.get("count", {}).get("maximum") or 1)
         if type(count) is not int or not 1 <= count <= maximum:
             raise AgentError("invalid_repair_count", {"maximum": maximum})
-        transparent = changes.get("transparent_png", draft.get("transparentPng", False))
-        if type(transparent) is not bool or transparent and not contract.get("supports_transparent_png"):
+        if changes.get("transparent_png", False) is not False:
             raise AgentError("invalid_repair_transparency")
-        draft.update(ratio=ratio, resolution=resolution, count=count, transparentPng=transparent)
-        if set(changes) & {"strokes", "model", "aspect_ratio"}:
-            draft["box"] = None  # The shared browser geometry owner computes the green crop frame.
+        draft["count"] = count
+        for obsolete in ("box", "ratio", "resolution", "transparentPng"):
+            draft.pop(obsolete, None)
         return draft
 
     async def update(self, request, canvas_id, node_id, body):

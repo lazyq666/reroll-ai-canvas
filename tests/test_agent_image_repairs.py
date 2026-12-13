@@ -18,10 +18,9 @@ class AgentImageRepairTests(unittest.TestCase):
         base.AgentApiTests.setUp(self)
         self.endpoint = "/api/agent/v1/canvases/canvas-test"
         self.path = self.endpoint + "/image-repairs/source-0"
-        self.capability = {"inputs": {"image": {"maximum": 1}},
-            "parameters": {"aspect_ratio": {"values": ["1:1", "3:2"]},
-                           "resolution_tier": {"values": ["1K", "2K"]}, "count": {"maximum": 2}},
-            "output": {"count": {"maximum": 2}}, "media_contract": {"supports_transparent_png": True}}
+        self.capability = {"support_state": "supported", "inputs": {"image": {"maximum": 14}},
+            "parameters": {"count": {"maximum": 2}},
+            "output": {"count": {"maximum": 2}}, "media_contract": {"supports_binary_mask": True}}
         self.api.resolve_model = lambda *args: copy.deepcopy(self.capability)
         self.api.models = lambda: [{"kind": "image", "provider_id": "fixture", "model": "image"}]
         buf = io.BytesIO()
@@ -81,7 +80,7 @@ class AgentImageRepairTests(unittest.TestCase):
         self.assertTrue(self.save(revision=initial["revision"]).json()["duplicate"])
         self.assertEqual("revision_conflict", self.save(revision=initial["revision"], key="stale").json()["code"])
 
-    def test_partial_edit_preserves_other_media_drafts_and_manual_crop(self):
+    def test_partial_edit_preserves_existing_strokes_references_and_other_drafts(self):
         self.save()
         source = self.document()["nodes"][0]
         key = self.original["media_id"]
@@ -92,8 +91,9 @@ class AgentImageRepairTests(unittest.TestCase):
         self.mutate({"node_updates": [{"id": "source-0", "path": ["localRepairDrafts"], "value": {key: draft, "other": {"prompt": "keep"}}}]})
         updated = self.save({"prompt": "Only the left eye"}, key="prompt-only")
         self.assertEqual(200, updated.status_code, updated.text)
-        self.assertEqual(draft["box"], self.detail()["crop"])
+        self.assertEqual(draft["strokes"], self.detail()["draft"]["strokes"])
         changed_draft = self.document()["nodes"][0]["localRepairDrafts"][key]
+        self.assertNotIn("box", changed_draft)
         self.assertNotIn("promptHtml", changed_draft)
         self.assertEqual(draft["references"], changed_draft["references"])
         self.assertEqual({"prompt": "keep"}, self.document()["nodes"][0]["localRepairDrafts"]["other"])
@@ -101,15 +101,16 @@ class AgentImageRepairTests(unittest.TestCase):
         self.assertIsNone(self.detail()["crop"])
         self.assertEqual("repair_draft_incomplete", self.enqueue().json()["code"])
 
-    def test_default_model_prefers_sunburst_over_gpt_image_2(self):
+    def test_default_model_uses_configured_binary_mask_capability(self):
         self.api.models = lambda: [
             {"kind": "image", "provider_id": "fixture", "model": "gpt-image-2"},
-            {"kind": "image", "provider_id": "fixture", "model": "gpt-image-2.5-sunburst"},
+            {"kind": "image", "provider_id": "fixture", "model": "nano-banana-3"},
         ]
+        self.api.resolve_model = lambda _, model, *__: self.capability if model == "nano-banana-3" else {}
         changes = {key: value for key, value in self.changes.items() if key != "model"}
         result = self.save(changes)
         self.assertEqual(200, result.status_code, result.text)
-        self.assertEqual("gpt-image-2.5-sunburst", self.detail()["draft"]["model"]["model"])
+        self.assertEqual("nano-banana-3", self.detail()["draft"]["model"]["model"])
 
     def test_rejects_bad_coordinates_size_and_model_without_canvas_changes(self):
         before = self.document()

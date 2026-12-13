@@ -2,6 +2,54 @@
   "version": 1,
   "capabilities": [
     {
+      "provider_id": "*",
+      "model_id": "gemini-nano-banana-3",
+      "aliases": ["nano-banana-3", "nanobanana-3", "nanobanana3"],
+      "protocols": ["gemini", "apimart", "openai"],
+      "request_profile": "nano_banana_3",
+      "supports_binary_mask": true,
+      "layer_decomposition_mode": "prompt",
+      "operations": ["image.generate", "image.edit", "image.layer_decomposition"],
+      "image_input_maximum": 14,
+      "output_count_maximum": 4,
+      "single_output_tiers": ["8K"],
+      "aspect_ratios": ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["1K", "2K", "4K", "8K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "confirmed_at": "2026-12-12",
+      "generation_parameters": {
+        "thinking_level": {
+          "type": "enum", "values": ["minimal", "medium", "high"], "default": "medium", "visible": true, "editable": true
+        },
+        "background": {
+          "type": "enum", "values": ["auto", "transparent"], "default": "auto", "visible": true, "editable": true
+        }
+      },
+      "operation_contracts": {
+        "image.layer_decomposition": {
+          "inputs": {
+            "text": {"minimum": 1, "maximum": 1, "required": true},
+            "image": {"minimum": 1, "maximum": 1, "required": true, "roles": ["source"], "sources": ["managed_media", "local_upload", "remote_url"]},
+            "video": {"minimum": 0, "maximum": 0},
+            "audio": {"minimum": 0, "maximum": 0},
+            "file": {"minimum": 0, "maximum": 0}
+          },
+          "parameters": {
+            "thinking_level": {"type": "enum", "values": ["minimal", "medium", "high"], "default": "high"},
+            "resolution_tier": {"type": "enum", "values": ["1K", "2K"], "default": "2K", "required": true, "visible": true, "editable": true},
+            "count": {"type": "integer", "minimum": 1, "maximum": 1, "default": 1, "required": true}
+          },
+          "output": {
+            "kind": "image_layer_decomposition",
+            "count": {"minimum": 1, "maximum": 1, "default": 1},
+            "resolution_tiers": ["1K", "2K"],
+            "formats": ["png"]
+          }
+        }
+      }
+    },
+    {
       "provider_id": "apimart",
       "model_id": "gemini-3.1-flash-image-preview",
       "operations": ["image.generate", "image.edit"],
@@ -38,6 +86,7 @@
     {
       "provider_id": "apimart",
       "model_id": "seedream-5-0-pro",
+      "layer_decomposition_mode": "regions",
       "operations": ["image.layer_decomposition"],
       "image_input_maximum": 1,
       "output_count_maximum": 1,

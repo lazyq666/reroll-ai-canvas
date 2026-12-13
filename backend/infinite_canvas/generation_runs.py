@@ -39,11 +39,14 @@ from .generation_publication import (
     LegacyGenerationPublicationPorts,
 )
 from .generation_run_store import GenerationRunAttempt, GenerationRunState
+from .image_repair import BINARY_MASK_VERSION
 from .layer_decomposition import (
     LayerDecompositionError,
     MANIFEST_VERSION,
     inspect_base_image,
     inspect_layer_image,
+    layer_output_image,
+    prepare_aligned_layer,
 )
 from .providers.core import Completed, ExecutionResult, Failed, Pending, Queued
 from .providers.runtime import (
@@ -840,6 +843,7 @@ def _recovery_request_from_run(run: "_Run") -> RunRequest:
         if isinstance(settings, Mapping)
         else ""
     )
+    aligned_layers = isinstance(settings, Mapping) and settings.get("layer_decomposition_mode") == "prompt"
     return RecoveryRun(
         provider_id=run.provider_id,
         remote_ref=remote_ref,
@@ -847,7 +851,7 @@ def _recovery_request_from_run(run: "_Run") -> RunRequest:
             "video"
             if run.kind == "video"
             else (
-                "image_layer_decomposition"
+                ("image_layer_decomposition_full_canvas" if aligned_layers else "image_layer_decomposition")
                 if image_operation == "image.layer_decomposition"
                 else str(run.request_data.get("media_kind") or "image")
             )
@@ -3481,6 +3485,7 @@ class ProviderGenerationExecutor:
                 if settings.get("operation") == "image.layer_decomposition"
                 else {}
             )
+            image_options = {key: settings[key] for key in ("thinking_level", "background") if key in settings}
             if isinstance(self._runtime, ProviderRuntime) and settings.get("native_image_settings") is True and settings.get("size_mode") != "custom" and settings.get("operation") != "image.layer_decomposition":
                 # Native parameter identities and deliberate omissions are
                 # independent from the legacy size geometry. Empty strings
@@ -3502,6 +3507,7 @@ class ProviderGenerationExecutor:
                 **({"custom_size": True} if settings.get("size_mode") == "custom" else {}),
                 **({"preserve_geometry": True} if (settings.get("local_repair") or {}).get("preserve_geometry") else {}),
                 **operation_kwargs,
+                **({"image_options": image_options} if image_options else {}),
                 **({"image_format": {key: settings[key] for key in (
                     "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg_model"
                 ) if key in settings}} if settings.get("output_format") else {}),
@@ -3733,6 +3739,8 @@ class WorkspaceGenerationEffects:
                     "stable_id": stable_id,
                 }
                 output_format = request.settings.get("output_format", "")
+                if (request.settings.get("local_repair") or {}).get("version") == BINARY_MASK_VERSION:
+                    save_options["public_url_only"] = True
                 if output_format:
                     save_options.update(expected_format=output_format,
                         expected_size=str(request.settings.get("size") or "") if output_format == "gif" or request.settings.get("size_mode") == "custom" else "",
@@ -3876,7 +3884,8 @@ class WorkspaceGenerationEffects:
                 ),
                 "quality": str(settings.get("quality") or "auto"),
                 **{key: settings[key] for key in (
-                    "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg_model"
+                    "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg_model",
+                    "thinking_level", "background",
                 ) if key in settings},
                 "n": int(request.count or 1),
                 "submission_count": int(request.submission_count or 1),
@@ -3930,17 +3939,24 @@ class WorkspaceGenerationEffects:
         output_file = getattr(self._ports, "output_file_from_url", None)
         if not callable(output_file):
             raise GenerationRunConflict("图层拆分缺少 Managed Media 文件检查能力")
+        full_canvas = source.get("layout") == "full_canvas"
 
         async def save(value: Mapping[str, Any], stable_id: str) -> str:
+            image = layer_output_image(value)
+            if full_canvas:
+                return await self._ports.save_image(
+                    image, prefix="layer_decomposition_", stable_id=stable_id,
+                    expected_format="png", public_url_only=True,
+                )
             try:
                 local_url = await self._ports.save_image(
-                    {"type": "url", "value": str(value.get("url") or "")},
+                    image,
                     prefix="layer_decomposition_",
                     stable_id=stable_id,
                 )
             except TypeError:
                 local_url = await self._ports.save_image(
-                    {"type": "url", "value": str(value.get("url") or "")},
+                    image,
                     prefix="layer_decomposition_",
                 )
             if not local_url:
@@ -3956,15 +3972,25 @@ class WorkspaceGenerationEffects:
                 raise LayerDecompositionError(
                     "download_failed", "Materialized base image is unavailable"
                 )
-            inspect_base_image(
-                base_path,
-                expected_width=int(base.get("width") or 0),
-                expected_height=int(base.get("height") or 0),
-            )
-        except LayerDecompositionError as exc:
+            if full_canvas:
+                inspected_base = await asyncio.to_thread(prepare_aligned_layer, base_path)
+            else:
+                inspected_base = inspect_base_image(
+                    base_path,
+                    expected_width=int(base.get("width") or 0),
+                    expected_height=int(base.get("height") or 0),
+                )
+        except (LayerDecompositionError, OSError, ValueError) as exc:
+            code = getattr(exc, "code", "download_failed")
+            detail = getattr(exc, "detail", str(exc))
             raise GenerationRunConflict(
-                f"图层拆分底图校验失败（{exc.code}）：{exc.detail}"
+                f"图层拆分底图校验失败（{code}）：{detail}"
             ) from exc
+        canvas_size = (inspected_base.width, inspected_base.height)
+        full_bounds = {
+            "absolute_bbox": [0, 0, *canvas_size],
+            "normalized_bbox": [0, 0, 1000, 1000],
+        }
 
         manifest_layers: list[dict[str, Any]] = []
         canvas_layers: list[dict[str, Any]] = []
@@ -3980,11 +4006,14 @@ class WorkspaceGenerationEffects:
                     raise LayerDecompositionError(
                         "download_failed", "Materialized layer is unavailable"
                     )
-                inspected = inspect_layer_image(
-                    local_path,
-                    expected_width=int(layer.get("width") or 0),
-                    expected_height=int(layer.get("height") or 0),
-                )
+                if full_canvas:
+                    inspected = await asyncio.to_thread(prepare_aligned_layer, local_path, canvas_size=canvas_size)
+                else:
+                    inspected = inspect_layer_image(
+                        local_path,
+                        expected_width=int(layer.get("width") or 0),
+                        expected_height=int(layer.get("height") or 0),
+                    )
                 if inspected.sha256 in seen_layer_digests:
                     raise LayerDecompositionError(
                         "duplicate_layer", "Downloaded layer duplicates another layer"
@@ -4008,6 +4037,8 @@ class WorkspaceGenerationEffects:
                 "pixel_height": inspected.height,
                 "output_format": inspected.output_format,
             }
+            if full_canvas:
+                manifest_layer.update(full_bounds)
             manifest_layers.append(manifest_layer)
             canvas_layers.append({**manifest_layer, "url": local_url})
 
@@ -4043,8 +4074,8 @@ class WorkspaceGenerationEffects:
             "upstream_task_id": str(source.get("upstream_task_id") or ""),
             "created_at": created_at,
             "base_output_media_id": base_url,
-            "canvas_width": int(source.get("canvas_width") or 0),
-            "canvas_height": int(source.get("canvas_height") or 0),
+            "canvas_width": canvas_size[0] if full_canvas else int(source.get("canvas_width") or 0),
+            "canvas_height": canvas_size[1] if full_canvas else int(source.get("canvas_height") or 0),
             "layers": manifest_layers,
         }
         raw_metadata = source.get("provider_raw_metadata")
@@ -4053,7 +4084,7 @@ class WorkspaceGenerationEffects:
         result = {
             "kind": "image_layer_decomposition",
             "manifest": manifest,
-            "base": {"url": base_url, "output_media_id": base_url},
+            "base": {"url": base_url, "output_media_id": base_url, **({"z_index": 0, **full_bounds} if full_canvas else {})},
             "layers": canvas_layers,
             "images": [base_url, *(item["url"] for item in canvas_layers)],
             "timestamp": timestamp,
