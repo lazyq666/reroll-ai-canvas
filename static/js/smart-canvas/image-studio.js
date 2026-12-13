@@ -1116,12 +1116,9 @@ async function exportPanoramaFrame(){
         frame.kind = 'image';
         frame.natural_w = canvasEl.width;
         frame.natural_h = canvasEl.height;
-        const rect = editing.node ? nodeRect(editing.node) : null;
-        const point = rect
-            ? {x:rect.x + rect.width + 240, y:rect.y + rect.height / 2}
-            : window.SmartCanvasModules.viewportSelection.viewport.center();
+        const source = nodes.find(node => node.id === editing.node?.id);
         imageStudioMutationModule.history({action:'push'});
-        const newNode = createImageNodeAt(point, [frame], {select:true, skipUndo:true});
+        const newNode = createImageNodeAt(null,[frame],{select:true,skipUndo:true,sourceNodeId:source?.id});
         selectedIds = [];
         selectedImage = {nodeId:newNode.id, index:0};
         render();
@@ -2809,9 +2806,12 @@ document.getElementById('imageStudioRetryOriginal')?.addEventListener('click', (
     if(preview instanceof HTMLImageElement && !preview.naturalWidth) preview.removeAttribute('src');
     loadImageStudioOriginal(index,image);
 });
+let imageStudioCanvasReveal = null;
 function closeImageEditor(options={}){
     if(!options.confirmed && !options.dialogAlreadyHidden && options.reason !== 'accepted'
         && confirmImageStudioDiscard(() => closeImageEditor({...options,confirmed:true}), options.invoker)) return;
+    const reveal = options.reveal || (imageStudioCanvasReveal?.canvasId===canvasId ? imageStudioCanvasReveal.request : null);
+    imageStudioCanvasReveal = null;
     smartFrameCaptureOpenSequence += 1;
     if(smartFrameCapture?.fullscreen) smartFrameCapture.close(true);
     window.SmartCanvasModules.imageRepair?.reset();
@@ -2824,8 +2824,9 @@ function closeImageEditor(options={}){
     imageEditModal.classList.remove('open');
     imageEditModal.classList.remove('video-preview-mode', 'image-preview-mode');
     resetLayerDecompositionEditorPresentation();
+    let hidden;
     if(!options.dialogAlreadyHidden){
-        if(typeof imageEditModal.hide === 'function' && imageEditModal.open) void imageEditModal.hide(options.reason || 'cancel');
+        if(typeof imageEditModal.hide === 'function' && imageEditModal.open) hidden = imageEditModal.hide(options.reason || 'cancel');
         else imageEditModal.removeAttribute('open');
     }
     const img = document.getElementById('cropImage');
@@ -2881,6 +2882,14 @@ function closeImageEditor(options={}){
     const textCanvas = editTextCanvas();
     if(textCanvas){ textCanvas.style.left = ''; textCanvas.style.top = ''; }
     updatePreviewNavButtons();
+    if(reveal){
+        const sourceCanvasId = canvasId;
+        return Promise.resolve(hidden).then(() => {
+            if(canvasId===sourceCanvasId && !imageStudioDialogPresented()){
+                window.SmartCanvasModules.viewportSelection.viewport.revealNodes(reveal);
+            }
+        });
+    }
 }
 function cancelImageEdit(invoker){
     requestImageEditMode('preview', invoker);
@@ -3277,7 +3286,12 @@ window.SmartCanvasModules.imageStudio = Object.freeze({
         if(mode === 'grid-join') return openGroupGridJoin(group);
         return openGroupImagePreview(group, startNodeId, startIndex);
     },
-    close(){
-        return closeImageEditor();
+    close(options){
+        return closeImageEditor(options);
+    },
+    deferCanvasReveal(request){
+        if(!imageStudioDialogPresented()) return false;
+        imageStudioCanvasReveal = {canvasId,request};
+        return true;
     },
 });
