@@ -40,7 +40,7 @@ from .canvas_realtime import (
     apply_operation,
     apply_single_node_position_operation,
 )
-from .generation_output import apply_generation_result_nodes
+from .generation_output import apply_generation_result_nodes, generation_node_delta
 
 
 SCHEMA_VERSION = 1
@@ -443,6 +443,8 @@ class CanvasCommit:
     event: Dict[str, Any] | None = None
     effect_applied: bool | None = None
     reason: str = ""
+    # Transient delivery only. Never duplicate output payloads in durable receipts.
+    generation_changes: Dict[str, Any] | None = None
 
 
 class CanvasStore(Protocol):
@@ -3090,6 +3092,7 @@ class SqliteCanvasStore:
         self._reject_inline_generation_media(node_changes)
         node_changed = bool(node_changes)
         event = None
+        generation_changes = None
         if node_changed:
             peer_rows = connection.execute(
                 """SELECT payload_json FROM canvas_nodes
@@ -3097,13 +3100,15 @@ class SqliteCanvasStore:
                 (row["canvas_id"],),
             ).fetchall()
             naming_state = _json_object(node_row["naming_json"]) if node_row["naming_json"] else {}
+            peers = [_json_object(peer["payload_json"]) for peer in peer_rows]
             updated_nodes = apply_generation_result_nodes(
                 node,
                 node_changes,
-                [_json_object(peer["payload_json"]) for peer in peer_rows],
+                peers,
                 run_id=str(intent.payload.get("run_id") or ""),
                 naming_state=naming_state,
             )
+            generation_changes = generation_node_delta(peers, updated_nodes)
             statements = [
                 self._node_upsert_statement(str(row["canvas_id"]), updated_node)
                 for updated_node in updated_nodes
@@ -3180,6 +3185,7 @@ class SqliteCanvasStore:
             operation_id=intent.operation_id,
             revision=revision,
             changed=node_changed,
+            generation_changes=generation_changes,
             log_id=log_id,
             event=event,
             effect_applied=True,
