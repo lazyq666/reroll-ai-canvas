@@ -188,6 +188,8 @@ IMAGE_PARAMS = {
     "resolution_tier": "resolution",
     "count": "count",
     "quality": "quality",
+    "thinking_level": "thinking_level",
+    "background": "background",
     "output_format": "outputFormat",
     "output_compression": "outputCompression",
     "frame_size": "frameSize",

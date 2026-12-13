@@ -51,7 +51,7 @@ class AgentImageRuns:
 
     def request(self, body):
         if set(body) - {"request_id", "prompt", "provider_id", "model", "images", "ratio", "resolution",
-                        "quality", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg", "n"}:
+                        "quality", "thinking_level", "background", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg", "n"}:
             self.fail("invalid_request")
         for key in ("request_id", "provider_id", "model"):
             if not isinstance(body.get(key), str) or not body[key].strip() or len(body[key]) > 160:
@@ -175,7 +175,7 @@ class AgentImageRuns:
             "ratio": ratio, "resolution": resolution, "reference_aspect_ratio": reference_aspect_ratio,
             "references": refs, "catalog_revision": capability["catalog_revision"]}
         command.update({key: value[key] for key in (
-            "quality", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg", "n"
+            "quality", "thinking_level", "background", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg", "n"
         ) if key in value})
         try:
             request = self.api.compile_image(command)
@@ -189,7 +189,7 @@ class AgentImageRuns:
             "settings": {"requested_ratio": value["ratio"], "ratio": ratio,
                 "requested_resolution": value["resolution"], "resolution": resolution,
                 **{key: request.settings[key] for key in (
-                    "quality", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg_model"
+                    "quality", "thinking_level", "background", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg_model"
                 ) if key in request.settings}},
             "inputs": [{**item, "name": item["name"] or ref.get("name", "")} for item, ref in zip(value["images"], refs)]}
 

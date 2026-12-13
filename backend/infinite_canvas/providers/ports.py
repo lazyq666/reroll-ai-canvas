@@ -130,6 +130,7 @@ class HttpPorts:
     provider_env_key_value: Any
     read_api_env_value: Any
     reference_to_data_url: Any
+    resolved_image_capability: Any
     save_api_providers: Any
     volcengine_access_key_value: Any
     volcengine_secret_key_value: Any
