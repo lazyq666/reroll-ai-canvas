@@ -107,7 +107,7 @@ class LocalWorkspaceTests(unittest.TestCase):
         with self.server() as client:
             endpoint = "/api/workspace-storage-settings"
             data = client.get(endpoint).json()
-            self.assertEqual(set(data), {"active", "configured", "auto_cleanup", "restart_required"})
+            self.assertEqual(set(data), {"active", "configured", "auto_cleanup", "restart_required", "host_service"})
             payload = {"workspace_directory": str(folder)}
             result = client.post(endpoint + "/inspect", json={**payload, "intent": "open"}).json()
             self.assertFalse(result["can_continue"])

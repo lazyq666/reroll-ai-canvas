@@ -97,11 +97,17 @@ class LegacyInitializer:
         self._main = main
         install_control = getattr(main, "install_runtime_control", None)
         if callable(install_control) and self._runtime is not None:
-            install_control(
-                self._runtime._request_restart_from_thread,
-                self._runtime.request_restart,
-                lan_port=self._lan_port,
-            )
+            if self._lan_port is None:
+                install_control(
+                    self._runtime._request_restart_from_thread,
+                    self._runtime.request_restart,
+                )
+            else:
+                install_control(
+                    self._runtime._request_restart_from_thread,
+                    self._runtime.request_restart,
+                    lan_port=self._lan_port,
+                )
             self._runtime.install_workspace_move_status_provider(
                 getattr(main, "workspace_move_status", None)
             )
