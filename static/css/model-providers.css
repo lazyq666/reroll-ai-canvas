@@ -81,6 +81,7 @@ html[data-ui-theme="dark"] .provider-platform-icon-monochrome { filter: invert(1
 .provider-presets { display: grid; gap: var(--ui-space-5); margin-top: var(--ui-space-5); }
 .provider-presets h3 { margin: 0 0 var(--ui-space-2); font: var(--ui-text-label); color: var(--ui-color-text-detail); }
 .provider-preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ui-space-2); }
+.provider-url-suggestions:not([hidden]) { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-top: var(--ui-space-2); }
 .manual-model-fields { grid-template-columns: minmax(0, 1fr); }
 .manual-model-fields > * { min-width: 0; max-width: 100%; }
 .manual-model-panel { min-width: 0; padding-block: var(--ui-space-4); border-bottom: 1px solid var(--ui-color-border-secondary); }

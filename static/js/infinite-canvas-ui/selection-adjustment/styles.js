@@ -997,4 +997,8 @@ export const SELECTION_STYLES = css`
 :host(ic-select[disabled]) [part~="display-input"] {
       color: var(--ui-color-text-disabled);
     }
+
+:host(ic-select[data-component-variant="model-picker"][aria-invalid="true"]) [part~="combobox"] {
+      border: var(--ui-border-width-thin) solid var(--ui-color-border-danger);
+    }
 `;

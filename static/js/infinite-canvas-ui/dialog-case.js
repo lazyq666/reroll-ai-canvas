@@ -1,4 +1,4 @@
-import './ai-processor-dialog.js?v=asset-0c73cdafb8dd';
+import './ai-processor-dialog.js?v=asset-c36d126431da';
 import './core.js?v=asset-6aad61ad3b6a';
 await Promise.all([
   import('../smart-canvas/generation-failure-feedback.js?v=asset-60794c0311be'),

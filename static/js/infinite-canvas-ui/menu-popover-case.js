@@ -1,4 +1,4 @@
-import './selection-adjustment/select.js?v=asset-135458b8e681';
+import './selection-adjustment/select.js?v=asset-fd53f9a9bac2';
 import './mention-picker.js?v=asset-6dc23dcd1544';
 import './file-media-input/thumb-hovercard.js?v=asset-df405ff8a42a';
 import './confirm-popover.js?v=asset-c68a541f0d21';

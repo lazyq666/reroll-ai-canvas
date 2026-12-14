@@ -895,7 +895,6 @@ body.smart-frame-tool .shell, body.smart-frame-tool .world { cursor:crosshair; }
 .reference-image-toolbar button,.reference-image-toolbar a { min-width:34px; height:var(--ui-control-height-s); padding:var(--ui-space-0) var(--ui-space-2); border:var(--ui-border-width-none); border-radius:var(--ui-radius-s); display:inline-flex; align-items:center; justify-content:center; background:var(--ui-color-surface-subtle); color:var(--ui-color-text-primary); font:inherit; text-decoration:none; cursor:pointer; }
 .mention-preview .reference-text-hover { width:160px; max-height:160px; overflow:auto; padding:var(--ui-space-2); white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ui-color-text-primary); font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace; user-select:text; }
 .run-btn { justify-self:end; }
-#smartRunResolution[hidden] { display:none; }
 .param-row,
 .dynamic-params { min-width:0; display:flex; align-items:center; gap:var(--ctrl-gap); overflow:visible; flex-wrap:wrap; row-gap:var(--ui-space-1); }
 .param-row { --ctrl-height:var(--ui-control-height-s); grid-area:params;  margin-top:var(--ui-space-0);       }

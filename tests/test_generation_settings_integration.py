@@ -14,6 +14,55 @@ import main
 
 
 class GenerationSettingsIntegrationTests(unittest.TestCase):
+    def test_only_configured_or_explicit_legacy_providers_appear(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {}, clear=True):
+            root = Path(temporary)
+            shared = root / "api_providers.json"
+            connections = root / "provider-connections.json"
+            credentials = root / "api.env"
+            volcano = {
+                "id": "volcengine", "name": "火山引擎", "protocol": "volcengine",
+                "base_url": "https://ark.cn-beijing.volces.com/api/v3", "enabled": False,
+            }
+            modelscope = {
+                "id": "modelscope", "name": "ModelScope", "protocol": "openai",
+                "base_url": "https://api-inference.modelscope.cn/v1", "enabled": False,
+                "image_models": ["Tongyi-MAI/Z-Image-Turbo", "Qwen/Qwen-Image-2512", "Qwen/Qwen-Image-Edit-2511"],
+            }
+            runninghub = {
+                "id": "runninghub", "name": "RunningHub", "protocol": "runninghub",
+                "base_url": "https://www.runninghub.cn", "enabled": False,
+            }
+            with (
+                patch.object(main, "api_providers_file", return_value=str(shared)),
+                patch.object(main, "PROVIDER_CONNECTIONS_FILE", str(connections)),
+                patch.object(main, "API_ENV_FILE", str(credentials)),
+            ):
+                self.assertEqual({"providers": []}, asyncio.run(main.api_providers()))
+                main.save_api_providers([volcano, modelscope, runninghub])
+                self.assertEqual({"providers": []}, asyncio.run(main.api_providers()))
+
+                credentials.write_text("MODELSCOPE_API_KEY=legacy-test-key\n")
+                main.save_api_providers([volcano, modelscope, {**runninghub, "enabled": True}])
+                active = {item["id"]: item for item in asyncio.run(main.api_providers())["providers"]}
+                self.assertEqual({"modelscope", "runninghub"}, set(active))
+                self.assertTrue(active["modelscope"]["has_key"])
+                self.assertEqual(modelscope["image_models"], active["modelscope"]["image_models"])
+
+                main.save_api_providers([
+                    {**volcano, "explicitly_added": True},
+                    {**modelscope, "chat_models": ["my-custom-model"]},
+                    {**runninghub, "base_url": "https://llm.runninghub.cn/v1"},
+                ])
+                credentials.unlink()
+                self.assertEqual(
+                    {"volcengine", "modelscope", "runninghub"},
+                    {item["id"] for item in asyncio.run(main.api_providers())["providers"]},
+                )
+                cleared = asyncio.run(main.save_providers([]))
+                self.assertEqual({"providers": []}, cleared)
+                self.assertEqual({"providers": []}, asyncio.run(main.api_providers()))
+
     def test_cli_provider_normalization_keeps_only_supported_model_categories(self):
         jimeng = main.normalize_provider({
             "id": "jimeng",

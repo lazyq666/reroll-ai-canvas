@@ -8,6 +8,7 @@ const protocolInput = document.getElementById('protocolInput');
 const imageRequestModeInput = document.getElementById('imageRequestModeInput');
 const imageEditRouteInput = document.getElementById('imageEditRouteInput');
 const baseUrlFormField = document.getElementById('baseUrlFormField');
+const baseUrlSuggestions = document.getElementById('baseUrlSuggestions');
 const keyFormField = document.getElementById('keyFormField');
 const keyInput = document.getElementById('keyInput');
 const clearSavedKeyBtn = document.getElementById('clearSavedKeyBtn');
@@ -45,7 +46,6 @@ const LINGJING_DEFAULT_BASE_URL = 'https://apistudio.vip';
 const LINGJING_REGISTER_URL = 'https://apistudio.vip/register?aff=g1CT';
 const VIP_GPT_DEFAULT_BASE_URL = 'https://www.vip-gpt.net';
 const VIP_GPT_REGISTER_URL = 'https://www.vip-gpt.net/vip-gpt/register?aff=YGMS7BDKNY5Y';
-const EXAMPLE_BASE_URL = 'https://api.example.com/v1';
 const JIMENG_DEFAULT_IMAGE_MODELS = ['5.0', '5.0Pro', '4.7', '4.6', '4.5', '4.1', '4.0', '3.1', '3.0'];
 const JIMENG_DEFAULT_IMAGE_MODEL_NAMES = {'5.0':'5.0 Lite', '5.0Pro':'5.0 Pro'};
 const JIMENG_DEFAULT_VIDEO_MODELS = ['seedance2.0fast_vip', 'seedance2.0_vip'];
@@ -154,14 +154,22 @@ const autoSaveState = {
     inFlight:null,
     lastError:''
 };
-const providerVerificationStates = new Map();
 let connectionVerificationResult = null;
 let connectionVerificationRevision = 0;
 let connectionVerificationPending = null;
 function clearConnectionVerification(){
     connectionVerificationRevision += 1;
     connectionVerificationResult = null;
+    if(connectionVerificationPending){
+        connectionVerificationPending = null;
+        setConnectionTestBusy(false);
+    }
     renderConnectionVerification();
+}
+function setConnectionTestBusy(busy){
+    const button = document.getElementById('testUrlBtn');
+    button.loading = busy;
+    button.disabled = busy;
 }
 function renderConnectionVerification(){
     const alert = document.getElementById('connectionVerificationResult');
@@ -178,27 +186,18 @@ function setAutoSavePhase(phase=autoSaveState.phase){
     const status = document.getElementById('providerSaveStatus');
     if(status) status.textContent = tr(phase === 'saving' ? 'api.saving' : phase === 'saved' ? 'providers.saved' : phase === 'error' ? 'api.saveFailed' : 'providers.unsaved');
 }
-function markProviderUnverified(){
-    if(selectedId) providerVerificationStates.set(selectedId, 'unverified');
-    clearConnectionVerification();
-}
-function markCurrentProviderVerified(){
-    if(selectedId) providerVerificationStates.set(selectedId, 'verified');
-    if(!autoSaveState.dirty && autoSaveState.phase !== 'saving') setAutoSavePhase('saved');
-}
 function markAutoSaveDirty(affectsVerification=false){
     if(affectsVerification && provider()) {
         try { localStorage.removeItem(providerModelCacheKey(provider())); } catch (_) {}
-        modelFetchRevision += 1;
-        document.getElementById('modelDiscoveryLoading').hidden = true;
-        setModelFetchBusy(false);
+        cancelModelRequest();
+        hideModelDiscoveryError();
+        setFetchedModelState({});
+        if(pickerProviderId === selectedId) updateModelPicker();
     }
     autoSaveState.dirty = true;
     autoSaveState.revision += 1;
     autoSaveState.lastError = '';
-    if(affectsVerification){
-        markProviderUnverified();
-    }
+    if(affectsVerification) clearConnectionVerification();
     if(autoSaveState.phase !== 'saving') setAutoSavePhase('unsaved');
 }
 function validAutoSaveInputs(){
@@ -260,11 +259,13 @@ function handleAutoSaveInput(event){
     markAutoSaveDirty(control.dataset.autoSave === 'connection');
 }
 function handleAutoSaveFocusOut(event){
-    if(!autoSaveControl(event)) return;
+    const control = autoSaveControl(event);
+    if(!control || (control === baseInput && baseUrlSuggestions.contains(event.relatedTarget))) return;
     commitAutoSave();
 }
 function handleAutoSaveKeyDown(event){
-    if(event.key !== 'Enter' || !autoSaveControl(event)) return;
+    const control = autoSaveControl(event);
+    if(event.key !== 'Enter' || !control || event.defaultPrevented) return;
     commitAutoSave();
 }
 const apiSettingsChangeSource = `api-settings:${Date.now()}:${Math.random().toString(36).slice(2)}`;
@@ -302,18 +303,7 @@ function eventControlValue(event, control){
     return nativeControl ? (nativeControl.value || '') : (control?.value || '');
 }
 function provider(){
-    return visibleProviders().find(item => item.id === selectedId) || visibleProviders()[0] || providers[0];
-}
-function isProviderTemporarilyHidden(item){
-    return false;
-}
-function visibleProviders(){
-    return (providers || []).filter(item => !isProviderTemporarilyHidden(item));
-}
-function isFixedProvider(itemOrId){
-    const id = typeof itemOrId === 'string' ? itemOrId : itemOrId?.id;
-    // 即梦 CLI 不再是固定平台：可删除、可排序，未添加则不存在。
-    return id === 'volcengine';
+    return providers.find(item => item.id === selectedId) || providers[0];
 }
 function unique(values){
     const seen = new Set();
@@ -407,10 +397,15 @@ function syncEditor(){
             ? 'general'
             : (imageEditRouteInput?.value || item.image_edit_route)
     );
-    item.image_generation_endpoint = '';
-    item.image_edit_endpoint = '';
-    const key = keyInput.value.trim();
-    if(key) item.api_key = key;
+    const key = currentProviderApiKey(item);
+    const origin = connectionOrigin(item.base_url);
+    if(key){
+        item.api_key = key;
+        item._draftKeyOrigin = origin;
+    } else if(item._draftKeyOrigin !== origin){
+        delete item.api_key;
+        delete item._draftKeyOrigin;
+    }
     if(item.id === 'volcengine'){
         const ak = volcAkInput?.value.trim() || '';
         const sk = volcSkInput?.value.trim() || '';
@@ -437,33 +432,18 @@ function updateProtocolFromInput(){
     document.body.classList.toggle('show-gemini-cli', item.protocol === 'gemini-cli');
     // 协议会改变整个表单（如即梦 CLI 账户面板、默认模型、Key 占位）。renderEditor 是唯一切换这些的入口，
     // 这里复跑一次让面板立即出现；保存并恢复 Key 输入框，避免推荐流程里先填的 Key 被 renderEditor 清空。
-    const savedKey = keyInput ? keyInput.value : '';
+    const savedKey = currentProviderApiKey(item);
     renderEditor();
-    if(keyInput) keyInput.value = savedKey;
+    keyInput.value = savedKey;
+    keyInputOrigin = connectionOrigin(baseInput.value);
     updateApimartDomesticHint(item);
 }
 function isVolcengineProvider(item){
     return String(item?.protocol || '').toLowerCase() === 'volcengine';
 }
-function dispatchSelectionChange(element){
-    if(!element) return;
-    element.dispatchEvent(new CustomEvent('ic-change', {bubbles:true}));
-}
-function sortedProviders(){
-    const order = ['volcengine'];
-    return visibleProviders().sort((a, b) => {
-        const ai = order.indexOf(a.id);
-        const bi = order.indexOf(b.id);
-        if(ai === -1 && bi === -1) return 0;
-        if(ai === -1) return 1;
-        if(bi === -1) return -1;
-        return ai - bi;
-    });
-}
 function providerDragAttrs(item){
-    if(isFixedProvider(item)) return '';
     const id = escapeAttr(item.id);
-    return ` draggable="true" data-provider-id="${id}" ondragstart="handleProviderDragStart(event,'${id}')" ondragover="handleProviderDragOver(event,'${id}')" ondrop="handleProviderDrop(event,'${id}')" ondragend="handleProviderDragEnd()"`;
+    return ` draggable="true" ondragstart="handleProviderDragStart(event,'${id}')" ondragover="handleProviderDragOver(event,'${id}')" ondrop="handleProviderDrop(event,'${id}')" ondragend="handleProviderDragEnd()"`;
 }
 const PROVIDER_ICON_ASSETS = Object.freeze({
     chatgpt:'/static/images/providers/chatgpt.svg?v=asset-eafa1089c000',
@@ -499,7 +479,7 @@ function providerIconMarkup(item){
 let providerSearch = '';
 function renderProviderList(event){
     if(event) providerSearch = eventControlValue(event, document.getElementById('providerSearch')).trim().toLowerCase();
-    const items = sortedProviders().filter(item => `${item.name} ${item.id}`.toLowerCase().includes(providerSearch));
+    const items = providers.filter(item => `${item.name} ${item.id}`.toLowerCase().includes(providerSearch));
     providerList.innerHTML = items.map(item => {
         const tabValue = escapeAttr(item.id);
         const itemProtocol = String(item.protocol || 'openai').toLowerCase();
@@ -520,7 +500,7 @@ function renderProviderList(event){
 }
 function handleProviderDragStart(event, id){
     const item = providers.find(provider => provider.id === id);
-    if(!item || isFixedProvider(item)){
+    if(!item){
         event.preventDefault();
         return;
     }
@@ -530,7 +510,7 @@ function handleProviderDragStart(event, id){
     event.dataTransfer.setData('text/plain', id);
 }
 function handleProviderDragOver(event, id){
-    if(!providerDragId || providerDragId === id || isFixedProvider(id)) return;
+    if(!providerDragId || providerDragId === id) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     providerList?.querySelectorAll('.provider-nav-drop-target').forEach(el => el.classList.remove('provider-nav-drop-target'));
@@ -541,7 +521,7 @@ function handleProviderDrop(event, targetId){
     providerList?.querySelectorAll('.provider-nav-drop-target').forEach(el => el.classList.remove('provider-nav-drop-target'));
     const sourceId = providerDragId || event.dataTransfer.getData('text/plain');
     providerDragId = '';
-    if(!sourceId || sourceId === targetId || isFixedProvider(sourceId) || isFixedProvider(targetId)) return;
+    if(!sourceId || sourceId === targetId) return;
     const sourceIndex = providers.findIndex(item => item.id === sourceId);
     const targetIndex = providers.findIndex(item => item.id === targetId);
     if(sourceIndex < 0 || targetIndex < 0) return;
@@ -564,8 +544,8 @@ function renderEditor(){
     window.ProviderModels?.selectProvider(item.id);
     nameInput.value = item.name || '';
     idInput.value = item.id || '';
-    baseInput.placeholder = EXAMPLE_BASE_URL;
     baseInput.value = item.base_url || '';
+    baseUrlSuggestions.hidden = true;
     const lockedApi = lockedRecommendedApi(item);
     if(lockedApi) applyLockedRecommendedProtocol(item);
     if(protocolInput){
@@ -583,6 +563,7 @@ function renderEditor(){
         imageEditRouteInput.disabled = item.id === 'volcengine' || CLI_PROTOCOLS.has(String(protocolInput?.value || item.protocol || '').toLowerCase());
     }
     keyInput.value = '';
+    keyInputOrigin = '';
     keyInput.placeholder = item.has_key ? trf('providers.savedKey', {key:item.key_preview || '••••'}) : tr('api.enterKey');
     const connectionDetails = document.getElementById('connectionDetails');
     const localConnection = CLI_PROTOCOLS.has(String(item.protocol || '').toLowerCase());
@@ -594,9 +575,14 @@ function renderEditor(){
     document.getElementById('connectionSummary').textContent = localConnection ? tr('providers.localCli') : item.has_key ? tr('providers.configured') : tr('providers.noKey');
     document.getElementById('providerKeyHelp').hidden = localConnection || Boolean(item.has_key);
     const keyLink = document.getElementById('providerKeyLink');
-    const keyLinks = {openai:'https://platform.openai.com/api-keys', gemini:'https://aistudio.google.com/app/apikey', apimart:'https://apimart.ai/'};
-    keyLink.hidden = !keyLinks[item.id];
-    if(keyLinks[item.id]) keyLink.href = keyLinks[item.id];
+    const keyLinks = {
+        'https://api.openai.com':'https://platform.openai.com/api-keys',
+        'https://generativelanguage.googleapis.com':'https://aistudio.google.com/app/apikey',
+        'https://api.apimart.ai':'https://apimart.ai/',
+    };
+    const keyLinkUrl = keyLinks[connectionOrigin(item.base_url)];
+    keyLink.hidden = !keyLinkUrl;
+    if(keyLinkUrl) keyLink.href = keyLinkUrl;
     if(keyFormField) keyFormField.removeAttribute('hint');
     if(clearSavedKeyBtn) clearSavedKeyBtn.hidden = !item.has_key;
     const isVolcengine = item.id === 'volcengine' || String(protocolInput?.value || item.protocol || '').toLowerCase() === 'volcengine';
@@ -660,8 +646,6 @@ function renderEditor(){
         geminiCliPanel.hidden = !isGeminiCli;
         if(isGeminiCli) refreshGeminiCliStatus(false);
     }
-    const deleteBtn = document.getElementById('deleteBtn');
-    if(deleteBtn) deleteBtn.hidden = isFixedProvider(item);
     renderModelProtocols();
     renderProviderList();
     renderConnectionVerification();
@@ -929,8 +913,27 @@ async function loadGeminiCliHelp(){
         geminiCliHelpOutput.textContent = e.message || String(e);
     }
 }
+let keyInputOrigin = '';
+let savedProviderConnections = new Map();
+function connectionOrigin(value){
+    try {
+        const url = new URL(value);
+        return ['http:', 'https:'].includes(url.protocol) ? url.origin : '';
+    } catch (_) { return ''; }
+}
+function rememberProviderConnections(items){
+    savedProviderConnections = new Map(items.map(item => [item.id, {
+        origin:connectionOrigin(item.base_url), hasKey:Boolean(item.has_key),
+    }]));
+}
 function currentProviderApiKey(item){
-    return keyInput.value.trim();
+    const origin = connectionOrigin(baseInput.value);
+    if(keyInput.value.trim() && (!keyInputOrigin || keyInputOrigin === origin)) return keyInput.value.trim();
+    return item?._draftKeyOrigin === origin ? item.api_key || '' : '';
+}
+function providerChangesKeyOrigin(item, baseUrl){
+    const saved = savedProviderConnections.get(item.id);
+    return saved?.hasKey && saved.origin !== connectionOrigin(baseUrl);
 }
 function normalizeImageRequestMode(value){
     const mode = String(value || '').trim().toLowerCase();
@@ -961,16 +964,17 @@ function applyDetectedImageRequestMode(mode){
     item.image_request_mode = detected;
     return changed;
 }
-function applyDetectedProtocol(protocol, {notify=true}={}){
+function applyDetectedProtocol(protocol){
     const item = provider();
     const detected = String(protocol || '').toLowerCase();
-    if(!item || !protocolInput || !API_PROTOCOLS.includes(detected)) return false;
+    if(!item || !protocolInput || protocolInput.disabled || !API_PROTOCOLS.includes(detected)) return false;
     if(applyLockedRecommendedProtocol(item)){
         protocolInput.value = item.protocol;
         if(imageRequestModeInput) imageRequestModeInput.value = item.image_request_mode;
         return false;
     }
     if(String(protocolInput.value || '').toLowerCase() === detected && String(item.protocol || '').toLowerCase() === detected) return false;
+    syncEditor();
     protocolInput.value = detected;
     item.protocol = detected;
     item.base_url = CLI_PROTOCOLS.has(detected) ? '' : (baseInput?.value.trim() || item.base_url || '');
@@ -980,8 +984,7 @@ function applyDetectedProtocol(protocol, {notify=true}={}){
         item.volcengine_region = item.volcengine_region || VOLCENGINE_DEFAULT_REGION;
     }
     initializeCliProvider(item, detected);
-    if(notify) dispatchSelectionChange(protocolInput);
-    else updateProtocolFromInput();
+    updateProtocolFromInput();
     return true;
 }
 
@@ -989,29 +992,20 @@ async function testConnection(){
     if(connectionVerificationPending) return;
     const item = provider();
     if(!item) return;
-    const btn = document.getElementById('testUrlBtn');
-    const baseUrl = baseInput.value.trim();
-    const isJimeng = (protocolInput?.value || '') === 'jimeng';
-    const currentProtocol = String(protocolInput?.value || item.protocol || '').toLowerCase();
-    const isCliProtocol = CLI_PROTOCOLS.has(currentProtocol);
-    if(!baseUrl && !isJimeng && !isCliProtocol){ showError(tr('api.baseUrlRequired')); return; }
+    const request = providerInspectionRequest(item);
+    if(!request.base_url && !CLI_PROTOCOLS.has(request.protocol)){ showError(tr('api.baseUrlRequired')); return; }
+    if(!validAutoSaveInputs() || !checkProviderKey(item)) return;
     clearConnectionVerification();
-    const check = {providerId:selectedId,revision:connectionVerificationRevision};
+    const check = {providerId:item.id,revision:connectionVerificationRevision};
+    const catalogRevision = cancelModelRequest();
     connectionVerificationPending = check;
-    const isCurrentCheck = () => selectedId === check.providerId
-        && connectionVerificationRevision === check.revision;
-    if(btn){ btn.loading = true; btn.disabled = true; }
+    const isCurrentCheck = () => connectionVerificationPending === check
+        && selectedId === check.providerId && connectionVerificationRevision === check.revision;
+    setConnectionTestBusy(true);
     try {
-        const apiKey = currentProviderApiKey(item);
         const data = await fetch('/api/providers/test-connection', {
             method: 'POST', headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({
-                base_url: baseUrl,
-                api_key: apiKey,
-                provider_id: item.id,
-                protocol: protocolInput?.value || 'openai',
-                image_request_mode: imageRequestModeInput?.value || item.image_request_mode || 'openai'
-            })
+            body: JSON.stringify(request)
         }).then(async r => {
             if(!r.ok){
                 const body = await r.json().catch(() => ({}));
@@ -1023,26 +1017,8 @@ async function testConnection(){
         });
         if(!isCurrentCheck()) return;
         if(data.ok){
-            const detectedProtocol = String(data.protocol || '').toLowerCase();
-            let connectionChanged = false;
-            if(detectedProtocol && detectedProtocol !== String(protocolInput?.value || '').toLowerCase()){
-                connectionChanged = applyDetectedProtocol(detectedProtocol, {notify:false});
-            }
-            if(data.image_request_mode){
-                connectionChanged = applyDetectedImageRequestMode(data.image_request_mode) || connectionChanged;
-            }
-            // 存入 picker 状态并启用「选择模型」按钮，但不自动弹出
-            lastFetchedAll = data.all || [];
-            lastFetchedSuggestion = {
-                image: new Set(data.image_models || []),
-                chat: new Set(data.chat_models || []),
-                video: new Set(data.video_models || []),
-            };
-            const openBtn = document.getElementById('openPickerBtn');
-            if(openBtn) openBtn.disabled = false;
-            markCurrentProviderVerified();
-            if(connectionChanged) await requestAutoSave();
-            else await commitAutoSave();
+            const catalogIsCurrent = () => isCurrentCheck() && isCurrentModelRequest(item.id, catalogRevision);
+            if(catalogIsCurrent()) await applyProviderCatalog(data, catalogIsCurrent);
             if(!isCurrentCheck()) return;
             showConnectionVerification(() => {
                 const count = Array.isArray(data.all) ? new Set(data.all).size : Number(data.model_count);
@@ -1050,7 +1026,6 @@ async function testConnection(){
                 return count === 1 ? tr('providers.connectionOne') : trf('providers.connectionModels', {count:count.toLocaleString(document.documentElement.lang || 'zh-CN')});
             }, 'success');
         } else {
-            markProviderUnverified();
             if(!autoSaveState.dirty) setAutoSavePhase('saved');
             showConnectionVerification(() => `${Number(data.status) > 0
                 ? trf('api.urlVerifyFailedHttp', {status:data.status})
@@ -1058,13 +1033,23 @@ async function testConnection(){
         }
     } catch(e){
         if(!isCurrentCheck()) return;
-        markProviderUnverified();
         if(!autoSaveState.dirty) setAutoSavePhase('saved');
         showConnectionVerification(() => `${e.httpStatus ? trf('api.urlVerifyFailedHttp', {status:e.httpStatus}) : ''} ${e.message || tr('api.connectionNoResponse')}`, 'danger');
     } finally {
-        connectionVerificationPending = null;
-        if(btn){ btn.loading = false; btn.disabled = false; }
+        if(connectionVerificationPending === check){
+            connectionVerificationPending = null;
+            setConnectionTestBusy(false);
+        }
     }
+}
+function providerInspectionRequest(item){
+    return {
+        base_url: baseInput.value.trim(),
+        api_key: currentProviderApiKey(item),
+        provider_id: item.id,
+        protocol: protocolInput?.value || item.protocol || 'openai',
+        image_request_mode: imageRequestModeInput?.value || item.image_request_mode || 'openai',
+    };
 }
 let lastFetchedAll = [];          // 全部模型 id 列表
 let lastFetchedSuggestion = null; // 后端自动分类建议
@@ -1074,9 +1059,10 @@ function providerModelCacheKey(item){
     return `reroll:provider-models:v1:${item.id}`;
 }
 function providerModelCacheIdentity(item){
-    return JSON.stringify([item.base_url || '', item.protocol || 'openai', item.image_request_mode || 'openai']);
+    return JSON.stringify([item.base_url || '', item.protocol || 'openai', item.image_request_mode || 'openai', item.model_cache_token]);
 }
 function readProviderModelCache(item){
+    if(!item.model_cache_token) return null;
     try {
         const entry = JSON.parse(localStorage.getItem(providerModelCacheKey(item)));
         if(entry?.identity === providerModelCacheIdentity(item) && Array.isArray(entry.data?.all)
@@ -1085,20 +1071,44 @@ function readProviderModelCache(item){
     return null;
 }
 function writeProviderModelCache(item, data){
-    const cacheData = Object.fromEntries(['all', 'image_models', 'chat_models', 'video_models'].map(key =>
-        [key, (Array.isArray(data[key]) ? data[key] : []).filter(id => typeof id === 'string')]));
-    cacheData.model_names = data.model_names && typeof data.model_names === 'object' ? data.model_names : {};
+    if(!item.model_cache_token) return;
     try {
         localStorage.setItem(providerModelCacheKey(item), JSON.stringify({
-            identity:providerModelCacheIdentity(item), fetchedAt:Date.now(), data:cacheData,
+            identity:providerModelCacheIdentity(item), fetchedAt:Date.now(), data,
         }));
     } catch (_) {}
+}
+function normalizeProviderCatalog(data){
+    const ids = key => Array.isArray(data[key]) ? unique(data[key].filter(id => typeof id === 'string')) : [];
+    const image = ids('image_models'), chat = ids('chat_models'), video = ids('video_models');
+    return {
+        all:unique([...ids('all'), ...image, ...chat, ...video]),
+        image_models:image, chat_models:chat, video_models:video,
+        model_names:data.model_names && typeof data.model_names === 'object' ? {...data.model_names} : {},
+    };
+}
+async function applyProviderCatalog(data, isCurrent){
+    const catalog = normalizeProviderCatalog(data);
+    const hasCatalog = Array.isArray(data.all) || catalog.all.length > 0;
+    const protocolChanged = data.protocol && applyDetectedProtocol(data.protocol);
+    const modeChanged = data.image_request_mode && applyDetectedImageRequestMode(data.image_request_mode);
+    if(hasCatalog){
+        hideModelDiscoveryError();
+        setFetchedModelState(catalog);
+        updateModelPicker();
+    }
+    const saved = protocolChanged || modeChanged ? await requestAutoSave() : await commitAutoSave();
+    if(saved && isCurrent() && hasCatalog) writeProviderModelCache(provider(), catalog);
 }
 function showModelDiscoveryError(key){
     const error = document.getElementById('modelDiscoveryError');
     error.setAttribute('data-i18n', key);
     error.textContent = tr(key);
     error.hidden = false;
+}
+function hideModelDiscoveryError(){
+    document.getElementById('modelDiscoveryError').hidden = true;
+    document.getElementById('retryDiscovery').hidden = true;
 }
 function setModelFetchBusy(busy){
     const button = document.getElementById('fetchModelsBtn');
@@ -1108,6 +1118,14 @@ function setModelFetchBusy(busy){
     label.setAttribute('data-i18n', key);
     label.textContent = tr(key);
 }
+function cancelModelRequest(){
+    document.getElementById('modelDiscoveryLoading').hidden = true;
+    setModelFetchBusy(false);
+    return ++modelFetchRevision;
+}
+function isCurrentModelRequest(providerId, revision){
+    return selectedId === providerId && revision === modelFetchRevision && !document.getElementById('providerEditor').hidden;
+}
 async function loadProviderModelCatalog(){
     const item = provider();
     if(!item) return;
@@ -1116,14 +1134,13 @@ async function loadProviderModelCatalog(){
     setFetchedModelState(cached?.data || {});
     try {
         if(!await window.ProviderModels.loadInventory()) return;
-        if(selectedId !== item.id || revision !== modelFetchRevision) return;
-        openModelPicker();
-        const hasConnection = CLI_PROTOCOLS.has(item.protocol) || item.protocol === 'jimeng'
-            || (item.base_url && (item.has_key || item.api_key));
+        if(!isCurrentModelRequest(item.id, revision)) return;
+        updateModelPicker();
+        const hasConnection = CLI_PROTOCOLS.has(item.protocol) || (item.base_url && item.has_key);
         if(hasConnection && (!cached || Date.now() - cached.fetchedAt >= MODEL_CACHE_MAX_AGE)) await fetchModels();
     } catch (_) {
-        if(selectedId !== item.id || revision !== modelFetchRevision) return;
-        openModelPicker();
+        if(!isCurrentModelRequest(item.id, revision)) return;
+        updateModelPicker();
         showModelDiscoveryError('models.loadFailed');
     }
 }
@@ -1162,25 +1179,20 @@ async function fetchModels(){
     const item = provider();
     if(!item) return;
     if(modelAdditionPending) return;
-    const providerId = item.id;
-    const fetchRevision = ++modelFetchRevision;
-    syncEditor();
-    const baseUrl = baseInput.value.trim();
-    const apiKey = currentProviderApiKey(item);
-    const isJimeng = (protocolInput?.value || '') === 'jimeng';
-    const isCliProtocol = CLI_PROTOCOLS.has(String(protocolInput?.value || item.protocol || '').toLowerCase());
-    if(!checkProviderKey(item)) return;
-    if(!baseUrl && !isJimeng && !isCliProtocol){
+    const request = providerInspectionRequest(item);
+    if(!validAutoSaveInputs() || !checkProviderKey(item)) return;
+    if(!request.base_url && !CLI_PROTOCOLS.has(request.protocol)){
         document.getElementById('connectionDetails').open = true;
         baseInput.setCustomValidity(tr('api.baseUrlRequired'));
         baseInput.reportValidity();
         baseInput.focus();
         return;
     }
+    const fetchRevision = cancelModelRequest();
+    const isCurrent = () => isCurrentModelRequest(item.id, fetchRevision);
     if(!await window.ProviderModels.flush() || !await commitAutoSave()) return;
-    if(fetchRevision !== modelFetchRevision || selectedId !== providerId) return;
-    document.getElementById('modelDiscoveryError').hidden = true;
-    document.getElementById('retryDiscovery').hidden = true;
+    if(!isCurrent()) return;
+    hideModelDiscoveryError();
     document.getElementById('modelDiscoveryLoading').hidden = false;
     setModelSource('catalog');
     setModelFetchBusy(true);
@@ -1188,40 +1200,24 @@ async function fetchModels(){
         const data = await fetch('/api/providers/fetch-models', {
             method:'POST',
             headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({
-                base_url:baseUrl,
-                api_key:apiKey,
-                provider_id:item.id,
-                protocol:protocolInput?.value || 'openai',
-                image_request_mode:imageRequestModeInput?.value || item.image_request_mode || 'openai'
-            })
+            body:JSON.stringify(request)
         }).then(async r => {
             if(!r.ok) throw new Error((await r.json()).detail || tr('api.fetchFailed'));
             return r.json();
         });
         if(Number(data.capability_review?.applied_count || 0) > 0) broadcastStudioApiChange('models-changed');
-        if(fetchRevision !== modelFetchRevision || selectedId !== providerId || document.getElementById('providerEditor').hidden) return;
-        setFetchedModelState(data);
-        const detectedProtocol = String(data.protocol || '').toLowerCase();
-        if(detectedProtocol && detectedProtocol !== String(protocolInput?.value || '').toLowerCase()){
-            applyDetectedProtocol(detectedProtocol);
-        }
-        if(data.image_request_mode) applyDetectedImageRequestMode(data.image_request_mode);
-        writeProviderModelCache(item, data);
-        // 启用「选择模型」按钮，并 statusbar 显示已拉取数量
-        const openBtn = document.getElementById('openPickerBtn');
-        if(openBtn) openBtn.disabled = false;
-        openModelPicker();
-        if(data.capability_review?.ok === false){
+        if(!isCurrent()) return;
+        await applyProviderCatalog(data, isCurrent);
+        if(isCurrent() && data.capability_review?.ok === false){
             showModelDiscoveryError('providers.autoFillFailed');
         }
     } catch(e){
-        if(fetchRevision === modelFetchRevision){
+        if(isCurrent()){
             showModelDiscoveryError('providers.discoveryFailed');
             document.getElementById('retryDiscovery').hidden = false;
         }
     } finally {
-        if(fetchRevision === modelFetchRevision){
+        if(isCurrent()){
             setModelFetchBusy(false);
             document.getElementById('modelDiscoveryLoading').hidden = true;
         }
@@ -1234,15 +1230,21 @@ let pickerFilterValue = '';
 let pickerLimit = 12;
 let pickerProviderId = '';
 let modelAdditionPending = false;
+let modelPickerUpdatePending = false;
 function setModelAdditionPending(pending){
     modelAdditionPending = pending;
     document.getElementById('modelsCard').inert = pending;
     document.getElementById('modelsCard').setAttribute('aria-busy', String(pending));
+    if(!pending && modelPickerUpdatePending) updateModelPicker();
 }
 function setModelSource(source){
     document.getElementById('modelPickerPanel').hidden = source !== 'catalog';
     document.getElementById('addedModelPanel').hidden = source !== 'added';
     if(source === 'catalog' && pickerProviderId === selectedId) renderModelPicker();
+}
+function updateModelPicker(){
+    modelPickerUpdatePending = modelAdditionPending;
+    if(!modelAdditionPending) openModelPicker();
 }
 function openModelPicker(){
     const item = provider();
@@ -1264,17 +1266,15 @@ function openModelPicker(){
         // 默认勾选状态：已在用户配置里的 = 勾选；新拉的 = 不勾选（让用户主动选）
         pickerState.selected[id] = selected.has(id);
     });
-    // 默认 tab 切回「全部」
-    const tabs = document.getElementById('pickerCategoryTabs');
-    if(tabs) tabs.setAttribute('value', 'all');
-    pickerFilterValue = '';
-    pickerLimit = 12;
+    if(pickerProviderId !== item.id){
+        document.getElementById('pickerCategoryTabs').setAttribute('value', 'all');
+        document.getElementById('pickerFilter').value = '';
+        pickerFilterValue = '';
+        pickerLimit = 12;
+    }
     pickerProviderId = item.id;
-    const filterInput = document.getElementById('pickerFilter');
-    if(filterInput) filterInput.value = '';
     document.getElementById('modelDiscoveryResults').hidden = false;
     setModelSource('catalog');
-    renderModelPicker();
 }
 function closeModelPicker(){
     openModelPicker();
@@ -1366,15 +1366,14 @@ function selectPickerCat(cat){
     renderModelPicker();
 }
 async function applyModelPicker(){
-    const item = provider(); if(!item) return;
+    const providerId = provider()?.id;
+    if(!providerId) return;
     if(modelAdditionPending) return;
     let saved = false;
     setModelAdditionPending(true);
-    modelFetchRevision += 1;
-    document.getElementById('modelDiscoveryLoading').hidden = true;
-    setModelFetchBusy(false);
     try {
-        if(!await window.ProviderModels.flush() || selectedId !== item.id) return;
+        if(!await window.ProviderModels.flush() || !await commitAutoSave() || selectedId !== providerId) return;
+        const item = provider();
         const previous = {image_models:item.image_models, chat_models:item.chat_models, video_models:item.video_models, model_names:item.model_names};
         const image = [...(item.image_models || [])], chat = [...(item.chat_models || [])], video = [...(item.video_models || [])];
         const modelNames = {...item.model_names};
@@ -1497,7 +1496,7 @@ function modelProtocolSelectHtml(kind, index, model, item){
 async function selectProvider(id){
     if(modelAdditionPending) return;
     if(!await window.ProviderModels?.flush() || !await commitAutoSave()) return;
-    if(isProviderTemporarilyHidden(providers.find(item => item.id === id))) return;
+    if(!providers.some(item => item.id === id)) return;
     if(autoSaveState.dirty && !validAutoSaveInputs()){
         if(providerList){
             providerList.value = selectedId;
@@ -1508,8 +1507,6 @@ async function selectProvider(id){
     syncEditor();
     if(selectedId !== id) clearConnectionVerification();
     selectedId = id;
-    resetModelDiscovery();
-    setFetchedModelState({all:[], model_names:{}});
     renderEditor();
     showProviderEditor();
     if(autoSaveState.dirty) commitAutoSave();
@@ -1520,7 +1517,7 @@ function addProvider(){
     let id = 'custom-api';
     let index = 2;
     while(providers.some(item => item.id === id)) id = `custom-api-${index++}`;
-    providers.push({id, name:'API', base_url:'', protocol:'openai', image_request_mode:'openai', image_edit_route:'general', image_generation_endpoint:'', image_edit_endpoint:'', enabled:true, primary:false, image_models:[], chat_models:[], video_models:[], has_key:false, key_preview:''});
+    providers.push({id, name:'API', base_url:'', protocol:'openai', image_request_mode:'openai', image_edit_route:'general', image_generation_endpoint:'', image_edit_endpoint:'', enabled:true, explicitly_added:true, primary:false, image_models:[], chat_models:[], video_models:[], has_key:false, key_preview:''});
     selectedId = id;
     renderEditor();
     markAutoSaveDirty(true);
@@ -1542,6 +1539,7 @@ async function addCliProvider(kind){
             image_generation_endpoint:'',
             image_edit_endpoint:'',
             enabled:true,
+            explicitly_added:true,
             primary:false,
             image_models:[],
             chat_models:[],
@@ -1572,8 +1570,6 @@ async function addCliProvider(kind){
 async function deleteProvider(){
     const item = provider();
     if(!item) return;
-    if(isFixedProvider(item)){ showError(tr('api.defaultNoDelete')); return; }
-    if(providers.length <= 1){ showError(tr('api.keepOne')); return; }
     if(!await requestApiActionConfirmation({
         label:tr('api.deleteProvider'),
         description:trf('api.confirmDeleteProvider', {name:item.name || item.id}),
@@ -1628,14 +1624,28 @@ function updateModelProtocol(kind, index, value){
 }
 async function loadProviders({preserveSelection=false}={}){
     const message = document.getElementById('providers-message');
+    const editor = document.getElementById('providerEditor');
+    const previousId = selectedId;
+    const initialRevision = autoSaveState.revision;
+    if(!editor.hidden) cancelModelRequest();
     message.hidden = true;
     document.getElementById('retryProviders').hidden = true;
     try {
         const response = await fetch('/api/providers', {cache:'no-store'});
         if(!response.ok) throw new Error(tr('api.loadFailed'));
         const data = await response.json();
+        if(preserveSelection && (autoSaveState.revision !== initialRevision || autoSaveState.inFlight)) return;
         providers = data.providers || [];
-        if(!preserveSelection || !providers.some(item => item.id === selectedId)) selectedId = sortedProviders()[0]?.id || '';
+        rememberProviderConnections(providers);
+        if(!preserveSelection || !providers.some(item => item.id === selectedId)) selectedId = providers[0]?.id || '';
+        if(!editor.hidden){
+            clearConnectionVerification();
+            resetModelDiscovery();
+            if(previousId !== selectedId){
+                editor.hidden = true;
+                document.getElementById('providerOverview').hidden = false;
+            }
+        }
         renderEditor();
         autoSaveState.dirty = false;
         autoSaveState.lastError = '';
@@ -1643,6 +1653,7 @@ async function loadProviders({preserveSelection=false}={}){
         setStatus('');
         renderProviderList();
         window.ProviderModels?.refresh();
+        if(!editor.hidden) void loadProviderModelCatalog();
     } catch(err) {
         autoSaveState.lastError = tr('api.loadFailed');
         setAutoSavePhase('error');
@@ -1670,8 +1681,6 @@ async function saveProviders({silent=false, expectedRevision=null}={}){
                 ? 'general'
                 : item.image_edit_route
         );
-        item.image_generation_endpoint = '';
-        item.image_edit_endpoint = '';
         item.image_models = unique(item.image_models || []);
         item.chat_models = unique(item.chat_models || []);
         item.video_models = unique(item.video_models || []);
@@ -1679,7 +1688,7 @@ async function saveProviders({silent=false, expectedRevision=null}={}){
         const modelNameMap = {};
         [...item.image_models, ...item.chat_models, ...item.video_models].forEach(model => {
             const raw = String(model || '').trim();
-            const label = String(modelNameSource[raw] || modelDisplayName(raw, item) || '').trim();
+            const label = String(modelNameSource[raw] || '').trim();
             if(raw && label && label !== raw) modelNameMap[raw] = label;
         });
         item.model_names = modelNameMap;
@@ -1703,29 +1712,32 @@ async function saveProviders({silent=false, expectedRevision=null}={}){
                 image_generation_endpoint:item.image_generation_endpoint || '',
                 image_edit_endpoint:item.image_edit_endpoint || '',
                 enabled:item.enabled !== false,
+                explicitly_added:item.explicitly_added === true,
                 primary:false,
                 image_models:item.image_models || [],
                 chat_models:item.chat_models || [],
                 video_models:item.video_models || [],
                 model_names:(item.model_names && typeof item.model_names === 'object') ? item.model_names : {},
                 model_protocols:(item.model_protocols && typeof item.model_protocols === 'object') ? item.model_protocols : {},
-                volcengine_project_name:item.id === 'volcengine' ? (item.volcengine_project_name || VOLCENGINE_DEFAULT_PROJECT_NAME) : '',
-                volcengine_region:item.id === 'volcengine' ? (item.volcengine_region || VOLCENGINE_DEFAULT_REGION) : '',
+                volcengine_project_name:item.volcengine_project_name || '',
+                volcengine_region:item.volcengine_region || '',
                 volcengine_access_key_id:item.volcengine_access_key_id || undefined,
                 volcengine_secret_access_key:item.volcengine_secret_access_key || undefined,
                 api_key:item.api_key || undefined,
-                clear_key:item._clearKey === true,
+                clear_key:item._clearKey === true || Boolean(!item.api_key && providerChangesKeyOrigin(item, item.base_url)),
                 clear_volcengine_access_key_id:item._clearVolcengineAccessKey === true,
                 clear_volcengine_secret_access_key:item._clearVolcengineSecretKey === true
             })))
         });
         if(!res.ok) throw new Error((await res.json()).detail || tr('api.saveFailed'));
         const data = await res.json();
+        if(data.providers) rememberProviderConnections(data.providers);
         const hasNewerLocalChanges = expectedRevision !== null && autoSaveState.revision !== expectedRevision;
         if(!hasNewerLocalChanges){
             providers = data.providers || providers;
             providers.forEach(item => {
                 delete item.api_key;
+                delete item._draftKeyOrigin;
                 delete item.volcengine_access_key_id;
                 delete item.volcengine_secret_access_key;
                 delete item._clearKey;
@@ -1755,27 +1767,73 @@ const PROVIDER_PRESETS = [
     {id:'gemini', name:'Google Gemini', base_url:'https://generativelanguage.googleapis.com/v1beta', protocol:'gemini', group:'providers.api'},
     {id:'apimart', name:'APIMart', base_url:'https://api.apimart.ai/v1', protocol:'apimart', group:'providers.api'},
     {id:'volcengine', nameKey:'api.volcengine', base_url:VOLCENGINE_DEFAULT_BASE_URL, protocol:'volcengine', group:'providers.api'},
+    {id:'deepseek', name:'DeepSeek', base_url:'https://api.deepseek.com', protocol:'openai', group:'providers.api'},
+    {id:'openrouter', name:'OpenRouter', base_url:'https://openrouter.ai/api/v1', protocol:'openai', group:'providers.api'},
+    {id:'siliconflow', nameKey:'providers.siliconflow', base_url:'https://api.siliconflow.cn/v1', protocol:'openai', group:'providers.api'},
+    {id:'dashscope', nameKey:'providers.dashscope', base_url:'https://dashscope.aliyuncs.com/compatible-mode/v1', protocol:'openai', group:'providers.api'},
+    {id:'zhipu', nameKey:'providers.zhipu', base_url:'https://open.bigmodel.cn/api/paas/v4', protocol:'openai', group:'providers.api'},
     ...Object.values(CLI_PROVIDER_PRESETS).map(preset => ({...preset, group:'providers.cli'})),
     {id:'custom', nameKey:'providers.custom', group:'providers.custom'},
 ];
 let presetSearch = '';
 let modelFetchRevision = 0;
 function resetModelDiscovery(){
-    modelFetchRevision += 1;
+    cancelModelRequest();
     pickerProviderId = '';
+    modelPickerUpdatePending = false;
+    setFetchedModelState({});
     setModelSource('catalog');
-    document.getElementById('modelDiscoveryError').hidden = true;
-    document.getElementById('modelDiscoveryLoading').hidden = true;
-    document.getElementById('retryDiscovery').hidden = true;
+    document.getElementById('modelDiscoveryResults').hidden = true;
+    hideModelDiscoveryError();
     closeManualModel(false);
-    setModelFetchBusy(false);
+}
+function providerPresetName(preset){
+    return preset.name || tr(preset.nameKey);
+}
+function matchesProviderPreset(preset, query){
+    const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '');
+    const term = normalize(query);
+    const lookup = window.StudioI18n?.t;
+    const names = preset.nameKey && lookup ? ['zh', 'en'].map(lang => lookup(preset.nameKey, lang)) : [preset.name];
+    const aliases = preset.base_url && lookup
+        ? ['zh', 'en'].flatMap(lang => lookup(`providers.searchAliases.${preset.id}`, lang).split('|')) : [];
+    return [preset.id, ...names, preset.base_url || '', ...aliases]
+        .some(value => normalize(value).includes(term));
+}
+function matchingBaseUrlPresets(){
+    const item = provider();
+    const query = baseInput.value.trim();
+    if(!query || !item || lockedRecommendedApi(item)) return [];
+    return PROVIDER_PRESETS.filter(preset => preset.base_url && preset.base_url !== query
+        && (item.id !== 'volcengine' || preset.protocol === 'volcengine') && matchesProviderPreset(preset, query));
+}
+function renderBaseUrlSuggestions(){
+    const matches = matchingBaseUrlPresets();
+    baseUrlSuggestions.hidden = !matches.length;
+    baseUrlSuggestions.innerHTML = matches.map(preset => `<ic-button type="button" size="small" hierarchy="secondary" data-preset="${preset.id}">${escapeHtml(providerPresetName(preset))}</ic-button>`).join('');
+}
+async function chooseBaseUrlPreset(id){
+    const preset = matchingBaseUrlPresets().find(match => match.id === id);
+    const item = provider();
+    if(!preset || !item) return;
+    const needsKey = providerChangesKeyOrigin(item, preset.base_url);
+    if(keyInputOrigin && keyInputOrigin !== connectionOrigin(preset.base_url)) keyInput.value = '';
+    baseInput.value = preset.base_url;
+    baseInput.setCustomValidity('');
+    protocolInput.value = preset.protocol;
+    imageRequestModeInput.value = 'openai';
+    baseUrlSuggestions.hidden = true;
+    baseInput.focus();
+    if(await requestAutoSave({affectsVerification:true}) && needsKey && selectedId === item.id && !provider()?.has_key){
+        setStatus(tr('providers.newAddressKey'));
+    }
 }
 function renderProviderPresets(event){
     if(event) presetSearch = eventControlValue(event, document.getElementById('providerPresetSearch')).trim().toLowerCase();
     document.getElementById('providerPresets').innerHTML = ['providers.api', 'providers.cli', 'providers.custom'].map(group => {
-        const presets = PROVIDER_PRESETS.filter(preset => preset.group === group && `${preset.name || tr(preset.nameKey)} ${preset.id}`.toLowerCase().includes(presetSearch));
+        const presets = PROVIDER_PRESETS.filter(preset => preset.group === group && matchesProviderPreset(preset, presetSearch));
         if(!presets.length) return '';
-        return `<section><h3>${escapeHtml(tr(group))}</h3><div class="provider-preset-grid">${presets.map(preset => `<ic-button hierarchy="secondary" onclick="chooseProviderPreset('${preset.id}')">${escapeHtml(preset.name || tr(preset.nameKey))}</ic-button>`).join('')}</div></section>`;
+        return `<section><h3>${escapeHtml(tr(group))}</h3><div class="provider-preset-grid">${presets.map(preset => `<ic-button hierarchy="secondary" onclick="chooseProviderPreset('${preset.id}')">${escapeHtml(providerPresetName(preset))}</ic-button>`).join('')}</div></section>`;
     }).join('') || `<p>${escapeHtml(tr('providers.noResults'))}</p>`;
 }
 function openProviderChooser(){
@@ -1795,7 +1853,7 @@ async function chooseProviderPreset(id){
         addProvider();
         const item = provider();
         if(id !== 'custom') {
-            Object.assign(item, {id:preset.id, name:preset.name || tr(preset.nameKey), base_url:preset.base_url, protocol:preset.protocol});
+            Object.assign(item, {id:preset.id, name:providerPresetName(preset), base_url:preset.base_url, protocol:preset.protocol});
             selectedId = item.id;
         }
         renderEditor();
@@ -1804,6 +1862,7 @@ async function chooseProviderPreset(id){
     showProviderEditor();
 }
 function showProviderEditor(){
+    resetModelDiscovery();
     document.getElementById('providerOverview').hidden = true;
     document.getElementById('providerEditor').hidden = false;
     window.scrollTo(0, 0);
@@ -1814,6 +1873,7 @@ function showProviderEditor(){
 async function closeProviderEditor(){
     if(modelAdditionPending) return;
     if(!await window.ProviderModels.flush() || !await commitAutoSave()) return;
+    clearConnectionVerification();
     resetModelDiscovery();
     document.getElementById('providerEditor').hidden = true;
     document.getElementById('providerOverview').hidden = false;
@@ -1829,7 +1889,12 @@ async function toggleProvider(id, enabled){
     if(!item) return;
     const previous = item.enabled;
     item.enabled = enabled;
-    if(!await requestAutoSave()) item.enabled = previous;
+    const previouslyAdded = item.explicitly_added;
+    item.explicitly_added = true;
+    if(!await requestAutoSave()){
+        item.enabled = previous;
+        item.explicitly_added = previouslyAdded;
+    }
     renderProviderList();
 }
 function openManualModel(){
@@ -1862,10 +1927,10 @@ async function submitManualModel(){
         document.getElementById('manualModelId').focus();
         return;
     }
-    const item = provider();
-    if(!item) return;
+    const providerId = provider()?.id;
+    if(!providerId) return;
     const field = `${kind}_models`;
-    if((item[field] || []).includes(model)) {
+    if((provider()[field] || []).includes(model)) {
         error.textContent = tr('providers.modelExists');
         error.hidden = false;
         return;
@@ -1874,7 +1939,8 @@ async function submitManualModel(){
     setModelAdditionPending(true);
     button.disabled = true;
     try {
-        if(!await window.ProviderModels.flush() || selectedId !== item.id) return;
+        if(!await window.ProviderModels.flush() || !await commitAutoSave() || selectedId !== providerId) return;
+        const item = provider();
         const previousNames = {...item.model_names};
         item[field] = [...(item[field] || []), model];
         if(name) item.model_names = {...item.model_names, [model]:name};
@@ -1934,8 +2000,8 @@ async function undoRemoveModel(){
     }
 }
 function checkProviderKey(item){
-    const requiresKey = ['openai', 'gemini', 'apimart', 'volcengine'].includes(item?.id);
-    if(!requiresKey || item.has_key || currentProviderApiKey(item)) return true;
+    const requiresKey = !CLI_PROTOCOLS.has(protocolInput?.value || item.protocol);
+    if(!requiresKey || (item.has_key && !providerChangesKeyOrigin(item, baseInput.value)) || currentProviderApiKey(item)) return true;
     document.getElementById('connectionDetails').open = true;
     const input = document.querySelector('#providerOnboardingHost .provider-onboarding-key-input') || keyInput;
     const field = input.closest('ic-form-field');
@@ -1992,10 +2058,26 @@ window.onload = () => {
     document.addEventListener('focusout', handleAutoSaveFocusOut);
     document.addEventListener('keydown', handleAutoSaveKeyDown);
     if(protocolInput) protocolInput.addEventListener('ic-change', () => {
+        syncEditor();
         updateProtocolFromInput();
         requestAutoSave({affectsVerification:true});
     });
-    if(baseInput) baseInput.addEventListener('input', () => updateApimartDomesticHint());
+    baseInput.addEventListener('input', () => {
+        updateApimartDomesticHint();
+        renderBaseUrlSuggestions();
+    });
+    baseInput.addEventListener('keydown', event => {
+        if(baseUrlSuggestions.hidden) return;
+        if(event.key === 'Escape') baseUrlSuggestions.hidden = true;
+        if(event.key === 'Enter' && baseUrlSuggestions.childElementCount === 1){
+            event.preventDefault();
+            void chooseBaseUrlPreset(baseUrlSuggestions.firstElementChild.dataset.preset);
+        }
+    });
+    baseUrlSuggestions.addEventListener('click', event => {
+        const id = event.target.closest('ic-button[data-preset]')?.dataset.preset;
+        if(id) void chooseBaseUrlPreset(id);
+    });
     if(imageRequestModeInput) imageRequestModeInput.addEventListener('ic-change', () => {
         const item = provider();
         if(!item) return;
@@ -2015,6 +2097,7 @@ window.onload = () => {
     });
     [keyInput].forEach(input => {
         if(input) input.addEventListener('input', () => {
+            keyInputOrigin = connectionOrigin(baseInput.value);
             refreshProviderOnboarding();
             if(input === keyInput) updateApimartDomesticHint();
         });

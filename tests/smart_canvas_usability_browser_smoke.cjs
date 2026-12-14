@@ -535,10 +535,9 @@ test('Dragging a wire names its input and preserves selection while updating nat
     await capture(page, 'p1-connected-inputs');
 });
 
-test('A blocked Run offers the next action without submitting or losing the prompt', async t => {
+test('A missing or unavailable model highlights the model picker border without adding an extra composer button', async t => {
     const target = {id:'generate',type:'smart-image',x:350,y:140,referenceGenerationKind:'image',images:[]};
-    const page = await openCanvas(t, {language:'en',nodes:[target],mock:url => url.pathname === '/static/available-model-management.html'
-        ? {contentType:'text/html',body:'<!doctype html><title>Test settings</title>'} : null});
+    const page = await openCanvas(t, {language:'en',nodes:[target]});
     const requests = [];
     const recordSubmission = request => {
         if(request.method() === 'POST' && /canvas-(image|video|llm)-tasks/.test(request.url())) requests.push(request.url());
@@ -546,34 +545,43 @@ test('A blocked Run offers the next action without submitting or losing the prom
     page.on('request',recordSubmission);
     await page.locator('[data-reference-generation-target="image"]').click();
     const run = page.locator('#runBtn');
-    const action = page.locator('#smartRunResolution');
-    await action.getByText('Add prompt').waitFor({state:'visible'});
+    assert.equal(await page.locator('#smartRunResolution').count(), 0);
     assert.ok(await run.locator('button').isDisabled());
-    await action.click();
-    assert.ok(await page.locator('#promptInput').evaluate(editor => editor === document.activeElement));
+    const emptyModelSelect = page.locator('#dynamicParams ic-select[data-smart-select-param="modelChoice"]');
+    assert.equal(await emptyModelSelect.getAttribute('aria-invalid'), 'true');
+    const emptyBorder = await emptyModelSelect.evaluate(select => {
+        const box = select.shadowRoot?.querySelector('[part~="combobox"]');
+        const style = box ? getComputedStyle(box) : null;
+        return style ? {width:style.borderTopWidth, style:style.borderTopStyle, color:style.borderTopColor} : null;
+    });
+    assert.equal(emptyBorder.style, 'solid');
+    assert.notEqual(emptyBorder.width, '0px');
+    await page.locator('#promptInput').click();
     await page.keyboard.type('Keep this draft');
-    await action.getByText('Model settings').waitFor({state:'visible'});
+    assert.ok(await run.locator('button').isDisabled());
     assert.equal(await page.locator('#promptInput').textContent(), 'Keep this draft');
     await capture(page, 'p1-run-missing-model');
-    const [settingsPage] = await Promise.all([page.context().waitForEvent('page'),action.click()]);
-    await settingsPage.waitForURL('**/static/available-model-management.html');
-    await settingsPage.close();
-    assert.equal(await page.locator('#promptInput').textContent(), 'Keep this draft');
     assert.deepEqual(requests, []);
 
     const configured = {...target, x:34, y:425, promptDraftText:'Preserved prompt', runSettings:{engine:'api',apiKind:'image',provider_id:'mock',model:'retired-model'}};
-    let socket;
-    let socketCount = 0;
     const other = await openCanvas(t, {language:'en',width:375,dock:'bottom',nodes:[configured],
         config:{available_models:{image:[{id:'mock|sample',provider_id:'mock',provider_name:'Mock',model:'sample',name:'Sample'}]}},
-        onSocket(value){ socket = value; socketCount++; },
     });
     other.on('request',recordSubmission);
     await other.locator('[data-reference-generation-target="image"]').click();
-    const resolve = other.locator('#smartRunResolution');
-    await resolve.getByText('Choose model').waitFor({state:'visible'});
+    assert.equal(await other.locator('#smartRunResolution').count(), 0);
+    assert.ok(await other.locator('#runBtn button').isDisabled());
     assert.equal(await other.locator('ic-toast').filter({hasText:'retired-model'}).count(),0);
-    await resolve.getByText('Choose model').click();
+    const modelSelect = other.locator('#dynamicParams ic-select[data-smart-select-param="modelChoice"]');
+    assert.equal(await modelSelect.getAttribute('aria-invalid'), 'true');
+    const invalidBorder = await modelSelect.evaluate(select => {
+        const box = select.shadowRoot?.querySelector('[part~="combobox"]');
+        const style = box ? getComputedStyle(box) : null;
+        return style ? {width:style.borderTopWidth, style:style.borderTopStyle, color:style.borderTopColor} : null;
+    });
+    assert.equal(invalidBorder.style, 'solid');
+    assert.notEqual(invalidBorder.width, '0px');
+    await modelSelect.click();
     const picker = other.locator('#dynamicParams ic-select[data-smart-select-param="modelChoice"][open]');
     const search = picker.getByPlaceholder('Search all models or providers...');
     await search.waitFor({state:'visible'});
@@ -581,15 +589,9 @@ test('A blocked Run offers the next action without submitting or losing the prom
     assert.ok(searchBox.x >= 0 && searchBox.x + searchBox.width <= 375 && searchBox.y >= 0);
     assert.deepEqual(await other.locator('#shell').evaluate(shell => [shell.scrollLeft,shell.scrollTop]),[0,0]);
     await capture(other, 'p1-run-model-picker');
-    await search.press('Escape');
-    await picker.waitFor({state:'detached'});
-    await socket.close({code:4429,reason:'fixture at capacity'});
-    const syncStatus = await other.locator('#canvasSyncStatus.is-error').boundingBox();
-    const back = await other.locator('.smart-back').boundingBox();
-    assert.ok(syncStatus.x >= back.x + back.width);
-    await resolve.getByText('Reconnect').click();
-    await other.waitForFunction(() => document.querySelector('#canvasSyncStatus').classList.contains('is-connecting'));
-    assert.ok(socketCount >= 2);
+    await picker.getByRole('option', {name:/Sample/}).click();
+    await other.waitForFunction(() => !document.querySelector('#dynamicParams ic-select[data-smart-select-param="modelChoice"]')?.hasAttribute('aria-invalid'));
+    assert.equal(await other.locator('#runBtn button').isDisabled(), false);
     assert.equal(await other.locator('#promptInput').textContent(), 'Preserved prompt');
     assert.deepEqual(requests, []);
 });

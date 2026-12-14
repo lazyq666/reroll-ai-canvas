@@ -276,7 +276,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (pathname === `/api/canvases/${fallbackCanvasId}/open`) {
-    json(res, { detail: 'opening stream is unavailable' }, 404);
+    json(res, { detail: 'opening stream is unavailable' }, 503);
     return;
   }
   if (pathname === `/api/canvases/${fallbackCanvasId}`) {
@@ -578,13 +578,9 @@ async function openingState(page) {
     const staticLogoBox = await fallbackPage.locator('.canvas-opening-brand-fallback').boundingBox();
     releaseCore();
     await fallbackPage.waitForFunction(() => document.documentElement.dataset.canvasOpeningPhase === 'awaiting-outline');
-    const animatedLogoBox = await fallbackPage.locator('.canvas-opening-brand').evaluate(el => {
-      const svg = el.shadowRoot.querySelector('svg');
-      const box = svg.getBoundingClientRect();
-      const viewBox = svg.viewBox.baseVal;
-      const scale = box.width / viewBox.width;
-      return { x:box.x - viewBox.x * scale, y:box.y - viewBox.y * scale, width:355 * scale, height:355 * scale };
-    });
+    const animatedLogo = fallbackPage.locator('.canvas-opening-brand .brand svg');
+    await animatedLogo.waitFor({ state:'visible' });
+    const animatedLogoBox = await animatedLogo.boundingBox();
     for (const field of ['x', 'y', 'width', 'height']) {
       assert.ok(Math.abs(staticLogoBox[field] - animatedLogoBox[field]) < 0.1,
         `Static and animated Logo ${field} must match: ${staticLogoBox[field]} -> ${animatedLogoBox[field]}`);
@@ -602,16 +598,16 @@ async function openingState(page) {
       getComputedStyle(el.shadowRoot.querySelector('.brand')).color);
     assert.notEqual(darkMark, lightMark);
     await captureOpening(fallbackPage, 'canvas-loading-dark-en');
-    const mark = fallbackPage.locator('.canvas-opening-brand path');
+    const mark = fallbackPage.locator('.canvas-opening-brand .rr08-dark-corner');
     const movingPath = await mark.getAttribute('d');
-    await fallbackPage.waitForFunction(d => document.querySelector('.canvas-opening-brand').shadowRoot.querySelector('path').getAttribute('d') !== d, movingPath);
+    await fallbackPage.waitForFunction(d => document.querySelector('.canvas-opening-brand').shadowRoot.querySelector('.rr08-dark-corner').getAttribute('d') !== d, movingPath);
     await fallbackPage.emulateMedia({ reducedMotion: 'reduce' });
     await fallbackPage.waitForTimeout(80);
     const reducedPath = await mark.getAttribute('d');
     await fallbackPage.waitForTimeout(160);
     assert.equal(await mark.getAttribute('d'), reducedPath);
     await fallbackPage.emulateMedia({ reducedMotion: 'no-preference' });
-    await fallbackPage.waitForFunction(d => document.querySelector('.canvas-opening-brand').shadowRoot.querySelector('path').getAttribute('d') !== d, reducedPath);
+    await fallbackPage.waitForFunction(d => document.querySelector('.canvas-opening-brand').shadowRoot.querySelector('.rr08-dark-corner').getAttribute('d') !== d, reducedPath);
     await fallbackPage.evaluate(() => { document.documentElement.dataset.uiMotion = 'reduced'; });
     await fallbackPage.waitForTimeout(80);
     const pageReducedPath = await mark.getAttribute('d');

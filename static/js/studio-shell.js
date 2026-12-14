@@ -132,7 +132,7 @@
     byId('sidebar-tooltip')?.hide(reason);
   }
 
-  function setSidebarPinned(pinned, options = {}) {
+  function setSidebarPinned(pinned, { remember = false } = {}) {
     const sidebar = byId('studioSidebar');
     const trigger = byId('sidebarLogoToggle');
     if (!sidebar) return;
@@ -143,11 +143,16 @@
     });
     trigger?.setAttribute('aria-pressed', String(pinned));
     if (trigger) {
-      const label = tr(pinned ? 'common.collapseNavigation' : 'common.expandNavigation');
+      const key = pinned ? 'common.collapseNavigation' : 'common.expandNavigation';
+      const label = tr(key);
+      trigger.setAttribute('data-i18n-aria-label', key);
       trigger.setAttribute('aria-label', label);
+      const text = trigger.querySelector('span');
+      text?.setAttribute('data-i18n', key);
+      if (text) text.textContent = label;
     }
     updateCollapsedNavigationTooltips(pinned);
-    if (!options.skipRemember) localStorage.setItem(SIDEBAR_PINNED_KEY, pinned ? '1' : '0');
+    if (remember) localStorage.setItem(SIDEBAR_PINNED_KEY, pinned ? '1' : '0');
     closeShellMenus();
   }
 
@@ -184,6 +189,7 @@
   }
 
   function restoreActivePage(user) {
+    setSidebarPinned(localStorage.getItem(SIDEBAR_PINNED_KEY) === '1');
     restoreCanvasFrameRoute();
     const query = new URLSearchParams(location.search);
     if (query.get('page') === 'music' || query.get('prototype') === 'music') {
@@ -192,7 +198,6 @@
       document.documentElement.classList.remove('studio-route-booting');
       return;
     }
-    setSidebarPinned(localStorage.getItem(SIDEBAR_PINNED_KEY) === '1', { skipRemember: true });
     const requested = canonicalPage(query.get('page'));
     const saved = PAGE_IDS.includes(requested) ? requested : canonicalPage(localStorage.getItem(ACTIVE_PAGE_KEY));
     const permitted = user?.role === 'admin' || !SETTINGS_PAGE_IDS.includes(saved);
@@ -267,11 +272,8 @@
   }
 
   function bindShell() {
-    window.addEventListener('studio-entry-motion-dock', () => {
-      setSidebarPinned(true, { skipRemember: true });
-    });
     byId('sidebarLogoToggle')?.addEventListener('click', () => {
-      setSidebarPinned(!byId('studioSidebar')?.classList.contains('is-pinned'));
+      setSidebarPinned(!byId('studioSidebar')?.classList.contains('is-pinned'), { remember: true });
     });
     document.querySelectorAll('[data-sidebar-tooltip], [data-collapsed-tooltip-key]').forEach(item => {
       item.addEventListener('pointerenter', () => showSidebarTooltip(item));

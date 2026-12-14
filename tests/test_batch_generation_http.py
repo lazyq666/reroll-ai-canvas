@@ -143,7 +143,17 @@ class BatchGenerationHttpTests(unittest.TestCase):
                 return SimpleNamespace(id="run-counts", status="running")
 
         runs = CapturingRuns()
-        with mock.patch.object(main, "_GENERATION_RUNS", runs):
+        fake_provider = {
+            "id": "fake",
+            "name": "Fake Provider",
+            "base_url": "https://example.test/v1",
+            "protocol": "openai",
+            "enabled": True,
+        }
+        with (
+            mock.patch.object(main, "_GENERATION_RUNS", runs),
+            mock.patch.object(main, "load_api_providers", return_value=[fake_provider]),
+        ):
             result = asyncio.run(main._submit_batch_generation_task(
                 {
                     "index": 0,

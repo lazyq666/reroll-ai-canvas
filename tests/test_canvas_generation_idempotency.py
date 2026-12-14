@@ -89,7 +89,17 @@ class CanvasGenerationIdempotencyTests(unittest.TestCase):
                         scheduled.append(coroutine)
                         return object()
 
-                    with patch.object(main.asyncio, "create_task", capture_task):
+                    test_provider = {
+                        "id": "test-provider",
+                        "name": "Test Provider",
+                        "base_url": "https://example.test/v1",
+                        "protocol": "openai",
+                        "enabled": True,
+                    }
+                    with (
+                        patch.object(main, "load_api_providers", return_value=[test_provider]),
+                        patch.object(main.asyncio, "create_task", capture_task),
+                    ):
                         first = client.post(
                             "/api/canvas-image-tasks",
                             json=payload,
@@ -99,25 +109,25 @@ class CanvasGenerationIdempotencyTests(unittest.TestCase):
                             json=payload,
                         )
 
-                    self.assertEqual(first.status_code, 200)
-                    self.assertEqual(duplicate.status_code, 200)
-                    actor_id = client.get("/api/auth/me").json()["user"]["id"]
-                    self.assertEqual(first.json()["actor_id"], actor_id)
-                    self.assertEqual(duplicate.json()["actor_id"], actor_id)
-                    self.assertEqual(
-                        first.json()["task_id"],
-                        duplicate.json()["task_id"],
-                    )
-                    self.assertFalse(first.json()["deduplicated"])
-                    self.assertTrue(duplicate.json()["deduplicated"])
-                    self.assertEqual(len(scheduled), 1)
+                        self.assertEqual(first.status_code, 200)
+                        self.assertEqual(duplicate.status_code, 200)
+                        actor_id = client.get("/api/auth/me").json()["user"]["id"]
+                        self.assertEqual(first.json()["actor_id"], actor_id)
+                        self.assertEqual(duplicate.json()["actor_id"], actor_id)
+                        self.assertEqual(
+                            first.json()["task_id"],
+                            duplicate.json()["task_id"],
+                        )
+                        self.assertFalse(first.json()["deduplicated"])
+                        self.assertTrue(duplicate.json()["deduplicated"])
+                        self.assertEqual(len(scheduled), 1)
 
-                    changed_payload = {**payload, "prompt": "Changed input"}
-                    conflict = client.post(
-                        "/api/canvas-image-tasks",
-                        json=changed_payload,
-                    )
-                    self.assertEqual(conflict.status_code, 409)
+                        changed_payload = {**payload, "prompt": "Changed input"}
+                        conflict = client.post(
+                            "/api/canvas-image-tasks",
+                            json=changed_payload,
+                        )
+                        self.assertEqual(conflict.status_code, 409)
 
                     with client.websocket_connect(
                         f"/ws/canvases/{canvas['id']}?layout_gap=64&client_id=generation-cleanup"

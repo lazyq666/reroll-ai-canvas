@@ -422,6 +422,7 @@
         "api.backupPreview": { zh: "将新增 {added} 个平台，更新 {updated} 个平台，共 {models} 个模型条目。\n平台：{names}", en: "Providers to add: {added}. Providers to update: {updated}. Model entries: {models}.\nProviders: {names}" },
         "api.invalidBackup": { zh: "备份中的模型配置不完整或格式无效，未导入任何内容。", en: "The backup contains incomplete or invalid model settings. Nothing was imported." },
         "api.emptyBackup": { zh: "备份中没有可导入的平台。", en: "The backup has no providers that can be imported." },
+        "api.noProvidersToExport": { zh: "还没有可备份的供应商。", en: "There are no providers to back up yet." },
         "api.backupProtocolConflict": { zh: "备份与当前平台使用了相同 ID，但连接类型不同。请先修改冲突平台的 ID，再重新导入。", en: "A provider ID in the backup uses a different connection type on this device. Change the conflicting provider ID before importing." },
         "api.backupActivationFailed": { zh: "模型能力配置无法启用，已取消导入。", en: "Model capabilities could not be activated. The import was canceled." },
         "api.exportPackageTitle": { zh: "导出 API 与模型备份", en: "Export API and model backup" },

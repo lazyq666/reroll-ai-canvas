@@ -191,5 +191,5 @@ const server = http.createServer(async (request, response) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  process.stdout.write(`API Settings preview: http://127.0.0.1:${PORT}/api-settings\n`);
+  process.stdout.write(`API Settings preview: http://127.0.0.1:${server.address().port}/api-settings\n`);
 });

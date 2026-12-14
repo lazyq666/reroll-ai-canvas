@@ -1,5 +1,5 @@
-import './selection-adjustment/switch.js?v=asset-6ebd3cfbf54a';
-import './selection-adjustment/select.js?v=asset-135458b8e681';
+import './selection-adjustment/switch.js?v=asset-0c26112b22a1';
+import './selection-adjustment/select.js?v=asset-fd53f9a9bac2';
 import './generation-settings-picker.js?v=asset-e45ab778877f';
 import './file-media-input/reference-thumbnail.js?v=asset-3085b58f93a6';
 const root = document.documentElement;

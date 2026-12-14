@@ -17,6 +17,7 @@ SHARED_PROVIDER_FIELDS = frozenset(
         "name",
         "protocol",
         "enabled",
+        "explicitly_added",
         "primary",
         "image_models",
         "chat_models",
@@ -260,7 +261,7 @@ class GenerationSettingsService:
                 unclassified[provider_id] = unknown
         return shared_providers, local_connections, unclassified
 
-    def load(self) -> list[dict[str, Any]]:
+    def load(self, *, legacy_fields: tuple[str, ...] = ()) -> list[dict[str, Any]]:
         raw = self._read_json(self.shared_settings_path, [])
         raw_providers = (
             [item for item in raw if isinstance(item, dict)]
@@ -289,6 +290,7 @@ class GenerationSettingsService:
         for provider in shared:
             provider_id = provider["id"]
             connection = local.get(provider_id, {})
+            legacy = unclassified.get(provider_id, {})
             merged.append(
                 {
                     **provider,
@@ -297,6 +299,7 @@ class GenerationSettingsService:
                         for key, value in connection.items()
                         if key in LOCAL_PROVIDER_FIELDS
                     },
+                    **{key: legacy[key] for key in legacy_fields if key in legacy},
                 }
             )
         return merged

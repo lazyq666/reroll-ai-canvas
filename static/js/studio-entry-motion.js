@@ -5,6 +5,7 @@ import {
   LOCKUP_HEIGHT,
   LOCKUP_VIEWBOX,
   LOCKUP_WIDTH,
+  VIEWBOX,
   WORDMARK_GLYPHS,
   computeGlyphFrame,
   evalEntryState,
@@ -20,7 +21,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // Choreography in milliseconds:
 // 0 – 2550 ms: E3 paper peel, wordmark write, twin-loop wink, rest settle.
-// 2670 – 3320 ms: dock directly onto the sidebar wordmark (or hold centered on narrow screens).
+// 2670 – 3320 ms: dock onto the visible sidebar logo or shrink in place.
 const WORDMARK_STATE_AT = 840;
 const DOCK_REQUEST_AT = 1350;
 const WAIT_AT = ENTRY_MS;
@@ -32,6 +33,9 @@ const STATUS_MS = 320;
 const REDUCED_HOLD_MS = 220;
 const NARROW_DOCK_SCALE = 0.88;
 const MAX_FRAME_MS = 64;
+// The mark in wordmark.svg is centered at (118, 118) and scales the standalone logo.
+const LOCKUP_MARK_CENTER = 118;
+const LOCKUP_MARK_VIEWBOX_SIZE = VIEWBOX * 0.5380952380952381;
 
 const root = document.getElementById('studioEntryMotion');
 const stage = document.getElementById('studioEntryStage');
@@ -136,7 +140,7 @@ function createEntryRig(container) {
   svg.append(sceneG);
 
   // Rest mark anchor: translate(118 118) matches static wordmark.svg (Reroll.svg) to sub-pixel accuracy.
-  const markCarrier = createSvgElement('g', { transform: 'translate(118 118)' });
+  const markCarrier = createSvgElement('g', { transform: `translate(${LOCKUP_MARK_CENTER} ${LOCKUP_MARK_CENTER})` });
   const markRig = createMarkRig(markCarrier, { standalone: false });
   sceneG.append(markCarrier);
 
@@ -215,7 +219,7 @@ function createEntryRig(container) {
     });
   }
 
-  return { svg, sceneG, markRig, applyGlyphs };
+  return { sceneG, markRig, wordCarrier, applyGlyphs };
 }
 
 function run() {
@@ -280,13 +284,20 @@ function run() {
 
     function measureDock() {
       if (!matchMedia('(min-width: 721px)').matches) return;
-      const rect = document.querySelector('.sidebar-logo-image.sidebar-logo-wordmark')?.getBoundingClientRect();
-      if (!rect?.width || !rect.height) return;
-      const k = rect.width / geometry.baseWidth;
+      const wordmark = document.querySelector('.sidebar-logo-wordmark')?.getBoundingClientRect();
+      const markOnly = !wordmark?.width;
+      const target = markOnly ? document.querySelector('.sidebar-logo-mark')?.getBoundingClientRect() : wordmark;
+      if (!target?.width || !target.height) return;
+
+      // The standalone logo and lockup draw the same mark at different SVG scales.
+      const scale = target.width / (markOnly ? LOCKUP_MARK_VIEWBOX_SIZE : LOCKUP_WIDTH);
+      const anchorX = markOnly ? LOCKUP_MARK_CENTER : LOCKUP_WIDTH / 2;
+      const anchorY = markOnly ? LOCKUP_MARK_CENTER : LOCKUP_HEIGHT / 2;
       geometry.dock = {
-        x: rect.left,
-        y: rect.top + rect.height / 2 - (geometry.baseHeight * k) / 2,
-        k,
+        x: target.left + target.width / 2 - anchorX * scale,
+        y: target.top + target.height / 2 - anchorY * scale,
+        k: scale * LOCKUP_WIDTH / geometry.baseWidth,
+        markOnly,
       };
     }
 
@@ -352,6 +363,7 @@ function run() {
 
       const place = placement(time);
       lockup.style.transform = `translate(${place.x.toFixed(2)}px, ${place.y.toFixed(2)}px) scale(${place.k.toFixed(4)})`;
+      if (geometry.dock.markOnly) rig.wordCarrier.setAttribute('opacity', String(1 - easeOutCubic(span(place.toDock, 0, 0.65))));
 
       const statusIn = loadStart === null ? 0 : easeOutCubic(span(time, loadStart, loadStart + STATUS_MS));
       const statusOut = dockStart === null ? 1 : 1 - span(time, dockStart - 240, dockStart);

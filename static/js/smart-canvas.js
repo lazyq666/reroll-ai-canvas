@@ -53,7 +53,6 @@ const referenceViewerClose = document.getElementById('referenceViewerClose');
 const engineSelect = document.getElementById('engineSelect');
 const dynamicParams = document.getElementById('dynamicParams');
 const runBtn = document.getElementById('runBtn');
-const smartRunResolution = document.getElementById('smartRunResolution');
 const fileInput = document.getElementById('fileInput');
 const referenceFileInput = document.getElementById('referenceFileInput');
 const apiKindToggle = document.getElementById('apiKindToggle');
@@ -3100,11 +3099,12 @@ function renderCatalogModelControl(kind,batch=null){
     const title = batch ? tr('smart.batch.models') : video ? tr('smart.videoModel') : tr('smart.imageModel');
     const noModelLabel = video ? tr('smart.noVideoModel') : tr('smart.noImageModel');
     const available = entries.length;
+    const invalid = !current;
     const unavailable = !batch && !current && model
         ? `<option value="__unavailable_model__" selected disabled>${escapeHtml(trf('smart.modelUnavailableLabel', {model:smartModelSelectionLabel(providerId, model)}))}</option>`
         : '';
     const options = unavailable + entries.map(entry => `<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model, entry.provider_id, entry.provider_name,Boolean(batch))} ${selected.has(entry.id) ? 'selected' : ''}>${escapeHtml(entry.name || entry.model)}</option>`).join('');
-    return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${batch ? 'multiple value="' + escapeAttr(batch.selected.join(' ')) + '"' : ''} ${available ? '' : 'disabled'}>
+    return `<ic-select class="catalog-model-select" name="${video ? 'video-model' : 'image-model'}" aria-label="${escapeAttr(title)}" hierarchy="quiet" placement="top" data-smart-select-param="${param}" data-component-variant="model-picker" data-model-picker-split data-legal-combination="model-picker-vertical-manual-label" ${invalid ? 'aria-invalid="true"' : ''} ${batch ? 'multiple value="' + escapeAttr(batch.selected.join(' ')) + '"' : ''} ${available ? '' : 'disabled'}>
         ${options || `<option value="__no_model__" selected disabled>${escapeHtml(noModelLabel)}</option>`}
         <span slot="start" aria-hidden="true">${batch ? smartModelProviderIconMarkup(current?.provider_id,current?.provider_name) : smartModelVendorIconMarkup(current?.model || model, current?.provider_id || providerId, current?.provider_name)}</span>
         <ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>
@@ -5296,10 +5296,16 @@ function syncRunButtonState(node=window.SmartCanvasModules.viewportSelection.sel
             && !window.SmartCanvasModules.imageCapabilities.validateCustom(settings, smartCurrentImageCapability('')).valid);
     const action = runnable && !waiting ? composerRunResolution(node, {invalidVideoReferences,invalidOutput}) : '';
     runBtn.disabled = waiting || !runnable || Boolean(action);
-    if(smartRunResolution){
-        smartRunResolution.hidden = !action;
-        smartRunResolution.dataset.action = action;
-        smartRunResolution.textContent = action ? tr(`smart.runResolution.${action}`) : '';
+    const modelPicker = dynamicParams?.querySelector?.('[data-smart-select-param="modelChoice"], [data-smart-select-param="videoModelChoice"]');
+    if(modelPicker){
+        const kind = settings.apiKind === 'video' ? 'video' : 'image';
+        const provider = kind === 'video' ? settings.videoProvider : settings.provider_id;
+        const model = kind === 'video' ? settings.videoModel : settings.model;
+        if(settings.engine === 'api' && !smartCatalogHasSelection(kind, provider, model)){
+            modelPicker.setAttribute('aria-invalid', 'true');
+        } else {
+            modelPicker.removeAttribute('aria-invalid');
+        }
     }
     composerPromptOptimizer?.refresh();
 }
@@ -17345,7 +17351,6 @@ if(apiKindToggle){
     };
 }
 runBtn.onclick = submitComposerGeneration;
-smartRunResolution?.addEventListener('click', () => resolveComposerRunAction(smartRunResolution.dataset.action));
 window.addEventListener('smart-canvas-sync-status', () => syncRunButtonState());
 fileInput?.addEventListener('ic-change', event => {
     const groupPoint = pendingGroupUploadPoint;
