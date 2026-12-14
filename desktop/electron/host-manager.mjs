@@ -1,9 +1,10 @@
 import {spawn} from 'node:child_process';
-import {appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync} from 'node:fs';
+import {createHash, randomUUID} from 'node:crypto';
+import {appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-import {isLabel, isPort, isTeamId} from './config.mjs';
+import {isLabel, isPort, isTeamId, writeAtomic} from './config.mjs';
 import {canOpenCanvas, requestJson, verifyHost} from './health.mjs';
 import {findAvailablePort} from './network.mjs';
 
@@ -13,24 +14,40 @@ const PORT_COUNT = 100;
 const BOOT_TIMEOUT = 30000;
 const INITIAL = {phase: 'stopped', host: null, error: null};
 
-export function resolveBackend(env = process.env, resources = process.resourcesPath) {
+export function resolveBackend(env = process.env, resources = process.resourcesPath, packaged) {
   const bundle = resources && path.join(resources, 'backend-runtime');
-  const bundled = !env.REROLL_DESKTOP_PROJECT_DIR && bundle && existsSync(bundle);
-  const project = path.resolve(env.REROLL_DESKTOP_PROJECT_DIR || (bundled ? bundle : SOURCE));
+  const bundled = packaged ?? (bundle && existsSync(bundle));
+  const project = path.resolve(bundled ? bundle : env.REROLL_DESKTOP_PROJECT_DIR || SOURCE);
   const relative = bundled
     ? (process.platform === 'win32' ? 'python/python.exe' : 'python/bin/python3')
     : (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
-  const python = path.resolve(env.REROLL_DESKTOP_PYTHON || path.join(project, relative));
+  const python = path.resolve((!bundled && env.REROLL_DESKTOP_PYTHON) || path.join(project, relative));
   if (!existsSync(python) || !existsSync(path.join(project, 'backend', 'infinite_canvas', '__main__.py'))) {
     throw new Error('The Reroll Python runtime is unavailable');
   }
   return {project, python};
 }
 
+export function installationId(stateDir, project) {
+  const file = path.join(stateDir, 'installation-id');
+  try {
+    const id = readFileSync(file, 'utf8').replace(/\r?\n$/, '');
+    if (!/^[0-9a-f]{24}$/.test(id)) throw new Error('Invalid Reroll installation ID');
+    return id;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  // Preserve the Python Path.resolve() identity on the first upgrade, even
+  // when a later installation moves to a different location.
+  const id = createHash('sha256').update(realpathSync.native(project), 'utf8').digest('hex').slice(0, 24);
+  writeAtomic(file, id + '\n');
+  return id;
+}
+
 function childEnvironment(base, stateDir, runtime, settings, control, port) {
   const env = {...base};
   for (const key of Object.keys(env)) {
-    if (/^PYTHON|^VIRTUAL_ENV$|^__PYVENV_LAUNCHER__$|^INFINITE_CANVAS_SUPERVISOR_FD$/i.test(key)) delete env[key];
+    if (/^PYTHON|^VIRTUAL_ENV$|^__PYVENV_LAUNCHER__$|^INFINITE_CANVAS_(SUPERVISOR_FD|INSTALLATION_ID|PROJECT_DIR|DESKTOP_CONTROL_DIR)$/i.test(key)) delete env[key];
   }
   const cache = path.join(stateDir, 'cache');
   return {
@@ -45,6 +62,7 @@ function childEnvironment(base, stateDir, runtime, settings, control, port) {
     INFINITE_CANVAS_TEAM_NAME: settings.team_name,
     INFINITE_CANVAS_SUPERVISOR_PID: String(process.pid),
     INFINITE_CANVAS_PROJECT_DIR: runtime.project,
+    INFINITE_CANVAS_INSTALLATION_ID: installationId(stateDir, runtime.project),
     INFINITE_CANVAS_DESKTOP_CONTROL_DIR: control,
     PYTHONPATH: path.join(runtime.project, 'backend'),
     PYTHONUTF8: '1',
@@ -61,6 +79,62 @@ async function waitForExit(record, ms) {
   }
 }
 
+function readControl(file) {
+  try {
+    const info = lstatSync(file);
+    if (!info.isFile() || info.size > 4096) return null;
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    return null;
+  }
+}
+
+const maintenanceError = code => Object.assign(new Error(code), {code});
+
+async function requestUpdateShutdown(record, timeoutMs, progress) {
+  const request = path.join(record.control, 'control-request.json');
+  const receipt = path.join(record.control, 'control-receipt.json');
+  const request_id = randomUUID();
+  const action = 'shutdown_for_update';
+  const deadline = performance.now() + timeoutMs + 2000;
+  let lastReceipt;
+  if (record.result || existsSync(request) || existsSync(path.join(record.control, 'restart'))) {
+    throw maintenanceError('HOST_BUSY');
+  }
+  writeAtomic(request, JSON.stringify({request_id, action, cancel_active: false, timeout_ms: timeoutMs}));
+  try {
+    while (true) {
+      // Read once more after exit. A fast host can publish the receipt and exit
+      // between two polls. An exit code alone never authorizes installation.
+      const data = readControl(receipt);
+      const matches = data?.request_id === request_id && data.action === action;
+      if (matches) {
+        const {state, blocking_count, blocking_reasons, updated_at} = data;
+        if (!Number.isSafeInteger(blocking_count) || blocking_count < 0
+            || !Array.isArray(blocking_reasons) || !blocking_reasons.every(reason => isLabel(reason, 100))
+            || typeof updated_at !== 'string' || !Number.isFinite(Date.parse(updated_at))) throw maintenanceError('HOST_REJECTED');
+        const changes = JSON.stringify([state, blocking_count, blocking_reasons]);
+        if (changes !== lastReceipt) progress({state, blocking_count, blocking_reasons});
+        lastReceipt = changes;
+        if (state === 'timeout') throw maintenanceError('HOST_TIMEOUT');
+        if (state === 'accepted' && !blocking_count && !blocking_reasons.length) record.shutdownAccepted = true;
+        else if (state !== 'waiting' || record.shutdownAccepted) throw maintenanceError('HOST_REJECTED');
+      }
+      if (performance.now() >= deadline) throw maintenanceError('HOST_TIMEOUT');
+      if (record.result) {
+        if (matches && data.state === 'accepted' && record.result.code === 0 && !record.result.signal) return;
+        throw maintenanceError('HOST_EXIT');
+      }
+      await waitForExit(record, 100);
+    }
+  } finally {
+    // Withdraw an unread request from a stalled or older runtime. Never use
+    // the ordinary stop path here, since it can eventually terminate Python.
+    if (readControl(request)?.request_id === request_id) rmSync(request, {force: true});
+  }
+}
+
 export class HostManager {
   #state = INITIAL;
   #target = null;
@@ -68,9 +142,10 @@ export class HostManager {
   #work = Promise.resolve();
   #operation = null;
   #restartTimes = [];
+  #updating = false;
 
-  constructor({stateDir, env = process.env, resources = process.resourcesPath, change = () => {}}) {
-    Object.assign(this, {stateDir, env, resources, change});
+  constructor({stateDir, env = process.env, resources = process.resourcesPath, packaged, change = () => {}}) {
+    Object.assign(this, {stateDir, env, resources, packaged, change});
     this.log = path.join(stateDir, 'host-runtime.log');
   }
 
@@ -79,6 +154,7 @@ export class HostManager {
   }
 
   async start(config) {
+    if (this.#updating) throw maintenanceError('HOST_BUSY');
     if (config.role !== 'host') throw new Error('Only the host edition can start Python');
     const {team_id, team_name, preferred_port} = config.host;
     if (!isTeamId(team_id) || !isLabel(team_name) || !team_name.trim() || !isPort(preferred_port)) {
@@ -93,6 +169,7 @@ export class HostManager {
   }
 
   async restart() {
+    if (this.#updating) throw maintenanceError('HOST_BUSY');
     if (!this.#target || this.#state.phase !== 'running') throw new Error('The Reroll host is not running');
     const record = this.#record;
     const {host} = this.#state;
@@ -109,6 +186,7 @@ export class HostManager {
   }
 
   stop() {
+    if (this.#updating) return Promise.reject(maintenanceError('HOST_BUSY'));
     this.#target?.controller.abort();
     this.#target = null;
     if (this.#state.phase !== 'stopped') this.#set({phase: 'stopping', host: null, error: null});
@@ -116,6 +194,35 @@ export class HostManager {
       await this.#stopRecord();
       this.#set(INITIAL);
     });
+  }
+
+  async shutdownForUpdate({timeoutMs = 30000, progress = () => {}} = {}) {
+    if (this.#updating || this.#operation || !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 0x7fffffff
+        || !['running', 'stopped', 'failed'].includes(this.#state.phase)) throw maintenanceError('HOST_BUSY');
+    const record = this.#record;
+    if (!record && !this.#state.host) return;
+    if (!record || record.result || this.#state.phase !== 'running') throw maintenanceError('HOST_BUSY');
+    this.#updating = true;
+    const previous = this.#state;
+    try {
+      await this.#enqueue(async () => {
+        this.#set({...previous, phase: 'draining'});
+        try {
+          await requestUpdateShutdown(record, timeoutMs, progress);
+        } finally {
+          if (record.result) {
+            this.#target?.controller.abort();
+            this.#target = null;
+            this.#reap(record);
+            this.#set(INITIAL);
+          } else {
+            this.#set(previous);
+          }
+        }
+      });
+    } finally {
+      this.#updating = false;
+    }
   }
 
   async inspectWorkspace(host, workspaceDir) {
@@ -178,7 +285,7 @@ export class HostManager {
     const {settings, controller: {signal}} = target;
     try {
       signal.throwIfAborted();
-      const runtime = resolveBackend(this.env, this.resources);
+      const runtime = resolveBackend(this.env, this.resources, this.packaged);
       mkdirSync(this.stateDir, {recursive: true, mode: 0o700});
       const last = Math.min(settings.preferred_port + PORT_COUNT, 65536);
       for (let next = settings.preferred_port; next < last;) {
@@ -302,6 +409,12 @@ export class HostManager {
     if (this.#record !== record) return;
     this.#reap(record);
     if (target !== this.#target) return;
+    if (record.shutdownAccepted) {
+      // Even a late exit after the install deadline cannot turn into a restart.
+      this.#target = null;
+      this.#set(INITIAL);
+      return;
+    }
     if (code !== RESTART) {
       this.#set({phase: 'failed', host: null, error: 'The Python host stopped unexpectedly'});
       return;

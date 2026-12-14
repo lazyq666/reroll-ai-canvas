@@ -45,6 +45,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from infinite_canvas.frontend_assets import FrontendStaticFiles, frontend_revision
 from infinite_canvas.host_identity import load_host_identity
+from infinite_canvas.installation import (
+    DESKTOP_CONTROL_DIR_ENV,
+    INSTALLATION_ID_ENV,
+    installation_identity,
+)
 from infinite_canvas.local_network import local_client, physical_lan_ipv4_addresses
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -615,6 +620,11 @@ async def canvas_realtime_endpoint(
 
 BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(BACKEND_DIR)
+ONBOARDING_SCOPE = (
+    installation_identity(BASE_DIR)
+    if INSTALLATION_ID_ENV in os.environ
+    else str(Path(BASE_DIR).resolve())
+)
 DEVICE_STATE_DIR = str(application_state_directory(BASE_DIR))
 DEVICE_CACHE_DIR = str(application_cache_directory(BASE_DIR))
 DEVICE_STATE = DeviceState(DEVICE_STATE_DIR)
@@ -2532,8 +2542,16 @@ AUTH_SYSTEM = auth_from_environment(
         else None
     ),
     workspace_id=CURRENT_WORKSPACE_ID,
-    onboarding_scope=str(Path(BASE_DIR).resolve()),
+    onboarding_scope=ONBOARDING_SCOPE,
 )
+
+# Old bundles stored their canonical path. Keep that row readable by both
+# versions during a trial upgrade, but only for the installation it belongs to.
+if INSTALLATION_ID_ENV in os.environ:
+    with AUTH_SYSTEM._connect(read_only=True) as connection:
+        progress = connection.execute("SELECT scope FROM onboarding_progress WHERE id = 1").fetchone()
+    if progress and hashlib.sha256(progress["scope"].encode("utf-8")).hexdigest()[:24] == ONBOARDING_SCOPE:
+        AUTH_SYSTEM.onboarding_scope = progress["scope"]
 
 
 def enrich_current_workspace_user(user):
@@ -3452,8 +3470,13 @@ class RollbackRequest(BaseModel):
     auto_restart: bool = False
     restart_delay: int = 3
 
+def _require_editable_installation():
+    if DESKTOP_CONTROL_DIR_ENV in os.environ:
+        raise HTTPException(status_code=410, detail="桌面版不允许改写应用文件，请通过桌面菜单更新")
+
 @app.post("/api/update-rollback")
 def rollback_update(req: RollbackRequest):
+    _require_editable_installation()
     if not req.name:
         raise HTTPException(status_code=400, detail="缺少备份名称")
     if not UPDATE_LOCK.acquire(blocking=False):
@@ -3590,6 +3613,26 @@ class ImageTaskQueryRequest(BaseModel):
 
 def active_generation_run_count() -> int:
     return generation_run_control.active_count()
+
+def desktop_maintenance_blockers() -> Dict[str, int]:
+    """Snapshot work that can continue after its submitting request returns."""
+    moving = (
+        PENDING_WORKSPACE_MOVE is not None or WORKSPACE_MOVE_LOCK.locked()
+        or (WORKSPACE_MOVE_RUNTIME_TASK is not None and not WORKSPACE_MOVE_RUNTIME_TASK.done())
+    )
+    counts = {
+        "matting_jobs": sum(
+            job.get("status") in {"queued", "running"} for job in list(MATTING_JOBS.values())
+        ),
+        "workspace_switch": int(PENDING_WORKSPACE_OPEN is not None or WORKSPACE_OPEN_LOCK.locked()),
+        "workspace_move": int(moving),
+    }
+    if WORKSPACE_CONFIGURED and not moving and not _WORKSPACE_BACKGROUND_STOPPED:
+        # Between scheduler ticks a batch can still have queued submissions
+        # that have no Run ID. Exclude paused batches and already assigned Runs.
+        *_, unassigned = _BATCH_GENERATION._scheduler_state()
+        counts["generation_runs"] = len(unassigned)
+    return counts
 
 class CanvasVideoRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=VIDEO_PROMPT_MAX_LENGTH)
@@ -6636,6 +6679,7 @@ async def get_design_tokens():
 @app.put("/api/admin/design-tokens")
 async def save_design_tokens(payload: DesignTokenSavePayload):
     require_current_user("admin")
+    _require_editable_installation()
     try:
         return DESIGN_TOKEN_WORKBENCH.save(
             expected_revision=payload.expected_revision,

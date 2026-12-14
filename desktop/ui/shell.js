@@ -26,6 +26,7 @@ const copy = {
     stopped: '已停止',
     starting: '正在启动',
     restarting: '正在重启',
+    draining: '等待停机',
     running: '运行中',
     failed: '启动失败',
     waitingHost: '正在核验主机并打开画布…',
@@ -59,14 +60,6 @@ const copy = {
     localLaunchError: '无法打开 Reroll 桌面设置。',
     connectionPolicy: '请输入局域网 IPv4 地址和端口。',
     checkUpdates: '检查更新',
-    checkingUpdates: '正在检查更新…',
-    upToDate: '已是最新版本',
-    noRelease: '暂未发布更新',
-    updateCheckFailed: '检查更新失败',
-    updateRateLimited: 'GitHub 访问频率受限',
-    updateAvailable: '发现新版本',
-    openReleasePage: '前往下载',
-    openReleases: '打开发布页',
   },
   en: {
     chooseRole: 'Choose your edition',
@@ -95,6 +88,7 @@ const copy = {
     stopped: 'Stopped',
     starting: 'Starting',
     restarting: 'Restarting',
+    draining: 'Shutting down',
     running: 'Running',
     failed: 'Couldn’t start',
     waitingHost: 'Checking the host and opening the canvas…',
@@ -128,14 +122,6 @@ const copy = {
     localLaunchError: 'Couldn’t load Reroll desktop settings.',
     connectionPolicy: 'Enter a local IPv4 address and port.',
     checkUpdates: 'Check for updates',
-    checkingUpdates: 'Checking for updates…',
-    upToDate: 'Up to date',
-    noRelease: 'No release yet',
-    updateCheckFailed: 'Update check failed',
-    updateRateLimited: 'GitHub rate limit reached',
-    updateAvailable: 'Update available',
-    openReleasePage: 'Download update',
-    openReleases: 'Open Releases',
   },
 };
 
@@ -226,7 +212,8 @@ function render() {
   const alert = $('screen').querySelector('.error');
   alert.textContent = issue || snapshot.error || '';
   alert.hidden = !alert.textContent;
-  $('language').disabled = Boolean(busy);
+  $('language').disabled = Boolean(busy) || snapshot.update.installing;
+  $('screen').inert = snapshot.update.installing;
 }
 
 function setDisabled(id, value) {
@@ -234,26 +221,17 @@ function setDisabled(id, value) {
 }
 
 function renderUpdateFooter() {
-  const update = snapshot?.update;
-  const checking = busy === 'updates' || update?.status === 'checking';
-  const available = update?.status === 'available' && Boolean(update.latestVersion);
-  const failed = update?.status === 'error';
-  const noRelease = update?.status === 'no-release';
-  const upToDate = update?.status === 'up-to-date';
-  let statusText = '';
-  if (checking) statusText = t('checkingUpdates');
-  else if (available) statusText = `${t('updateAvailable')} ${update.latestVersion}`;
-  else if (upToDate) statusText = t('upToDate');
-  else if (noRelease) statusText = t('noRelease');
-  else if (failed) statusText = update.errorCode === 'RATE_LIMITED' ? t('updateRateLimited') : t('updateCheckFailed');
-  text('update-status', statusText);
-  $('update-status').dataset.state = available ? 'available' : failed ? 'error' : '';
-  visible('update-status', Boolean(statusText));
-  text('check-updates', t('checkUpdates'));
-  setDisabled('check-updates', Boolean(busy) || checking);
-  const showLink = available || failed || noRelease;
-  text('download-update', available ? t('openReleasePage') : t('openReleases'));
-  visible('download-update', showLink);
+  const {status, percent, message, failed, button, busy: updating, installing} = snapshot.update;
+  text('update-status', message);
+  $('update-status').dataset.state = failed ? 'error' : status;
+  visible('update-status', Boolean(message));
+  visible('update-progress', status === 'downloading');
+  $('update-progress').value = percent ?? 0;
+  text('check-updates', status === 'error' ? t('retry') : t('checkUpdates'));
+  visible('check-updates', !updating && !installing);
+  setDisabled('check-updates', Boolean(busy));
+  text('download-update', button);
+  visible('download-update', Boolean(button) && !installing);
   setDisabled('download-update', Boolean(busy));
 }
 
@@ -483,7 +461,10 @@ listen('language', () => act('language', () => invoke('save_desktop_config', {
   language: snapshot.config.language === 'en' ? 'zh' : 'en',
 })));
 listen('check-updates', () => act('updates', () => invoke('check_for_updates')));
-listen('download-update', () => act('release-page', () => invoke('open_release_page')));
+listen('download-update', () => {
+  const action = snapshot.update.action;
+  if (['download_update', 'cancel_update', 'install_update'].includes(action)) act('update-action', () => invoke(action));
+});
 async function poll() {
   await refreshSnapshot();
   const now = Date.now();

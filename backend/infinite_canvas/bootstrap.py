@@ -111,6 +111,9 @@ class LegacyInitializer:
             self._runtime.install_workspace_move_status_provider(
                 getattr(main, "workspace_move_status", None)
             )
+            blockers = getattr(main, "desktop_maintenance_blockers", None)
+            if callable(blockers):
+                self._runtime.install_maintenance_blockers(blockers)
         setup_required = bool(main.AUTH_SYSTEM.needs_initial_setup())
         if (
             getattr(main, "WORKSPACE_CONFIGURED", True) is False
@@ -742,6 +745,7 @@ def create_default_application(
     if lan_port is None:
         lan_port = configured_server_port()
     project_dir = _project_dir()
+    installation_id = installation_identity(project_dir)
     state_dir = application_state_directory(project_dir)
     os.environ.setdefault(
         "INFINITE_CANVAS_INSTANCE_STATE_DIR",
@@ -766,7 +770,7 @@ def create_default_application(
             runtime,
             workspace_recovery=recovery,
             runtime_authorization=LegacyRuntimeAuthorization(),
-            installation_id=installation_identity(project_dir),
+            installation_id=installation_id,
             cli_service_url=cli_service_url,
             lan_port=lan_port,
         ),

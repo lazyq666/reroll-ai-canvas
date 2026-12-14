@@ -5,22 +5,28 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import errno
+import json
+import logging
 import os
 import socket
-from collections.abc import Awaitable, Callable
+import stat
+import time
+import uuid
 from ctypes import wintypes
+from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
 
 import uvicorn
 
 from .bootstrap import configured_server_port, create_default_application
+from .installation import DESKTOP_CONTROL_DIR_ENV
+from .runtime import ApplicationRuntime, RuntimeStage
 
 
 RESTART_EXIT_CODE = 75
 SUPERVISOR_FD_ENV = "INFINITE_CANVAS_SUPERVISOR_FD"
 SUPERVISOR_PID_ENV = "INFINITE_CANVAS_SUPERVISOR_PID"
-DESKTOP_CONTROL_DIR_ENV = "INFINITE_CANVAS_DESKTOP_CONTROL_DIR"
 _MAX_PROCESS_ID = 0xFFFFFFFF if os.name == "nt" else 0x7FFFFFFF
 _SYNCHRONIZE = 0x00100000
 _ERROR_ACCESS_DENIED = 5
@@ -151,27 +157,137 @@ def _desktop_listener(host: str, port: int, control: Path) -> socket.socket:
     return listener
 
 
+def _control_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate control field")
+    return result
+
+
+def _read_control(path: Path) -> dict:
+    try:
+        info = path.lstat()
+        if stat.S_ISREG(info.st_mode) and info.st_size <= 4096:
+            data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_control_object)
+            if isinstance(data, dict):
+                return data
+    except (OSError, ValueError, RecursionError):
+        pass
+    return {}
+
+
+def _write_receipt(
+    control: Path, request_id: str, action: str, state: str, blockers: dict[str, int],
+) -> None:
+    data = {
+        "request_id": request_id,
+        "action": action,
+        "state": state,
+        "blocking_count": sum(blockers.values()),
+        "blocking_reasons": sorted(blockers),
+        "updated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    temporary = control / f".control-receipt-{uuid.uuid4().hex}.tmp"
+    try:
+        with temporary.open("x", encoding="utf-8") as output:
+            json.dump(data, output)
+        os.replace(temporary, control / "control-receipt.json")
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+async def _consume_control(
+    control: Path, runtime: ApplicationRuntime, seen: set[str],
+) -> int | None:
+    # Claim by rename so cleanup can never delete the next request.
+    claimed = control / f".control-request-{uuid.uuid4().hex}"
+    try:
+        os.replace(control / "control-request.json", claimed)
+    except FileNotFoundError:
+        return None
+    try:
+        # Include time spent waiting for the watcher. After this conversion
+        # use only the monotonic clock so a wall-clock change cannot extend it.
+        age = max(0.0, time.time() - claimed.lstat().st_mtime)
+        received = asyncio.get_running_loop().time() - age
+        data = _read_control(claimed)
+    finally:
+        if claimed.is_symlink() or not claimed.is_dir():
+            claimed.unlink(missing_ok=True)
+    request_id = data.get("request_id")
+    action = data.get("action")
+    timeout = data.get("timeout_ms")
+    if not isinstance(request_id, str) or len(request_id) > 64:
+        request_id = ""
+    if not isinstance(action, str) or len(action) > 64:
+        action = ""
+
+    def publish(state: str, blockers: dict[str, int]) -> None:
+        _write_receipt(control, request_id, action, state, blockers)
+
+    try:
+        identity = uuid.UUID(request_id)
+        if not identity.int or str(identity) != request_id.lower():
+            raise ValueError
+    except ValueError:
+        publish("rejected", {"invalid_request_id": 0})
+        return None
+    if str(identity) in seen:
+        publish("rejected", {"duplicate_request": 0})
+        return None
+    seen.add(str(identity))
+    if (
+        set(data) != {"request_id", "action", "cancel_active", "timeout_ms"}
+        or action not in {"restart", "shutdown_for_update"}
+        or data.get("cancel_active") is not False
+        or type(timeout) is not int
+        or not 1 <= timeout <= 2**31 - 1
+    ):
+        publish("rejected", {"invalid_request": 0})
+        return None
+    if await runtime.request_desktop_exit(deadline=received + timeout / 1000, publish=publish):
+        return RESTART_EXIT_CODE if action == "restart" else 0
+    return None
+
+
 async def _serve_desktop(
     server: uvicorn.Server,
     listener: socket.socket,
     control: Path,
-    request_restart: Callable[[], Awaitable[object]],
-) -> None:
-    async def watch():
+    runtime: ApplicationRuntime,
+) -> int | None:
+    async def watch() -> int | None:
         # Only the actual child can publish listening after Uvicorn is accepting.
         ready_reported = False
         restart = control / "restart"
+        request = control / "control-request.json"
+        previous = _read_control(control / "control-receipt.json")
+        seen = {str(previous.get("request_id") or "").lower()}
+        legacy_waiting = False
         while not (control / "stop").exists():
             if server.started and not ready_reported:
                 (control / "listening").touch()
                 ready_reported = True
+            if ready_reported and os.path.lexists(request):
+                try:
+                    code = await _consume_control(control, runtime, seen)
+                    if code is not None:
+                        return code
+                except OSError:
+                    logging.warning("Desktop control file unavailable")
             if ready_reported and restart.exists():
                 restart.unlink()
                 try:
-                    await request_restart()
+                    await runtime.request_restart()
+                    legacy_waiting = True
                 except Exception:
                     # Return failure over the private control directory, without logging workspace data.
                     (control / "restart-rejected").touch()
+            if legacy_waiting and runtime.status().stage not in {
+                RuntimeStage.RESTART_WAITING, RuntimeStage.MAINTENANCE, RuntimeStage.STOPPING,
+            }:
+                legacy_waiting = False
+                (control / "restart-rejected").touch()
             await asyncio.sleep(0.05)
         server.should_exit = True
 
@@ -185,7 +301,7 @@ async def _serve_desktop(
             if watcher in done:
                 server.should_exit = True
                 await serving
-                watcher.result()
+                return watcher.result()
             else:
                 serving.result()
         finally:
@@ -217,7 +333,7 @@ async def serve() -> int:
         control = Path(desktop_control)
         listener = _desktop_listener(host, port, control)
         server_task = asyncio.create_task(
-            _serve_desktop(server, listener, control, runtime.request_restart)
+            _serve_desktop(server, listener, control, runtime)
         )
     else:
         server_task = asyncio.create_task(server.serve())
@@ -249,7 +365,7 @@ async def serve() -> int:
     if restart_requested or supervisor_disconnected:
         server.should_exit = True
     try:
-        await server_task
+        desktop_exit = await server_task
     finally:
         pending_watchers = [restart_task]
         if supervisor_task is not None:
@@ -258,6 +374,8 @@ async def serve() -> int:
             if not task.done():
                 task.cancel()
         await asyncio.gather(*pending_watchers, return_exceptions=True)
+    if desktop_control and desktop_exit is not None:
+        return desktop_exit
     return RESTART_EXIT_CODE if restart_signal.is_set() else 0
 
 

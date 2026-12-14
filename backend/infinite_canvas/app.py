@@ -6,6 +6,7 @@ import asyncio
 import html
 import threading
 import time
+from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal, Optional, Protocol
@@ -47,9 +48,11 @@ _SETUP_PREFIXES = (
     "/static/",
 )
 _MAINTENANCE_INITIATOR_PATHS = {
-    "/api/setup/open-workspace",
-    "/api/workspace-storage-settings/open",
-    "/api/workspace-storage-settings/move",
+    "/api/setup/open-workspace": "workspace_switch",
+    "/api/workspace-storage-settings/open": "workspace_switch",
+    "/api/workspace-storage-settings/move": "workspace_move",
+    "/api/runtime/recovery": "workspace_switch",
+    "/api/runtime/recovery/retry": "workspace_switch",
 }
 
 
@@ -518,7 +521,8 @@ class RuntimeGateway:
         self.shell = shell
         self.runtime = runtime
         self._business_write_condition = threading.Condition()
-        self._active_business_writes = 0
+        self._active_business_writes: Counter[str] = Counter()
+        runtime.install_maintenance_blockers(self._business_blockers)
         runtime.install_maintenance_drainer(
             self._wait_for_business_writes
         )
@@ -527,7 +531,12 @@ class RuntimeGateway:
         def wait() -> None:
             deadline = time.monotonic() + 10
             with self._business_write_condition:
-                while self._active_business_writes:
+                # A workspace change initiates its own legacy restart and
+                # cannot wait for itself. Desktop requests count both kinds.
+                while (
+                    self._active_business_writes["http_writes"]
+                    or self._active_business_writes["websocket_writes"]
+                ):
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise WorkspaceStorageError(
@@ -537,44 +546,80 @@ class RuntimeGateway:
 
         await asyncio.to_thread(wait)
 
-    def _begin_business_write(self) -> None:
+    def _business_blockers(self) -> dict[str, int]:
         with self._business_write_condition:
-            self._active_business_writes += 1
+            return dict(self._active_business_writes)
 
-    def _finish_business_write(self) -> None:
+    def _begin_business_write(self, kind: str) -> None:
         with self._business_write_condition:
-            self._active_business_writes = max(
-                0,
-                self._active_business_writes - 1,
-            )
+            self._active_business_writes[kind] += 1
+
+    def _finish_business_write(self, kind: str) -> None:
+        with self._business_write_condition:
+            self._active_business_writes[kind] -= 1
             self._business_write_condition.notify_all()
+
+    async def _serve_socket(self, application, scope, receive, send):
+        # The canvas and Agent handlers process one frame at a time. Count
+        # through the commit and any reply, never while idle between frames.
+        connecting = True
+        active = True
+        self._begin_business_write("websocket_writes")
+
+        async def next_frame():
+            nonlocal active, connecting
+            if connecting:
+                # Opening a canvas can initialize its realtime state. Keep
+                # admission held from the handshake until the first read.
+                connecting = False
+                return await receive()
+            if active:
+                self._finish_business_write("websocket_writes")
+                active = False
+            event = await receive()
+            if event["type"] == "websocket.receive":
+                if self.runtime.status().stage != RuntimeStage.READY:
+                    await send({"type": "websocket.close", "code": 1013})
+                    return {"type": "websocket.disconnect", "code": 1013}
+                self._begin_business_write("websocket_writes")
+                active = True
+            return event
+
+        try:
+            await application(scope, next_frame, send)
+        finally:
+            if active:
+                self._finish_business_write("websocket_writes")
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] == "lifespan":
             await self.shell(scope, receive, send)
             return
         path = str(scope.get("path") or "/")
-        if path.startswith(_RUNTIME_PATHS):
+        initiator = _MAINTENANCE_INITIATOR_PATHS.get(path)
+        shell_path = path.startswith(_RUNTIME_PATHS)
+        if shell_path and not initiator:
             await self.shell(scope, receive, send)
             return
         status = self.runtime.status()
         application = self.runtime._application()
         setup_route = path in _SETUP_PATHS or path.startswith(_SETUP_PREFIXES)
+        if shell_path:
+            application = self.shell
         if application is not None and (
-            status.stage == RuntimeStage.READY
+            shell_path
+            or status.stage == RuntimeStage.READY
             or (status.stage == RuntimeStage.SETUP_REQUIRED and setup_route)
         ):
-            track_write = (
-                scope["type"] == "http"
-                and path not in _MAINTENANCE_INITIATOR_PATHS
-            )
-            if track_write:
-                self._begin_business_write()
+            if scope["type"] == "websocket":
+                await self._serve_socket(application, scope, receive, send)
+                return
+            kind = initiator or "http_writes"
+            self._begin_business_write(kind)
             try:
                 await application(scope, receive, send)
             finally:
-                if track_write:
-                    self._finish_business_write()
+                self._finish_business_write(kind)
             return
         if scope["type"] == "websocket":
             await send({"type": "websocket.close", "code": 1013})
