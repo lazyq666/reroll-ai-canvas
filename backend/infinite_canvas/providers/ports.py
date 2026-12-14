@@ -123,6 +123,7 @@ class HttpPorts:
     normalize_image_request_mode: Any
     normalize_provider: Any
     now_ms: Any
+    openai_compatible_api_root: Any
     output_file_from_url: Any
     output_path_for: Any
     output_url_for: Any
@@ -184,8 +185,9 @@ class InspectorPorts:
     bearer_auth_value: Any
     get_api_provider_exact: Any
     normalize_image_request_mode: Any
+    openai_compatible_api_root: Any
     provider_env_key_value: Any
-    volcengine_provider_api_key: Any
+    provider_inspection_api_key: Any
 
 
 @dataclass(frozen=True)

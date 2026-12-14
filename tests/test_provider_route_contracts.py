@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import os
 import tempfile
 import unittest
 from dataclasses import replace
@@ -8,6 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import httpx
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from tests.runtime_env import ensure_test_workspace, import_fresh_main
@@ -15,7 +18,7 @@ from tests.runtime_env import ensure_test_workspace, import_fresh_main
 ensure_test_workspace()
 
 import main
-from infinite_canvas.providers import cli_impl, http_impl
+from infinite_canvas.providers import cli_impl, http_impl, inspection_impl
 from infinite_canvas.providers import implementation as provider_implementation
 from infinite_canvas.providers.ports import (
     HttpPorts,
@@ -33,6 +36,91 @@ class ProviderRouteContractTests(unittest.TestCase):
     def setUpClass(cls):
         global main
         main = import_fresh_main()
+
+    def test_connection_and_refresh_return_the_same_provider_catalog(self):
+        make_client = httpx.AsyncClient
+        for protocol, base_url, upstream, header, raw, image_id, title in (
+            (
+                "openai", "https://api.openai.com/v1", "https://api.openai.com/v1/models",
+                ("Authorization", "Bearer test-key"),
+                {"data": [{"id": "gpt-image-fixture", "name": "Image fixture"}, {"id": "text-fixture"}]},
+                "gpt-image-fixture", "Image fixture",
+            ),
+            (
+                "gemini", "https://generativelanguage.googleapis.com/v1beta",
+                "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+                ("x-goog-api-key", "test-key"),
+                {"models": [{"name": "models/gemini-image-fixture", "displayName": "Gemini image fixture"},
+                            {"name": "models/text-fixture"}]},
+                "gemini-image-fixture", "Gemini image fixture",
+            ),
+            (
+                "openai", "https://api.deepseek.com", "https://api.deepseek.com/models",
+                ("Authorization", "Bearer test-key"),
+                {"data": [{"id": "image-fixture", "name": "Fixture image"}, {"id": "text-fixture"}]},
+                "image-fixture", "Fixture image",
+            ),
+            (
+                "openai", "https://open.bigmodel.cn/api/paas/v4", "https://open.bigmodel.cn/api/paas/v4/models",
+                ("Authorization", "Bearer test-key"),
+                {"data": [{"id": "image-fixture", "name": "Fixture image"}, {"id": "text-fixture"}]},
+                "image-fixture", "Fixture image",
+            ),
+        ):
+            with self.subTest(protocol=protocol):
+                def respond(request):
+                    self.assertEqual(upstream, str(request.url))
+                    self.assertEqual(header[1], request.headers[header[0]])
+                    return httpx.Response(200, json=raw)
+
+                transport = httpx.MockTransport(respond)
+                payload = main.TestConnectionPayload(base_url=base_url, protocol=protocol, api_key="test-key")
+                with (
+                    mock.patch.object(inspection_impl.httpx, "AsyncClient", side_effect=lambda **kw: make_client(transport=transport, **kw)),
+                    mock.patch.object(main.MODEL_CAPABILITY_DISCOVERY, "collect_model_discovery", mock.AsyncMock(return_value=None)),
+                ):
+                    checked = asyncio.run(main.test_provider_connection(payload))
+                    fetched = asyncio.run(main.fetch_upstream_models_from_payload(payload))
+
+                self.assertTrue(checked["ok"])
+                self.assertEqual(2, checked["model_count"])
+                self.assertEqual(2, fetched["total"])
+                self.assertEqual([image_id], checked["image_models"])
+                self.assertEqual(["text-fixture"], checked["chat_models"])
+                self.assertEqual([], checked["video_models"])
+                self.assertEqual({image_id: title}, checked["model_names"])
+                self.assertEqual(protocol, checked["protocol"])
+                self.assertEqual("openai", checked["image_request_mode"])
+                for field in ("all", "image_models", "chat_models", "video_models", "model_names", "protocol", "image_request_mode"):
+                    self.assertEqual(checked[field], fetched[field], field)
+
+    def test_saved_key_only_applies_to_its_configured_origin(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ, {}, clear=True):
+            root = Path(temp)
+            with (
+                mock.patch.object(main, "api_providers_file", return_value=str(root / "api_providers.json")),
+                mock.patch.object(main, "PROVIDER_CONNECTIONS_FILE", str(root / "connections.json")),
+                mock.patch.object(main, "API_ENV_FILE", str(root / "api.env")),
+            ):
+                provider = main.ApiProviderPayload(id="relay", base_url="https://relay.example/v1", api_key="first-same")
+                first = asyncio.run(main.save_providers([provider]))["providers"][0]
+                updated_key = provider.model_copy(update={"api_key": "second-same"})
+                second = asyncio.run(main.save_providers([updated_key]))["providers"][0]
+                self.assertEqual(first["key_preview"], second["key_preview"])
+                self.assertNotEqual(first.get("model_cache_token"), second.get("model_cache_token"))
+
+                foreign = main.TestConnectionPayload(provider_id=provider.id, base_url="https://other.example/v1")
+                with mock.patch.object(inspection_impl.httpx, "AsyncClient") as client:
+                    for endpoint in (main.test_provider_connection, main.fetch_upstream_models_from_payload):
+                        with self.assertRaises(HTTPException) as rejected:
+                            asyncio.run(endpoint(foreign))
+                        self.assertEqual(400, rejected.exception.status_code)
+                    client.assert_not_called()
+
+                same_origin = provider.model_copy(update={"base_url": "https://relay.example:443/another/v1", "api_key": None})
+                self.assertTrue(asyncio.run(main.save_providers([same_origin]))["providers"][0]["has_key"])
+                other_origin = same_origin.model_copy(update={"base_url": foreign.base_url})
+                self.assertFalse(asyncio.run(main.save_providers([other_origin]))["providers"][0]["has_key"])
 
     def test_dreamina_legacy_quality_reaches_cli_without_quality_argument(self):
         provider = {"id": "jimeng", "protocol": "jimeng"}

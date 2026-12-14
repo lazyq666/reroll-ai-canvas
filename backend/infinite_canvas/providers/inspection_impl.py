@@ -86,7 +86,7 @@ def configure_ports(ports: InspectorPorts) -> None:
 def bind_ports(ports: InspectorPorts):
     return _ports.bind(ports)
 
-async def probe_volcengine_auto_detect(client, base_url: str, api_key: str):
+async def probe_volcengine_auto_detect(client, base_url: str, api_key: str, *, explicit=False):
     task_ok, task_probe = await probe_volcengine_task_endpoint(client, base_url, api_key)
     if task_ok:
         return True, {
@@ -94,6 +94,9 @@ async def probe_volcengine_auto_detect(client, base_url: str, api_key: str):
             "message": "检测到方舟/Ark 任务协议",
             "raw": {"task_probe": task_probe.get("raw")},
         }
+    host = urllib.parse.urlsplit(base_url).hostname or ""
+    if not (explicit or host.endswith(".volces.com") or base_url.endswith("/api/v3")):
+        return False, task_probe
     compat_ok, compat_probe = await probe_openai_compat_bearer_endpoint(client, base_url, api_key)
     if compat_ok:
         return True, {
@@ -125,23 +128,16 @@ async def probe_openai_compat_bearer_endpoint(client, base_url: str, api_key: st
         return False, {"status": response.status_code, "message": "API Key 无效或无权限", "raw": raw}
     if looks_like_html_response(response.text):
         return False, {"status": response.status_code, "message": "OpenAI 兼容入口返回 HTML，Base URL 可能不是 API 地址", "raw": raw}
-    if response.status_code < 500:
+    if response.status_code < 500 and response.status_code != 404:
         return True, {"status": response.status_code, "message": "OpenAI 兼容 Bearer 鉴权入口可达", "raw": raw}
     return False, {"status": response.status_code, "message": f"OpenAI 兼容入口服务端错误 {response.status_code}", "raw": raw}
 
 def api_key_from_payload(payload, protocol: str = ""):
     explicit = str(getattr(payload, "api_key", "") or "").strip()
-    provider_id = str(getattr(payload, "provider_id", "") or "").strip().lower()
-    protocol = str(protocol or protocol_from_payload(payload) or "").strip().lower()
     if explicit:
         return explicit
-    if provider_id:
-        value = _ports.provider_env_key_value(provider_id)
-        if value:
-            return value
-    if protocol == "volcengine":
-        return _ports.volcengine_provider_api_key("")
-    return ""
+    provider_id = str(getattr(payload, "provider_id", "") or "").strip().lower()
+    return _ports.provider_inspection_api_key(provider_id, getattr(payload, "base_url", ""))
 
 def classify_upstream_model(mid):
     lc = str(mid or "").lower()
@@ -153,35 +149,65 @@ def classify_upstream_model(mid):
         return "image"
     return "chat"
 
+def _upstream_model_records(raw):
+    if not isinstance(raw, dict):
+        return []
+    items = raw.get("data") or raw.get("models") or raw.get("list") or []
+    return items if isinstance(items, list) else []
+
+
+def _upstream_model_id(record, protocol):
+    if isinstance(record, str):
+        model_id = record
+    elif isinstance(record, dict):
+        model_id = str(record.get("id") or record.get("model") or record.get("name") or "")
+    else:
+        return ""
+    model_id = model_id.strip()
+    return model_id.removeprefix("models/") if protocol == "gemini" else model_id
+
+
 def parse_upstream_models(raw, protocol="openai"):
-    items = raw.get("data") if isinstance(raw, dict) else None
-    if not items and isinstance(raw, dict):
-        items = raw.get("models") or raw.get("list") or []
-    if not isinstance(items, list):
-        items = []
     ids = []
     explicit_categories = {}
-    for it in items:
-        if isinstance(it, str):
-            mid = it
-        elif isinstance(it, dict):
-            mid = it.get("id") or it.get("name") or it.get("model")
-        else:
-            mid = ""
-        if mid:
-            mid = str(mid)
-            if protocol == "gemini" and mid.startswith("models/"):
-                mid = mid[len("models/"):]
-            ids.append(mid)
-            if isinstance(it, dict):
-                category = str(it.get("category") or "").strip().lower()
-                if category in {"image", "chat", "video"}:
-                    explicit_categories[mid] = category
+    for record in _upstream_model_records(raw):
+        model_id = _upstream_model_id(record, protocol)
+        if not model_id:
+            continue
+        ids.append(model_id)
+        if isinstance(record, dict):
+            category = str(record.get("category") or "").strip().lower()
+            if category in {"image", "chat", "video"}:
+                explicit_categories[model_id] = category
     ids = sorted(set(ids))
     grouped = {"image": [], "chat": [], "video": []}
     for mid in ids:
         grouped[explicit_categories.get(mid) or classify_upstream_model(mid)].append(mid)
     return grouped, ids
+
+
+def _http_model_catalog(raw, base_url, protocol, image_request_mode):
+    grouped, ids = parse_upstream_models(raw, protocol)
+    grouped, ids = apply_agnes_model_defaults(base_url, grouped, ids)
+    grouped = _ports.apply_locked_recommended_model_rules(base_url, grouped)
+    names = {}
+    for record in _upstream_model_records(raw):
+        if not isinstance(record, dict):
+            continue
+        model_id = _upstream_model_id(record, protocol)
+        title = record.get("displayName") or record.get("display_name") or record.get("name")
+        if isinstance(title, str) and model_id and title.strip().removeprefix("models/") != model_id and title.strip():
+            names[model_id] = title.strip()
+    return {
+        "total": len(ids),
+        "protocol": protocol,
+        "image_models": grouped["image"],
+        "chat_models": grouped["chat"],
+        "video_models": grouped["video"],
+        "all": ids,
+        "model_names": names,
+        "image_request_mode": detect_image_request_mode(base_url, ids) or _ports.normalize_image_request_mode(image_request_mode),
+    }
 
 
 def gemini_model_discovery(raw):
@@ -373,7 +399,9 @@ async def probe_volcengine_task_endpoint(client, base_url: str, api_key: str):
         return False, {"status": response.status_code, "message": "方舟 API Key 无效或无权限", "raw": raw}
     if looks_like_html_response(response.text):
         return False, {"status": response.status_code, "message": "任务接口返回 HTML，Base URL 可能不是 API 地址", "raw": raw}
-    if response.status_code < 500:
+    error = raw.get("error") if isinstance(raw, dict) else None
+    code = str(error.get("code") or "").lower() if isinstance(error, dict) else ""
+    if response.is_success or (response.status_code in {400, 404} and "task" in code):
         return True, {"status": response.status_code, "message": "方舟任务查询端点可达", "raw": raw}
     return False, {"status": response.status_code, "message": f"方舟任务接口服务端错误 {response.status_code}", "raw": raw}
 
@@ -381,6 +409,14 @@ def upstream_model_headers(api_key: str, protocol: str):
     if protocol == "gemini":
         return {"x-goog-api-key": api_key, "Accept": "application/json"}
     return {"Authorization": _ports.bearer_auth_value(api_key), "Accept": "application/json"}
+
+
+async def _get_upstream_model_list(client, url, api_key, protocol):
+    headers = upstream_model_headers(api_key, protocol)
+    # Google serves 50 per page by default. Leave relay query parameters alone.
+    if protocol == "gemini" and urllib.parse.urlsplit(url).hostname == "generativelanguage.googleapis.com":
+        return await client.get(url, headers=headers, params={"pageSize": 1000})
+    return await client.get(url, headers=headers)
 
 async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str = "openai", image_request_mode: str = "openai"):
     """从上游模型列表端点拉取模型，并按名称做轻量分类。"""
@@ -402,7 +438,7 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
         raise HTTPException(status_code=400, detail="请先填写请求地址")
     if not re.match(r"^https?://", base_url):
         raise HTTPException(status_code=400, detail="请求地址必须以 http:// 或 https:// 开头")
-    api_key = _ports.volcengine_provider_api_key(api_key) if protocol == "volcengine" else (api_key or "").strip()
+    api_key = (api_key or "").strip()
     if not api_key:
         key_name = "方舟 API Key" if protocol == "volcengine" else "API Key"
         raise HTTPException(status_code=400, detail=f"请先填写或保存 {key_name}")
@@ -414,7 +450,7 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
     )
     try:
         async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.get(request_url, headers=upstream_model_headers(api_key, protocol))
+            resp = await _get_upstream_model_list(client, request_url, api_key, protocol)
             endpoint_label = "/v1beta/models" if protocol == "gemini" else "/api/v3/models" if protocol == "volcengine" else "/v1/models"
             if resp.status_code in (301, 302, 303, 307, 308):
                 location = resp.headers.get("Location") or resp.headers.get("location") or ""
@@ -424,7 +460,7 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
                 raise HTTPException(status_code=400, detail=f"上游 {endpoint_label} 返回网页 HTML，请检查请求地址是否为 API Base URL")
             if resp.status_code >= 400:
                 if protocol == "volcengine":
-                    detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key)
+                    detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key, explicit=True)
                     if detected:
                         payload = volcengine_default_model_payload(
                             status=probe.get("status") or resp.status_code,
@@ -465,7 +501,7 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
         if protocol == "volcengine":
             try:
                 async with httpx.AsyncClient(timeout=15) as client:
-                    detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key)
+                    detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key, explicit=True)
                     if detected:
                         payload = volcengine_default_model_payload(
                             status=probe.get("status") or 0,
@@ -485,31 +521,11 @@ async def fetch_models_from_upstream(base_url: str, api_key: str, protocol: str 
             except Exception:
                 pass
         raise HTTPException(status_code=502, detail=f"请求上游模型列表失败：{e}")
-    grouped, ids = parse_upstream_models(raw, protocol)
-    grouped, ids = apply_agnes_model_defaults(base_url, grouped, ids)
-    grouped = _ports.apply_locked_recommended_model_rules(base_url, grouped)
-    if protocol == "volcengine" and not ids:
-        payload = volcengine_default_model_payload(raw=raw)
-        return {
-            "total": payload["model_count"],
-            "image_models": payload["image_models"],
-            "chat_models": payload["chat_models"],
-            "video_models": payload["video_models"],
-            "all": payload["all"],
-            "message": payload["message"],
-            "raw": payload["raw"],
-        }
-    result = {
-        "total": len(ids),
-        "image_models": grouped["image"],
-        "chat_models": grouped["chat"],
-        "video_models": grouped["video"],
-        "all": ids,
-        "image_request_mode": detect_image_request_mode(base_url, ids) or _ports.normalize_image_request_mode(image_request_mode),
-    }
+    result = _http_model_catalog(raw, base_url, protocol, image_request_mode)
+    if protocol == "volcengine" and not result["all"]:
+        return {**result, "message": volcengine_default_model_payload()["message"], "raw": raw}
     if protocol == "gemini":
-        metadata, model_names = gemini_model_discovery(raw)
-        result["model_names"] = model_names
+        metadata, _ = gemini_model_discovery(raw)
         result["_capability_discovery"] = {
             "kind": "gemini-api",
             "source_locator": url,
@@ -541,9 +557,7 @@ def openai_compat_root_for_probe(base_url: str):
     base = str(base_url or "").strip().rstrip("/")
     if base.endswith("/api/v3"):
         base = base[: -len("/api/v3")]
-    if base.endswith("/v1"):
-        return base
-    return f"{base}/v1" if base else ""
+    return _ports.openai_compatible_api_root(base)
 
 def protocol_from_payload(payload):
     provider_id = str(getattr(payload, "provider_id", "") or "").strip().lower()
@@ -592,7 +606,7 @@ def upstream_models_url(base_url: str, protocol: str):
         return f"{base_url}/models" if base_url.endswith("/v1beta") else f"{base_url}/v1beta/models"
     if protocol == "volcengine":
         return f"{base_url}/models" if base_url.endswith("/api/v3") else f"{base_url}/api/v3/models"
-    return f"{base_url}/models" if base_url.endswith("/v1") else f"{base_url}/v1/models"
+    return f"{_ports.openai_compatible_api_root(base_url)}/models"
 
 async def probe_async_endpoint(payload: TestConnectionPayload):
     """验证异步协议：用假 task_id 请求 GET /v1/tasks/{fake_id}。
@@ -776,7 +790,7 @@ async def test_http_provider_connection(payload: TestConnectionPayload):
     url = upstream_models_url(base_url, protocol)
     try:
         async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(url, headers=upstream_model_headers(api_key, protocol))
+            resp = await _get_upstream_model_list(client, url, api_key, protocol)
             if resp.status_code in (301, 302, 303, 307, 308):
                 location = resp.headers.get("Location") or resp.headers.get("location") or ""
                 suffix = f"：{location}" if location else ""
@@ -787,7 +801,7 @@ async def test_http_provider_connection(payload: TestConnectionPayload):
                 return {"ok": False, "status": resp.status_code, "message": f"上游 {endpoint_label} 返回网页 HTML，请检查请求地址是否为 API Base URL"}
             if resp.status_code >= 400:
                 if protocol == "volcengine":
-                    detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key)
+                    detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key, explicit=True)
                     if detected:
                         message = f"{probe.get('message') or '方舟任务接口可达'}；但 /api/v3/models 不可用。请按实际方舟控制台模型名称手动填写视频模型。"
                         return volcengine_default_model_payload(status=probe.get("status") or resp.status_code, message=message, raw={"models_error": resp.text[:300], **(probe.get("raw") or {})})
@@ -798,28 +812,22 @@ async def test_http_provider_connection(payload: TestConnectionPayload):
                         return volcengine_default_model_payload(status=probe.get("status") or resp.status_code, message=message, raw={"models_error": resp.text[:300], **(probe.get("raw") or {})})
                 return {"ok": False, "status": resp.status_code, "message": resp.text[:300]}
             data = resp.json() if resp.text else {}
-            grouped, ids = parse_upstream_models(data, protocol)
-            grouped, ids = apply_agnes_model_defaults(base_url, grouped, ids)
-            grouped = _ports.apply_locked_recommended_model_rules(base_url, grouped)
-            if protocol == "volcengine" and not ids:
-                detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key)
+            catalog = _http_model_catalog(data, base_url, protocol, payload.image_request_mode)
+            if protocol == "volcengine" and not catalog["all"]:
+                detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key, explicit=True)
                 if detected:
                     return volcengine_default_model_payload(status=resp.status_code, raw=data)
             return {
+                **catalog,
                 "ok": True,
                 "status": resp.status_code,
-                "model_count": len(ids),
-                "image_models": grouped["image"],
-                "chat_models": grouped["chat"],
-                "video_models": grouped["video"],
-                "all": ids,
-                "image_request_mode": detect_image_request_mode(base_url, ids) or _ports.normalize_image_request_mode(getattr(payload, "image_request_mode", "")),
+                "model_count": catalog["total"],
             }
     except httpx.HTTPError as e:
         if protocol == "volcengine":
             try:
                 async with httpx.AsyncClient(timeout=15) as client:
-                    detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key)
+                    detected, probe = await probe_volcengine_auto_detect(client, base_url, api_key, explicit=True)
                     if detected:
                         message = f"{probe.get('message') or '方舟任务接口可达'}；但模型列表请求失败。请按实际方舟控制台模型名称手动填写视频模型。"
                         return volcengine_default_model_payload(status=probe.get("status") or 0, message=message, raw={"models_error": str(e)[:300], **(probe.get("raw") or {})})

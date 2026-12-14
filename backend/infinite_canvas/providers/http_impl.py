@@ -712,7 +712,7 @@ def resolve_chat_provider(provider: str, model: str, ms_model: str):
     elif protocol == "volcengine":
         base = base_root if base_root.endswith("/api/v3") else base_root + "/api/v3"
     else:
-        base = base_root if base_root.endswith("/v1") else base_root + "/v1"
+        base = _ports.openai_compatible_api_root(base_root)
     if protocol == "gemini":
         api_key = _ports.provider_env_key_value(api_provider["id"])
         if not api_key:

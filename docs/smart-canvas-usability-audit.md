@@ -20,7 +20,7 @@ LAZ-252 · LAZ-242 子任务 8 · 2026-12-12
 | 场景 | 问题及原因 | 入口或代码 | 界面现在如何引导 |
 | --- | --- | --- | --- |
 | 连线 | 拖线时看不出目标会收到什么 | [`smartPortConnection`](../static/js/smart-canvas.js)、[`connection-layer.js`](../static/js/smart-canvas/connection-layer.js) | 拖近有效目标时高亮端口，以「参考图」「提示词」等短标签标出输入。标签贴近端口，并收在视口边缘。接通后保留当前选区，选择目标可查看接入的引用 |
-| 生成 | 点不到生成按钮时，需要在提示词、模型、引用和同步状态之间逐处检查 | [`#runBtn`、`#smartRunResolution`](../static/smart-canvas.html)、[`smartNodeGenerationEligibility`、`syncRunButtonState`](../static/js/smart-canvas.js) | 参数和运行操作同处 Composer 底行。按钮旁显示「填提示词」「选模型」「模型设置」「重连」等当前动作。修复过程保留输入 |
+| 生成 | 点不到生成按钮时，需要在提示词、模型、引用和同步状态之间逐处检查 | [`#runBtn`](../static/smart-canvas.html)、[`renderCatalogModelControl`、`syncRunButtonState`](../static/js/smart-canvas.js) | 参数和运行操作同处 Composer 底行；所选模型不可用或缺失时，模型选择器入口直接以红色边框高亮，不额外增加多余按钮 |
 | Image Studio | 关闭或换图也会舍弃草稿。原图加载失败时应用不可用，缺少恢复入口 | [`navigatePreviewImage`、`closeImageEditor`、`loadImageStudioOriginal`](../static/js/smart-canvas/image-studio.js) | 切模式、关闭和换图共用草稿提示。原图失败时在预览旁显示「加载失败」和「重试原图」，收到当前图片的原图后才可应用。窄屏模式栏用图标让出关闭按钮的位置，裁剪比例换行并保留全部选项 |
 | 多选排布、编组与分区 | 「编组」和「分区」的效果需要试过才知道，缩小视图时更难区分 | [`planSmartSelectionArrangement`、`showSmartSelectionPreview`](../static/js/smart-canvas.js)、[`smart-container.js`](../static/js/smart-canvas/smart-container.js) | 多选浮动工具栏直接显示图标和文字。悬停或用键盘聚焦可看预览。排布显示虚线落点，编组显示紧凑卡片，分区显示围住选区的边框。点击才提交，解散后保留节点 |
 | 报错与恢复 | 日志能回节点，但下一步常需要从技术信息里找 | [`generation-failure-feedback.js`](../static/js/smart-canvas/generation-failure-feedback.js)、[`generation-log-modal.js`](../static/js/smart-canvas/generation-log-modal.js) | 节点显示已知原因，日志突出「模型设置」「API 设置」「查原任务」等动作，技术诊断可展开或复制。节点的「查原任务」和「重新生成」分开。窄屏日志列表和详情分别滚动，底部动作可直接点到 |
@@ -57,8 +57,7 @@ LAZ-252 在日志里移动视口并选中已有节点。LAZ-246 处理 `node-pla
 ### P1
 
 - [ ] 上传一张图片并建一条提示词，分别从两者的输出口拖向生成节点 → 高亮实际输入口并显示「参考图」或「提示词」。目标靠近窗口边缘时标签仍可读。松手后出现连线，当前选区保持。手动选中目标可查看引用。目标原本已选中时，Composer 会随连线更新引用。
-- [ ] 选中生成节点，清空输入 → Run 旁出现「填提示词」，点后光标进入输入框。先填写一段，再使用已失效的模型 → 选择器标出不可用，点「选模型」就地展开可用项，画布位置保持。列表为空时「模型设置」打开设置。已有提示词保留，修复按钮不会提交任务。
-- [ ] 在同步明确失败而且有未提交提示词时，点 Run 旁「重连」 → 重新建立连接，提示词保留，页面不自动运行生成。
+- [ ] 选中生成节点且所选模型已失效或列表为空 → 模型选择器入口显示红色边框且不出现额外修复按钮；选中有效模型后红色边框消失、生成按钮恢复可用，已有提示词保留。
 - [ ] 双击一张有同组其他图片的图片，在画笔、裁剪或蒙版中修改，再按 `Esc`、点关闭按钮或点下一张 → 均出现草稿提示。「继续编辑」保持当前图片和草稿，「舍弃修改」才关闭或换图。
 - [ ] 复现原图失败，打开 Image Studio 后点「重试原图」 → 错误提示消失，在原图加载前无法应用修改。加载成功后可应用。重试还在等待时换图 → 迟到的原图响应不会替换当前图片。
 - [ ] 多选两个节点 → 浮动工具栏直接显示「宫格」「水平」「垂直」「树状」「创建编组」「创建分区」等文字。悬停或用 Tab 聚焦排布按钮 → 显示对应落点的虚线，移开即消失，节点位置保持原样。点选排布 → 节点移动到预览位置。

@@ -36,8 +36,7 @@
         });
     }
 
-    function t(key){
-        const current = lang();
+    function t(key, current=lang()){
         return dict[current]?.[key] || dict[DEFAULT_LANG]?.[key] || key;
     }
 

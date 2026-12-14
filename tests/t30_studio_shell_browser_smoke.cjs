@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -23,8 +24,6 @@ async function openShell(browser, combination, role = 'admin', activePage = 'can
   page.on('pageerror', error => pageErrors.push(String(error)));
   await page.addInitScript(({ theme, activePage }) => {
     if (window.top !== window) return;
-    localStorage.clear();
-    sessionStorage.clear();
     localStorage.setItem('studio_theme', theme);
     localStorage.setItem('studio_brand_entry_seen', '1');
     localStorage.setItem('studio_active_page', activePage);
@@ -87,6 +86,7 @@ async function openShell(browser, combination, role = 'admin', activePage = 'can
           primaryNavigation: [
             control('ic-nav-item[data-page="canvas"]', true),
             control('ic-nav-item[data-page="online"]', true),
+            control('ic-nav-item[data-page="lab"]', true),
           ],
           navigationOrder: [...document.querySelector('.global-navigation').children].map(node => node.dataset?.page || node.id || node.localName),
           tooltipComponent: document.getElementById('sidebar-tooltip')?.localName,
@@ -290,6 +290,23 @@ async function openShell(browser, combination, role = 'admin', activePage = 'can
     const designerErrors = [...designerSession.consoleErrors, ...designerSession.pageErrors];
     await designerSession.context.close();
 
+    const preferenceSession = await openShell(browser, combinations[0]);
+    const { page: preferencePage } = preferenceSession;
+    const logoToggle = preferencePage.locator('#sidebarLogoToggle');
+    assert.equal(await logoToggle.getAttribute('aria-pressed'), 'false');
+    assert.equal(await preferencePage.evaluate(() => localStorage.getItem('studio_sidebar_pinned')), null);
+    for (const expanded of [true, false]) {
+      await logoToggle.click();
+      const stored = expanded ? '1' : '0';
+      assert.equal(await logoToggle.getAttribute('aria-pressed'), String(expanded));
+      assert.equal(await preferencePage.evaluate(() => localStorage.getItem('studio_sidebar_pinned')), stored);
+      await preferencePage.reload();
+      await preferencePage.waitForFunction(() => !document.documentElement.classList.contains('studio-route-booting'));
+      assert.equal(await logoToggle.getAttribute('aria-pressed'), String(expanded));
+      assert.equal(await preferencePage.evaluate(() => localStorage.getItem('studio_sidebar_pinned')), stored);
+    }
+    await preferenceSession.context.close();
+
     const invalid = evidence.filter(item => (
       item.invalidContracts !== 0
       || item.directWebAwesome !== 0
@@ -326,7 +343,7 @@ async function openShell(browser, combination, role = 'admin', activePage = 'can
       || !item.collapsedShell.account.iconCentered
       || item.collapsedShell.primaryNavigation.some(control => control.width !== item.collapsedShell.expectedControlSize || control.height !== item.collapsedShell.expectedControlSize || !control.iconCentered)
       || item.collapsedShell.primaryNavigation.some(control => control.color !== item.collapsedShell.expectedForeground)
-      || item.collapsedShell.navigationOrder.join(',') !== 'canvas,online'
+      || item.collapsedShell.navigationOrder.join(',') !== 'canvas,online,lab'
       || item.collapsedShell.tooltipComponent !== 'ic-tooltip'
       || item.collapsedShell.nativeTooltipCount !== 0
       || item.collapsedShell.logoPaddingBlock.some(value => value !== '0px')
@@ -360,7 +377,7 @@ async function openShell(browser, combination, role = 'admin', activePage = 'can
     ) {
       throw new Error(`Unexpected T30 shell result: ${JSON.stringify({ evidence, invalid, designer, designerErrors }, null, 2)}`);
     }
-    process.stdout.write(`${JSON.stringify({ ok: true, evidence, designer }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ ok: true, evidence, designer, sidebarPreferenceReloads: 2 }, null, 2)}\n`);
   } finally {
     await browser.close();
   }

@@ -1744,10 +1744,10 @@ def volcengine_access_key_env():
 def volcengine_secret_key_env():
     return "VOLCENGINE_SECRET_ACCESS_KEY"
 
-def read_api_env_value(key: str) -> str:
+def read_api_env_value(key: str, default=""):
     key = str(key or "").strip()
     if not key or not os.path.exists(API_ENV_FILE):
-        return ""
+        return default
     try:
         with open(API_ENV_FILE, "r", encoding="utf-8-sig") as f:
             for raw_line in f.read().splitlines():
@@ -1758,16 +1758,28 @@ def read_api_env_value(key: str) -> str:
                 if env_key.strip() == key:
                     return value.strip().strip('"').strip("'")
     except Exception:
-        return ""
-    return ""
+        return default
+    return default
+
+
+LEGACY_PROVIDER_KEY_ENVS = {
+    "modelscope": "MODELSCOPE_API_KEY",
+    "runninghub": "RUNNINGHUB_API_KEY",
+}
 
 def provider_env_key_value(provider_id: str) -> str:
     provider_id = str(provider_id or "").strip().lower()
     env_key = provider_key_env(provider_id)
-    key = os.getenv(env_key, "") or read_api_env_value(env_key)
+    key = os.getenv(env_key)
     if key:
         return key
-    return ""
+    stored = read_api_env_value(env_key, default=None)
+    if stored is not None:
+        return stored
+    if key is not None:
+        return key
+    legacy_env = LEGACY_PROVIDER_KEY_ENVS.get(provider_id, "")
+    return os.getenv(legacy_env, "") or read_api_env_value(legacy_env)
 
 def volcengine_access_key_value() -> str:
     env_key = volcengine_access_key_env()
@@ -1777,11 +1789,14 @@ def volcengine_secret_key_value() -> str:
     env_key = volcengine_secret_key_env()
     return os.getenv(env_key, "") or read_api_env_value(env_key)
 
-def volcengine_provider_api_key(explicit_key: str = "") -> str:
-    explicit_key = str(explicit_key or "").strip()
-    if explicit_key:
-        return explicit_key
-    return provider_env_key_value("volcengine")
+def provider_origin(base_url):
+    try:
+        url = httpx.URL(base_url or "")
+        if url.host and url.scheme in {"http", "https"}:
+            return (url.scheme, url.raw_host, url.port)
+    except httpx.InvalidURL:
+        pass
+    return None
 
 def mask_secret(value):
     if not value:
@@ -1800,53 +1815,76 @@ def bearer_auth_value(value):
     token = strip_auth_scheme(value, "Bearer")
     return f"Bearer {token}" if token else ""
 
+LEGACY_PROVIDER_PRESETS = {
+    "modelscope": ("ModelScope", "https://api-inference.modelscope.cn/v1", "openai"),
+    "runninghub": ("RunningHub", "https://www.runninghub.cn", "runninghub"),
+    "volcengine": ("火山引擎", VOLCENGINE_DEFAULT_BASE_URL, "volcengine"),
+}
+LEGACY_MODELSCOPE_MODELS = {
+    "image_models": {"Tongyi-MAI/Z-Image-Turbo", "Qwen/Qwen-Image-2512", "Qwen/Qwen-Image-Edit-2511"},
+    "chat_models": {"Qwen/Qwen3-235B-A22B", "Qwen/Qwen3-VL-235B-A22B-Instruct", "MiniMax/MiniMax-M2.7:MiniMax"},
+}
+LEGACY_RUNNINGHUB_ENTRY_IDS = {
+    "2058517022748798977", "1997622492837646338", "2058824859437850625", "2058818588181622785",
+    "2058554058318897153", "2058541134623891458", "2064542485938008065",
+}
+
+
+def legacy_provider_has_credentials(provider_id):
+    if provider_env_key_value(provider_id):
+        return True
+    if provider_id == "volcengine":
+        return bool(volcengine_access_key_value() or volcengine_secret_key_value())
+    if provider_id == "runninghub":
+        return bool(os.getenv("RUNNINGHUB_WALLET_API_KEY") or read_api_env_value("RUNNINGHUB_WALLET_API_KEY"))
+    return False
+
+
 def default_api_providers():
-    # 独立入口平台强制保留，其他平台均可自定义增删
     return [
-        {
-            "id": "volcengine",
-            "name": "火山引擎",
-            "base_url": VOLCENGINE_DEFAULT_BASE_URL,
-            "protocol": "volcengine",
-            "image_request_mode": "openai",
-            "image_generation_endpoint": "",
-            "image_edit_endpoint": "",
-            "enabled": True,
-            "primary": False,
-            "image_models": [],
-            "chat_models": [],
-            "video_models": [],
-            "volcengine_project_name": VOLCENGINE_DEFAULT_PROJECT_NAME,
-            "volcengine_region": VOLCENGINE_DEFAULT_REGION,
-        },
+        normalize_provider({"id": provider_id, "name": name, "base_url": base_url, "protocol": protocol})
+        for provider_id, (name, base_url, protocol) in LEGACY_PROVIDER_PRESETS.items()
+        if legacy_provider_has_credentials(provider_id)
     ]
 
-def merge_default_api_providers(providers, inject_missing=True):
-    merged = [dict(item) for item in providers]
-    volc_default = next((d for d in default_api_providers() if d["id"] == "volcengine"), None)
-    if volc_default:
-        current = next((item for item in merged if item.get("id") == "volcengine"), None)
-        legacy = next((item for item in merged if item.get("id") != "volcengine" and str(item.get("protocol") or "").lower() == "volcengine"), None)
-        if not current:
-            if legacy:
-                legacy_image_models = model_list_from_values(legacy.get("image_models") or [])
-                legacy_video_models = model_list_from_values(legacy.get("video_models") or [])
-                current = {
-                    **volc_default,
-                    "base_url": legacy.get("base_url") or volc_default["base_url"],
-                    "image_models": legacy_image_models or model_list_from_values(volc_default.get("image_models") or []),
-                    "chat_models": model_list_from_values(legacy.get("chat_models") or []),
-                    "video_models": legacy_video_models,
-                }
-                merged.append(current)
-            elif inject_missing:
-                merged.append(volc_default)
-        else:
-            if not current.get("base_url"):
-                current["base_url"] = volc_default["base_url"]
-            current["protocol"] = "volcengine"
-            current["volcengine_project_name"] = str(current.get("volcengine_project_name") or VOLCENGINE_DEFAULT_PROJECT_NAME).strip() or VOLCENGINE_DEFAULT_PROJECT_NAME
-            current["volcengine_region"] = str(current.get("volcengine_region") or VOLCENGINE_DEFAULT_REGION).strip() or VOLCENGINE_DEFAULT_REGION
+
+def merge_default_api_providers(providers):
+    """Recognize old bundled placeholders before normalization adds defaults."""
+    merged = []
+    for item in providers:
+        provider_id = str(item.get("id") or "").strip().lower()
+        preset = LEGACY_PROVIDER_PRESETS.get(provider_id)
+        if not preset or item.get("enabled") or item.get("explicitly_added") or item.get("primary"):
+            merged.append(normalize_provider(item))
+            continue
+        name, base_url, protocol = preset
+        stock_names = {"", name.casefold(), provider_id}
+        if provider_id == "volcengine":
+            stock_names.add("volcano engine")
+        stock_protocols = {"", protocol, "openai"}
+        model_defaults = LEGACY_MODELSCOPE_MODELS if provider_id == "modelscope" else {}
+        has_custom_models = any(
+            set(model_list_from_values(item.get(field) or [])) - model_defaults.get(field, set())
+            for field in ("image_models", "chat_models", "video_models")
+        )
+        has_custom_workflow = provider_id == "runninghub" and any(
+            isinstance(entry, dict)
+            and str(entry.get("id") or entry.get("appId") or entry.get("workflowId") or "") not in LEGACY_RUNNINGHUB_ENTRY_IDS
+            for field in ("rh_apps", "rh_workflows") for entry in (item.get(field) or [])
+        )
+        if (
+            legacy_provider_has_credentials(provider_id)
+            or str(item.get("name") or "").strip().casefold() not in stock_names
+            or str(item.get("base_url") or "").strip().rstrip("/").lower() not in {"", base_url}
+            or str(item.get("protocol") or "").lower() not in stock_protocols
+            or normalize_image_request_mode(item.get("image_request_mode")) != "openai"
+            or item.get("image_generation_endpoint") or item.get("image_edit_endpoint")
+            or item.get("model_names") or item.get("model_protocols")
+            or str(item.get("volcengine_project_name") or VOLCENGINE_DEFAULT_PROJECT_NAME) != VOLCENGINE_DEFAULT_PROJECT_NAME
+            or str(item.get("volcengine_region") or VOLCENGINE_DEFAULT_REGION) != VOLCENGINE_DEFAULT_REGION
+            or has_custom_models or has_custom_workflow
+        ):
+            merged.append(normalize_provider({"enabled": False, **item}))
     return merged
 
 def normalize_model_list(values):
@@ -1918,6 +1956,12 @@ def apply_locked_recommended_model_rules(base_url="", grouped=None):
     grouped["video"] = list(rule.get("video_models") or [])
     return grouped
 
+def openai_compatible_api_root(base_url):
+    if base_url.endswith(("/v1", "/api/paas/v4")) or base_url == "https://api.deepseek.com":
+        return base_url
+    return f"{base_url}/v1" if base_url else ""
+
+
 def provider_endpoint_url(provider, key, default_path):
     base_url = str((provider or {}).get("base_url") or AI_BASE_URL).strip().rstrip("/")
     override = str((provider or {}).get(key) or "").strip()
@@ -1928,6 +1972,8 @@ def provider_endpoint_url(provider, key, default_path):
         if parsed.scheme and parsed.netloc:
             return f"{parsed.scheme}://{parsed.netloc}{override}"
         return override
+    if default_path.startswith("/v1/"):
+        return f"{openai_compatible_api_root(base_url)}{default_path[len('/v1'):]}"
     for prefix in ("/api/v3", "/v1beta", "/v1", "/v2"):
         if base_url.endswith(prefix) and default_path.startswith(f"{prefix}/"):
             return f"{base_url}{default_path[len(prefix):]}"
@@ -1995,6 +2041,7 @@ def normalize_provider(item):
         "image_generation_endpoint": image_generation_endpoint,
         "image_edit_endpoint": image_edit_endpoint,
         "enabled": bool(item.get("enabled", True)),
+        "explicitly_added": bool(item.get("explicitly_added", False)),
         "primary": bool(item.get("primary", False)),
         "image_models": image_models,
         "chat_models": chat_models,
@@ -2060,30 +2107,24 @@ def retire_legacy_shared_generation_env() -> None:
 
 
 def _load_api_providers_unlocked():
-    defaults = default_api_providers()
     shared_path = api_providers_file()
     settings = GenerationSettingsService(
         shared_path,
         PROVIDER_CONNECTIONS_FILE,
     )
     if not os.path.exists(shared_path):
-        providers = merge_default_api_providers(defaults)
+        providers = default_api_providers()
         if WORKSPACE_CONFIGURED:
             settings.save(providers)
             retire_legacy_shared_generation_env()
         return providers
     try:
-        raw = settings.load()
-        providers = [normalize_provider(item) for item in raw if isinstance(item, dict)]
-        merged = merge_default_api_providers(
-            providers or defaults,
-            inject_missing=not bool(providers),
-        )
+        merged = merge_default_api_providers(settings.load(legacy_fields=("rh_apps", "rh_workflows")))
         retire_legacy_shared_generation_env()
         return merged
     except Exception as e:
         print(f"加载 API 平台配置失败: {e}")
-        return defaults
+        return default_api_providers()
 
 
 def load_api_providers():
@@ -2140,6 +2181,9 @@ CLI_UPDATE_MANAGER = build_cli_update_manager(
     dreamina_version_command=lambda flag: _provider_implementation.jimeng_command([flag]),
 )
 
+_PROVIDER_MODEL_CACHE_SECRET = os.urandom(32)
+
+
 def public_provider(provider):
     key = provider_env_key_value(provider["id"])
     item = {
@@ -2147,6 +2191,11 @@ def public_provider(provider):
         "has_key": bool(key),
         "key_preview": mask_secret(key),
         "key_env": provider_key_env(provider["id"]),
+        "model_cache_token": hmac.new(
+            _PROVIDER_MODEL_CACHE_SECRET,
+            f"{CURRENT_WORKSPACE_ID}\0{provider['id']}\0{key}".encode(),
+            hashlib.sha256,
+        ).hexdigest(),
     }
     if provider.get("id") == "volcengine":
         ak = volcengine_access_key_value()
@@ -2381,10 +2430,12 @@ def get_primary_provider_id(providers=None):
     enabled = next((p for p in providers if p.get("enabled", True)), None)
     if enabled:
         return enabled["id"]
-    return providers[0]["id"] if providers else "volcengine"
+    return providers[0]["id"] if providers else ""
 
 def get_api_provider(provider_id="comfly"):
     providers = load_api_providers()
+    if not providers:
+        raise HTTPException(status_code=400, detail="尚未配置 API 平台")
     target = (provider_id or "").strip().lower()
     # 兼容旧的 "comfly" 硬编码：若 comfly 不存在或未指定，回退到首选 provider
     if not target or not any(p["id"] == target for p in providers):
@@ -2405,6 +2456,18 @@ def get_api_provider_exact(provider_id: str):
     if not provider.get("enabled", True):
         raise HTTPException(status_code=400, detail=f"API 平台已禁用：{provider.get('name') or target}")
     return provider
+
+
+def provider_inspection_api_key(provider_id, base_url):
+    """A draft may borrow a saved key from the same provider and origin."""
+    origin = provider_origin(base_url)
+    if not provider_id or not origin:
+        return ""
+    with GLOBAL_CONFIG_LOCK:
+        current = next((p for p in load_api_providers() if p["id"] == provider_id), None)
+        if current and provider_origin(current.get("base_url")) == origin:
+            return provider_env_key_value(provider_id)
+    return ""
 
 def env_quote(value):
     text = str(value or "")
@@ -3585,6 +3648,7 @@ class ApiProviderPayload(BaseModel):
     image_generation_endpoint: str = ""
     image_edit_endpoint: str = ""
     enabled: bool = True
+    explicitly_added: bool = False
     primary: bool = False
     image_models: List[str] = []
     chat_models: List[str] = []
@@ -6600,24 +6664,28 @@ async def save_providers(payload: List[ApiProviderPayload]):
     with GLOBAL_CONFIG_LOCK:
         # Display names are edited through available-models. An older API settings
         # page must not overwrite those names while saving connection/model lists.
-        current_names = {
-            p["id"]: normalize_model_name_map(p.get("model_names"))
-            for p in load_api_providers()
-        }
+        current_providers = {provider["id"]: provider for provider in load_api_providers()}
         providers = []
         env_updates = {}
+        detached_keys = {}
         # 收集每个 item 的 primary 字段
         raw_primary_flags = [bool(getattr(item, "primary", False)) for item in payload]
         for item in payload:
-            provider = normalize_provider(item.dict(exclude={"api_key"}))
+            provider = normalize_provider(item.model_dump(exclude={"api_key"}))
+            previous = current_providers.get(provider["id"], {})
+            provider["explicitly_added"] = (
+                provider["explicitly_added"] or previous.get("explicitly_added", False) or not previous
+            )
             provider["model_names"] = {
                 **provider.get("model_names", {}),
-                **current_names.get(provider["id"], {}),
+                **normalize_model_name_map(previous.get("model_names")),
             }
             if any(existing["id"] == provider["id"] for existing in providers):
                 raise HTTPException(status_code=400, detail=f"API 平台 ID 重复：{provider['id']}")
             providers.append(provider)
             key_env = provider_key_env(provider["id"])
+            if (not previous or provider_origin(previous.get("base_url")) != provider_origin(provider["base_url"])) and provider_env_key_value(provider["id"]):
+                detached_keys[key_env] = ""
             if item.clear_key:
                 env_updates[key_env] = ""
             elif item.api_key is not None and item.api_key.strip():
@@ -6637,17 +6705,19 @@ async def save_providers(payload: List[ApiProviderPayload]):
                 env_updates["COMFLY_BASE_URL"] = provider["base_url"]
             if provider["id"] == "volcengine":
                 provider["protocol"] = "volcengine"
-        if not providers:
-            raise HTTPException(status_code=400, detail="至少保留一个 API 平台")
         # 强制最多一个 primary（取最后被标记的；都没标记则保持原样不强制）
         primary_indices = [i for i, flag in enumerate(raw_primary_flags) if flag]
         if primary_indices:
             winner = primary_indices[-1]
             for i, p in enumerate(providers):
                 p["primary"] = (i == winner)
+        # Clear old keys before a saved address can point to another origin.
+        if detached_keys:
+            update_env_values(detached_keys)
         save_api_providers(providers)
         if env_updates:
             update_env_values(env_updates)
+        if env_updates or detached_keys:
             reload_env_globals()   # 立即将最新 env 值同步回模块全局变量，无需重启
         return {"providers": [public_provider(p) for p in providers]}
 

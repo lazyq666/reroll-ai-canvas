@@ -94,6 +94,7 @@ class ApiSettingsPackage:
         self._adapter = adapter
 
     def export_encrypted(self, password: str, *, complete: bool = False) -> bytes:
+        _password_bytes(password)
         return _export_package(self._adapter, password, complete=complete)
 
     def import_encrypted(
@@ -207,6 +208,8 @@ def _export_package(
         all_providers = adapter.load_providers()
         providers = (_complete_providers(all_providers) if complete
                      else _exportable_providers(all_providers))
+        if not providers:
+            raise ApiSettingsTransferError("api.noProvidersToExport")
         provider_ids = {provider["id"] for provider in providers}
         payload = {
             "schema": "infinite-canvas.api-settings",

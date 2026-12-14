@@ -17,7 +17,7 @@ function composer({cached=true}={}){
     const sandbox = {
         window:{SmartCanvasModules:{viewportSelection:{selection:{node:() => node}}}}, URLSearchParams,
         settings:{engine:'api',apiKind:'image',provider_id:'test',model:'custom-model',ratio:'wide',resolution:'2k',count:1},
-        runBtn:{disabled:false,dataset:{}},smartRunResolution:null,composerSubmission:null,composerPromptOptimizer:null,
+        runBtn:{disabled:false,dataset:{}},composerSubmission:null,composerPromptOptimizer:null,
         generationRun:{status:() => ({loopRunning:false})},isSmartRunnableNode:() => true,isApiLikeEngine:() => true,
         tr:key => key,escapeAttr:String,escapeHtml:String,
         smartModelCatalog:() => ['custom-model','other-custom-model','preset-model'].map(model => ({id:model,model,provider_id:'test'})),

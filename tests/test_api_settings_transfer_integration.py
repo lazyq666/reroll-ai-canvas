@@ -3,7 +3,10 @@ import os
 import re
 import unittest
 from io import BytesIO
+from tempfile import TemporaryDirectory
 from threading import RLock
+from pathlib import Path
+from unittest.mock import patch
 
 from fastapi import HTTPException, UploadFile
 
@@ -535,6 +538,26 @@ class ApiSettingsTransferIntegrationTests(unittest.TestCase):
         )
 
     def test_http_adapter_preserves_download_and_error_contracts(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            main._configured_api_settings_package.cache_clear()
+            self.addCleanup(main._configured_api_settings_package.cache_clear)
+            with (
+                patch.object(main, "api_providers_file", return_value=str(root / "providers.json")),
+                patch.object(main, "available_models_file", return_value=str(root / "models.json")),
+                patch.object(main, "PROVIDER_CONNECTIONS_FILE", str(root / "connections.json")),
+                patch.object(main, "API_ENV_FILE", str(root / "api.env")),
+            ):
+                export = main.ApiSettingsEncryptedExportPayload(password="strong-password")
+                main.save_api_providers([])
+                with self.assertRaises(HTTPException) as empty:
+                    asyncio.run(main.export_encrypted_api_settings(export))
+                self.assertEqual(400, empty.exception.status_code)
+                self.assertEqual("api.noProvidersToExport", empty.exception.detail)
+                main.save_api_providers([main.normalize_provider({"id": "backup-test"})])
+                self.assert_round_trip()
+
+    def assert_round_trip(self):
         response = asyncio.run(
             main.export_encrypted_api_settings(
                 main.ApiSettingsEncryptedExportPayload(
