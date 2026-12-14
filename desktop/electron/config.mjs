@@ -36,7 +36,7 @@ function readRecord(file) {
   }
 }
 
-function writeAtomic(file, contents) {
+export function writeAtomic(file, contents) {
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
   try {
     const fd = openSync(temporary, 'wx', 0o600);
@@ -54,6 +54,32 @@ function writeAtomic(file, contents) {
   } finally {
     rmSync(temporary, {force: true});
   }
+}
+
+// The product version is independent of Electron's three-component package version.
+export function releaseSequence(version) {
+  const parts = typeof version === 'string' && /^(\d{4})\.(\d{2})\.(\d{2})\.([1-9]\d?)$/.exec(version);
+  if (!parts) return null;
+  const [, year, month, day, revision] = parts.map(Number);
+  if (year < 2000 || year > 2255 || month < 1 || month > 12 || day < 1
+      || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return null;
+  return year * 1_000_000 + month * 10_000 + day * 100 + revision;
+}
+
+function updateSettings(saved) {
+  // Epoch milliseconds. A corrupt clock or config must not silence checks indefinitely.
+  const latest = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  const timestamp = value => Number.isSafeInteger(value) && value > 0 && value <= latest ? value : null;
+  const pin = saved?.verified_release;
+  return {
+    next_check_at: timestamp(saved?.next_check_at),
+    remind_after: timestamp(saved?.remind_after),
+    dismissed_version: releaseSequence(saved?.dismissed_version) ? saved.dismissed_version : null,
+    failure_count: Number.isInteger(saved?.failure_count) && saved.failure_count >= 0 && saved.failure_count <= 10
+      ? saved.failure_count : 0,
+    verified_release: releaseSequence(pin?.version) && typeof pin.sha256 === 'string' && /^[a-f0-9]{64}$/.test(pin.sha256)
+      ? {version: pin.version, sha256: pin.sha256} : null,
+  };
 }
 
 function normalize(saved, teamId, teamName = '') {
@@ -78,10 +104,7 @@ function normalize(saved, teamId, teamName = '') {
       last_known_url: typeof member?.last_known_url === 'string' && member.last_known_url.length <= 256
         ? member.last_known_url : null,
     },
-    updates: {
-      dismissed_version: isLabel(updates?.dismissed_version, 64) && updates.dismissed_version.trim()
-        ? updates.dismissed_version.trim() : null,
-    },
+    updates: updateSettings(updates),
   };
 }
 
@@ -110,7 +133,8 @@ export class DesktopConfigStore {
   }
 
   update(patch) {
-    this.#save(normalize({...this.#config, ...patch}, this.#config.host.team_id));
+    const updates = {...this.#config.updates, ...patch.updates};
+    this.#save(normalize({...this.#config, ...patch, updates}, this.#config.host.team_id));
     return this.value;
   }
 

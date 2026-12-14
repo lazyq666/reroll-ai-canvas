@@ -76,6 +76,43 @@ class _NoGenerationRuns:
         return None
 
 
+class _DesktopDeadlineExpired(TimeoutError):
+    """The control request's deadline, distinct from an error in a preparer."""
+
+
+async def _before_deadline(
+    callback: Callable[[], object],
+    deadline: float,
+    on_wait: Optional[Callable[[], None]] = None,
+) -> object:
+    """Bound preparation even when a callback takes time to notice cancellation."""
+    async def invoke():
+        if inspect.iscoroutinefunction(callback):
+            return await callback()
+        result = await asyncio.to_thread(callback)
+        return await result if inspect.isawaitable(result) else result
+
+    loop = asyncio.get_running_loop()
+    if loop.time() >= deadline:
+        raise _DesktopDeadlineExpired
+    task = asyncio.create_task(invoke())
+    try:
+        if on_wait and deadline - loop.time() > 0.05:
+            await asyncio.wait({task}, timeout=0.05)
+            if not task.done() and loop.time() < deadline:
+                on_wait()
+        done, _ = await asyncio.wait({task}, timeout=deadline - loop.time())
+        if not done:
+            raise _DesktopDeadlineExpired
+        if task.cancelled():
+            raise RuntimeError("Preparation cancelled")
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+            task.add_done_callback(lambda late: None if late.cancelled() else late.exception())
+
+
 class ApplicationRuntime:
     """Small public seam hiding the complete application lifecycle."""
 
@@ -112,6 +149,8 @@ class ApplicationRuntime:
         self._restart_wait_task: Optional[asyncio.Task[None]] = None
         self._restart_preparer: Optional[Callable[[], object]] = None
         self._maintenance_drainers: list[Callable[[], object]] = []
+        self._maintenance_blockers: list[Callable[[], dict[str, int]]] = []
+        self._desktop_maintenance: Optional[RuntimeStatus] = None
         self._workspace_move_status_provider: Optional[
             Callable[[], dict[str, object]]
         ] = None
@@ -128,8 +167,11 @@ class ApplicationRuntime:
         self._start_lock = asyncio.Lock()
         self._stop_lock = asyncio.Lock()
         self._restart_begin_lock = asyncio.Lock()
+
     def status(self) -> RuntimeStatus:
-        return self._status
+        # Close admission independently of any workspace transition already
+        # in progress. A timeout simply lifts this gate, preserving all fields.
+        return self._desktop_maintenance or self._status
 
     def active_generation_runs(self) -> int:
         """Return the public maintenance blocker count without changing Runs."""
@@ -197,6 +239,110 @@ class ApplicationRuntime:
 
         if drainer is not None and drainer not in self._maintenance_drainers:
             self._maintenance_drainers.append(drainer)
+
+    def install_maintenance_blockers(self, provider: Callable[[], dict[str, int]]) -> None:
+        if provider not in self._maintenance_blockers:
+            self._maintenance_blockers.append(provider)
+
+    def _admitted_work(self) -> dict[str, int]:
+        counts = {}
+        for provider in self._maintenance_blockers:
+            for reason, count in provider().items():
+                # An initiating HTTP request and its pending operation overlap.
+                if count > 0:
+                    counts[reason] = max(counts.get(reason, 0), count)
+        return counts
+
+    def _desktop_blockers(self) -> dict[str, int]:
+        # Snapshot admitted writers before checking the queues they can feed.
+        counts = self._admitted_work()
+        if self._workspace_move_status_provider is not None:
+            move = self._workspace_move_status_provider()
+            if move.get("finished") is False or move.get("stage") not in {
+                None, "", "idle", "completed", "failed",
+            }:
+                counts.setdefault("workspace_move", 1)
+        # GenerationRunControl sums ordinary, Agent and local submission queues.
+        runs = self.active_generation_runs()
+        if runs:
+            counts["generation_runs"] = counts.get("generation_runs", 0) + runs
+        return counts
+
+    async def request_desktop_exit(
+        self, *, deadline: float, publish: Callable[[str, dict[str, int]], None],
+    ) -> bool:
+        """Reserve admission until the supervisor can commit a graceful exit.
+
+        Only this coroutine may accept. The legacy restart waiter and signal
+        must never outlive a timed-out desktop request.
+        """
+        loop = asyncio.get_running_loop()
+        origin = self._status
+        if loop.time() >= deadline:
+            publish("timeout", {"request_expired": 0})
+            return False
+        if self._desktop_maintenance or origin.stage in {
+            RuntimeStage.STARTING, RuntimeStage.STOPPING, RuntimeStage.FAILED,
+        }:
+            publish("rejected", {"runtime_busy": 0})
+            return False
+        self._desktop_maintenance = RuntimeStatus(
+            RuntimeStage.MAINTENANCE, "Reroll 正在进入维护状态，请稍候…",
+        )
+        blockers = {}
+
+        def check_deadline():
+            if loop.time() >= deadline:
+                raise _DesktopDeadlineExpired
+
+        async def drain():
+            nonlocal blockers
+            while True:
+                current = await _before_deadline(self._desktop_blockers, deadline)
+                check_deadline()
+                # An earlier workspace request owns its own restart. Observe
+                # it, never run its preparer twice or change its exit code.
+                if self._status.stage in {RuntimeStage.RESTART_WAITING, RuntimeStage.MAINTENANCE}:
+                    if not current.keys() & {"workspace_move", "workspace_switch"}:
+                        raise RuntimeError("Another restart owns maintenance")
+                elif self._status is not origin:
+                    raise RuntimeError("Runtime changed during maintenance")
+                if not current:
+                    blockers = {}
+                    return
+                if current != blockers:
+                    blockers = current
+                    publish("waiting", blockers)
+                await asyncio.sleep(min(0.05, deadline - loop.time()))
+
+        try:
+            await drain()
+            for callback in (*self._maintenance_drainers, self._restart_preparer):
+                if callback is None:
+                    continue
+                result = await _before_deadline(
+                    callback, deadline, lambda: publish("waiting", {"preparation": 1}),
+                )
+                if (
+                    result is False
+                    or (isinstance(result, RuntimeStatus) and result.stage != RuntimeStage.STOPPING)
+                    or (isinstance(result, dict) and result.get("stage") != RuntimeStage.STOPPING.value)
+                ):
+                    raise RuntimeError("Preparation rejected")
+                # An admitted write may have enqueued new work while draining.
+                await drain()
+            check_deadline()
+            publish("accepted", {})
+            self._status = RuntimeStatus(RuntimeStage.STOPPING, "Reroll 正在安全关闭…")
+            return True
+        except _DesktopDeadlineExpired:
+            state, reasons = "timeout", blockers or {"preparation": 1}
+        except Exception:
+            state, reasons = "rejected", {"preparation_failed": 0}
+        finally:
+            self._desktop_maintenance = None
+        publish(state, reasons)
+        return False
 
     def install_workspace_move_status_provider(
         self,
@@ -333,6 +479,15 @@ class ApplicationRuntime:
         *,
         cancel_active: bool = False,
     ) -> RuntimeStatus:
+        if self._stop_started:
+            return self._status
+        if self._desktop_maintenance:
+            # Only a previously admitted workspace operation can reach this
+            # point through the gateway. Do not cancel work on its behalf.
+            admitted = await asyncio.to_thread(self._admitted_work)
+            if not admitted.keys() & {"workspace_move", "workspace_switch"}:
+                return self.status()
+            cancel_active = False
         if self._status.stage in {
             RuntimeStage.READY,
             RuntimeStage.SETUP_REQUIRED,

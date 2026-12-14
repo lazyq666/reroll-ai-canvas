@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
 import {SHELL_URL, allowedShellSender, isCanvasNavigation, rendererPreferences} from '../electron/security.mjs';
 
 test('only the trusted shell main frame can call privileged IPC', () => {
@@ -9,6 +11,24 @@ test('only the trusted shell main frame can call privileged IPC', () => {
   assert.equal(allowedShellSender({sender: contents, senderFrame: {...contents.mainFrame}}, contents), false);
   contents.mainFrame.url = 'http://127.0.0.1:18420/';
   assert.equal(allowedShellSender({sender: contents, senderFrame: contents.mainFrame}, contents), false);
+});
+
+test('the shell exposes only zero-argument update commands with no open-URL capability', async () => {
+  const calls = [];
+  let bridge;
+  runInNewContext(readFileSync(new URL('../electron/preload-shell.cjs', import.meta.url), 'utf8'), {
+    require: () => ({
+      contextBridge: {exposeInMainWorld: (_, api) => { bridge = api; }},
+      ipcRenderer: {invoke: (...args) => calls.push(args)},
+    }),
+  });
+  assert.equal(bridge.open_release_page, undefined);
+  for (const action of ['check_for_updates', 'download_update', 'cancel_update', 'install_update']) {
+    await assert.rejects(bridge[action]('forged-url-or-path'), /denied/);
+    await bridge[action]();
+    assert.deepEqual(calls.pop(), ['reroll-desktop:' + action]);
+    assert.equal(calls.length, 0);
+  }
 });
 
 test('canvas preferences have no preload and navigation stays on the verified origin', () => {

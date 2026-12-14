@@ -15,6 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import desktop_release_manifest as release
 from build_desktop_backend import (
     BuildError,
     DEFAULT_OUTPUT,
@@ -23,21 +24,21 @@ from build_desktop_backend import (
     is_link,
     native_target,
     physical_path,
-    project_version,
     runtime_lock,
     sha256_file,
     verify_runtime,
 )
+from readiness_version import mac_bundle_version, read_version, semver_mapped, validate_release
 
 
 DESKTOP = ROOT / "desktop"
 ARTIFACTS = DESKTOP / "dist/artifacts"
-MAC = "aarch64-apple-darwin"
-WINDOWS = "x86_64-pc-windows-msvc"
+MAC = release.MAC
+WINDOWS = release.WINDOWS
 BUNDLE_TYPES = {MAC: ("app", "dmg"), WINDOWS: ("nsis", "msi")}
 APP = "Reroll.app"
 INVENTORY = f"{APP}.sha256.jsonl"
-RELEASE_MANIFEST = "artifact-manifest.json"
+RELEASE_MANIFEST = release.BUILD_RECORD
 APP_ID = "com.reroll.canvas"
 RELEASE_NAME = re.compile(r"(?P<electron>electron-)?(?P<profile>release|debug)-"
                           r"(?P<target>aarch64-apple-darwin|x86_64-pc-windows-msvc)-[a-z0-9_]{8}")
@@ -69,7 +70,8 @@ def regular_file(path: Path) -> os.stat_result:
     return info
 
 
-def artifact_paths(bundle: Path, types: tuple[str, ...]) -> list[Path]:
+def artifact_paths(bundle: Path, types: tuple[str, ...], value: str) -> list[Path]:
+    names = release.installer_names(value)
     paths = []
     if "app" in types or "dmg" in types:
         app = physical_path(bundle / "mac-arm64" / APP)
@@ -80,6 +82,9 @@ def artifact_paths(bundle: Path, types: tuple[str, ...]) -> list[Path]:
             matches = list(bundle.glob(f"*{suffix}"))
             if len(matches) != 1:
                 raise BuildError(f"Expected one new {kind} in {bundle}, found {len(matches)}")
+            expected = names[MAC if kind == "dmg" else WINDOWS][kind]
+            if matches[0].name != expected:
+                raise BuildError(f"Expected {expected}, found {matches[0].name}")
             regular_file(matches[0])
             paths.append(matches[0])
     return paths
@@ -158,16 +163,57 @@ def electron_cli(node: str) -> Path:
     return modules / "electron-builder/cli.js"
 
 
+def builder_config(target: str, profile: str, output: Path, compat_path: Path) -> dict:
+    value = read_version(ROOT)
+    names = release.installer_names(value)
+    config = json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["build"]
+    config["directories"]["output"] = str(output)
+    config["buildNumber"] = "0"
+    metadata = config.setdefault("extraMetadata", {})
+    metadata["version"] = semver_mapped(value)
+    for kind in ("dmg", "nsis", "msi"):
+        config[kind]["artifactName"] = names[MAC if kind == "dmg" else WINDOWS][kind]
+    if target == MAC:
+        bundle_version = mac_bundle_version(value)
+        config["mac"].update(bundleShortVersion=bundle_version, bundleVersion=bundle_version)
+    else:
+        config["buildVersion"] = value
+        metadata["shortVersionWindows"] = value
+    if profile == "debug":
+        config["compression"] = "store"
+    config["files"].extend([
+        "!**/{test,tests,__tests__,docs}/**/*", "!**/*.{spec,test}.*", "!**/*.{md,mdx,rst}",
+        f"!**/{release.COMPAT_FILE}",
+    ])
+    # Explicit single-file resource. Never add files to the backend builder's owned runtime.
+    config["extraResources"].append({
+        "from": str(compat_path), "to": f"backend-runtime/{release.COMPAT_FILE}",
+    })
+    return config
+
+
 def package_app(target: str, profile: str, bundles: tuple[str, ...], output: Path) -> None:
+    compat = release.compatibility(ROOT, target)
     node = executable("node")
     cli = electron_cli(node)
     platform = ["--mac", "--arm64"] if target == MAC else ["--win", "--x64"]
     kinds = ["dir" if kind == "app" else kind for kind in bundles]
-    config = [f"--config.directories.output={output}"]
-    if profile == "debug":
-        config.append("--config.compression=store")
-    command = [node, str(cli), platform[0], *kinds, platform[1], "--publish", "never", *config]
-    subprocess.run(command, cwd=DESKTOP, check=True)
+    # JSON preserves string "0" through builder's CLI and AppInfo's CI-number fallback.
+    with tempfile.TemporaryDirectory(prefix="reroll-builder-") as tmp:
+        compat_path = Path(tmp).resolve() / release.COMPAT_FILE
+        compat_path.write_bytes(release.json_bytes(compat))
+        config = builder_config(target, profile, output, compat_path)
+        config_path = compat_path.with_name("builder.json")
+        config_path.write_bytes(release.json_bytes(config))
+        command = [node, str(cli), platform[0], *kinds, platform[1], "--publish", "never",
+                   "--config", str(config_path)]
+        env = os.environ.copy()
+        if target == MAC and config.get("mac", {}).get("identity") == "-":
+            # Ad-hoc local signing ("-") uses no certificate secrets, but electron-builder skips
+            # it on pull_request events unless CSC_FOR_PULL_REQUEST is enabled.
+            env["CSC_FOR_PULL_REQUEST"] = "true"
+            env["CSC_IDENTITY_AUTO_DISCOVERY"] = "false"
+        subprocess.run(command, cwd=DESKTOP, env=env, check=True)
 
 
 def verify_packaged_runtime(app_or_exe: Path, target: str) -> None:
@@ -184,8 +230,20 @@ def verify_packaged_runtime(app_or_exe: Path, target: str) -> None:
     ], check=True)
 
 
-def verify_mac_app(app: Path) -> None:
-    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+def verify_mac_app(app: Path, *, check_signature: bool = True) -> dict:
+    plist = physical_path(app / "Contents") / "Info.plist"
+    regular_file(plist)
+    info = plistlib.loads(plist.read_bytes())
+    expected = mac_bundle_version(read_version(ROOT))
+    for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+        if info.get(key) != expected:
+            raise BuildError(f"Expected {key} {expected} in {plist}, found {info.get(key)!r}")
+    if info.get("CFBundleIdentifier") != APP_ID:
+        raise BuildError(f"Expected {APP_ID} in {plist}")
+    compat = release.verify_runtime_metadata(ROOT, installed_runtime(app, MAC), MAC)
+    if check_signature:
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    return compat
 
 
 def verify_mac_image(image: Path, expected: tuple[int, bytes]) -> None:
@@ -275,11 +333,12 @@ def publish_release(delivery: Path, artifacts: Path, profile: str, target: str) 
 
 
 def build_desktop(target: str, profile: str, bundles: tuple[str, ...], *, skip_backend: bool, verify: bool) -> Path:
+    value = validate_release(ROOT) if profile == "release" else read_version(ROOT)
     artifact_root = ARTIFACTS if profile == "release" else ARTIFACTS.with_name("debug")
     with runtime_lock(artifact_root) as artifacts, runtime_lock(DEFAULT_OUTPUT) as runtime:
         artifacts.mkdir(exist_ok=True)
         if skip_backend:
-            if project_version(runtime) != project_version(ROOT) or (
+            if read_version(runtime) != value or (
                 sha256_file(runtime / "requirements.lock.txt") != sha256_file(ROOT / "requirements.lock.txt")
             ):
                 raise BuildError("The prepared backend does not match the project's version and dependency lock")
@@ -293,15 +352,15 @@ def build_desktop(target: str, profile: str, bundles: tuple[str, ...], *, skip_b
             package_app(target, profile, bundles, packaged)
             delivery = stage / "delivery"
             delivery.mkdir()
-            for entry in artifact_paths(packaged, bundles):
+            for entry in artifact_paths(packaged, bundles, value):
                 entry.rename(delivery / entry.name)
 
             app = delivery / APP
             if target == MAC:
+                compat = verify_mac_app(app, check_signature=verify)
                 app_data = app_inventory(app)
                 (delivery / INVENTORY).write_bytes(app_data[1])
                 if verify:
-                    verify_mac_app(app)
                     verify_packaged_runtime(app, target)
                     for image in delivery.glob("*.dmg"):
                         verify_mac_image(image, app_data)
@@ -309,13 +368,15 @@ def build_desktop(target: str, profile: str, bundles: tuple[str, ...], *, skip_b
                     ["/usr/bin/tar", "-czf", str(delivery / f"{APP}.tar.gz"), "-C", str(delivery), APP],
                     env={**os.environ, "COPYFILE_DISABLE": "1"}, check=True,
                 )
-            elif verify:
+            else:
                 exe = physical_path(packaged / "win-unpacked") / "Reroll.exe"
                 regular_file(exe)
-                verify_packaged_runtime(exe, target)
+                compat = release.verify_runtime_metadata(ROOT, installed_runtime(exe, target), target)
+                if verify:
+                    verify_packaged_runtime(exe, target)
 
             records = {entry.name: artifact_record(entry) for entry in sorted(delivery.iterdir())}
-            data = {"format": 1, "profile": profile, "target": target, "artifacts": records}
+            data = {"format": 1, "profile": profile, "target": target, "compat": compat, "artifacts": records}
             (delivery / RELEASE_MANIFEST).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
             output = publish_release(delivery, artifacts, profile, target)
 
@@ -338,7 +399,7 @@ def main() -> int:
         target = native_target()
         build_desktop(target, args.profile, select_bundles(target, args.bundles),
                       skip_backend=args.skip_backend, verify=args.verify)
-    except (BuildError, OSError, subprocess.SubprocessError) as error:
+    except (BuildError, OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError) as error:
         print(f"Desktop build: {error}", file=sys.stderr)
         return 1
     return 0

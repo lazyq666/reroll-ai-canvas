@@ -1,6 +1,8 @@
 const {contextBridge, ipcRenderer} = require('electron');
 
 const invoke = (action, ...args) => ipcRenderer.invoke('reroll-desktop:' + action, ...args);
+const updateAction = action => (...args) => args.length
+  ? Promise.reject(new Error('Desktop action denied')) : invoke(action);
 
 contextBridge.exposeInMainWorld('rerollDesktop', Object.freeze({
   get_desktop_state: () => invoke('get_desktop_state'),
@@ -14,6 +16,8 @@ contextBridge.exposeInMainWorld('rerollDesktop', Object.freeze({
   resume_member: () => invoke('resume_member'),
   show_team_picker: () => invoke('show_team_picker'),
   show_desktop_settings: () => invoke('show_desktop_settings'),
-  check_for_updates: () => invoke('check_for_updates'),
-  open_release_page: () => invoke('open_release_page'),
+  check_for_updates: updateAction('check_for_updates'),
+  download_update: updateAction('download_update'),
+  cancel_update: updateAction('cancel_update'),
+  install_update: updateAction('install_update'),
 }));

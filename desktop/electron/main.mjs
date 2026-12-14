@@ -1,9 +1,12 @@
-import {app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, protocol, session, shell, Tray, WebContentsView} from 'electron';
-import {mkdirSync, readFileSync} from 'node:fs';
+import {app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, session, Tray, WebContentsView} from 'electron';
+import {execFile, spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdirSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {homedir, hostname} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
 import {DesktopConfigStore, desktopDataDirectory, isLabel, isTeamId} from './config.mjs';
 import {LanDiscovery} from './discovery.mjs';
 import {hostOrigin} from './health.mjs';
@@ -11,14 +14,19 @@ import {HostManager} from './host-manager.mjs';
 import {MemberConnection} from './member-connection.mjs';
 import {lanInterfaces} from './network.mjs';
 import {SHELL_URL, allowedShellSender, denyPermissions, guardCanvas, guardShell, rendererPreferences} from './security.mjs';
-import {checkForDesktopUpdate, initialUpdateState, isAllowedReleaseUrl, releasesPageUrl, resolveUpdateRepo} from './updates.mjs';
+import {downloadInstaller, updateError, updateTransport, verifyInstaller} from './update-downloader.mjs';
+import {trustedUpdateKeys} from './update-keys.mjs';
+import {
+  checkForDesktopUpdate, initialUpdateState, installedRelease, installerChannel, installerCommand,
+  publicUpdateState, resolveUpdateRepo, updateScheduler, verifyRelease,
+} from './updates.mjs';
 
 const assets = fileURLToPath(new URL('../ui', import.meta.url));
 const icon = fileURLToPath(new URL('../icons/32x32.png', import.meta.url));
 const trayIconPath = fileURLToPath(new URL('../icons/trayTemplate.png', import.meta.url));
 const windowIcon = process.platform === 'win32' ? {icon} : {};
 const preload = fileURLToPath(new URL('./preload-shell.cjs', import.meta.url));
-const version = readVersion();
+const readInstalled = () => installedRelease({packaged: app.isPackaged});
 const directory = desktopDataDirectory();
 const resources = new Map([
   ['/index.html', 'text/html'], ['/style.css', 'text/css'], ['/shell.js', 'text/javascript'],
@@ -51,18 +59,6 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
-function readVersion() {
-  for (const source of [
-    path.join(process.resourcesPath, 'backend-runtime', 'VERSION'),
-    fileURLToPath(new URL('../../VERSION', import.meta.url)),
-  ]) {
-    try { return readFileSync(source, 'utf8').trim(); } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }
-  return app.getVersion();
-}
-
 function keySubset(value, keys) {
   return value && typeof value === 'object' && !Array.isArray(value)
     && Object.keys(value).every(key => keys.includes(key));
@@ -88,12 +84,20 @@ async function launch() {
   const discovery = new LanDiscovery();
   const canvasSessions = new Map();
   const popups = new Set();
-  const updateRepo = resolveUpdateRepo(process.env);
-  const updateApiUrl = process.env.REROLL_DESKTOP_UPDATE_API_URL?.trim() || null;
-  let updateState = initialUpdateState(version, updateRepo);
-  let activeUpdateCheck = null;
-  let promptedUpdateVersion = null;
-  let startupUpdateTimer = null;
+  const updateSession = session.fromPartition('reroll-updates', {cache: false});
+  denyPermissions(updateSession);
+  const repo = resolveUpdateRepo();
+  const request = updateTransport(net, updateSession, repo);
+  const keys = trustedUpdateKeys(app.isPackaged);
+  let fullVersion = null;
+  let versionError;
+  try { fullVersion = readInstalled().version; } catch (error) { versionError = error.code; }
+  app.setAboutPanelOptions({applicationVersion: fullVersion || '—', version: ''});
+  let updateState = initialUpdateState(fullVersion);
+  if (versionError) Object.assign(updateState, {status: 'error', errorCode: versionError});
+  else if (process.env.REROLL_DESKTOP_DISABLE_UPDATE_CHECK === '1') updateState.status = 'disabled';
+  let transfer = null;
+  let installing = false;
   let window, shellView, canvas, tray;
   let menuKey = '';
   let surface = null;
@@ -107,6 +111,7 @@ async function launch() {
 
   const host = new HostManager({
     stateDir: store.hostState,
+    packaged: app.isPackaged,
     change: state => {
       updateAnnouncement(state).catch(() => {});
       repaint();
@@ -160,11 +165,11 @@ async function launch() {
     const screen = getScreen();
     const state = host.state;
     return {
-      config: current, screen, version, error: current.role === 'host' ? state.error : null,
+      config: current, screen, version: fullVersion || '—', error: current.role === 'host' ? state.error : null,
       platform: process.platform === 'win32' ? 'windows' : process.platform,
       host: {phase: state.phase, host: state.host ? {port: state.host.port} : null},
       discovery: discovery.advertising,
-      update: updateState,
+      update: {...publicUpdateState(updateState, current.language === 'en'), installing},
     };
   }
 
@@ -301,6 +306,10 @@ async function launch() {
     window.contentView.addChildView(shellView);
     window.on('resize', bounds);
     window.on('close', event => {
+      if (installing) {
+        event.preventDefault();
+        return;
+      }
       if (!quitting && config().role === 'host' && config().host.minimize_to_tray) {
         event.preventDefault();
         window.hide();
@@ -342,136 +351,193 @@ async function launch() {
     return true;
   }
 
-  async function openReleasePage() {
-    const target = isAllowedReleaseUrl(updateState.releaseUrl, updateRepo)
-      ? updateState.releaseUrl
-      : releasesPageUrl(updateRepo);
-    await shell.openExternal(target);
-    return target;
-  }
+  const checks = updateScheduler({
+    store, powerMonitor, check: checkUpdate, prompt: showUpdateDialog,
+    busy: () => quitting || installing || Boolean(transfer),
+    onError: () => setUpdate({...initialUpdateState(fullVersion), status: 'error', errorCode: 'CHECK_FAILED'}),
+  });
 
-  async function showUpdateDialog(result, {interactive = false} = {}) {
+  function setUpdate(result) {
     if (quitting) return;
-    const english = config().language === 'en';
-    const parent = window && !window.isDestroyed() && window.isVisible() ? window : undefined;
-    if (result.status === 'available' && result.latestVersion) {
-      const summary = [
-        english
-          ? `Current version: ${result.currentVersion} → Latest: ${result.latestVersion}`
-          : `当前版本：${result.currentVersion} → 最新版本：${result.latestVersion}`,
-        english
-          ? 'Download the new installer and install over your current copy to keep your workspace, accounts, and settings.'
-          : '下载新版安装包并覆盖安装，即可保留现有工作区、账号与设置。',
-        result.notes ? `\n${result.notes}` : '',
-      ].filter(Boolean).join('\n');
-      const {response} = await dialog.showMessageBox(parent, {
-        type: 'info',
-        title: english ? 'Update available' : '发现新版本',
-        message: english
-          ? `Reroll ${result.latestVersion} is available`
-          : `发现 Reroll ${result.latestVersion}`,
-        detail: summary,
-        buttons: english
-          ? ['Open download page', 'Later', 'Skip this version']
-          : ['前往下载', '稍后提醒', '跳过此版本'],
-        defaultId: 0,
-        cancelId: 1,
-        noLink: true,
-      });
-      if (response === 0) {
-        await openReleasePage().catch(() => {});
-      } else if (response === 2) {
-        store.update({updates: {dismissed_version: result.latestVersion}});
-      }
-      return;
+    if (result.errorCode && result.errorCode !== updateState.errorCode) {
+      // Do not log paths, response bodies or signed CDN URLs.
+      console.warn('Reroll update', /^[A-Z_]{1,40}$/.test(result.errorCode) ? result.errorCode : 'FAILED');
     }
-    if (!interactive) return;
-    if (result.status === 'up-to-date') {
-      await dialog.showMessageBox(parent, {
-        type: 'info',
-        title: english ? 'Check for updates' : '检查更新',
-        message: english ? 'You’re up to date' : '当前已是最新版本',
-        detail: english
-          ? `Reroll ${result.currentVersion} is the latest available version.`
-          : `当前版本 ${result.currentVersion} 已是最新发布的版本。`,
-        buttons: [english ? 'OK' : '好'],
-        defaultId: 0,
-        noLink: true,
-      });
-      return;
-    }
-    if (result.status === 'no-release') {
-      const {response} = await dialog.showMessageBox(parent, {
-        type: 'info',
-        title: english ? 'Check for updates' : '检查更新',
-        message: english ? 'No desktop release published yet' : '尚未发布桌面版更新',
-        detail: english
-          ? `Current version: ${result.currentVersion}. No desktop installer release is published on GitHub Releases yet.`
-          : `当前版本：${result.currentVersion}。GitHub Releases 上还没有可下载的桌面版安装包。`,
-        buttons: english ? ['Open Releases', 'Close'] : ['打开发布页', '关闭'],
-        defaultId: 0,
-        cancelId: 1,
-        noLink: true,
-      });
-      if (response === 0) await openReleasePage().catch(() => {});
-      return;
-    }
-    const {response} = await dialog.showMessageBox(parent, {
-      type: 'warning',
-      title: english ? 'Check for updates' : '检查更新',
-      message: english ? 'Couldn’t check for updates' : '检查更新失败',
-      detail: result.errorCode === 'RATE_LIMITED'
-        ? (english
-          ? 'GitHub rate-limited this request. Try again later or open the Releases page.'
-          : 'GitHub 访问频率暂时受限，请稍后再试或直接打开发布页查看。')
-        : (english
-          ? 'Couldn’t reach GitHub. Check your network or proxy settings, or open the Releases page.'
-          : '无法连接到 GitHub，请检查网络或代理设置后重试，或直接打开发布页查看。'),
-      buttons: english ? ['Open Releases', 'Close'] : ['打开发布页', '关闭'],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (response === 0) await openReleasePage().catch(() => {});
+    updateState = result;
+    updateNativeMenus();
   }
 
-  async function runUpdateCheck({interactive = false, promptOnAvailable = false} = {}) {
-    if (quitting) return updateState;
-    if (!activeUpdateCheck) {
-      updateState = {...updateState, status: 'checking', errorCode: null};
-      updateNativeMenus();
-      activeUpdateCheck = checkForDesktopUpdate({
-        currentVersion: version,
-        repo: updateRepo,
-        apiUrl: updateApiUrl,
-        fetchImpl: (...args) => net.fetch(...args),
-      }).then(result => {
-        if (!quitting) {
-          updateState = result;
-          updateNativeMenus();
-        }
-        return result;
-      }).finally(() => {
-        activeUpdateCheck = null;
+  function updateDialog(options) {
+    const parent = window && !window.isDestroyed() && window.isVisible() ? window : undefined;
+    const dialogOptions = {noLink: true, defaultId: 0, ...options};
+    return parent ? dialog.showMessageBox(parent, dialogOptions) : dialog.showMessageBox(dialogOptions);
+  }
+
+  function currentRelease() {
+    const current = readInstalled();
+    if (current.version !== fullVersion) throw updateError('INVALID_VERSION');
+    return current;
+  }
+
+  async function checkUpdate(signal) {
+    const base = initialUpdateState(fullVersion);
+    setUpdate({...base, status: 'checking'});
+    let result;
+    try {
+      const current = currentRelease();
+      const channel = await installerChannel(current.target);
+      result = await checkForDesktopUpdate({
+        request, current, channel, repo, keys, pin: config().updates.verified_release, signal,
       });
+    } catch (error) {
+      result = {...base, status: 'error', errorCode: error.code};
     }
-    const result = await activeUpdateCheck;
-    if (quitting) return result;
-    if (interactive) {
-      if (result.status === 'available' && result.latestVersion) promptedUpdateVersion = result.latestVersion;
-      await showUpdateDialog(result, {interactive: true});
-    } else if (
-      promptOnAvailable
-      && result.status === 'available'
-      && result.latestVersion
-      && result.latestVersion !== config().updates.dismissed_version
-      && result.latestVersion !== promptedUpdateVersion
-    ) {
-      promptedUpdateVersion = result.latestVersion;
-      await showUpdateDialog(result, {interactive: false});
-    }
+    setUpdate(result);
     return result;
   }
+
+  async function showUpdateDialog(result) {
+    if (quitting) return;
+    const english = config().language === 'en';
+    const info = publicUpdateState(result, english);
+    const title = english ? 'Check for updates' : '检查更新';
+    if (result.status !== 'available') {
+      await updateDialog({
+        title, type: info.failed ? 'warning' : 'info', message: info.message,
+        buttons: [english ? 'OK' : '好'],
+      });
+      return;
+    }
+    const {response} = await updateDialog({
+      title, type: 'info', message: info.message,
+      detail: [`Reroll ${fullVersion} → ${result.latestVersion}  ·  ${(result.asset.size / 1024 ** 2).toFixed(1)} MB`,
+        result.notes].filter(Boolean).join('\n\n'),
+      buttons: english ? ['Download update', 'Remind me later', 'Skip this version'] : ['下载更新', '稍后提醒', '跳过此版本'],
+      cancelId: 1,
+    });
+    if (quitting) return;
+    if (response === 0) downloadUpdate();
+    else return response === 2 ? 'skip' : 'later';
+  }
+
+  function verifiedAsset(result, current, channel) {
+    const verified = verifyRelease(result.proof, {current, channel, repo, keys, pin: config().updates.verified_release});
+    if (verified.status !== 'available' || verified.asset.name !== result.asset.name
+        || verified.asset.sha256 !== result.asset.sha256) throw updateError('REPACKAGED');
+    return verified.asset;
+  }
+
+  function downloadUpdate() {
+    if (quitting || installing || transfer || !['available', 'cancelled', 'download-failed'].includes(updateState.status)) return;
+    const result = {...updateState, errorCode: null, blocking_reasons: [], blocking_count: 0};
+    const controller = new AbortController();
+    transfer = {controller};
+    setUpdate({...result, status: 'downloading', percent: 0});
+    showSettings();
+    transfer.finished = (async () => {
+      const current = currentRelease();
+      const asset = verifiedAsset(result, current, await installerChannel(current.target));
+      const file = await downloadInstaller({
+        request, directory: path.join(directory, 'updates'), asset, signal: controller.signal,
+        onProgress: (bytes, total) => {
+          const percent = Math.floor(100 * bytes / total);
+          if (percent !== updateState.percent) setUpdate({...result, status: 'downloading', percent});
+        },
+        onVerify: () => setUpdate({...result, status: 'verifying'}),
+      });
+      setUpdate({...result, status: 'ready', file});
+    })().catch(error => {
+      if (controller.signal.aborted) setUpdate({...result, status: 'cancelled'});
+      else setUpdate({...result, status: 'download-failed', errorCode: error.code || 'DOWNLOAD_FAILED'});
+    }).finally(() => {
+      transfer = null;
+      if (!quitting && updateState.status === 'ready') installUpdate();
+    });
+  }
+
+  function cancelUpdate() {
+    if (updateState.status === 'downloading') transfer?.controller.abort();
+  }
+
+  async function openInstaller(file, channel) {
+    if (channel === 'dmg') {
+      await promisify(execFile)('/usr/bin/hdiutil', ['attach', '-readonly', '-autoopen', file], {timeout: 60000});
+      return;
+    }
+    const [command, args] = installerCommand(file, channel);
+    const child = spawn(command, args, {detached: true, stdio: 'ignore', windowsHide: false});
+    await once(child, 'spawn');
+    child.unref();
+  }
+
+  async function installUpdate() {
+    if (quitting || installing || transfer || switchingRole || !['ready', 'install-failed'].includes(updateState.status)) return;
+    installing = true;
+    updateNativeMenus();
+    const result = {...updateState, errorCode: null, blocking_count: 0, blocking_reasons: []};
+    const hosting = config().role === 'host';
+    const english = config().language === 'en';
+    const mac = result.asset.channel === 'dmg';
+    let stopped = false;
+    try {
+      await commands;
+      const {response} = await updateDialog({
+        type: 'info', title: 'Reroll', message: english ? `Install Reroll ${result.latestVersion}?` : `安装 Reroll ${result.latestVersion}？`,
+        detail: [
+          mac ? (english
+            ? 'Reroll will open the disk image and quit. Drag Reroll to Applications, choose Replace, then reopen Reroll.'
+            : '打开磁盘映像后，Reroll 将退出。请将 Reroll 拖入「应用程序」，选择「替换」，再重新打开 Reroll。')
+            : (english ? 'Reroll will quit and start the installer.' : 'Reroll 将退出并启动安装程序。'),
+          hosting ? (english
+            ? 'Team members will disconnect briefly. The host will wait for active tasks to finish before shutting down.'
+            : '组员会短暂断线。主机会等待正在运行的任务完成后再停机。') : '',
+        ].filter(Boolean).join('\n\n'),
+        buttons: [mac ? (english ? 'Open installer' : '打开安装包') : (english ? 'Quit and install' : '退出并安装'),
+          english ? 'Later' : '稍后'],
+        cancelId: 1,
+      });
+      if (response !== 0) return;
+      const recheck = async () => {
+        setUpdate({...result, status: 'verifying'});
+        const current = currentRelease();
+        const asset = verifiedAsset(result, current, await installerChannel(current.target));
+        if (result.file !== path.join(directory, 'updates', asset.name)) throw updateError('INVALID_FILE');
+        await verifyInstaller(result.file, asset);
+      };
+      await recheck();
+      if (hosting) {
+        const running = Boolean(host.state.host);
+        showSettings();
+        setUpdate({...result, status: 'waiting-host'});
+        await host.shutdownForUpdate({progress: ({blocking_count, blocking_reasons}) => {
+          setUpdate({...result, status: 'waiting-host', blocking_count, blocking_reasons});
+        }});
+        stopped = running;
+        if (running) await recheck();
+      }
+      await openInstaller(result.file, result.asset.channel).catch(() => { throw updateError('OPEN_FAILED'); });
+      installing = false;
+      app.quit();
+    } catch (error) {
+      const retryOpen = error.code?.startsWith('HOST_') || error.code === 'OPEN_FAILED';
+      setUpdate({
+        ...result, status: retryOpen ? 'install-failed' : 'download-failed', errorCode: error.code || 'OPEN_FAILED',
+        blocking_reasons: updateState.blocking_reasons,
+      });
+      if (stopped && !quitting) await host.start(config()).catch(() => {});
+      showSettings();
+    } finally {
+      installing = false;
+      updateNativeMenus();
+    }
+  }
+
+  const updateActions = {
+    check_for_updates: () => checks.run(true),
+    download_update: downloadUpdate,
+    cancel_update: cancelUpdate,
+    install_update: installUpdate,
+  };
 
   function updateNativeMenus() {
     if (quitting) return;
@@ -480,32 +546,30 @@ async function launch() {
     const english = current.language === 'en';
     const address = hosting && Boolean(hostAddress());
     const running = hosting && host.state.phase === 'running';
-    const updateTag = updateState.status === 'available' ? (updateState.latestVersion || '') : updateState.status;
-    const key = `${current.role}:${english}:${address}:${running}:${updateTag}`;
+    const info = publicUpdateState(updateState, english);
+    const key = `${current.role}:${english}:${address}:${running}:${installing}:${info.status}:${info.message}`;
     if (menuKey === key) return;
     menuKey = key;
     const item = (zh, en, click, enabled = true) => ({label: english ? en : zh, click, enabled});
-    const updateItem = updateState.status === 'available' && updateState.latestVersion
-      ? item(
-        `发现新版本 (${updateState.latestVersion})…`,
-        `Update available (${updateState.latestVersion})…`,
-        () => { showUpdateDialog(updateState, {interactive: true}).catch(() => {}); },
-      )
-      : item(
-        '检查更新…',
-        'Check for updates…',
-        () => { runUpdateCheck({interactive: true}).catch(() => {}); },
-        updateState.status !== 'checking',
-      );
+    const updates = [
+      item('检查更新…', 'Check for updates…', updateActions.check_for_updates, !installing && !info.busy),
+    ];
+    if (info.message && (info.action || info.busy || info.failed)) {
+      updates.push({label: info.message, enabled: false});
+    }
+    if (info.action) updates.push({label: info.button, click: updateActions[info.action], enabled: !installing});
     const items = [
+      item('关于 Reroll', 'About Reroll', () => app.showAboutPanel()),
       item('打开 Reroll', 'Open Reroll', reveal),
       {...item('桌面设置', 'Desktop settings', showSettings), accelerator: 'CmdOrCtrl+,'},
-      updateItem,
+      ...updates,
       {type: 'separator'},
       item('复制局域网地址', 'Copy LAN address', copyAddress, address),
-      item('重启主机服务', 'Restart host service', () => host.restart().catch(() => {}), running),
+      item('重启主机服务', 'Restart host service', () => {
+        if (!installing && !quitting) host.restart().catch(() => {});
+      }, running && !installing),
       {type: 'separator'},
-      {...item('退出 Reroll', 'Quit Reroll', () => app.quit()), accelerator: 'CmdOrCtrl+Q'},
+      {...item('退出 Reroll', 'Quit Reroll', () => app.quit(), !installing), accelerator: 'CmdOrCtrl+Q'},
     ];
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       {label: 'Reroll', submenu: items},
@@ -539,7 +603,7 @@ async function launch() {
 
   function serialize(work) {
     const operation = commands.then(() => {
-      if (quitting) throw new Error('Reroll is quitting');
+      if (quitting || installing) throw new Error('Reroll is busy');
       return work();
     });
     commands = operation.catch(() => {});
@@ -650,13 +714,13 @@ async function launch() {
     }],
     show_team_picker: [0, showTeams],
     show_desktop_settings: [0, showSettings],
-    check_for_updates: [0, () => runUpdateCheck({interactive: false, promptOnAvailable: false})],
-    open_release_page: [0, openReleasePage],
+    ...Object.fromEntries(Object.entries(updateActions).map(([name, handler]) => [name, [0, handler]])),
   };
 
   for (const [action, [arity, handler]] of Object.entries(actions)) {
     ipcMain.handle('reroll-desktop:' + action, (event, ...args) => {
-      if (quitting || !allowedShellSender(event, shellView?.webContents) || args.length !== arity) {
+      if (quitting || (installing && !['get_desktop_state', 'get_local_lan_ips', 'scan_lan_hosts'].includes(action))
+          || !allowedShellSender(event, shellView?.webContents) || args.length !== arity) {
         throw new Error('Desktop action denied');
       }
       return handler(...args);
@@ -668,17 +732,16 @@ async function launch() {
   app.on('before-quit', event => {
     if (quitReady) return;
     event.preventDefault();
-    if (quitting) return;
+    if (quitting || installing) return;
     quitting = true;
     member.stop();
     shutdown().finally(() => { quitReady = true; app.quit(); });
   });
 
   async function shutdown() {
-    if (startupUpdateTimer) {
-      clearTimeout(startupUpdateTimer);
-      startupUpdateTimer = null;
-    }
+    checks.stop();
+    transfer?.controller.abort();
+    await transfer?.finished;
     await Promise.allSettled([host.stop(), discovery.close()]);
     disposeCanvas();
     tray?.destroy();
@@ -694,11 +757,5 @@ async function launch() {
     await discovery.start();
     member.follow(config().member);
   }
-  if (process.env.REROLL_DESKTOP_DISABLE_UPDATE_CHECK !== '1') {
-    startupUpdateTimer = setTimeout(() => {
-      startupUpdateTimer = null;
-      runUpdateCheck({interactive: false, promptOnAvailable: true}).catch(() => {});
-    }, 4000);
-    startupUpdateTimer.unref?.();
-  }
+  checks.start();
 }

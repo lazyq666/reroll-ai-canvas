@@ -30,10 +30,33 @@ test('persists complete settings, recovers corrupt JSON and honors the M1 identi
   store.update({role: 'member', language: 'en', member, updates: {dismissed_version: '2026.12.14.1'}});
   assert.deepEqual(new DesktopConfigStore(directory).value, store.value);
   assert.deepEqual(JSON.parse(readFileSync(file)).member, member);
-  assert.deepEqual(JSON.parse(readFileSync(file)).updates, {dismissed_version: '2026.12.14.1'});
+  assert.deepEqual(JSON.parse(readFileSync(file)).updates, {
+    dismissed_version: '2026.12.14.1', next_check_at: null, remind_after: null, failure_count: 0, verified_release: null,
+  });
 
   writeFileSync(file, '{bad json');
   assert.equal(new DesktopConfigStore(directory).value.host.team_id, teamId);
   assert.equal(JSON.parse(readFileSync(file)).role, 'unset');
   assert.equal(JSON.parse(readFileSync(file)).updates.dismissed_version, null);
+});
+
+test('update settings survive partial changes and reject invalid versions, dates, counts and pins', t => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'reroll-config-'));
+  t.after(() => rmSync(directory, {recursive: true, force: true}));
+  const store = new DesktopConfigStore(directory);
+  const empty = store.value.updates;
+  const timestamp = Date.now() + 7000;
+  const pin = {version: '2026.12.14.1', sha256: 'a'.repeat(64)};
+  store.update({updates: {next_check_at: timestamp, failure_count: 3, verified_release: pin}});
+  store.update({updates: {remind_after: timestamp, dismissed_version: pin.version}});
+  assert.deepEqual(new DesktopConfigStore(directory).value.updates, {
+    next_check_at: timestamp, remind_after: timestamp, dismissed_version: pin.version, failure_count: 3, verified_release: pin,
+  });
+  for (const invalid of [true, '1', 1.5, -1, Infinity, Number.MAX_SAFE_INTEGER, {}, [], null]) {
+    const {updates} = store.update({updates: {
+      next_check_at: invalid, remind_after: invalid, dismissed_version: '2026.02.29.1',
+      failure_count: invalid, verified_release: {...pin, sha256: invalid}, unknown: 1,
+    }});
+    assert.deepEqual(updates, empty);
+  }
 });

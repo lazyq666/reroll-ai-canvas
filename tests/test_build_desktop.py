@@ -1,6 +1,9 @@
 import hashlib
 import json
 import os
+import plistlib
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,10 +13,12 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_desktop as desktop
 import build_desktop_backend as backend
+import desktop_release_manifest as release
 
 
 MAC = "aarch64-apple-darwin"
 WINDOWS = "x86_64-pc-windows-msvc"
+VERSION = "2026.01.02.3"
 
 
 class DesktopBuildTests(unittest.TestCase):
@@ -80,19 +85,156 @@ class DesktopBuildTests(unittest.TestCase):
         self.write("mac-arm64/Reroll.app/Contents/MacOS/Reroll", b"abc")
         app = self.root / "mac-arm64/Reroll.app"
         with self.assertRaisesRegex(backend.BuildError, "one new dmg"):
-            desktop.artifact_paths(self.root, ("dmg",))
+            desktop.artifact_paths(self.root, ("dmg",), VERSION)
         dmg = self.write("Reroll_0.1.0_aarch64.dmg", b"image")
-        self.assertEqual(desktop.artifact_paths(self.root, ("dmg",)), [app, dmg])
+        with self.assertRaisesRegex(backend.BuildError, "2026.01.02.3"):
+            desktop.artifact_paths(self.root, ("dmg",), VERSION)
+        dmg = dmg.rename(self.root / "Reroll_2026.01.02.3_aarch64.dmg")
+        self.assertEqual(desktop.artifact_paths(self.root, ("dmg",), VERSION), [app, dmg])
         self.assertEqual(desktop.artifact_record(app)["bytes"], 3)
         self.assertEqual(desktop.artifact_record(dmg), {"bytes": 5, "sha256": hashlib.sha256(b"image").hexdigest()})
 
     def test_artifacts_reject_old_or_ambiguous_windows_outputs(self):
-        nsis = self.write("Reroll_0.1.0_x64-setup.exe")
-        msi = self.write("Reroll_0.1.0_x64.msi")
-        self.assertEqual(desktop.artifact_paths(self.root, ("nsis", "msi")), [nsis, msi])
+        nsis = self.write("Reroll_2026.01.02.3_x64-setup.exe")
+        msi = self.write("Reroll_2026.01.02.3_x64_en-US.msi")
+        with self.assertRaisesRegex(backend.BuildError, "2026.01.02.3_x64.msi"):
+            desktop.artifact_paths(self.root, ("nsis", "msi"), VERSION)
+        msi = msi.rename(self.root / "Reroll_2026.01.02.3_x64.msi")
+        self.assertEqual(desktop.artifact_paths(self.root, ("nsis", "msi"), VERSION), [nsis, msi])
         self.write("previous.exe")
         with self.assertRaisesRegex(backend.BuildError, "found 2"):
-            desktop.artifact_paths(self.root, ("nsis", "msi"))
+            desktop.artifact_paths(self.root, ("nsis", "msi"), VERSION)
+
+    def source_files(self):
+        self.write("VERSION", (VERSION + "\n").encode())
+        self.write("requirements.lock.txt")
+        for name in ("package.json", "package-lock.json"):
+            self.write(f"desktop/{name}", (desktop.DESKTOP / name).read_bytes())
+
+    def test_builder_receives_native_versions_and_explicit_hidden_resource(self):
+        self.source_files()
+        original = json.loads((desktop.DESKTOP / "package.json").read_bytes())["build"]
+        for target, flag, arch in ((MAC, "--mac", "--arm64"), (WINDOWS, "--win", "--x64")):
+            with self.subTest(target=target):
+                def capture(command, *, cwd, check, env=None):
+                    self.assertTrue(check)
+                    self.assertEqual(cwd, desktop.DESKTOP)
+                    self.assertIn(flag, command)
+                    self.assertIn(arch, command)
+                    if target == MAC:
+                        self.assertEqual(env.get("CSC_FOR_PULL_REQUEST"), "true")
+                        self.assertEqual(env.get("CSC_IDENTITY_AUTO_DISCOVERY"), "false")
+                    config_file = Path(command[command.index("--config") + 1])
+                    config = json.loads(config_file.read_bytes())
+                    self.assertEqual(config["appId"], "com.reroll.canvas")
+                    self.assertEqual(config["extraMetadata"]["version"], "26.1.203")
+                    self.assertEqual(config["buildNumber"], "0")
+                    self.assertEqual(config["dmg"]["artifactName"], "Reroll_2026.01.02.3_aarch64.dmg")
+                    self.assertEqual(config["nsis"]["artifactName"], "Reroll_2026.01.02.3_x64-setup.exe")
+                    self.assertEqual(config["msi"]["artifactName"], "Reroll_2026.01.02.3_x64.msi")
+                    self.assertEqual(config["mac"]["extendInfo"], original["mac"]["extendInfo"])
+                    self.assertEqual(config["win"], original["win"])
+                    for kind in ("nsis", "msi"):
+                        self.assertEqual({**config[kind], "artifactName": original[kind]["artifactName"]},
+                                         original[kind])
+                    if target == MAC:
+                        self.assertEqual(config["mac"]["bundleVersion"], "2026.102.3")
+                        self.assertEqual(config["mac"]["bundleShortVersion"], "2026.102.3")
+                        self.assertNotIn("buildVersion", config)
+                        self.assertNotIn("shortVersionWindows", config["extraMetadata"])
+                    else:
+                        self.assertEqual(config["buildVersion"], VERSION)
+                        self.assertEqual(config["extraMetadata"]["shortVersionWindows"], VERSION)
+                    resource, = [r for r in config["extraResources"]
+                                 if r["to"] == "backend-runtime/.reroll-desktop-compat.json"]
+                    self.assertEqual(json.loads(Path(resource["from"]).read_bytes()),
+                                     release.compatibility(self.root, target))
+
+                with patch.object(desktop, "ROOT", self.root), patch.object(desktop, "executable", return_value="node"), \
+                        patch.object(desktop, "electron_cli", return_value="cli.js"), \
+                        patch.object(desktop.subprocess, "run", side_effect=capture) as run:
+                    desktop.package_app(target, "release", desktop.BUNDLE_TYPES[target], self.root / "out")
+                    run.assert_called_once()
+
+    @unittest.skipUnless((desktop.DESKTOP / "node_modules/app-builder-lib").is_dir() and shutil.which("node"),
+                         "Install desktop dependencies for the electron-builder integration check")
+    def test_installed_builder_preserves_upgrade_code_and_uses_string_build_number(self):
+        self.source_files()
+        with patch.object(desktop, "ROOT", self.root):
+            config = desktop.builder_config(WINDOWS, "release", self.root, self.root / release.COMPAT_FILE)
+        path = self.write("builder.json", json.dumps(config).encode())
+        check = """
+            require("app-builder-lib")
+            const {getConfig, validateConfiguration} = require("app-builder-lib/out/util/config/config")
+            const {AppInfo} = require("app-builder-lib/out/appInfo")
+            const MsiTarget = require("app-builder-lib/out/targets/MsiTarget").default
+            async function run() {
+                const config = await getConfig(process.cwd(), process.argv[1])
+                await validateConfiguration(config, {isEnabled: false})
+                const metadata = {...require("./package.json"), ...config.extraMetadata}
+                const appInfo = new AppInfo({config, metadata}, null)
+                const msi = new MsiTarget({config, appInfo, platformSpecificBuildOptions: config.win,
+                                           getIconPath: async () => null}, ".")
+                const {version, upgradeCode} = await msi.getBaseOptions({})
+                console.log(JSON.stringify([appInfo.buildNumber, appInfo.version, appInfo.buildVersion,
+                                            appInfo.shortVersionWindows, version, upgradeCode]))
+            }
+            run().catch(err => { console.error(err); process.exitCode = 1 })
+        """
+        output = subprocess.check_output(["node", "-e", check, str(path)], cwd=desktop.DESKTOP,
+                                         env={**os.environ, "BUILD_NUMBER": "900"}, text=True, encoding="utf-8")
+        self.assertEqual(json.loads(output.splitlines()[-1]), [
+            "0", "26.1.203", VERSION, VERSION, "26.1.203.0", "4DE230FB-A001-5C88-A37C-7F2A4D189877",
+        ])
+
+    def mac_app(self):
+        self.source_files()
+        app = self.root / "Reroll.app"
+        self.write("Reroll.app/Contents/Info.plist", plistlib.dumps({
+            "CFBundleIdentifier": "com.reroll.canvas", "CFBundleShortVersionString": "2026.102.3",
+            "CFBundleVersion": "2026.102.3",
+        }))
+        runtime = desktop.installed_runtime(app, MAC).relative_to(self.root)
+        for name in ("VERSION", "requirements.lock.txt"):
+            self.write(runtime / name, (self.root / name).read_bytes())
+        self.write(runtime / backend.MANIFEST, json.dumps(backend.provenance(self.root, MAC)).encode())
+        self.write(runtime / release.COMPAT_FILE, json.dumps(release.compatibility(self.root, MAC)).encode())
+        return app
+
+    def test_raw_app_detects_wrong_plist_and_inconsistent_runtime(self):
+        app = self.mac_app()
+        plist = app / "Contents/Info.plist"
+        runtime = desktop.installed_runtime(app, MAC)
+        with patch.object(desktop, "ROOT", self.root), patch.object(desktop.subprocess, "run"):
+            desktop.verify_mac_app(app)
+            for key in ("CFBundleVersion", "CFBundleShortVersionString"):
+                old = plist.read_bytes()
+                plist.write_bytes(plistlib.dumps({**plistlib.loads(old), key: "0.1.0"}))
+                with self.assertRaisesRegex(backend.BuildError, key):
+                    desktop.verify_mac_app(app)
+                plist.write_bytes(old)
+            for name, contents in (("VERSION", b"2026.01.02.4"), ("requirements.lock.txt", b"changed"),
+                                   (release.COMPAT_FILE, b'{"version":"2026.01.02.3"}')):
+                path = runtime / name
+                old = path.read_bytes()
+                path.write_bytes(contents)
+                with self.assertRaises(backend.BuildError):
+                    desktop.verify_mac_app(app)
+                path.write_bytes(old)
+
+    def test_mounted_dmg_rechecks_plist_even_when_inventory_matches_and_always_detaches(self):
+        app = self.mac_app()
+        plist = app / "Contents/Info.plist"
+        plist.write_bytes(plistlib.dumps({**plistlib.loads(plist.read_bytes()), "CFBundleVersion": "0.1.0"}))
+
+        def mount(command, **kwargs):
+            if "attach" in command:
+                shutil.copytree(app, Path(command[-2]) / app.name)
+
+        with patch.object(desktop, "ROOT", self.root), patch.object(desktop.subprocess, "run", side_effect=mount) as run:
+            with self.assertRaisesRegex(backend.BuildError, "CFBundleVersion"):
+                desktop.verify_mac_image(self.root / "fixture.dmg", desktop.app_inventory(app))
+            self.assertIn("detach", run.call_args.args[0])
 
     def test_app_inventory_tracks_permissions_bytes_and_links(self):
         binary = self.write("Reroll.app/执行 file", b"abc")
@@ -141,8 +283,13 @@ class DesktopBuildTests(unittest.TestCase):
         self.record_release(old.parent.relative_to(self.root), WINDOWS)
 
         def package(_target, _profile, _bundles, destination):
-            for name in ("Reroll_0.1.0_x64-setup.exe", "win-unpacked/Reroll.exe"):
+            for name in (f"Reroll_{backend.project_version(backend.ROOT)}_x64-setup.exe", "win-unpacked/Reroll.exe"):
                 self.write((destination / name).relative_to(self.root), b"new")
+            runtime = (destination / "win-unpacked/resources/backend-runtime").relative_to(self.root)
+            for name in ("VERSION", "requirements.lock.txt"):
+                self.write(runtime / name, (backend.ROOT / name).read_bytes())
+            self.write(runtime / backend.MANIFEST, json.dumps(backend.provenance(backend.ROOT, WINDOWS)).encode())
+            self.write(runtime / release.COMPAT_FILE, json.dumps(release.compatibility(backend.ROOT, WINDOWS)).encode())
 
         with patch.object(desktop, "ARTIFACTS", old.parent.parent), \
                 patch.object(desktop, "DEFAULT_OUTPUT", self.root / "runtime"), \
@@ -177,9 +324,41 @@ class DesktopBuildTests(unittest.TestCase):
         self.assertIn('- "VERSION"', workflow)
         self.assertIn("needs: [prepare, bundle]", workflow)
         self.assertIn("if: needs.prepare.outputs.should_publish == 'true'", workflow)
-        self.assertIn("contents: write", workflow)
+        before_release, publish = workflow.split("\n  release:\n")
+        self.assertIn("pull_request:", before_release)
+        self.assertIn("tests.test_desktop_release_manifest", before_release)
+        self.assertIn("tests.test_readiness_version", before_release)
+        self.assertNotIn("REROLL_UPDATE_SIGNING_PRIVATE_KEY", before_release)
+        self.assertNotIn("contents: write", before_release)
+        self.assertIn("github.ref_protected", publish)
+        self.assertIn("github.ref == 'refs/heads/main'", publish)
+        self.assertIn("github.repository == 'lazyq666/reroll-ai-canvas'", publish)
+        self.assertIn("contents: write", publish)
+        self.assertIn("scripts/readiness_version.py --check", before_release)
+        self.assertIn("scripts/readiness_version.py --base", before_release)
+        self.assertEqual(before_release.count("/artifact-manifest.json"), 2)
+        self.assertEqual(workflow.count("secrets.REROLL_UPDATE_SIGNING_PRIVATE_KEY"), 1)
+        self.assertIn("desktop_release_manifest.py assemble", publish)
+        self.assertIn("desktop_release_manifest.py sign", publish)
+        self.assertIn("cryptography==", before_release)
+        self.assertIn("cryptography==", publish)
         self.assertIn("actions/download-artifact@", workflow)
         self.assertIn("SHA256SUMS.txt", workflow)
+        self.assertIn("release-manifest.json.sig", publish)
         self.assertIn("gh release create", workflow)
-        self.assertIn('--target "$GITHUB_SHA"', workflow)
-        self.assertIn("gh release upload", workflow)
+        self.assertIn("--verify-tag", publish)
+        self.assertIn("refs/tags/", before_release)
+        self.assertIn("refs/tags/", publish)
+        self.assertNotIn("--clobber", workflow)
+        self.assertNotIn("gh release upload", workflow)
+
+    def test_windows_installer_checks_are_isolated_and_upgrades_require_explicit_artifacts(self):
+        script = (desktop.ROOT / "scripts/verify_desktop_windows.ps1").read_text(encoding="utf-8")
+        self.assertLess(script.index("RUNNER_ENVIRONMENT"), script.index("Start-Process"))
+        for expected in ("github-hosted", "WDAGUtilityAccount", "$VerifyUpgrade", "$LegacyArtifactsDir",
+                         "$NextArtifactsDir", "0.1.0", "check-runtime", "--verify-only", "--smoke-test",
+                         "/currentuser", "/a ", "/i ", "WIX_DOWNGRADE_DETECTED", "DisplayVersion",
+                         "FileVersion", "ProductVersion", "com.reroll.canvas"):
+            self.assertIn(expected, script)
+        workflow = (desktop.ROOT / ".github/workflows/desktop-release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("-VerifyUpgrade", workflow)
