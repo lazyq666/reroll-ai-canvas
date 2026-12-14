@@ -192,4 +192,4 @@ def install_onboarding_routes(app: FastAPI, auth: AuthSystem, ports: OnboardingP
             if payload.intent == "connected" and not connected():
                 raise HTTPException(409, detail={"code": "no_source"})
             auth.finish_onboarding()
-        return {"next_url": "/static/canvas-list.html"}
+        return {"next_url": "/"}

@@ -55,6 +55,23 @@ def _git_source_tree_root(base_dir: Path) -> Path | None:
     return None
 
 
+def default_application_state_root() -> Path:
+    """Return the OS location that contains source installations."""
+    system = platform.system()
+    if system == "Darwin":
+        return Path.home() / "Library" / "Application Support" / "Infinite Canvas"
+    if system == "Windows":
+        root = (
+            os.getenv("LOCALAPPDATA")
+            or os.getenv("APPDATA")
+            or str(Path.home() / "AppData" / "Local")
+        )
+        return Path(root).expanduser() / "Infinite Canvas"
+    xdg_state = str(os.getenv("XDG_STATE_HOME") or "").strip()
+    state = Path(xdg_state).expanduser() if xdg_state else Path.home() / ".local" / "state"
+    return state / "infinite-canvas"
+
+
 def application_state_directory(
     project_dir: str | os.PathLike[str] | None = None,
 ) -> Path:
@@ -69,28 +86,7 @@ def application_state_directory(
     override = str(os.getenv("INFINITE_CANVAS_STATE_DIR") or "").strip()
     if override:
         return Path(os.path.expandvars(os.path.expanduser(override))).resolve()
-    system = platform.system()
-    if system == "Darwin":
-        base = (
-            Path.home() / "Library" / "Application Support" / "Infinite Canvas"
-        ).resolve()
-    elif system == "Windows":
-        root = (
-            os.getenv("LOCALAPPDATA")
-            or os.getenv("APPDATA")
-            or str(Path.home() / "AppData" / "Local")
-        )
-        base = (Path(root) / "Infinite Canvas").expanduser().resolve()
-    else:
-        xdg_state = str(os.getenv("XDG_STATE_HOME") or "").strip()
-        if xdg_state:
-            base = (
-                Path(xdg_state).expanduser() / "infinite-canvas"
-            ).resolve()
-        else:
-            base = (
-                Path.home() / ".local" / "state" / "infinite-canvas"
-            ).resolve()
+    base = default_application_state_root().resolve()
     return installation_directory(base, project_dir) if project_dir else base
 
 

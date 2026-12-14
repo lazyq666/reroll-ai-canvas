@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +14,75 @@ from tests.runtime_env import configure_test_workspace, unload_main
 
 
 class WorkspaceHttpTests(unittest.TestCase):
+    def test_macos_lan_scan_excludes_virtual_adapters(self):
+        from infinite_canvas.local_network import physical_lan_ipv4_addresses
+
+        interfaces = (
+            "en0: flags\n\tinet 192.168.30.5 netmask 0xffffff00\n"
+            "en1: flags\n\tinet 10.0.1.8 netmask 0xffffff00\n"
+            "utun0: flags\n\tinet 10.1.0.2 netmask 0xffffff00\n"
+            "docker0: flags\n\tinet 172.18.0.1 netmask 0xffffff00\n"
+            "bridge0: flags\n\tinet 192.168.64.1 netmask 0xffffff00\n"
+            "en5: flags\n\tinet 198.18.0.9 netmask 0xffffff00\n"
+        )
+        with (
+            patch("infinite_canvas.local_network.platform.system", return_value="Darwin"),
+            patch("infinite_canvas.local_network.subprocess.check_output", return_value=interfaces),
+        ):
+            self.assertEqual(physical_lan_ipv4_addresses(), ["192.168.30.5", "10.0.1.8"])
+
+    def test_admin_host_service_uses_the_listening_port_and_local_interfaces(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace = root / "workspace"
+            state = root / "state"
+            (workspace / "data").mkdir(parents=True)
+            (workspace / "assets").mkdir()
+            state.mkdir()
+            configure_test_workspace(workspace, state)
+            unload_main()
+            self.addCleanup(unload_main)
+            with patch.dict(os.environ, {
+                "INFINITE_CANVAS_STATE_DIR": str(state),
+                "INFINITE_CANVAS_INSTANCE_STATE_DIR": str(state / "instance-state"),
+                "INFINITE_CANVAS_TEAM_NAME": "E2 Design",
+                "AUTH_COOKIE_SECURE": "0",
+            }):
+                main = importlib.import_module("main")
+                main.install_runtime_control(lambda **_: {}, lan_port=18426)
+                for role in ("admin", "designer"):
+                    main.AUTH_SYSTEM.create_user(username=f"host-{role}", password="fixture-password", role=role)
+                eligible = ["192.168.1.8", "10.0.0.5", "192.168.1.8", "127.0.0.1", "169.254.2.2", "198.19.1.1"]
+                with (
+                    patch("infinite_canvas.local_network.interface_ipv4_addresses", return_value=eligible) as addresses,
+                    TestClient(main.app, client=("127.0.0.1", 1299)) as local,
+                    closing(TestClient(main.app, client=("192.168.1.7", 1299))) as remote,
+                ):
+                    route = "/api/workspace-storage-settings"
+                    self.assertEqual(401, local.get(route).status_code)
+                    self.assertEqual(200, local.post("/api/auth/login", json={
+                        "username": "host-admin", "password": "fixture-password",
+                    }).status_code)
+                    response = local.get(route, headers={"Host": "misleading.test:1"})
+                    self.assertEqual(200, response.status_code)
+                    expected = {
+                        "team_name": "E2 Design",
+                        "lan_port": 18426,
+                        "lan_urls": ["http://192.168.1.8:18426/", "http://10.0.0.5:18426/"],
+                        "can_restart": True,
+                    }
+                    self.assertEqual(expected, response.json()["host_service"])
+                    remote.cookies.update(local.cookies)
+                    self.assertEqual(
+                        {**expected, "can_restart": False}, remote.get(route).json()["host_service"],
+                    )
+                    addresses.return_value = []
+                    self.assertEqual([], local.get(route).json()["host_service"]["lan_urls"])
+                    self.assertEqual(200, local.post("/api/auth/login", json={
+                        "username": "host-designer", "password": "fixture-password",
+                    }).status_code)
+                    self.assertEqual(403, local.get(route).status_code)
+
     def test_admin_reads_one_workspace_directory_without_internal_layout(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

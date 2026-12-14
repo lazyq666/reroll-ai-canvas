@@ -92,8 +92,8 @@ class ApplicationRuntime:
         timestamp: Optional[Callable[[], str]] = None,
     ) -> None:
         self._initializer = initializer
-        self._local_state_dir = Path(local_state_dir)
-        self._version = str(version)
+        self.local_state_dir = Path(local_state_dir)
+        self.version = str(version)
         self._generation_runs = generation_runs or _NoGenerationRuns()
         self._restart_signal = restart_signal or (lambda: None)
         self._home_dir = Path(home_dir) if home_dir is not None else Path.home()
@@ -259,7 +259,7 @@ class ApplicationRuntime:
                         "阶段：starting",
                         f"错误编号：{error_id}",
                         f"时间：{occurred_at}",
-                        f"版本：{self._version}",
+                        f"版本：{self.version}",
                         f"系统：{self._operating_system}",
                         f"技术信息：{safe_message}",
                     )

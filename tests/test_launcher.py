@@ -50,13 +50,23 @@ class LauncherPathTests(unittest.TestCase):
             "node_modules",
             "local-state",
         }
-        scripts = {
-            path.relative_to(PROJECT_DIR).as_posix()
-            for path in PROJECT_DIR.rglob("*")
-            if path.is_file()
-            and path.suffix.lower() in script_suffixes
-            and ignored_directory_names.isdisjoint(path.relative_to(PROJECT_DIR).parts)
+        generated_directories = {
+            Path("desktop/dist"), Path("desktop/out"), Path("desktop/resources/backend-runtime"), Path("out"),
         }
+        scripts = set()
+        for directory, subdirectories, files in os.walk(PROJECT_DIR):
+            relative = Path(directory).relative_to(PROJECT_DIR)
+            subdirectories[:] = [
+                name for name in subdirectories
+                if name not in ignored_directory_names
+                and relative / name not in generated_directories
+                and not (relative == Path("desktop/resources") and name.startswith(".reroll-"))
+            ]
+            scripts.update(
+                (relative / name).as_posix()
+                for name in files
+                if Path(name).suffix.lower() in script_suffixes
+            )
         self.assertEqual(
             scripts,
             {
@@ -65,6 +75,7 @@ class LauncherPathTests(unittest.TestCase):
                 "安装GPT-Image-2助手-Windows.bat",
                 "安装GPT-Image-2助手-macOS.command",
                 "scripts/install_gpt_image_2_helper_windows.ps1",
+                "scripts/verify_desktop_windows.ps1",
                 "tools/reroll-mcp/installer/Install.command",
                 "tools/reroll-mcp/installer/Install.cmd",
                 "tools/reroll-mcp/installer/Install.ps1",
@@ -451,7 +462,9 @@ class LauncherPortTests(unittest.TestCase):
 class LauncherSupervisionTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "POSIX launcher lifecycle test")
     def test_terminating_launcher_stops_backend_and_releases_workspace(self):
-        self._assert_launcher_signal_stops_backend(signal.SIGTERM)
+        self._assert_launcher_signal_stops_backend(
+            signal.SIGTERM, occupy_preferred_port=True
+        )
 
     @unittest.skipIf(os.name == "nt", "POSIX launcher lifecycle test")
     def test_closing_launcher_terminal_stops_backend_and_releases_workspace(
@@ -459,8 +472,13 @@ class LauncherSupervisionTests(unittest.TestCase):
     ):
         self._assert_launcher_signal_stops_backend(signal.SIGHUP)
 
-    def _assert_launcher_signal_stops_backend(self, stop_signal):
-        with tempfile.TemporaryDirectory() as temporary:
+    def _assert_launcher_signal_stops_backend(
+        self, stop_signal, *, occupy_preferred_port=False
+    ):
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            socket.socket() as preferred_listener,
+        ):
             root = Path(temporary)
             state = root / "state"
             workspace = root / "workspace"
@@ -475,16 +493,19 @@ class LauncherSupervisionTests(unittest.TestCase):
                 workspace
             )
 
-            with socket.socket() as probe:
-                probe.bind(("127.0.0.1", 0))
-                port = probe.getsockname()[1]
+            preferred_listener.bind(("127.0.0.1", 0))
+            preferred_port = preferred_listener.getsockname()[1]
+            if occupy_preferred_port:
+                preferred_listener.listen()
+            else:
+                preferred_listener.close()
 
             environment = os.environ.copy()
             environment.update(
                 {
                     "INFINITE_CANVAS_CACHE_DIR": str(cache),
                     "INFINITE_CANVAS_HOST": "127.0.0.1",
-                    "INFINITE_CANVAS_PORT": str(port),
+                    "INFINITE_CANVAS_PORT": str(preferred_port),
                     "INFINITE_CANVAS_STATE_DIR": str(state),
                 }
             )
@@ -525,38 +546,37 @@ class LauncherSupervisionTests(unittest.TestCase):
             )
             child_pid = 0
             try:
-                status_url = f"http://127.0.0.1:{port}/api/runtime/status"
                 deadline = time.monotonic() + 30
+                instance_file = launcher.instance_state_file(state_dir=state)
                 while time.monotonic() < deadline:
-                    try:
-                        with urllib.request.urlopen(
-                            status_url,
-                            timeout=0.25,
-                        ):
-                            break
-                    except OSError:
-                        if process.poll() is not None:
-                            output = process.communicate(timeout=1)[0]
-                            self.fail(
-                                "launcher exited before runtime became ready:\n"
-                                + output
-                            )
-                        time.sleep(0.1)
+                    if instance_file.is_file():
+                        break
+                    if process.poll() is not None:
+                        output = process.communicate(timeout=1)[0]
+                        self.fail(
+                            "launcher exited before runtime became ready:\n"
+                            + output
+                        )
+                    time.sleep(0.1)
                 else:
                     self.fail("runtime did not become ready within 30 seconds")
 
-                deadline = time.monotonic() + 5
-                instance_files = []
-                while time.monotonic() < deadline:
-                    instance_files = list(state.glob("instance-*.json"))
-                    if instance_files:
-                        break
-                    time.sleep(0.05)
-                self.assertEqual(1, len(instance_files))
-                child_pid = int(
-                    json.loads(
-                        instance_files[0].read_text(encoding="utf-8")
-                    )["pid"]
+                instance = json.loads(instance_file.read_text(encoding="utf-8"))
+                child_pid = instance["pid"]
+                port = instance["port"]
+                if occupy_preferred_port:
+                    self.assertNotEqual(preferred_port, port)
+                else:
+                    self.assertEqual(preferred_port, port)
+                with urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/api/runtime/status", timeout=1
+                ) as response:
+                    status = json.load(response)
+                self.assertEqual(port, status["lan_port"])
+                self.assertEqual(launcher.INSTALLATION_ID, status["installation_id"])
+                self.assertEqual(
+                    (PROJECT_DIR / "VERSION").read_text(encoding="utf-8").strip(),
+                    status["app_version"],
                 )
                 occupation = (
                     workspace
@@ -821,6 +841,7 @@ class LauncherSupervisionTests(unittest.TestCase):
         runtime = launcher.Runtime(Path("/python"), (3, 12, 0), "test")
 
         with (
+            mock.patch.dict(os.environ),
             mock.patch.object(
                 launcher.subprocess,
                 "Popen",
@@ -828,6 +849,7 @@ class LauncherSupervisionTests(unittest.TestCase):
             ) as popen,
             mock.patch.object(launcher.threading, "Thread") as thread,
         ):
+            os.environ.pop("INFINITE_CANVAS_INSTANCE_STATE_DIR", None)
             spawned = launcher._spawn_application(runtime, port=4321)
 
         self.assertIs(spawned, child)

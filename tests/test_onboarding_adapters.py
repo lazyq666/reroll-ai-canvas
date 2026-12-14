@@ -107,7 +107,7 @@ class OnboardingAdapterTests(unittest.TestCase):
         self.assertEqual('fixture-key',self.main.provider_env_key_value('apimart'))
         response=self.client.post('/api/admin/onboarding/complete',json={})
         self.assertEqual(200,response.status_code)
-        self.assertEqual('/static/canvas-list.html',response.json()['next_url'])
+        self.assertEqual('/',response.json()['next_url'])
         self.client.close()
         self.main,_=integration.MainAccountIntegrationTests._load_main(self.tmp.name)
         self.client=TestClient(self.main.app)

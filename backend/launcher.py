@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import ipaddress
 import json
 import os
 import platform
@@ -18,7 +17,6 @@ import re
 import signal
 import shutil
 import socket
-import struct
 import subprocess
 import sys
 import threading
@@ -31,6 +29,10 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from infinite_canvas.installation import installation_identity
+from infinite_canvas.local_network import (
+    interface_ipv4_addresses as _interface_ipv4_addresses,
+    usable_lan_addresses,
+)
 from infinite_canvas.workspace_storage import application_state_directory
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -954,43 +956,6 @@ def supervise_application(
             )
 
 
-def _interface_ipv4_addresses() -> List[str]:
-    system = platform.system()
-    if system == 'Darwin':
-        # The default route visible to individual processes can be a VPN's
-        # synthetic network. Read active Ethernet and Wi-Fi adapters directly.
-        try:
-            details = subprocess.check_output(['/sbin/ifconfig', '-au'], text=True, timeout=1)
-        except (OSError, subprocess.SubprocessError):
-            return []
-        addresses = []
-        adapter = ''
-        for line in details.splitlines():
-            if line and not line[0].isspace():
-                adapter = line.partition(':')[0]
-            elif re.fullmatch(r'(?:en|bridge|bond|vlan)[0-9]+', adapter) and line.lstrip().startswith('inet '):
-                addresses.append(line.split()[1])
-        return addresses
-    if system == 'Linux':
-        import fcntl
-
-        addresses = []
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-                for _, adapter in socket.if_nameindex():
-                    if adapter.startswith(('lo', 'docker', 'veth', 'virbr', 'tun', 'tap')):
-                        continue
-                    try:
-                        info = fcntl.ioctl(probe.fileno(), 0x8915, struct.pack('256s', adapter.encode()[:15]))
-                    except OSError:
-                        continue
-                    addresses.append(socket.inet_ntoa(info[20:24]))
-        except OSError:
-            pass
-        return addresses
-    return []
-
-
 def _lan_ips() -> List[str]:
     addresses = _interface_ipv4_addresses()
     try:
@@ -1004,13 +969,7 @@ def _lan_ips() -> List[str]:
         addresses.extend(socket.gethostbyname_ex(socket.gethostname())[2])
     except OSError:
         pass
-    result = []
-    fake_ip_range = ipaddress.IPv4Network('198.18.0.0/15')
-    for address in addresses:
-        ip = ipaddress.IPv4Address(address)
-        if not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local or ip in fake_ip_range):
-            result.append(address)
-    return list(dict.fromkeys(result))
+    return usable_lan_addresses(addresses)
 
 
 def _lan_ip() -> Optional[str]:

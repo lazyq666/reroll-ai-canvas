@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reroll</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./shell.js" type="module"></script>
+</head>
+<body>
+  <div class="frame">
+    <header class="top">
+      <picture class="brand">
+        <source media="(prefers-color-scheme: dark)" srcset="./wordmark-dark.svg">
+        <img src="./wordmark.svg" alt="Reroll" width="119" height="29">
+      </picture>
+      <div class="top-actions">
+        <button id="settings" class="quiet" type="button" hidden></button>
+        <button id="language" class="quiet language" type="button" lang="en" aria-label="Switch to English">English</button>
+      </div>
+    </header>
+    <main id="screen" aria-busy="true">
+      <h1>正在打开 Reroll…</h1>
+    </main>
+    <footer class="shell-footer">
+      <span id="version"></span>
+      <div class="footer-updates">
+        <span id="update-status" class="update-status" role="status" hidden></span>
+        <button id="check-updates" class="quiet footer-button" type="button"></button>
+        <button id="download-update" class="quiet footer-button update-link" type="button" hidden></button>
+      </div>
+    </footer>
+  </div>
+  <template id="roles">
+    <h1 data-text="chooseRole" tabindex="-1"></h1>
+    <div class="role-grid">
+      <button id="choose-host" type="button" class="role-card">
+        <span class="role-symbol host-symbol" aria-hidden="true"><i></i></span>
+        <span class="role-title" data-text="hostRole"></span>
+        <span class="role-detail" data-text="hostDescription"></span>
+        <span class="role-arrow" aria-hidden="true">→</span>
+      </button>
+      <button id="choose-member" type="button" class="role-card">
+        <span class="role-symbol member-symbol" aria-hidden="true"><i></i><b></b></span>
+        <span class="role-title" data-text="memberRole"></span>
+        <span class="role-detail" data-text="memberDescription"></span>
+        <span class="role-arrow" aria-hidden="true">→</span>
+      </button>
+    </div>
+    <p class="error" role="alert" hidden></p>
+  </template>
+  <template id="host">
+    <h1 data-text="hostSettings" tabindex="-1"></h1>
+    <div class="host-layout">
+      <form id="host-form" class="panel host-form">
+        <label for="team-name" data-text="teamName"></label>
+        <input id="team-name" type="text" required maxlength="200" spellcheck="false" autocomplete="off">
+        <label for="choose-folder" data-text="workspace"></label>
+        <div class="workspace-field">
+          <span id="workspace-path"></span>
+          <button id="choose-folder" type="button" class="secondary" data-text="chooseFolder"></button>
+          <button id="clear-folder" type="button" class="quiet clear-folder" data-text="clear" hidden></button>
+        </div>
+        <div class="switches">
+          <label class="switch-row" for="keep-running"><span data-text="keepRunning"></span><input id="keep-running" type="checkbox" role="switch"></label>
+          <label class="switch-row" for="launch-at-login"><span data-text="autoStart"></span><input id="launch-at-login" type="checkbox" role="switch"></label>
+        </div>
+        <p class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button id="start-host" type="submit" class="primary" data-text="startHost"></button>
+          <button id="save-host" type="button" class="secondary" data-text="save" hidden></button>
+        </div>
+        <p id="host-progress" class="status-line" role="status" hidden></p>
+      </form>
+      <section class="panel service-panel" aria-labelledby="service-title">
+        <div class="panel-head">
+          <h2 id="service-title" data-text="hostService"></h2>
+          <span id="service-state" class="service-state"></span>
+        </div>
+        <dl class="facts">
+          <div><dt data-text="port"></dt><dd id="port">–</dd></div>
+          <div><dt data-text="lanAddress"></dt><dd id="lan-address">–</dd></div>
+          <div><dt>mDNS</dt><dd id="mdns-state">–</dd></div>
+          <div><dt>UDP</dt><dd id="udp-state">–</dd></div>
+        </dl>
+        <p id="windows-hint" class="muted small" data-text="windowsHint" hidden></p>
+        <button id="stop-host" type="button" class="quiet" data-text="stopHost" hidden></button>
+      </section>
+    </div>
+    <div class="lower-actions">
+      <button id="host-to-member" type="button" class="quiet" data-text="changeToMember"></button>
+    </div>
+  </template>
+  <template id="teams">
+    <div class="title-row">
+      <h1 id="team-picker-heading" data-text="chooseTeam" tabindex="-1"></h1>
+      <button id="refresh" type="button" class="secondary" data-text="refresh"></button>
+    </div>
+    <ul id="team-cards" class="team-cards" role="list" aria-labelledby="team-picker-heading" hidden></ul>
+    <p id="team-status" class="panel team-status muted" role="status"></p>
+    <details class="manual panel">
+      <summary data-text="manual"></summary>
+      <form id="manual-form" class="manual-form">
+        <label for="manual-url" data-text="lanAddress"></label>
+        <div class="inline-actions">
+          <input id="manual-url" type="text" inputmode="url" placeholder="http://192.168.1.20:18420" required spellcheck="false" autocomplete="off">
+          <button class="primary" type="submit" data-text="connect"></button>
+        </div>
+      </form>
+    </details>
+    <p class="error" role="alert" hidden></p>
+    <div class="lower-actions">
+      <button id="resume-from-picker" type="button" class="quiet" data-text="returnToTeam" hidden></button>
+      <button id="teams-to-host" type="button" class="quiet" data-text="changeToHost"></button>
+    </div>
+  </template>
+  <template id="team-card">
+    <li>
+      <button class="team-card panel" type="button">
+        <span class="team-identity">
+          <span class="team-name"></span>
+          <span class="team-host"></span>
+        </span>
+        <span class="team-network">
+          <span class="team-version"></span>
+          <span class="team-channels"></span>
+        </span>
+        <span class="team-arrow" aria-hidden="true">→</span>
+        <span class="visually-hidden team-description"></span>
+      </button>
+    </li>
+  </template>
+  <template id="waiting">
+    <section class="panel waiting">
+      <div class="signal" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1 id="wait-title" tabindex="-1"></h1>
+      <p id="wait-status" class="muted" role="status"></p>
+      <p class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="retry-member" type="button" class="primary" data-text="retry" hidden></button>
+        <button id="other-team" type="button" class="secondary" data-text="switchTeam"></button>
+        <button id="wait-to-host" type="button" class="quiet" data-text="changeToHost"></button>
+      </div>
+    </section>
+  </template>
+  <template id="member-settings">
+    <h1 data-text="settings" tabindex="-1"></h1>
+    <section class="panel member-settings">
+      <h2 id="member-team"></h2>
+      <p id="member-endpoint" class="muted"></p>
+      <p class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="resume-member" type="button" class="primary" data-text="returnToTeam" hidden></button>
+        <button id="settings-teams" type="button" class="secondary" data-text="switchTeam"></button>
+      </div>
+    </section>
+    <div class="lower-actions">
+      <button id="settings-to-host" type="button" class="quiet" data-text="changeToHost"></button>
+    </div>
+  </template>
+</body>
+</html>

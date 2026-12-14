@@ -4,9 +4,15 @@
  * Owns the transient page-opening state, progressive NDJSON reader, and
  * presentation-only Node skeletons. It never writes to Canvas state.
  */
+function rememberCanvasListProject(projectId){
+    const pid = projectId || 'default';
+    try { localStorage.setItem('canvasListCurrentProjectId',pid); } catch(e){}
+    return pid;
+}
+
 (function(){
     const PHASE_ATTRIBUTE = 'canvasOpeningPhase';
-    const FALLBACK_STATUSES = new Set([404,405,406,501]);
+    const TERMINAL_STATUSES = new Set([401,403,404]);
     const MAX_SKELETON_NODES = 240;
     const MIN_SKELETON_VISIBLE_MS = 240;
     const TRANSITION_MS = 320;
@@ -14,6 +20,7 @@
     let layer = null;
     let skeletonShownAt = 0;
     let readyTimer = 0;
+    let activeRequest = null;
 
     function openingText(key,fallback){
         const value = window.StudioI18n?.t?.(key);
@@ -169,8 +176,9 @@
     async function readOpeningStream(
         response,
         canvasId,
-        outlineReady=null,
-        outlineTransform=null
+        signal,
+        outlineReady,
+        outlineTransform
     ){
         if(!response.body?.getReader){
             throw openingError('Streaming response is unavailable');
@@ -182,6 +190,7 @@
         let paintedOutline = false;
         let seenOutline = false;
         let seenDocument = false;
+        let finishedReading = false;
         const outlineReadyPromise = Promise.resolve(outlineReady).catch(() => undefined);
         async function consumeLine(line){
             const text = line.trim();
@@ -201,6 +210,7 @@
                 const preparedEvent = typeof outlineTransform === 'function'
                     ? await outlineTransform(event)
                     : event;
+                signal.throwIfAborted();
                 const visible = showOutline(preparedEvent,canvasId);
                 if(visible && !paintedOutline){
                     paintedOutline = true;
@@ -215,56 +225,86 @@
                 seenDocument = true;
                 documentValue = validateDocument(event.canvas,canvasId);
             }
+            if(event?.type === 'error'){
+                throw openingError('Canvas opening stream reported an error',event.status);
+            }
         }
-        while(true){
-            const {done,value} = await reader.read();
-            buffer += decoder.decode(value || new Uint8Array(),{stream:!done});
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-            for(const line of lines) await consumeLine(line);
-            if(done) break;
+        try {
+            while(!finishedReading){
+                signal.throwIfAborted();
+                const {done,value} = await reader.read();
+                signal.throwIfAborted();
+                finishedReading = done;
+                buffer += decoder.decode(value || new Uint8Array(),{stream:!done});
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+                for(const line of lines) await consumeLine(line);
+            }
+            if(buffer.trim()) await consumeLine(buffer);
+            if(!seenOutline || !seenDocument || !documentValue){
+                throw openingError('Canvas opening stream ended before the document');
+            }
+            signal.throwIfAborted();
+            return documentValue;
+        } finally {
+            if(!finishedReading) reader.cancel?.().catch(() => {});
+            reader.releaseLock?.();
         }
-        if(buffer.trim()) await consumeLine(buffer);
-        if(!seenOutline || !seenDocument || !documentValue){
-            throw openingError('Canvas opening stream ended before the document');
-        }
-        return documentValue;
     }
 
-    async function fetchCompleteCanvas(canvasId){
-        const response = await fetch(`/api/canvases/${encodeURIComponent(canvasId)}`);
+    async function fetchCompleteCanvas(canvasId,signal){
+        const response = await fetch(`/api/canvases/${encodeURIComponent(canvasId)}`,{signal});
+        signal.throwIfAborted();
         if(!response.ok){
             throw openingError('Canvas request failed',response.status);
         }
         const data = await response.json().catch(() => ({}));
+        signal.throwIfAborted();
         return validateDocument(data.canvas,canvasId);
     }
 
     async function open({canvasId,outlineReady=null,outlineTransform=null}={}){
         const id = String(canvasId || '').trim();
         if(!id) throw openingError('Canvas id is required');
+        activeRequest?.abort();
+        activeRequest = new AbortController();
+        const {signal} = activeRequest;
+        const stream = new AbortController();
+        const cancelStream = () => stream.abort(signal.reason);
+        signal.addEventListener('abort',cancelStream,{once:true});
+        const deadline = window.setTimeout(() => {
+            stream.abort(new DOMException('Canvas opening stream timed out','TimeoutError'));
+        },15000);
         clearLayer();
         setPhase('awaiting-outline');
-        const response = await fetch(
-            `/api/canvases/${encodeURIComponent(id)}/open`,
-            {headers:{Accept:'application/x-ndjson'}}
-        );
-        const contentType = String(response.headers.get('content-type') || '');
-        if(
-            FALLBACK_STATUSES.has(response.status)
-            || (response.ok && !contentType.includes('application/x-ndjson'))
-        ){
-            return fetchCompleteCanvas(id);
+        try {
+            const response = await fetch(
+                `/api/canvases/${encodeURIComponent(id)}/open`,
+                {headers:{Accept:'application/x-ndjson'},signal:stream.signal}
+            );
+            signal.throwIfAborted();
+            if(!response.ok){
+                throw openingError('Canvas opening request failed',response.status);
+            }
+            const contentType = String(response.headers.get('content-type') || '');
+            if(!contentType.includes('application/x-ndjson')){
+                throw openingError('Canvas opening stream is unavailable');
+            }
+            return await readOpeningStream(response,id,stream.signal,outlineReady,outlineTransform);
+        } catch(error){
+            signal.throwIfAborted();
+            if(TERMINAL_STATUSES.has(Number(error?.status))){
+                clearLayer();
+                throw error;
+            }
+            console.warn('Canvas opening stream failed. Retrying the complete canvas.',error);
+            clearLayer();
+            setPhase('awaiting-outline');
+        } finally {
+            window.clearTimeout(deadline);
+            signal.removeEventListener('abort',cancelStream);
         }
-        if(!response.ok){
-            throw openingError('Canvas opening request failed',response.status);
-        }
-        return readOpeningStream(
-            response,
-            id,
-            outlineReady,
-            outlineTransform
-        );
+        return fetchCompleteCanvas(id,signal);
     }
 
     function prepare(){
@@ -348,8 +388,24 @@
     document.getElementById('canvasOpeningRetry')?.addEventListener('click',() => {
         window.location.reload();
     });
+    function backToList(projectId){
+        const pid = rememberCanvasListProject(projectId);
+        if(window.top === window){
+            try {
+                sessionStorage.removeItem('studio_canvas_route');
+                sessionStorage.setItem('studio_active_page','canvas');
+            } catch(e){}
+            window.location.href = '/';
+            return;
+        }
+        window.location.href = `/static/canvas-list.html?project=${encodeURIComponent(pid)}&v=${Date.now()}`;
+    }
     document.getElementById('canvasOpeningBack')?.addEventListener('click',() => {
-        window.location.href = '/static/canvas-list.html';
+        backToList(new URLSearchParams(window.location.search).get('project'));
+    });
+    window.addEventListener('pagehide',() => {
+        activeRequest?.abort();
+        clearLayer();
     });
 
     window.SmartCanvasModules = window.SmartCanvasModules || {};
@@ -359,5 +415,6 @@
         hydrating,
         ready,
         fail,
+        backToList,
     });
 })();

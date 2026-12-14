@@ -61,9 +61,14 @@ Desktop.ini
 # Build and package outputs
 build/
 dist/
+out/
 !static/vendor/webawesome/3.10.0/package/dist/
 *.egg-info/
 node_modules/
+desktop/node_modules/
+desktop/dist/
+/desktop/resources/backend-runtime/
+/desktop/resources/.reroll-*
 
 # Downloaded release/runtime artifacts
 python/

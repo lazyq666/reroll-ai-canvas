@@ -26,16 +26,18 @@ import sqlite3
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from .avatar_assets import AVATAR_ASSET_SET, random_avatar_asset
 from .instance_state import InstanceState
+from .workspace_storage import WorkspaceStorageError
 
 
 SESSION_COOKIE = "ic_session"
@@ -1948,7 +1950,7 @@ def install_auth_routes(
         return user_enricher(user) if user_enricher is not None else user
 
     @app.get("/api/setup/status")
-    async def initial_setup_status():
+    async def initial_setup_status(request: Request):
         status = {"required": auth.needs_initial_setup()}
         if initial_setup_status_provider is not None:
             try:
@@ -1957,6 +1959,9 @@ def install_auth_routes(
                     status.update(extra)
             except (OSError, RuntimeError, ValueError):
                 pass
+        if not _local_client(request) or _cross_site_write(request, "POST"):
+            status.pop("configured_workspace_directory", None)
+            status.pop("workspace_error", None)
         return status
 
     @app.post("/api/setup")
@@ -1990,19 +1995,26 @@ def install_auth_routes(
                 "workspace_setup_unavailable",
                 "工作区目录初始化不可用",
             )
+        def configure_and_create_admin():
+            instance = getattr(auth, "instance_state", None)
+            with instance.initial_setup_guard() if instance else nullcontext():
+                if not auth.needs_initial_setup():
+                    raise WorkspaceStorageError("初始化已经完成", code="setup_already_complete")
+                workspace = initial_setup_configurator(payload.selected_workspace_directory())
+                user = auth.create_initial_admin(
+                    username=username,
+                    password=payload.password,
+                    display_name=payload.display_name,
+                    start_onboarding=onboarding_enabled,
+                )
+                return workspace, user, auth.create_session(user["id"])
+
         try:
-            workspace = initial_setup_configurator(
-                payload.selected_workspace_directory()
-            )
-            user = auth.create_initial_admin(
-                username=username,
-                password=payload.password,
-                display_name=payload.display_name,
-                start_onboarding=onboarding_enabled,
-            )
+            workspace, user, token = await run_in_threadpool(configure_and_create_admin)
+        except WorkspaceStorageError as exc:
+            return setup_error(409, exc.code or "workspace_setup_failed", str(exc))
         except (OSError, RuntimeError, ValueError) as exc:
             return setup_error(409, "workspace_setup_failed", str(exc))
-        token = auth.create_session(user["id"])
         _set_session_cookie(response, auth, token)
         return {"user": public_session_user(user), "workspace": workspace}
 
@@ -2073,7 +2085,7 @@ def install_auth_routes(
         if not directory:
             return setup_error(400, "directory_required", "请选择工作区目录")
         try:
-            result = initial_workspace_inspector(directory)
+            result = await run_in_threadpool(initial_workspace_inspector, directory)
         except (OSError, RuntimeError, ValueError) as exc:
             return setup_error(409, "workspace_inspection_failed", str(exc))
         return result
@@ -2103,7 +2115,9 @@ def install_auth_routes(
         if not directory:
             return setup_error(400, "directory_required", "请选择工作区目录")
         try:
-            result = initial_workspace_opener(directory)
+            result = await run_in_threadpool(initial_workspace_opener, directory)
+        except WorkspaceStorageError as exc:
+            return setup_error(409, exc.code or "workspace_open_failed", str(exc))
         except (OSError, RuntimeError, ValueError) as exc:
             return setup_error(409, "workspace_open_failed", str(exc))
         return result

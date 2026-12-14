@@ -58,6 +58,40 @@
 
 }
 
+.preferences-host-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.preferences-host-addresses {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin: 0;
+  padding: var(--ui-space-3);
+  list-style: none;
+  border-radius: var(--ui-radius-s);
+  background: var(--ui-color-surface-subtle);
+}
+
+.preferences-host-addresses code {
+  color: var(--ui-color-text-primary);
+  font: var(--ui-text-code);
+  overflow-wrap: anywhere;
+}
+
+.preferences-host-row ic-button { flex: 0 0 auto; }
+
+.preferences-copy-buffer {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .preferences-intents {
   justify-content: flex-start;
 }

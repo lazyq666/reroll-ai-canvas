@@ -427,6 +427,32 @@ class GateTests(unittest.TestCase):
         for changed in variants:
             self.assertTrue(rules.differences(expected, changed))
 
+    def test_next_version_rolls_date_or_increments_sequence(self):
+        tz = ZoneInfo('Asia/Shanghai')
+        self.assertEqual(
+            versions.next_version('2026.12.13.3', now=datetime(2026, 12, 14, 9, 0, tzinfo=tz)),
+            '2026.12.14.1',
+        )
+        self.assertEqual(
+            versions.next_version('2026.12.14.2', now=datetime(2026, 12, 14, 18, 0, tzinfo=tz)),
+            '2026.12.14.3',
+        )
+        self.assertEqual(
+            versions.next_version('2026.12.15.1', now=datetime(2026, 12, 14, 18, 0, tzinfo=tz)),
+            '2026.12.15.2',
+        )
+        with tempfile.TemporaryDirectory(prefix='readiness-version-') as tmp:
+            root = Path(tmp)
+            (root / 'static').mkdir()
+            (root / 'VERSION').write_text('2026.12.13.3\n', encoding='utf-8')
+            (root / 'static/update-notes.json').write_text(json.dumps({'version': '2026.12.13.3', 'items': []}), encoding='utf-8')
+            bumped = versions.prepare_next(root, now=datetime(2026, 12, 14, 12, 0, tzinfo=tz))
+            self.assertEqual(bumped, '2026.12.14.1')
+            self.assertEqual((root / 'VERSION').read_text(encoding='utf-8').strip(), '2026.12.14.1')
+            notes = json.loads((root / 'static/update-notes.json').read_text(encoding='utf-8'))
+            self.assertEqual(notes['version'], '2026.12.14.1')
+            self.assertTrue(notes['updated_at'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -84,7 +84,7 @@ class OnboardingTests(unittest.TestCase):
         self.assertNotIn("fingerprint", response.text)
         self.assertEqual(303, self.client.get("/", follow_redirects=False).status_code)
         self.assertEqual("/setup", self.client.get("/", follow_redirects=False).headers["location"])
-        self.assertEqual("/static/canvas-list.html", self.client.post("/api/admin/onboarding/complete", json={}).json()["next_url"])
+        self.assertEqual("/", self.client.post("/api/admin/onboarding/complete", json={}).json()["next_url"])
         self.assertFalse(reopened.onboarding_status()["pending"])
 
     def test_requires_verified_source_and_invalidates_changed_configuration(self):
@@ -106,7 +106,7 @@ class OnboardingTests(unittest.TestCase):
     def test_explicit_defer_without_services_survives_restart_and_login(self):
         response = self.client.post("/api/admin/onboarding/complete", json={"intent": "defer"})
         self.assertEqual(200, response.status_code)
-        self.assertEqual("/static/canvas-list.html", response.json()["next_url"])
+        self.assertEqual("/", response.json()["next_url"])
         self.assertFalse(AuthSystem(self.auth.database_path).onboarding_status()["pending"])
         self.assertEqual({}, self.providers)
         self.client.post("/api/auth/logout")

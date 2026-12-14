@@ -29,6 +29,9 @@ The corresponding OFL texts are bundled under `static/vendor/licenses/`.
 
 ## Icons, provider marks, and service names
 
+- The desktop app and transparent tray icons in `desktop/icons/` are derived
+  from the project-owned `static/images/brand/logo.svg` under the repository's
+  [license](LICENSE).
 - Lobe Icons assets retain the MIT notice in
   `static/images/providers/LICENSE.lobe-icons.txt`.
 - Names and logos for providers and services—including ChatGPT, Gemini,
@@ -44,3 +47,53 @@ asset has been replaced with a project-owned fixture.
 The media under `static/images/test/` and the placeholders under
 `static/runninghub/thumbnails/` are project-owned synthetic fixtures; their
 local README files record how they were created.
+
+## Desktop application and build dependencies
+
+Desktop runtime and build dependencies are pinned in
+[`desktop/package-lock.json`](desktop/package-lock.json). The bundled desktop wordmarks
+in `desktop/ui/` are copies of the project-owned light and dark brand assets
+in `static/images/brand/`.
+
+| Component | License | Source |
+| --- | --- | --- |
+| Electron | MIT | [Electron license](https://github.com/electron/electron/blob/main/LICENSE) |
+| Chromium, Node.js, and other Electron runtime components | Various, as listed in the binary distribution | [Electron binary releases](https://github.com/electron/electron/releases) |
+| `dns-packet` and `@leichtgewicht/ip-codec` | MIT | [dns-packet](https://www.npmjs.com/package/dns-packet), [ip-codec](https://www.npmjs.com/package/@leichtgewicht/ip-codec) |
+| electron-builder | MIT | [electron-builder](https://github.com/electron-userland/electron-builder/blob/master/LICENSE) |
+
+Release packages carry Electron's `LICENSE` and `LICENSES.chromium.html`
+under `licenses/electron/` in the app resources. The DNS libraries keep their
+MIT license texts under `licenses/dns-packet/` and `licenses/ip-codec/`.
+On macOS these paths start at `Reroll.app/Contents/Resources/`. On Windows
+they start at `resources/` next to `Reroll.exe` in either installer. Keep these
+notices with the packages when redistributing them. The Python license and
+attribution files listed below are in the same resources directory.
+
+## Self-contained desktop backend
+
+The desktop runtime includes CPython 3.12.16 from Astral's pinned
+[`20261211` python-build-standalone release](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211).
+CPython is covered by the Python Software Foundation license and accompanying
+historical notices. The standalone build project is MPL-2.0. The app retains
+the interpreter's own `LICENSE.txt` and the upstream license collection for
+native components such as OpenSSL, libffi, SQLite, Expat, Tcl/Tk and the
+compression libraries under `backend-runtime/licenses/python-build-standalone/`.
+The archive and source license collection are verified against the hashes
+in [the backend build script](scripts/build_desktop_backend.py).
+
+Python wheels are selected from [PyPI](https://pypi.org/) using
+[`requirements.lock.txt`](requirements.lock.txt) and its hashes. Their
+upstream license and notice files remain alongside the packages, including
+NumPy, SciPy, Numba/LLVM, Pillow, cryptography and ONNX Runtime. FlatBuffers
+omits its license from the wheel. The pinned [Apache-2.0 license from its source
+tag](https://github.com/google/flatbuffers/blob/v25.12.19/LICENSE) is included
+under `backend-runtime/licenses/flatbuffers-25.12.19/`. On macOS, the build
+removes obsolete absolute library search paths from the wheels and ad-hoc
+signs the affected binaries. Windows also carries
+the redistributable Microsoft Visual C++ and OpenMP DLLs required by ONNX
+Runtime and Numba alongside the interpreter. Their platform and file hashes
+are recorded under `backend-runtime/licenses/microsoft-vc/`. See the
+[Microsoft redistribution terms and REDIST list](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
+
+The npm CLI, electron-builder, and uv are build tools.

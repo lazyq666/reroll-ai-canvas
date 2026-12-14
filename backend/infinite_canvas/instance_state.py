@@ -14,10 +14,16 @@ import logging
 import os
 import shutil
 import sqlite3
+import stat
+import threading
 import uuid
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
+
+from .device_state import identity_file_lock
+from .workspace_storage import WorkspaceStorageError
 
 
 _REQUIRED_AUTH_TABLES = (
@@ -58,14 +64,16 @@ def _private_file(path: Path) -> None:
         pass
 
 
-def _auth_database_snapshot(path: Path) -> Optional[dict[str, int]]:
+def _auth_database_snapshot(path: Path, *, immutable: bool = False) -> Optional[dict[str, int]]:
     """Return validated record counts without creating or repairing a DB."""
 
     if not path.is_file():
         return None
     try:
         uri = f"{path.resolve().as_uri()}?mode=ro"
-        with sqlite3.connect(uri, uri=True, timeout=5) as connection:
+        if immutable:
+            uri += "&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True, timeout=5)) as connection:
             connection.execute("PRAGMA query_only = ON")
             integrity = connection.execute("PRAGMA quick_check").fetchone()
             if not integrity or str(integrity[0]).lower() != "ok":
@@ -138,6 +146,26 @@ class InstanceState:
             else self._device_state_directory / "instance-state"
         )
         self._replace = replace
+        self._initial_setup_lock = threading.RLock()
+        self._initial_setup_active = False
+
+    @contextmanager
+    def initial_setup_guard(self):
+        """Serialize first-admin creation and imports sharing this account store."""
+        if not self._initial_setup_lock.acquire(blocking=False):
+            raise WorkspaceStorageError("另一个初始化操作正在进行，请稍后重试", code="setup_in_progress")
+        try:
+            if self._initial_setup_active:
+                yield
+                return
+            with identity_file_lock(self.directory / "initial-setup.lock"):
+                self._initial_setup_active = True
+                try:
+                    yield
+                finally:
+                    self._initial_setup_active = False
+        finally:
+            self._initial_setup_lock.release()
 
     @property
     def auth_database(self) -> Path:
@@ -168,8 +196,27 @@ class InstanceState:
             / "data"
             / "auth.db"
         )
-        if not database.exists():
-            return "absent"
+        family = (*self._database_family(database), database.with_name("auth.db-journal"))
+        try:
+            if not stat.S_ISREG(database.lstat().st_mode):
+                return "invalid"
+        except FileNotFoundError:
+            return "invalid" if any(os.path.lexists(path) for path in family[1:]) else "absent"
+        except OSError:
+            return "invalid"
+        try:
+            for path in family:
+                if not os.path.lexists(path):
+                    continue
+                info = path.lstat()
+                if (
+                    not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    or path.resolve(strict=True) != path
+                ):
+                    return "invalid"
+        except (OSError, RuntimeError):
+            return "invalid"
         snapshot = _auth_database_snapshot(database)
         if snapshot is None:
             return "invalid"

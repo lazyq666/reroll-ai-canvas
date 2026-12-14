@@ -7,6 +7,10 @@
         saving: false,
         active: {},
         configured: {},
+        hostService: null,
+        hostCopied: null,
+        hostError: "",
+        hostMessage: "",
         intent: "",
         selected: {},
         summary: null,
@@ -87,6 +91,112 @@
         return state.intent === "move"
             ? tr("preferences.move")
             : tr("preferences.open");
+    }
+
+    function renderHostService(busy) {
+        const service = state.hostService;
+        if (!service) return "";
+        const addresses = Array.isArray(service.lan_urls) ? service.lan_urls : [];
+        return `
+            <section class="preferences-section" aria-labelledby="preferencesHostTitle">
+                <div class="preferences-host-row">
+                    <div>
+                        <h3 id="preferencesHostTitle">${tr("preferences.hostService")}</h3>
+                        ${service.team_name ? `<p class="preferences-note">${escapeHtml(service.team_name)}</p>` : ""}
+                    </div>
+                    <ic-button type="button" hierarchy="secondary" size="s" data-host-restart
+                        ${busy || !service.can_restart ? "disabled" : ""}>${tr("preferences.hostRestart")}</ic-button>
+                </div>
+                ${addresses.length ? `
+                    <ul class="preferences-host-addresses" aria-label="${tr("preferences.hostLanAddresses")}">
+                        ${addresses.map((address, index) => `
+                            <li class="preferences-host-row">
+                                <code>${escapeHtml(address)}</code>
+                                <ic-button type="button" hierarchy="secondary" size="s" data-host-copy="${index}"
+                                    ${busy ? "disabled" : ""}>${tr(state.hostCopied === index ? "preferences.hostCopied" : "preferences.hostCopy")}</ic-button>
+                            </li>`).join("")}
+                    </ul>
+                ` : `<p class="preferences-note">${tr("preferences.hostNoLanAddress")}</p>`}
+                ${!service.can_restart ? `<p class="preferences-note">${tr("preferences.hostRestartLocalOnly")}</p>` : ""}
+                <div role="status" aria-live="polite">
+                    ${state.hostMessage ? `<p class="preferences-note">${escapeHtml(state.hostMessage)}</p>` : ""}
+                    ${state.hostError ? `<ic-alert tone="danger">${tr(state.hostError)}</ic-alert>` : ""}
+                    ${state.hostCopied !== null ? `<span class="visually-hidden">${tr("preferences.hostCopied")}</span>` : ""}
+                </div>
+            </section>`;
+    }
+
+    function copyHostAddressWithSelection(address) {
+        const focus = document.activeElement;
+        const input = document.createElement("textarea");
+        input.value = address;
+        input.readOnly = true;
+        input.className = "preferences-copy-buffer";
+        document.getElementById("preferencesDialog").appendChild(input);
+        try {
+            input.select();
+            return document.execCommand("copy");
+        } finally {
+            input.remove();
+            focus?.focus?.({preventScroll:true});
+        }
+    }
+
+    async function copyHostAddress(index) {
+        const address = state.hostService?.lan_urls?.[index];
+        if (!address || state.saving) return;
+        state.hostError = "";
+        try {
+            if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+            await navigator.clipboard.writeText(address);
+        } catch {
+            if (!copyHostAddressWithSelection(address)) {
+                state.hostError = "preferences.hostCopyFailed";
+                render();
+                return;
+            }
+        }
+        state.hostCopied = index;
+        render();
+        setTimeout(() => {
+            if (state.hostCopied === index) {
+                state.hostCopied = null;
+                if (state.open) render();
+            }
+        }, 1800);
+    }
+
+    async function restartHost() {
+        if (!state.hostService?.can_restart || state.loading || state.saving || state.cleanupBusy || state.autoCleanupSaving) return;
+        state.saving = true;
+        state.hostError = "";
+        state.hostMessage = tr("preferences.hostRestarting");
+        render();
+        try {
+            const response = await fetch("/api/runtime/restart", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({cancel_active:false}),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (response.status === 403) {
+                state.hostService.can_restart = false;
+                state.hostMessage = "";
+                return;
+            }
+            if (!response.ok || !["stopping", "restart_waiting"].includes(data.stage)) throw new Error("Restart unavailable");
+            if (data.stage === "restart_waiting") {
+                state.hostMessage = tf("preferences.hostRestartWaiting", {count:data.blocking_generation_runs});
+                render();
+            }
+            window.location.assign("/startup");
+        } catch {
+            state.hostMessage = "";
+            state.hostError = "preferences.hostRestartFailed";
+        } finally {
+            state.saving = false;
+            render();
+        }
     }
 
     function renderSummary() {
@@ -214,6 +324,7 @@
                             <span id="workspaceDirectory">${escapeHtml(state.active.workspace_directory || tr("preferences.loading"))}</span>
                         </div>
                     </section>
+                    ${renderHostService(busy || state.autoCleanupSaving)}
                     <section class="preferences-section" aria-label="${tr('preferences.cleanupTitle')}">
                         <h3>${tr('preferences.cleanupTitle')}</h3>
                         <p class="preferences-note">${tr('preferences.cleanupNote')}</p>
@@ -324,6 +435,7 @@
             const data = await apiJson("/api/workspace-storage-settings");
             state.active = data.active || {};
             state.configured = data.configured || {};
+            state.hostService = data.host_service || null;
             applyAutoCleanupState(data.auto_cleanup);
         } catch (error) {
             state.error = error.message || tr("preferences.readFailed");
@@ -598,6 +710,9 @@
         state.summary = null;
         state.message = "";
         state.error = "";
+        state.hostCopied = null;
+        state.hostMessage = "";
+        state.hostError = "";
         state.cleanup = null;
         state.cleanupError = '';
         state.cleanupResult = null;
@@ -638,6 +753,9 @@
     document.addEventListener("click", (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
+        const copy = target.closest("[data-host-copy]");
+        if (copy) return copyHostAddress(Number(copy.dataset.hostCopy));
+        if (target.closest("[data-host-restart]")) return restartHost();
         if (target.closest('[data-cleanup-auto-save]')) {
             const daysInput = document.querySelector('[data-cleanup-auto-days]');
             void saveAutoCleanupSettings({
