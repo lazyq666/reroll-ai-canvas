@@ -495,6 +495,11 @@ class ApplicationHttpTests(unittest.TestCase):
             client.cookies.set("ic_session", "designer-session")
             designer = client.post("/api/runtime/restart")
             client.cookies.set("ic_session", "admin-session")
+            remote = TestClient(client.app, client=("192.168.10.2", 9000))
+            self.addCleanup(remote.close)
+            remote.cookies.set("ic_session", "admin-session")
+            blocked = remote.post("/api/runtime/restart")
+            self.assertEqual(403, blocked.status_code)
             admin = client.post("/api/runtime/restart")
 
             self.assertEqual(anonymous.status_code, 401)

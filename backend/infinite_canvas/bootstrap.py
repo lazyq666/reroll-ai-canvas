@@ -67,9 +67,10 @@ class LegacyRuntimeAuthorization:
 class LegacyInitializer:
     """Load and start the legacy route app only from runtime.start()."""
 
-    def __init__(self) -> None:
+    def __init__(self, lan_port: int | None = None) -> None:
         self._runtime: Optional[ApplicationRuntime] = None
         self._main: Optional[ModuleType] = None
+        self._lan_port = lan_port
 
     def bind_runtime(self, runtime: ApplicationRuntime) -> None:
         self._runtime = runtime
@@ -96,10 +97,17 @@ class LegacyInitializer:
         self._main = main
         install_control = getattr(main, "install_runtime_control", None)
         if callable(install_control) and self._runtime is not None:
-            install_control(
-                self._runtime._request_restart_from_thread,
-                self._runtime.request_restart,
-            )
+            if self._lan_port is None:
+                install_control(
+                    self._runtime._request_restart_from_thread,
+                    self._runtime.request_restart,
+                )
+            else:
+                install_control(
+                    self._runtime._request_restart_from_thread,
+                    self._runtime.request_restart,
+                    lan_port=self._lan_port,
+                )
             self._runtime.install_workspace_move_status_provider(
                 getattr(main, "workspace_move_status", None)
             )
@@ -714,9 +722,25 @@ def _version(project_dir: Path) -> str:
         return "unknown"
 
 
+def configured_server_port() -> int | None:
+    raw_port = os.getenv("INFINITE_CANVAS_PORT")
+    if not raw_port:
+        return None
+    message = "INFINITE_CANVAS_PORT must be between 1 and 65535"
+    try:
+        port = int(raw_port.strip())
+    except ValueError as exc:
+        raise ValueError(message) from exc
+    if not 1 <= port <= 65535:
+        raise ValueError(message)
+    return port
+
+
 def create_default_application(
-    *, cli_service_url: str = "",
+    *, cli_service_url: str = "", lan_port: int | None = None,
 ) -> tuple[RuntimeGateway, ApplicationRuntime, RestartSignal]:
+    if lan_port is None:
+        lan_port = configured_server_port()
     project_dir = _project_dir()
     state_dir = application_state_directory(project_dir)
     os.environ.setdefault(
@@ -724,7 +748,7 @@ def create_default_application(
         str(application_state_directory() / "instance-state"),
     )
     restart_signal = RestartSignal()
-    initializer = LegacyInitializer()
+    initializer = LegacyInitializer(lan_port)
     runtime = ApplicationRuntime(
         initializer=initializer,
         local_state_dir=state_dir,
@@ -744,6 +768,7 @@ def create_default_application(
             runtime_authorization=LegacyRuntimeAuthorization(),
             installation_id=installation_identity(project_dir),
             cli_service_url=cli_service_url,
+            lan_port=lan_port,
         ),
         runtime,
         restart_signal,
@@ -752,5 +777,6 @@ def create_default_application(
 
 __all__ = [
     "RestartSignal",
+    "configured_server_port",
     "create_default_application",
 ]

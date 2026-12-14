@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,10 +26,7 @@ def _lock_identity_file(handle) -> None:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         return
     if msvcrt is not None:  # pragma: no cover - Windows adapter
-        handle.seek(0, os.SEEK_END)
-        if handle.tell() == 0:
-            handle.write(b"\0")
-            handle.flush()
+        # Windows can lock a byte past EOF, so contenders need no initial write.
         handle.seek(0)
         msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
 
@@ -41,6 +40,17 @@ def _unlock_identity_file(handle) -> None:
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
     except OSError:
         pass
+
+
+@contextmanager
+def identity_file_lock(path: Path) -> Iterator[None]:
+    """Serialize identity updates across processes on this machine."""
+    with path.open("a+b") as guard:
+        _lock_identity_file(guard)
+        try:
+            yield
+        finally:
+            _unlock_identity_file(guard)
 
 
 @dataclass(frozen=True)
@@ -153,10 +163,7 @@ class DeviceState:
             self.directory.chmod(0o700)
         except OSError:
             pass
-        lock_file = self.directory / ".server-identity.lock"
-        guard = lock_file.open("a+b")
-        _lock_identity_file(guard)
-        try:
+        with identity_file_lock(self.directory / ".server-identity.lock"):
             try:
                 raw = json.loads(
                     self.server_identity_file.read_text(encoding="utf-8-sig")
@@ -190,9 +197,6 @@ class DeviceState:
                 except FileNotFoundError:
                     pass
             return server_id
-        finally:
-            _unlock_identity_file(guard)
-            guard.close()
 
 
-__all__ = ["DeviceState"]
+__all__ = ["DeviceState", "identity_file_lock"]

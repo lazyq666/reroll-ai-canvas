@@ -4,7 +4,6 @@ const params = new URLSearchParams(location.search);
 const canvasId = params.get('id') || '';
 const smartCanvasNodeReviewMode = params.get('componentReview') === 'nodes';
 const sourceProjectId = params.get('project') || '';
-const CANVAS_LIST_PROJECT_KEY = 'canvasListCurrentProjectId';
 const SMART_IMAGE_PERFORMANCE_STORAGE_KEY = 'smartCanvasImagePerformanceOptimization';
 const SMART_CANVAS_ZOOM_SPEED_STORAGE_KEY = 'smartCanvasZoomSpeed';
 const SMART_CANVAS_PAN_SPEED_STORAGE_KEY = 'smartCanvasPanSpeed';
@@ -1423,18 +1422,9 @@ function stripOutpaintDisplaySettings(settingsObj, node=null){
     delete clean.outpaintResolutionLocked;
     return clean;
 }
-function rememberCanvasListProject(projectId){
-    const pid = projectId || 'default';
-    try { localStorage.setItem(CANVAS_LIST_PROJECT_KEY, pid); } catch(e){}
-    return pid;
-}
-function canvasListUrlForProject(projectId){
-    const pid = rememberCanvasListProject(projectId);
-    return `/static/canvas-list.html?project=${encodeURIComponent(pid)}&v=${Date.now()}`;
-}
 function backToCanvasList(){
     savePromptDraftForCurrent();
-    window.location.href = canvasListUrlForProject(canvas?.project || sourceProjectId || 'default');
+    window.SmartCanvasModules.canvasOpening.backToList(canvas?.project || sourceProjectId);
 }
 function promptPlainText(){
     return promptAuthoring.plainText();
@@ -18294,15 +18284,30 @@ window.SmartCanvasModules.preparePageRefresh = async () => {
     if(afterSave) throw new Error(afterSave);
 };
 
+function waitForSmartCanvasUi(){
+    return new Promise(resolve => {
+        let pollTimer = 0;
+        let settled = false;
+        const timeout = window.setTimeout(() => finish(false),10000);
+        function finish(ready){
+            settled = true;
+            window.clearTimeout(timeout);
+            window.clearTimeout(pollTimer);
+            resolve(ready);
+        }
+        function checkRenderer(){
+            if(settled) return;
+            if(typeof window.InfiniteCanvasUiNodeComponents?.render === 'function') finish(true);
+            else pollTimer = window.setTimeout(checkRenderer,50);
+        }
+        Promise.all(['ic-menu','ic-canvas-node','ic-skeleton'].map(tag => customElements.whenDefined(tag)))
+            .then(checkRenderer);
+    });
+}
+
 window.onload = async () => {
     const opening = window.SmartCanvasModules?.canvasOpening;
-    const requiredUiReady = Boolean(
-        window.InfiniteCanvasUiNodeComponents?.render
-        && customElements.get('ic-menu')
-        && customElements.get('ic-canvas-node')
-        && customElements.get('ic-skeleton')
-    );
-    if(!opening || !requiredUiReady){
+    if(!opening || !await waitForSmartCanvasUi()){
         const error = new Error('Smart Canvas UI modules failed to load');
         if(opening?.fail) opening.fail(error);
         else {

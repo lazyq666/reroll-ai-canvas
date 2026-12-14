@@ -25,7 +25,6 @@ import shutil
 import glob
 import asyncio
 import logging
-import ipaddress
 import requests
 import zipfile
 import mimetypes
@@ -33,6 +32,8 @@ import tempfile
 import math
 import shlex
 import functools
+import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple, Literal
 from threading import BoundedSemaphore, Lock, RLock, Thread
@@ -43,6 +44,8 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Uplo
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from infinite_canvas.frontend_assets import FrontendStaticFiles, frontend_revision
+from infinite_canvas.host_identity import load_host_identity
+from infinite_canvas.local_network import local_client, physical_lan_ipv4_addresses
 from fastapi.responses import FileResponse, Response, StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
@@ -136,6 +139,15 @@ from infinite_canvas.sqlite_workspace_bootstrap import (
 )
 from infinite_canvas.device_state import DeviceState
 from infinite_canvas.instance_state import InstanceState
+from infinite_canvas.legacy_installation_accounts import (
+    INVALID_ACCOUNTS_CODE,
+    INVALID_ACCOUNTS_MESSAGE,
+    LegacyInstallationAccounts,
+    legacy_installation_accounts,
+    preserve_workspace_selection,
+    publish_installation_accounts,
+    recover_interrupted_installation_import,
+)
 from infinite_canvas.device_cache import (
     DeviceCache,
     application_cache_directory,
@@ -350,6 +362,7 @@ PRESENCE_MANAGER = RealtimePresenceManager(manager)
 GLOBAL_LOOP = None
 _RUNTIME_RESTART_REQUESTER = None
 _RUNTIME_ASYNC_RESTART_REQUESTER = None
+_RUNTIME_LAN_PORT = None
 _CLI_UPDATE_TASK = None
 _WORKSPACE_BACKGROUND_STOPPED = False
 
@@ -357,11 +370,14 @@ _WORKSPACE_BACKGROUND_STOPPED = False
 def install_runtime_control(
     restart_requester,
     async_restart_requester=None,
+    *,
+    lan_port=None,
 ):
     """Install the temporary inward adapter used by legacy update routes."""
-    global _RUNTIME_RESTART_REQUESTER, _RUNTIME_ASYNC_RESTART_REQUESTER
+    global _RUNTIME_RESTART_REQUESTER, _RUNTIME_ASYNC_RESTART_REQUESTER, _RUNTIME_LAN_PORT
     _RUNTIME_RESTART_REQUESTER = restart_requester
     _RUNTIME_ASYNC_RESTART_REQUESTER = async_restart_requester
+    _RUNTIME_LAN_PORT = lan_port
 
 
 def request_controlled_restart(cancel_active: bool = False):
@@ -601,7 +617,9 @@ BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = os.path.dirname(BACKEND_DIR)
 DEVICE_STATE_DIR = str(application_state_directory(BASE_DIR))
 DEVICE_CACHE_DIR = str(application_cache_directory(BASE_DIR))
+DEVICE_STATE = DeviceState(DEVICE_STATE_DIR)
 INSTANCE_STATE = InstanceState(DEVICE_STATE_DIR)
+recover_interrupted_installation_import(INSTANCE_STATE, DEVICE_STATE)
 MODEL_CAPABILITY_WORKBENCH = ModelCapabilityWorkbench(
     INSTANCE_STATE.directory / "model-capability-workbench.json"
 )
@@ -635,7 +653,6 @@ if WORKSPACE_SELECTION_PRESENT and not WORKSPACE_CONFIGURED:
     selected = Path(WORKSPACE_STORAGE.configured_parent_hint())
     if not WORKSPACE_STORAGE.overlaps_source_repository(selected):
         read_local_manifest(selected / "data" / "storage-authority.json")
-DEVICE_STATE = DeviceState(DEVICE_STATE_DIR)
 DEVICE_CACHE = DeviceCache(DEVICE_CACHE_DIR)
 AUTO_MEDIA_CLEANUP_STORE = AutomaticMediaCleanupStore(
     DEVICE_STATE.media_cleanup_automation
@@ -2463,22 +2480,37 @@ def enrich_current_workspace_user(user):
     )
 
 
+@contextmanager
+def _initial_workspace_accounts(directory: Path):
+    status = INSTANCE_STATE.legacy_account_status(directory)
+    if status == "invalid":
+        raise WorkspaceStorageError(INVALID_ACCOUNTS_MESSAGE, code=INVALID_ACCOUNTS_CODE)
+    if status != "absent":
+        yield status, None
+        return
+    with legacy_installation_accounts(directory, DEVICE_STATE, INSTANCE_STATE) as accounts:
+        yield status, accounts
+
+
 def configure_initial_workspace(workspace_directory: str) -> Dict[str, Any]:
+    with INSTANCE_STATE.initial_setup_guard():
+        recover_interrupted_installation_import(INSTANCE_STATE, DEVICE_STATE)
+        if not AUTH_SYSTEM.needs_initial_setup():
+            raise WorkspaceStorageError("初始化已经完成", code="setup_already_complete")
+        return _configure_initial_workspace(workspace_directory)
+
+
+def _configure_initial_workspace(workspace_directory: str) -> Dict[str, Any]:
     inspection = WORKSPACE_SERVICE.inspect(workspace_directory)
     if inspection.status not in {"empty", "existing"}:
         raise WorkspaceStorageError(inspection.message)
     if inspection.status == "existing":
-        legacy_status = INSTANCE_STATE.legacy_account_status(
-            inspection.directory
-        )
-        if legacy_status == "accounts":
-            raise WorkspaceStorageError(
-                "此工作区含有可迁移账号，请改用“打开已有工作区”"
-            )
-        if legacy_status == "invalid":
-            raise WorkspaceStorageError(
-                "旧账号数据无法验证；源数据保持不变，请先从备份恢复"
-            )
+        with _initial_workspace_accounts(inspection.directory) as (legacy_status, accounts):
+            if legacy_status == "accounts" or accounts is not None:
+                raise WorkspaceStorageError(
+                    "此工作区含有可迁移账号，请改用“打开已有工作区”",
+                    code="setup_workspace_use_existing_accounts",
+                )
     occupation = ensure_workspace_occupation(str(inspection.directory))
     try:
         workspace = WORKSPACE_SERVICE.prepare_initial(
@@ -2514,54 +2546,73 @@ def inspect_initial_workspace(workspace_directory: str) -> Dict[str, Any]:
         public["message"] = "此目录可以创建内容工作区；管理员将保存到 Instance State"
         public["message_code"] = "setup_workspace_empty"
     elif inspection.status == "existing":
-        legacy_status = INSTANCE_STATE.legacy_account_status(
-            inspection.directory
-        )
-        if legacy_status == "accounts":
-            public["next_step"] = "login"
-            public["message"] = (
-                "已找到现有内容和可迁移账号；打开后继续使用同一全局账号域"
-            )
-            public["message_code"] = "setup_workspace_existing_accounts"
-        elif legacy_status == "invalid":
-            public["next_step"] = "recover_accounts"
-            public["message"] = (
-                "旧账号数据无法验证；源数据保持不变，请先从备份恢复"
-            )
-            public["message_code"] = "setup_workspace_invalid_accounts"
-        else:
-            public["next_step"] = "create_admin"
-            public["message"] = "已找到现有内容；请为当前安装创建管理员"
-            public["message_code"] = "setup_workspace_existing_needs_admin"
+        try:
+            with _initial_workspace_accounts(inspection.directory) as (legacy_status, accounts):
+                if accounts is not None:
+                    public.update(
+                        accounts.public(),
+                        next_step="login",
+                        message=f"打开工作区即可导入 {accounts.snapshot['users']} 个原账号，然后登录",
+                        message_code="setup_workspace_existing_installation",
+                    )
+                elif legacy_status == "accounts":
+                    public.update(
+                        next_step="login",
+                        message="已找到现有内容和可迁移账号；打开后继续使用同一全局账号域",
+                        message_code="setup_workspace_existing_accounts",
+                    )
+                else:
+                    public.update(
+                        next_step="create_admin",
+                        message="已找到现有内容；请为当前安装创建管理员",
+                        message_code="setup_workspace_existing_needs_admin",
+                    )
+        except WorkspaceStorageError as exc:
+            public.update(next_step="recover_accounts", message=str(exc), message_code=exc.code)
     return public
 
 
 def open_initial_workspace(workspace_directory: str) -> Dict[str, Any]:
-    inspection = WORKSPACE_SERVICE.inspect(workspace_directory)
-    if inspection.status != "existing":
-        raise WorkspaceStorageError(inspection.message)
-    legacy_status = INSTANCE_STATE.legacy_account_status(
-        inspection.directory
-    )
-    if legacy_status != "accounts":
-        raise WorkspaceStorageError(
-            "此内容工作区没有可安全迁移的账号，请返回并创建安装管理员"
-            if legacy_status != "invalid"
-            else "旧账号数据无法验证；源数据保持不变，请先从备份恢复"
-        )
-    occupation = ensure_workspace_occupation(str(inspection.directory))
+    with INSTANCE_STATE.initial_setup_guard():
+        recover_interrupted_installation_import(INSTANCE_STATE, DEVICE_STATE)
+        if not AUTH_SYSTEM.needs_initial_setup():
+            raise WorkspaceStorageError("初始化已经完成", code="setup_already_complete")
+        inspection = WORKSPACE_SERVICE.inspect(workspace_directory)
+        if inspection.status != "existing":
+            raise WorkspaceStorageError(inspection.message)
+        with _initial_workspace_accounts(inspection.directory) as (legacy_status, accounts):
+            if legacy_status != "accounts" and accounts is None:
+                raise WorkspaceStorageError("此内容工作区没有可安全迁移的账号，请返回并创建安装管理员")
+            return _open_initial_workspace(inspection.directory, legacy_status, accounts)
+
+
+def _finish_initial_workspace_open(workspace: Workspace) -> Dict[str, Any]:
+    restart = request_controlled_restart()
+    if restart.get("stage") not in {"stopping", "restart_waiting"}:
+        raise WorkspaceStorageError("无法安全重启 Reroll，请稍后重试")
+    return {**workspace.public(), "next_step": "continue", "restart": restart}
+
+
+def _open_initial_workspace(
+    directory: Path, legacy_status: str, accounts: LegacyInstallationAccounts | None,
+) -> Dict[str, Any]:
+    prior_occupation = WORKSPACE_OCCUPATION
+    occupation = ensure_workspace_occupation(str(directory))
     try:
-        workspace = WORKSPACE_SERVICE.open_existing(
-            str(inspection.directory)
-        )
-        return {
-            **workspace.public(),
-            "next_step": "continue",
-            "restart": request_controlled_restart(),
-        }
-    except Exception:
-        if WORKSPACE_OCCUPATION is occupation:
+        if INSTANCE_STATE.legacy_account_status(directory) != legacy_status:
+            raise WorkspaceStorageError("工作区的账号来源已变化，请重新检查")
+        if accounts is not None:
+            with publish_installation_accounts(
+                accounts, INSTANCE_STATE, DEVICE_STATE, directory, WORKSPACE_SERVICE,
+            ) as workspace:
+                return _finish_initial_workspace_open(workspace)
+        with preserve_workspace_selection(WORKSPACE_STORAGE.settings_file):
+            return _finish_initial_workspace_open(WORKSPACE_SERVICE.open_existing(str(directory)))
+    except Exception as exc:
+        if WORKSPACE_OCCUPATION is occupation and occupation is not prior_occupation:
             release_workspace_occupation()
+        if isinstance(exc, (OSError, RuntimeError, sqlite3.Error, ValueError)) and not isinstance(exc, WorkspaceStorageError):
+            raise WorkspaceStorageError("无法安全打开工作区，请检查账号数据后重试") from None
         raise
 
 
@@ -4678,16 +4729,8 @@ def _require_local_workspace_management(
     request: Request,
 ) -> Dict[str, Any]:
     actor = require_current_user("admin")
-    client_host = str(
-        request.client.host if request.client is not None else ""
-    ).strip().lower()
-    if client_host in {"localhost", "testclient"}:
+    if local_client(request):
         return actor
-    try:
-        if ipaddress.ip_address(client_host).is_loopback:
-            return actor
-    except ValueError:
-        pass
     raise HTTPException(
         status_code=403,
         detail="请在运行 Reroll 服务的电脑上选择工作区目录",
@@ -4713,9 +4756,21 @@ def _workspace_storage_response(paths=None, **extra):
 @app.get("/api/workspace-storage-settings")
 async def get_workspace_storage_settings(request: Request):
     require_current_user("admin")
+    identity = await asyncio.to_thread(load_host_identity, DEVICE_STATE_DIR)
+    bound_host = (os.getenv("INFINITE_CANVAS_HOST") or "0.0.0.0").strip()
+    addresses = await asyncio.to_thread(physical_lan_ipv4_addresses) if _RUNTIME_LAN_PORT else []
     return _workspace_storage_response(
         restart_required=False,
         auto_cleanup=AUTO_MEDIA_CLEANUP_STORE.public_status(current_workspace_id()),
+        host_service={
+            "team_name": identity.team_name,
+            "lan_port": _RUNTIME_LAN_PORT,
+            "lan_urls": [
+                f"http://{address}:{_RUNTIME_LAN_PORT}/"
+                for address in addresses if bound_host in {"0.0.0.0", address}
+            ],
+            "can_restart": _RUNTIME_RESTART_REQUESTER is not None and local_client(request),
+        },
     )
 
 

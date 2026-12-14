@@ -2040,6 +2040,7 @@ async function canvasPersistenceLoad(){
         canvasPersistenceConnect();
         return canvas;
     } catch(error){
+        if(error?.name === 'AbortError') return null;
         canvasPersistenceSetStatus('error');
         toast(canvasPersistenceText('smart.toastCanvasFail'));
         opening?.fail?.(error);

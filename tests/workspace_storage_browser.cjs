@@ -76,7 +76,8 @@ test('Storage location on a disposable local server', {timeout: 110000}, async t
         const settings = await act('#preferences-entry', '');
         const directory = path.join(root, expected);
         assert.equal(settings.active.workspace_directory, directory);
-        assert.deepEqual(Object.keys(settings).sort(), ['active', 'auto_cleanup', 'configured', 'restart_required']);
+        assert.deepEqual(Object.keys(settings).sort(), ['active', 'auto_cleanup', 'configured', 'host_service', 'restart_required']);
+        assert.equal(typeof settings.host_service.can_restart, 'boolean');
         await page.waitForFunction(value => document.querySelector('#workspaceDirectory')?.textContent === value, directory);
         const body = page.locator('.preferences-body');
         await body.waitFor();

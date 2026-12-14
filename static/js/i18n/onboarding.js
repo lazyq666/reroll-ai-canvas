@@ -100,6 +100,18 @@ window.StudioI18n.register({
     "zh": "此目录中已有 Reroll Workspace。",
     "en": "This folder already contains a Reroll workspace."
   },
+  "onboarding.existingAccounts": {
+    "zh": "打开此工作区即可导入原账号，然后登录。",
+    "en": "Open this workspace to import your existing accounts and sign in."
+  },
+  "onboarding.existingInstallationAccounts": {
+    "zh": "打开即可导入 {n} 个原账号，然后登录。",
+    "en": "Open this workspace to import {n} existing accounts and sign in."
+  },
+  "onboarding.existingInstallationAccount": {
+    "zh": "打开即可导入 1 个原账号，然后登录。",
+    "en": "Open this workspace to import one existing account and sign in."
+  },
   "onboarding.open": {
     "zh": "打开这个 Workspace",
     "en": "Open this workspace"

@@ -1,0 +1,71 @@
+{
+  "name": "reroll-desktop",
+  "productName": "Reroll",
+  "version": "0.1.0",
+  "description": "Reroll desktop canvas",
+  "author": "Reroll",
+  "private": true,
+  "main": "electron/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "dns-packet": "5.6.1"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.reroll.canvas",
+    "productName": "Reroll",
+    "files": ["electron/**/*", "ui/**/*", "icons/32x32.png", "icons/trayTemplate*.png"],
+    "directories": {
+      "buildResources": "icons"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "extraResources": [
+      { "from": "resources/backend-runtime", "to": "backend-runtime" },
+      { "from": "node_modules/electron/dist", "to": "licenses/electron", "filter": ["LICENSE", "LICENSES.chromium.html"] },
+      { "from": "node_modules/dns-packet", "to": "licenses/dns-packet", "filter": ["LICENSE"] },
+      { "from": "node_modules/@leichtgewicht/ip-codec", "to": "licenses/ip-codec", "filter": ["LICENSE"] }
+    ],
+    "publish": null,
+    "mac": {
+      "icon": "icons/icon.icns",
+      "target": [{ "target": "dir", "arch": ["arm64"] }, { "target": "dmg", "arch": ["arm64"] }],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "notarize": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Reroll uses your local network to find and connect to your team's canvas host.",
+        "NSBonjourServices": ["_reroll._tcp"]
+      }
+    },
+    "dmg": {
+      "artifactName": "${productName}_${version}_aarch64.${ext}",
+      "sign": false
+    },
+    "win": {
+      "icon": "icons/icon.ico",
+      "target": [{ "target": "nsis", "arch": ["x64"] }, { "target": "msi", "arch": ["x64"] }]
+    },
+    "nsis": {
+      "artifactName": "${productName}_${version}_x64-setup.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": ["en_US", "zh_CN"],
+      "displayLanguageSelector": true,
+      "runAfterFinish": false
+    },
+    "msi": {
+      "artifactName": "${productName}_${version}_x64.${ext}",
+      "perMachine": false,
+      "runAfterFinish": false
+    }
+  }
+}

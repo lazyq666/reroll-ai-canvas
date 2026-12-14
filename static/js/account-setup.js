@@ -15,6 +15,21 @@
   ];
   const getService = id => catalog.find(item => item.id === id);
   const name = item => item.key ? text(item.key) : item.name;
+  function workspaceInspection(payload) {
+    const result = {kind:payload.status, next:payload.next_step};
+    if(payload.account_source==='existing_installation' && Number.isSafeInteger(payload.account_count) && payload.account_count>0) {
+      result.accountCount=payload.account_count;
+    }
+    return result;
+  }
+  const localDesktopSetup = window.location?.hostname === '127.0.0.1' && window.location?.pathname === '/setup';
+  const expectsDesktopSelection = localDesktopSetup && window.location.hash === '#desktop-workspace';
+  let notifyDesktopSelection;
+  const desktopSelectionReady = expectsDesktopSelection
+    ? new Promise(resolve => { notifyDesktopSelection = resolve; }) : null;
+  let desktopSelection = localDesktopSetup ? window.__REROLL_WORKSPACE_SELECTION__ : null;
+  let allowDesktopSelection = false;
+  if (desktopSelection) delete window.__REROLL_WORKSPACE_SELECTION__;
   const state = {
     step:0, loading:true, busy:false, error:'', errorValues:{}, account:{username:'',password:'',confirm:''},
     directory:'', inspected:null, selected:[], queue:[], index:0, connected:{}, skipped:[],
@@ -53,6 +68,7 @@
     pendingController = null;
   }
   function setStep(step) {
+    allowDesktopSelection=false;
     stopWork(); state.step=step; state.busy=false; state.error=''; state.stage='';
     render(); $('setup-content').querySelector('h1')?.focus({preventScroll:true});
   }
@@ -81,9 +97,37 @@
     workspace_storage_unsupported:'auth.workspaceStorageUnsupported', workspace_source_repository_overlap:'auth.workspaceSourceRepositoryOverlap',
     workspace_directory_non_empty:'auth.workspaceNonEmpty', workspace_directory_incomplete:'auth.workspaceIncomplete',
     workspace_inspection_failed:'auth.inspectRetry', workspace_open_failed:'auth.openWorkspaceRetry',
-    setup_workspace_invalid_accounts:'auth.workspaceInvalidAccounts', no_models:'onboarding.noModels',
+    setup_workspace_invalid_accounts:'auth.workspaceInvalidAccounts',
+    setup_workspace_account_source_conflict:'auth.workspaceAccountSourceConflict',
+    setup_workspace_use_existing_accounts:'auth.workspaceUseExistingAccounts',
+    setup_in_progress:'auth.setupInProgress', no_models:'onboarding.noModels',
     not_installed:'onboarding.notInstalled', cli_outdated:'onboarding.cliOutdated', login_unverified:'onboarding.cliUnknown',
   };
+  function applyDesktopSelection() {
+    if(!allowDesktopSelection || !desktopSelection?.workspace_directory) return;
+    allowDesktopSelection=false;
+    state.directory=desktopSelection.workspace_directory;
+    state.error='';
+    const choice=workspaceInspection(desktopSelection);
+    if(choice.next==='login' || choice.next==='create_admin') {
+      state.inspected=choice;
+      if(choice.next==='login') state.step=1;
+    } else {
+      state.step=1;
+      state.error=setupMessageKeys[desktopSelection.message_code]||'auth.workspaceDirectoryUnavailable';
+    }
+  }
+  if(localDesktopSetup) window.addEventListener('reroll:workspace-selection',event=>{
+    delete window.__REROLL_WORKSPACE_SELECTION__;
+    desktopSelection=event.detail;
+    if(!desktopSelection?.workspace_directory) return;
+    notifyDesktopSelection?.();
+    if(allowDesktopSelection) {
+      applyDesktopSelection();
+      state.loading=false;
+      render();
+    }
+  });
   function fail(error,fallback='connection_failed') {
     if(error?.status===401) {
       stopWork();state.drafts={};state.account.password='';state.account.confirm='';
@@ -106,10 +150,15 @@
         field('setup-password-confirm','confirm',state.account.confirm,'password','minlength="8"')+
         '<small>'+text('accountHint')+'</small>'+alert()+actions(button('admin-next','next',true))+'</form>';
     } else if(state.step===1) {
+      const existingMessage=state.inspected?.next==='login'
+        ? (state.inspected.accountCount
+          ? text(state.inspected.accountCount===1?'existingInstallationAccount':'existingInstallationAccounts',{n:state.inspected.accountCount})
+          : text('existingAccounts'))
+        : text('existing');
       html=title('workspace','workspaceSub')+'<section id="workspace-selection-step"><div class="info"><div class="assets">'+
         [['media','images'],['history','history'],['canvases','panels-top-left'],['reusable','shapes']].map(([key,icon])=>'<div class="asset"><i data-lucide="'+icon+'" aria-hidden="true"></i><b>'+text(key)+'</b></div>').join('')+
         '</div></div><p class="muted">'+text('excluded')+'</p><ic-form-field class="field" label="'+escape(text('folder'))+'"><ic-input end-action id="workspace-directory" value="'+escape(state.directory)+'" '+(state.busy?'disabled':'')+'><ic-icon-button slot="end" id="choose-workspace-directory" background="ghost" icon="project" label="'+escape(text('choose'))+'" '+(state.busy?'disabled':'')+'></ic-icon-button></ic-input></ic-form-field>'+
-        (state.inspected?.kind==='existing'?'<ic-alert open tone="info">'+text('existing')+'</ic-alert>':'')+alert()+
+        (state.inspected?.kind==='existing'?'<ic-alert open tone="info">'+escape(existingMessage)+'</ic-alert>':'')+alert()+
         actions(back()+button('inspect-workspace',state.busy?'checking':state.inspected?.kind==='existing'?'open':'use',true))+'</section>';
     } else if(state.step===2) {
       html=title('selectTitle','selectSub')+
@@ -150,7 +199,9 @@
     bind();
   }
   function bind() {
-    on('reload',boot); on('restart',restart);
+    on('reload',()=>expectsDesktopSelection && !desktopSelection?.workspace_directory
+      ? window.location.reload() : boot());
+    on('restart',restart);
     on('back',()=>setStep(state.step-1));
     on('ready',()=>{state.skipped=[...new Set([...state.skipped,...state.selected.filter(id=>!state.connected[id])])];setStep(4)}); on('choose-services',()=>setStep(2));
     const adminNext=event=>{
@@ -162,7 +213,7 @@
     on('admin-next',adminNext); on('initial-setup-form',adminNext,'submit');
     on('initial-setup-form',event=>{if(event.key==='Enter')adminNext(event)},'keydown');
     for(const [id,key] of [['setup-username','username'],['setup-password','password'],['setup-password-confirm','confirm']]) onInput(id,value=>{state.account[key]=value});
-    onInput('workspace-directory',value=>{state.directory=value;state.inspected=null});
+    onInput('workspace-directory',value=>{allowDesktopSelection=false;state.directory=value;state.inspected=null});
     on('choose-workspace-directory',chooseDirectory);
     on('inspect-workspace',inspectWorkspace);
     document.querySelectorAll('[data-service]').forEach(el=>el.addEventListener('change',()=>{
@@ -216,7 +267,7 @@
           payload=await request('/api/setup/inspect-workspace',{workspace_directory:selected});
         }
         state.directory=payload.workspace_directory||selected;
-        if(payload.next_step === 'login') {state.inspected={kind:'existing',next:'login'};state.busy=false;render();return}
+        if(payload.next_step === 'login') {state.inspected=workspaceInspection(payload);return}
         if(payload.next_step !== 'create_admin')throw new Error(payload.reason||payload.message_code||'workspace_directory_unavailable');
         if(String(payload.reason||'').includes('existing')||String(payload.message_code||'').includes('existing')) {
           state.inspected={kind:'existing',next:'create_admin'};state.busy=false;render();return;
@@ -339,16 +390,31 @@
     if(state.index>=state.queue.length)setStep(4);else enterService();
   }
   async function boot() {
+    allowDesktopSelection=false;
     stopWork();state.loading=true;state.error='';render();
     try {
       const status=await request('/api/setup/status');
       state.directory=status.configured_workspace_directory||'';
-      if(status.required){state.step=0;return}
+      if(status.required){
+        state.step=0;state.inspected=null;
+        allowDesktopSelection=status.workspace_configured===false;
+        if(allowDesktopSelection && desktopSelectionReady && !desktopSelection?.workspace_directory) {
+          let timeout;
+          try {
+            const missing = new Promise((_,reject)=>{
+              timeout=setTimeout(()=>reject(new Error('Desktop workspace selection did not arrive')),5000);
+            });
+            await Promise.race([desktopSelectionReady,missing]);
+          } finally { clearTimeout(timeout); }
+        }
+        applyDesktopSelection();
+        return;
+      }
       const identity=await request('/api/auth/me');
       if(!identity.user||identity.user.role!=='admin'){window.location.replace('/login');return}
       activeUser=identity.user.id;state.account.username=identity.user.username;
       const progress=await request('/api/admin/onboarding');
-      if(!progress.pending){window.location.replace('/static/canvas-list.html');return}
+      if(!progress.pending){window.location.replace('/');return}
       state.connected={};
       for(const [id,item] of Object.entries(progress.services))state.connected[getService(id)?id:'other']={...item,providerId:id};
       state.directory=progress.workspace.configured_workspace_directory||state.directory;

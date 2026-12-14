@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import html
-import ipaddress
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -21,6 +20,8 @@ from fastapi.responses import (
 from .frontend_assets import FrontendStaticFiles
 from pydantic import BaseModel
 
+from .host_identity import HostIdentity, load_host_identity
+from .local_network import local_client as _local_client
 from .runtime import ApplicationRuntime, RuntimeStage
 from .workspace_storage import WorkspaceStorageError
 
@@ -100,16 +101,6 @@ def _cross_site_write(request: Request) -> bool:
     if not origin:
         return False
     return origin != f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
-
-
-def _local_client(request: Request) -> bool:
-    host = str(request.client.host if request.client else "").strip()
-    if host == "testclient":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 def _runtime_admin_error(
@@ -232,7 +223,7 @@ def _runtime_page(runtime: ApplicationRuntime) -> str:
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
   <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-983f03d13149">
-  <script src="/static/js/i18n.js?v=asset-e0539d970302"></script>
+  <script src="/static/js/i18n.js?v=asset-dabe39f8e53b"></script>
 </head>
 <body class="runtime-page">
   {page_content}
@@ -290,7 +281,7 @@ def _recovery_page() -> str:
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/runtime-recovery.css?v=asset-dd774069709d">
-  <script src="/static/js/i18n.js?v=asset-e0539d970302"></script>
+  <script src="/static/js/i18n.js?v=asset-dabe39f8e53b"></script>
 </head>
 <body class="runtime-page recovery-page">
   <main class="runtime-shell recovery-shell">
@@ -477,7 +468,7 @@ def _workspace_move_page() -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
   <title data-i18n="runtime.movePageTitle">工作区搬家进度 · Reroll</title>
-  <script src="/static/js/i18n.js?v=asset-e0539d970302"></script>
+  <script src="/static/js/i18n.js?v=asset-dabe39f8e53b"></script>
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
@@ -598,8 +589,14 @@ def create_app(
     runtime_authorization: Optional[RuntimeAuthorization] = None,
     installation_id: str = "",
     cli_service_url: str = "",
+    lan_port: int | None = None,
 ) -> RuntimeGateway:
     """Create the minimal HTTP shell without starting runtime dependencies."""
+
+    if lan_port is not None and (
+        type(lan_port) is not int or not 1 <= lan_port <= 65535
+    ):
+        raise ValueError("lan_port must be an integer between 1 and 65535")
 
     recovery_preparer = (
         getattr(workspace_recovery, "prepare_restart", None)
@@ -609,10 +606,23 @@ def create_app(
     if callable(recovery_preparer):
         runtime.install_restart_preparer(recovery_preparer)
 
+    identity: HostIdentity | None = None
+    identity_lock = asyncio.Lock()
+
+    async def host_identity() -> HostIdentity:
+        nonlocal identity
+        async with identity_lock:
+            if identity is None:
+                identity = await asyncio.to_thread(
+                    load_host_identity, runtime.local_state_dir
+                )
+            return identity
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         from .agent_installer import register_local_service
 
+        await host_identity()
         start_task = asyncio.create_task(runtime.start())
         await asyncio.sleep(0)
         try:
@@ -640,8 +650,15 @@ def create_app(
         include_event_loop_lag: bool = False,
         event_loop_lag_after_sequence: int = 0,
     ):
+        host = await host_identity()
         status = runtime.status().public()
-        status["installation_id"] = str(installation_id or "")
+        status.update(
+            installation_id=str(installation_id or ""),
+            team_id=host.team_id,
+            team_name=host.team_name,
+            app_version=runtime.version,
+            lan_port=lan_port,
+        )
         if include_event_loop_lag:
             status["event_loop_lag"] = runtime.event_loop_lag_snapshot(
                 after_sequence=event_loop_lag_after_sequence,
@@ -739,6 +756,11 @@ def create_app(
         )
         if authorization_error is not None:
             return authorization_error
+        if not _local_client(request):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": {"code": "local_client_required"}},
+            )
         from .local_generation_submissions import LocalSubmissionError
         try:
             return (

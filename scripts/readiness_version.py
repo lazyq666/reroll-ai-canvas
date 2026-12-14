@@ -28,6 +28,16 @@ def verify(root, base):
         raise ValueError('candidate version must exceed previous main')
 
 
+def next_version(current, now=None):
+    """Compute the next strictly increasing Asia/Shanghai YYYY.MM.DD.N version."""
+    parts = version(current)
+    today = (now or datetime.datetime.now(ZoneInfo('Asia/Shanghai'))).date()
+    today_parts = (today.year, today.month, today.day)
+    if today_parts > parts[:3]:
+        return f"{today.year:04d}.{today.month:02d}.{today.day:02d}.1"
+    return f"{parts[0]:04d}.{parts[1]:02d}.{parts[2]:02d}.{parts[3] + 1}"
+
+
 def prepare(root, value):
     """Explicit pre-commit generation; never called by snapshot verification."""
     if version(value) <= version((root / 'VERSION').read_text()):
@@ -38,6 +48,13 @@ def prepare(root, value):
     notes['updated_at'] = datetime.datetime.now(ZoneInfo('Asia/Shanghai')).isoformat(timespec='seconds')
     (root / 'VERSION').write_text(value + '\n')
     notes_path.write_text(json.dumps(notes, ensure_ascii=False, indent=2) + '\n')
+    return value
+
+
+def prepare_next(root, now=None):
+    """Advance VERSION and static/update-notes.json to the next valid release version."""
+    current = (root / 'VERSION').read_text().strip()
+    return prepare(root, next_version(current, now=now))
 
 
 if __name__ == '__main__':
@@ -45,8 +62,11 @@ if __name__ == '__main__':
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--base')
     action.add_argument('--prepare', metavar='YYYY.MM.DD.N')
+    action.add_argument('--next', action='store_true')
     args = parser.parse_args()
-    if args.prepare:
-        prepare(Path.cwd(), args.prepare)
+    if args.next:
+        print(prepare_next(Path.cwd()))
+    elif args.prepare:
+        print(prepare(Path.cwd(), args.prepare))
     else:
         verify(Path.cwd(), args.base)
