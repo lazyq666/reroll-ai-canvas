@@ -116,11 +116,14 @@ class DesktopBuildTests(unittest.TestCase):
         original = json.loads((desktop.DESKTOP / "package.json").read_bytes())["build"]
         for target, flag, arch in ((MAC, "--mac", "--arm64"), (WINDOWS, "--win", "--x64")):
             with self.subTest(target=target):
-                def capture(command, *, cwd, check):
+                def capture(command, *, cwd, check, env=None):
                     self.assertTrue(check)
                     self.assertEqual(cwd, desktop.DESKTOP)
                     self.assertIn(flag, command)
                     self.assertIn(arch, command)
+                    if target == MAC:
+                        self.assertEqual(env.get("CSC_FOR_PULL_REQUEST"), "true")
+                        self.assertEqual(env.get("CSC_IDENTITY_AUTO_DISCOVERY"), "false")
                     config_file = Path(command[command.index("--config") + 1])
                     config = json.loads(config_file.read_bytes())
                     self.assertEqual(config["appId"], "com.reroll.canvas")

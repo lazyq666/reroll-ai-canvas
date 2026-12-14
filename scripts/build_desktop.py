@@ -202,11 +202,18 @@ def package_app(target: str, profile: str, bundles: tuple[str, ...], output: Pat
     with tempfile.TemporaryDirectory(prefix="reroll-builder-") as tmp:
         compat_path = Path(tmp).resolve() / release.COMPAT_FILE
         compat_path.write_bytes(release.json_bytes(compat))
+        config = builder_config(target, profile, output, compat_path)
         config_path = compat_path.with_name("builder.json")
-        config_path.write_bytes(release.json_bytes(builder_config(target, profile, output, compat_path)))
+        config_path.write_bytes(release.json_bytes(config))
         command = [node, str(cli), platform[0], *kinds, platform[1], "--publish", "never",
                    "--config", str(config_path)]
-        subprocess.run(command, cwd=DESKTOP, check=True)
+        env = os.environ.copy()
+        if target == MAC and config.get("mac", {}).get("identity") == "-":
+            # Ad-hoc local signing ("-") uses no certificate secrets, but electron-builder skips
+            # it on pull_request events unless CSC_FOR_PULL_REQUEST is enabled.
+            env["CSC_FOR_PULL_REQUEST"] = "true"
+            env["CSC_IDENTITY_AUTO_DISCOVERY"] = "false"
+        subprocess.run(command, cwd=DESKTOP, env=env, check=True)
 
 
 def verify_packaged_runtime(app_or_exe: Path, target: str) -> None:
