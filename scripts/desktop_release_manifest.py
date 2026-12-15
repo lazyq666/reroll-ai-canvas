@@ -10,15 +10,17 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from pathlib import Path
 
 import build_desktop_backend as backend
+import desktop_app_bundle as bundle
 from readiness_version import read_version, release_sequence, validate_release, version
 
 
 MAC = "aarch64-apple-darwin"
 WINDOWS = "x86_64-pc-windows-msvc"
-PRODUCT = "reroll-desktop"
+PRODUCT = bundle.PRODUCT
 PROTOCOL = 1
 RUNTIME_LAYOUT = 1
 COMPAT_FILE = ".reroll-desktop-compat.json"
@@ -26,6 +28,10 @@ BUILD_RECORD = "artifact-manifest.json"
 MANIFEST = "release-manifest.json"
 SIGNATURE = MANIFEST + ".sig"
 DEFAULT_KEY_ID = "prod-2026-12"
+# Match the desktop downloader's limits before publishing a signed release.
+MAX_INSTALLER_BYTES = 2 * 1024 ** 3
+MAX_MANIFEST_BYTES = 256 * 1024
+MAX_SIGNATURE_BYTES = 4096
 
 
 def installer_names(value: str) -> dict:
@@ -99,14 +105,16 @@ def shell_hash(root: Path, target: str) -> str:
     return hashlib.sha256(json_bytes(data)).hexdigest()
 
 
-def compatibility(root: Path, target: str) -> dict:
-    value = read_version(root)
+def compatibility(root: Path, target: str, *, tree: dict | None = None) -> dict:
+    if tree is None:
+        tree = bundle.build_tree(root)
+    value = tree["version"]
     return {
         "schema_version": 1, "product": PRODUCT, "version": value,
         "release_sequence": release_sequence(value), "target": target,
         "shell_hash": shell_hash(root, target),
         "runtime_compat_hash": runtime_compat_hash(backend.provenance(root, target)),
-        "protocol_version": PROTOCOL,
+        "app_tree_sha256": tree["tree_sha256"], "protocol_version": PROTOCOL,
     }
 
 
@@ -114,31 +122,42 @@ def verify_runtime_metadata(root: Path, runtime: Path, target: str) -> dict:
     """Compare packaged files with this checkout and the native runtime lock."""
     runtime = backend.physical_path(runtime)
     for name in ("VERSION", "requirements.lock.txt", COMPAT_FILE):
-        path = runtime / name
-        if not path.is_file() or backend.is_link(path.lstat()):
-            raise backend.BuildError(f"Missing or invalid embedded {name}: {runtime}")
-    expected = compatibility(root, target)
+        try:
+            bundle.regular_file(runtime / name, bundle.MAX_APP_BUNDLE_BYTES)
+        except (OSError, ValueError) as error:
+            raise backend.BuildError(f"Missing or invalid embedded {name}: {runtime}") from error
+    tree = bundle.build_tree(root)
+    expected = compatibility(root, target, tree=tree)
     if read_version(runtime) != expected["version"]:
         raise backend.BuildError(f"Embedded VERSION mismatch: {runtime}")
     provenance = backend.provenance(runtime, target)
     if backend.read_manifest(runtime) != provenance or runtime_compat_hash(provenance) != expected["runtime_compat_hash"]:
         raise backend.BuildError(f"Embedded runtime does not match dependency lock: {runtime}")
-    actual = json.loads((runtime / COMPAT_FILE).read_text(encoding="utf-8"))
+    actual = json.loads(bundle.read_asset(runtime / COMPAT_FILE, 16384).decode("utf-8"))
     if json_bytes(actual) != json_bytes(expected):
         raise backend.BuildError(f"Embedded {COMPAT_FILE} mismatch: {runtime}")
+    try:
+        installed = bundle.build_tree(runtime, expected_tree=tree)
+    except (OSError, ValueError) as error:
+        raise backend.BuildError(f"Invalid embedded project: {runtime}") from error
+    if installed != tree:
+        raise backend.BuildError(f"Embedded project differs from app_tree_sha256: {runtime}")
     return actual
 
 
 def asset_record(path: Path) -> dict:
-    if not path.is_file() or backend.is_link(path.lstat()) or not path.stat().st_size:
-        raise ValueError(f"Missing or invalid installer: {path}")
-    return {"name": path.name, "size": path.stat().st_size, "sha256": backend.sha256_file(path)}
+    try:
+        return bundle.asset_record(path, MAX_INSTALLER_BYTES)
+    except FileNotFoundError as error:
+        raise ValueError(f"Missing installer: {path}") from error
 
 
-def release_compat(root: Path, records: dict | None = None) -> dict:
+def release_compat(root: Path, records: dict | None = None, *, tree: dict | None = None) -> dict:
+    if tree is None:
+        tree = bundle.build_tree(root)
     compat = {"protocol_min": PROTOCOL, "protocol_max": PROTOCOL, "shell_hash": {}, "runtime_compat_hash": {}}
     for target in (MAC, WINDOWS):
-        expected = compatibility(root, target)
+        expected = compatibility(root, target, tree=tree)
         if records is not None and json_bytes(records[target].get("compat")) != json_bytes(expected):
             raise ValueError(f"Embedded compat differs from release source for {target}")
         for key in ("shell_hash", "runtime_compat_hash"):
@@ -146,14 +165,59 @@ def release_compat(root: Path, records: dict | None = None) -> dict:
     return compat
 
 
-def assemble(root: Path, artifacts: Path, output: Path) -> None:
-    """Accept only the four installers and two native build records from this CI run."""
+def _signed_delta(delta: dict, tree: dict) -> dict:
+    """A recipient may have the signed release but no copy of the previous tree."""
+    if not isinstance(delta, dict) or not isinstance(delta.get("base_version"), str):
+        raise ValueError("Invalid delta base version")
+    sequence = release_sequence(delta["base_version"])
+    # Even an empty file needs more than 100 JSON bytes in the previous tree.
+    max_files = bundle.MAX_APP_TREE_BYTES // 100
+    if (sequence >= tree["release_sequence"] or delta.get("base_release_sequence") != sequence
+            or not isinstance(delta.get("base_tree_sha256"), str) or not bundle.DIGEST.fullmatch(delta["base_tree_sha256"])
+            or type(delta.get("changed_count")) is not int or not 0 <= delta["changed_count"] <= tree["file_count"]
+            or type(delta.get("deleted_count")) is not int or not 0 <= delta["deleted_count"] <= max_files):
+        raise ValueError("Invalid signed delta metadata")
+    return {
+        "base_version": delta["base_version"], "base_release_sequence": sequence,
+        "base_tree_sha256": delta["base_tree_sha256"], "changed_count": delta["changed_count"],
+        "deleted_count": delta["deleted_count"],
+    }
+
+
+def app_bundles(directory: Path, value: str, base_tree: Path | None, *, signed_delta: dict | None = None) -> dict:
+    """Derive asset records from checked bytes, never from names supplied by a manifest."""
+    tree_path = directory / bundle.tree_name(value)
+    tree = bundle.load_tree(tree_path, value)
+    full = directory / bundle.full_name(value)
+    bundle.verify_bundle(full, tree)
+    assets = {
+        "format": "tar.gz", "tree_sha256": tree["tree_sha256"], "file_count": tree["file_count"],
+        "unpacked_bytes": tree["unpacked_bytes"], "tree": bundle.asset_record(tree_path, bundle.MAX_APP_TREE_BYTES),
+        "full": bundle.asset_record(full, bundle.MAX_APP_BUNDLE_BYTES),
+    }
+    if base_tree is not None or signed_delta is not None:
+        base = bundle.load_tree(base_tree) if base_tree is not None else None
+        metadata = bundle.difference(tree, base)[1] if base is not None else _signed_delta(signed_delta, tree)
+        archive = directory / bundle.delta_name(metadata["base_version"], value)
+        bundle.verify_bundle(archive, tree, base=base, changed_count=metadata["changed_count"])
+        assets["delta"] = {**metadata, **bundle.asset_record(archive, bundle.MAX_APP_BUNDLE_BYTES)}
+    return assets
+
+
+def _bundle_names(assets: dict) -> set[str]:
+    return {assets[key]["name"] for key in ("tree", "full", "delta") if assets.get(key)}
+
+
+def assemble(root: Path, artifacts: Path, output: Path, *, bundles: Path | None = None,
+             base_tree: Path | None = None) -> None:
+    """Match both native builds and the portable assets to the same release checkout."""
     value = validate_release(root)
     names = installer_names(value)
     records, sources, installers = {}, {}, {}
+    backend.scan_tree(artifacts, allow_relative_links=False)
     files = {path for path in artifacts.rglob("*") if not path.is_dir()}
     for path in sorted(p for p in files if p.name == BUILD_RECORD):
-        record = json.loads(path.read_text(encoding="utf-8"))
+        record = json.loads(bundle.read_asset(path, MAX_MANIFEST_BYTES).decode("utf-8"))
         target = record["target"]
         if (record.get("format") != 1 or record.get("profile") != "release" or
                 target not in names or target in records):
@@ -172,20 +236,34 @@ def assemble(root: Path, artifacts: Path, output: Path) -> None:
     if files or set(records) != set(names):
         raise ValueError("Expected exactly two platform build records and four installers")
 
-    notes = json.loads((root / "static/update-notes.json").read_text(encoding="utf-8"))
-    manifest = {
-        "schema_version": 1, "product": PRODUCT, "channel": "stable", "version": value,
-        "release_sequence": release_sequence(value), "tag": f"desktop-v{value}",
-        "published_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "notes": notes["items"][0]["text"], "compat": release_compat(root, records), "installers": installers,
-    }
-    output.mkdir(parents=True)
-    for name, source in sources.items():
-        shutil.copyfile(source, output / name)
-    (output / MANIFEST).write_bytes(json_bytes(manifest))
+    tree = bundle.build_tree(root)
+    compat = release_compat(root, records, tree=tree)
+    with tempfile.TemporaryDirectory(prefix="reroll-release-assets-") as temporary:
+        if bundles is None:
+            bundles = Path(temporary)
+            bundle.build_full(root, bundles)
+            if base_tree is not None:
+                bundle.build_delta(root, bundles, base_tree)
+        assets = app_bundles(bundles, value, base_tree)
+        if assets["tree_sha256"] != tree["tree_sha256"]:
+            raise ValueError("Portable project differs from native builds")
+        if {p.name for p in bundles.iterdir()} != _bundle_names(assets):
+            raise ValueError("Unexpected portable release assets")
+        sources.update({name: bundles / name for name in _bundle_names(assets)})
+        notes = json.loads((root / "static/update-notes.json").read_text(encoding="utf-8"))
+        manifest = {
+            "schema_version": 1, "product": PRODUCT, "channel": "stable", "version": value,
+            "release_sequence": release_sequence(value), "tag": f"desktop-v{value}",
+            "published_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "notes": notes["items"][0]["text"], "compat": compat, "installers": installers, "app_bundles": assets,
+        }
+        backend.physical_path(output).mkdir(parents=True)
+        for name, source in sources.items():
+            shutil.copyfile(source, output / name)
+        (output / MANIFEST).write_bytes(json_bytes(manifest))
 
 
-def validate_manifest(raw: bytes, directory: Path) -> dict:
+def validate_manifest(raw: bytes, directory: Path, *, base_tree: Path | None = None, signing: bool = False) -> dict:
     # Decode explicitly: json.loads(bytes) would silently accept a UTF-8 BOM or UTF-16.
     manifest = json.loads(raw.decode("utf-8"))
     value = manifest["version"]
@@ -208,17 +286,35 @@ def validate_manifest(raw: bytes, directory: Path) -> dict:
         expected[target] = {kind: asset_record(directory / name) for kind, name in formats.items()}
     if json_bytes(manifest["installers"]) != json_bytes(expected):
         raise ValueError("Installer name, size or digest mismatch")
+    assets = manifest.get("app_bundles")
+    if not isinstance(assets, dict):
+        raise ValueError("Missing app bundles")
+    if signing and assets.get("delta") is not None and base_tree is None:
+        raise ValueError("Signing a delta requires the previous --base-tree")
+    try:
+        checked = app_bundles(directory, value, base_tree, signed_delta=assets.get("delta"))
+    except FileNotFoundError as error:
+        raise ValueError("Missing app bundle asset") from error
+    if "delta" in assets and "delta" not in checked:
+        checked["delta"] = None
+    if json_bytes(assets) != json_bytes(checked):
+        raise ValueError("App bundle metadata, name, size or digest mismatch")
+    allowed = {MANIFEST, SIGNATURE, "SHA256SUMS.txt", *_bundle_names(checked)}
+    for formats in expected.values():
+        allowed.update(asset["name"] for asset in formats.values())
+    if any(path.name not in allowed for path in directory.iterdir()):
+        raise ValueError("Unexpected unsigned release file")
     return manifest
 
 
-def verify_release(directory: Path, public_key, key_id: str = DEFAULT_KEY_ID) -> dict:
+def verify_release(directory: Path, public_key, key_id: str = DEFAULT_KEY_ID, *, base_tree: Path | None = None) -> dict:
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
     if not isinstance(public_key, Ed25519PublicKey):
         raise ValueError("Expected an Ed25519 public key")
-    raw = (directory / MANIFEST).read_bytes()
-    envelope = json.loads((directory / SIGNATURE).read_text(encoding="utf-8"))
+    raw = bundle.read_asset(directory / MANIFEST, MAX_MANIFEST_BYTES)
+    envelope = json.loads(bundle.read_asset(directory / SIGNATURE, MAX_SIGNATURE_BYTES).decode("utf-8"))
     if not isinstance(envelope, dict):
         raise ValueError("Invalid signature envelope")
     encoded = envelope.pop("signature_base64", "")
@@ -232,10 +328,10 @@ def verify_release(directory: Path, public_key, key_id: str = DEFAULT_KEY_ID) ->
         public_key.verify(signature, raw)
     except InvalidSignature as error:
         raise ValueError("Invalid Ed25519 signature") from error
-    return validate_manifest(raw, directory)
+    return validate_manifest(raw, directory, base_tree=base_tree)
 
 
-def sign_release(root: Path, directory: Path) -> None:
+def sign_release(root: Path, directory: Path, *, base_tree: Path | None = None) -> None:
     # Keep signing dependencies and production credentials out of the native builds.
     pem = os.environ.get("REROLL_UPDATE_SIGNING_PRIVATE_KEY")
     if not pem:
@@ -249,9 +345,12 @@ def sign_release(root: Path, directory: Path) -> None:
     key_id = os.environ.get("REROLL_UPDATE_SIGNING_KEY_ID") or DEFAULT_KEY_ID
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", key_id):
         raise ValueError("Invalid signing key ID")
-    raw = (directory / MANIFEST).read_bytes()
-    manifest = validate_manifest(raw, directory)
-    if manifest["version"] != validate_release(root) or manifest["compat"] != release_compat(root):
+    raw = bundle.read_asset(directory / MANIFEST, MAX_MANIFEST_BYTES)
+    manifest = validate_manifest(raw, directory, base_tree=base_tree, signing=True)
+    tree = bundle.build_tree(root)
+    if (raw != json_bytes(manifest) or manifest["version"] != validate_release(root)
+            or manifest["compat"] != release_compat(root, tree=tree)
+            or manifest["app_bundles"]["tree_sha256"] != tree["tree_sha256"]):
         raise ValueError("Refusing to sign a manifest from a different checkout")
     envelope = {
         "schema_version": 1, "algorithm": "ed25519", "key_id": key_id,
@@ -259,7 +358,7 @@ def sign_release(root: Path, directory: Path) -> None:
     }
     with (directory / SIGNATURE).open("xb") as stream:
         stream.write(json_bytes(envelope))
-    verify_release(directory, key.public_key(), key_id)
+    verify_release(directory, key.public_key(), key_id, base_tree=base_tree)
 
 
 def main() -> None:
@@ -268,26 +367,29 @@ def main() -> None:
     build = commands.add_parser("assemble", help="Check both native builds and collect release files")
     build.add_argument("--artifacts", type=Path, required=True)
     build.add_argument("--output", type=Path, required=True)
+    build.add_argument("--bundles", type=Path, help="Directory of prebuilt portable assets")
     sign = commands.add_parser("sign", help="Sign and self-verify using the release job's PEM")
     sign.add_argument("--directory", type=Path, required=True)
-    verify = commands.add_parser("verify", help="Verify the raw manifest, signature and all four assets")
+    verify = commands.add_parser("verify", help="Verify the raw manifest, signature and every release asset")
     verify.add_argument("--directory", type=Path, required=True)
     verify.add_argument("--public-key", type=Path, required=True)
     verify.add_argument("--key-id", default=DEFAULT_KEY_ID)
+    for command in (build, sign, verify):
+        command.add_argument("--base-tree", type=Path, help="Previous app tree, required to assemble and sign a delta")
     runtime = commands.add_parser("check-runtime", help="Verify installed metadata against this checkout")
     runtime.add_argument("--runtime", type=Path, required=True)
     runtime.add_argument("--target", choices=(MAC, WINDOWS), required=True)
     args = parser.parse_args()
     try:
         if args.action == "assemble":
-            assemble(Path.cwd(), args.artifacts, args.output)
+            assemble(Path.cwd(), args.artifacts, args.output, bundles=args.bundles, base_tree=args.base_tree)
         elif args.action == "sign":
-            sign_release(Path.cwd(), args.directory)
+            sign_release(Path.cwd(), args.directory, base_tree=args.base_tree)
         elif args.action == "verify":
             from cryptography.hazmat.primitives import serialization
 
             key = serialization.load_pem_public_key(args.public_key.read_bytes())
-            verify_release(args.directory, key, args.key_id)
+            verify_release(args.directory, key, args.key_id, base_tree=args.base_tree)
         else:
             verify_runtime_metadata(backend.ROOT, args.runtime, args.target)
     except (backend.BuildError, OSError, ValueError, TypeError, KeyError, IndexError, ImportError) as error:

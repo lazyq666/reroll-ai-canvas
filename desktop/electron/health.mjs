@@ -1,6 +1,6 @@
 import http from 'node:http';
 import https from 'node:https';
-import {isLabel, isPort, isTeamId} from './config.mjs';
+import {isLabel, isPort, isTeamId, releaseSequence} from './config.mjs';
 import {isLanIpv4} from './network.mjs';
 
 const runtimePath = '/api/runtime/status';
@@ -35,17 +35,17 @@ export function hostOrigin(baseUrl, {loopback = true} = {}) {
   return url;
 }
 
-export function requestJson(url, {method = 'GET', body, timeout = 1500, maxBytes = 16 * 1024, signal} = {}) {
+function requestLocal(url, {method = 'GET', body, timeout = 1500, maxBytes = 16 * 1024, signal} = {}, resource = false) {
   return new Promise((resolve, reject) => {
     const encoded = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
-    const headers = {Accept: 'application/json'};
+    const headers = {Accept: resource ? '*/*' : 'application/json'};
     if (encoded) Object.assign(headers, {'Content-Type': 'application/json', 'Content-Length': encoded.length});
     // Explicit agents have no proxyEnv. Chromium and the OS proxy are outside this request path.
     const client = url.protocol === 'https:' ? https : http;
     const agent = new client.Agent({keepAlive: false});
     const unreachable = () => new HostError('UNREACHABLE', 'Could not reach the Reroll host');
     const request = client.request(url, {method, agent, headers, signal}, response => {
-      if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (resource ? response.statusCode !== 200 : response.statusCode < 200 || response.statusCode >= 300) {
         reject(new HostError('HTTP_STATUS', `The host returned HTTP ${response.statusCode}`));
         response.destroy();
         return;
@@ -55,13 +55,15 @@ export function requestJson(url, {method = 'GET', body, timeout = 1500, maxBytes
       response.on('error', () => reject(unreachable()));
       response.on('data', chunk => {
         length += chunk.length;
-        if (length <= maxBytes) chunks.push(chunk);
-        else {
+        if (length <= maxBytes) {
+          if (!resource) chunks.push(chunk);
+        } else {
           reject(new HostError('INVALID_STATUS', 'The host returned an invalid Reroll runtime status'));
           response.destroy();
         }
       });
       response.on('end', () => {
+        if (resource) return length ? resolve() : reject(unreachable());
         try {
           resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
         } catch {
@@ -76,6 +78,28 @@ export function requestJson(url, {method = 'GET', body, timeout = 1500, maxBytes
     request.once('close', () => { clearTimeout(timer); agent.destroy(); });
     request.end(encoded);
   });
+}
+
+export function requestJson(url, options) {
+  return requestLocal(url, options);
+}
+
+export async function verifyTrialHost({port, team_id, installation_id, version, requireReady = true}, signal) {
+  if (!isPort(port) || !isTeamId(team_id) || !releaseSequence(version)) throw new HostError('INVALID_STATUS', 'Invalid trial');
+  const origin = `http://127.0.0.1:${port}/`;
+  const status = await verifyHost(origin, team_id, {signal});
+  if (status.installation_id !== installation_id || status.app_version !== version) {
+    throw new HostError('TRIAL_MISMATCH', 'The host identity or version changed');
+  }
+  if (status.stage === 'starting') return null;
+  if (status.stage !== 'ready' && (requireReady || status.stage !== 'setup_required')) {
+    throw new HostError('TRIAL_NOT_READY', 'The workspace is unavailable');
+  }
+  // The workbench HTML redirects anonymous requests to login. Probe the
+  // public shell script and design tokens without borrowing a canvas cookie.
+  await Promise.all(['/static/css/design-tokens.css', '/static/js/studio-shell.js'].map(file =>
+    requestLocal(new URL(file, origin), {signal, maxBytes: 4 * 1024 ** 2}, true)));
+  return status;
 }
 
 export async function verifyHost(baseUrl, expectedTeamId, options = {}) {

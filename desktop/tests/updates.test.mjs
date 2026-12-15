@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync, sign} from 'node:crypto';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {createHash, generateKeyPairSync, sign} from 'node:crypto';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {Readable} from 'node:stream';
 import test from 'node:test';
+import {fileURLToPath} from 'node:url';
 import {releaseSequence} from '../electron/config.mjs';
+import {AppOverlayStore, parseAndVerifyAppTree, scanDirectoryTree} from '../electron/app-overlay.mjs';
+import {downloadAppBundle} from '../electron/update-downloader.mjs';
 import {TRUSTED_UPDATE_PUBLIC_KEYS, trustedUpdateKeys} from '../electron/update-keys.mjs';
 import {
   DEFAULT_UPDATE_REPO, checkForDesktopUpdate, desktopTarget, installedRelease, installerChannel, installerCommand,
-  publicUpdateState, resolveUpdateRepo, summarizeReleaseNotes, verifyRelease,
+  publicUpdateState, reconcileVerifiedRuntime, resolveUpdateRepo, saveReleaseProof, summarizeReleaseNotes, verifyRelease, verifyRuntimeProof,
 } from '../electron/updates.mjs';
 
 const mac = desktopTarget('darwin', 'arm64');
@@ -51,6 +55,39 @@ function proof(data = manifest(), overrides = {}, bytes = Buffer.from(JSON.strin
   return {bytes, signature, tag: data.tag};
 }
 
+function withBundles(data = manifest()) {
+  const asset = name => ({name, size: 500, sha256: hash});
+  const {version} = data;
+  data.app_bundles = {
+    format: 'tar.gz', tree_sha256: 'b'.repeat(64), file_count: 3, unpacked_bytes: 900,
+    tree: asset(`Reroll_${version}_app-tree.json`),
+    full: asset(`Reroll_${version}_app-bundle.tar.gz`),
+    delta: {
+      ...asset(`Reroll_${current.version}_to_${version}_app-delta.tar.gz`),
+      base_version: current.version, base_release_sequence: current.release_sequence, base_tree_sha256: hash,
+      changed_count: 2, deleted_count: 1,
+    },
+  };
+  return data;
+}
+
+test('invalid signed app bundle metadata never falls through to an installer or an ignored member update', () => {
+  for (const corrupt of [
+    b => { b.format = 'zip'; }, b => { b.tree_sha256 = hash.toUpperCase(); }, b => { b.file_count = 0; },
+    b => { b.unpacked_bytes = 128 * 1024 ** 2 + 1; }, b => { b.extra = {}; },
+    b => { b.tree.size = 2 * 1024 ** 2 + 1; }, b => { b.tree.name = '../tree.json'; },
+    b => { b.full.sha256 = null; }, b => { b.full.size = 64 * 1024 ** 2 + 1; },
+    b => { b.full.url = 'https://example.org/'; }, b => { b.delta.base_release_sequence++; },
+    b => { b.delta.base_version = '2026.12.14.2'; }, b => { b.delta.base_tree_sha256 = 'bad'; },
+    b => { b.delta.changed_count = 4; }, b => { b.delta.deleted_count = -1; },
+    b => { b.delta.size = 0; }, b => { b.delta.name = b.full.name; }, b => { b.delta.sha256 = []; },
+  ]) {
+    const data = withBundles();
+    corrupt(data.app_bundles);
+    for (const role of ['member', 'host']) assert.throws(() => verifyRelease(proof(data), {...context, role}), undefined, String(corrupt));
+  }
+});
+
 test('release sequence accepts only real dates, years 2000–2255 and unpadded revisions 1–99', () => {
   assert.equal(releaseSequence('2026.12.14.2'), 2026121402);
   assert.equal(releaseSequence('2000.02.29.1'), 2000022901);
@@ -75,7 +112,8 @@ test('a packaged app requires the embedded compat file and matching VERSION even
   assert.throws(() => installedRelease(options), {code: 'INVALID_VERSION'});
   const filename = path.join(bundle, '.reroll-desktop-compat.json');
   for (const patch of [{product: 'other'}, {schema_version: '1'}, {target: windows}, {shell_hash: '-'},
-    {protocol_version: 2}, {version: '2026.12.14.2'}, {release_sequence: 2026121402}, {runtime_compat_hash: null}]) {
+    {protocol_version: 2}, {version: '2026.12.14.2'}, {release_sequence: 2026121402}, {runtime_compat_hash: null},
+    {app_tree_sha256: 'bad'}]) {
     writeFileSync(filename, JSON.stringify({...current, ...patch}));
     assert.throws(() => installedRelease(options), {code: 'INVALID_VERSION'});
   }
@@ -120,7 +158,7 @@ test('rejects a correctly signed downgrade, swapped packages, rollback of a know
   for (const invalidate of [
     m => { m.schema_version = 2; }, m => { m.product = 'wrong'; }, m => { m.channel = 'preview'; },
     m => { m.version = '2026.02.30.1'; }, m => { m.release_sequence++; }, m => { m.tag = 'desktop-v2026.12.14.3'; },
-    m => { m.compat.protocol_min = 2; }, m => { m.compat.protocol_max = '1'; }, m => { m.compat.protocol_max = 2; },
+    m => { m.compat.protocol_min = 2; }, m => { m.compat.protocol_max = '1'; }, m => { m.compat.protocol_max = 0; },
     m => { m.notes = {}; }, m => { m.installers[mac].extra = {}; },
     m => { delete m.compat.runtime_compat_hash[mac]; }, m => { m.compat.shell_hash[windows] = 'x'.repeat(64); },
     m => { m.published_at = '2026-02-30T12:00:00Z'; }, m => { delete m.installers[mac].app_archive; },
@@ -135,6 +173,8 @@ test('rejects a correctly signed downgrade, swapped packages, rollback of a know
   const next = manifest('2026.12.14.3');
   next.app_bundles = {};
   next.compat.runtime_compat_hash[mac] = '3'.repeat(64);
+  assert.throws(() => verifyRelease(proof(next), {...context, pin}));
+  delete next.app_bundles;
   assert.equal(verifyRelease(proof(next), {...context, pin}).status, 'available');
 });
 
@@ -160,6 +200,232 @@ test('selects the registered installer only and builds a direct MSI /i command',
     await assert.rejects(installerChannel(windows, async () => ({stdout})), {code: 'UNKNOWN_CHANNEL'});
   }
   assert.throws(() => verifyRelease(proof(), {...context, channel: 'nsis'}), {code: 'UNKNOWN_CHANNEL'});
+});
+
+test('members compare the bundled shell and protocol only, hosts use the active app and quarantine', () => {
+  const data = withBundles();
+  const runtime = {version: '2026.12.14.2', release_sequence: 2026121402, tree_sha256: data.app_bundles.tree_sha256};
+  const member = {...context, channel: null, role: 'member', runtime};
+  const host = {...context, role: 'host', runtime};
+  assert.equal(verifyRelease(proof(data), host).status, 'up-to-date');
+  data.compat.runtime_compat_hash[mac] = 'e'.repeat(64);
+  data.compat.protocol_max = 2;
+  assert.equal(verifyRelease(proof(data), member).status, 'up-to-date');
+  assert.equal(verifyRelease(proof(data), context).kind, 'cold-installer');
+  data.compat.protocol_min = 2;
+  assert.equal(verifyRelease(proof(data), {...member, channel: 'dmg'}).kind, 'cold-installer');
+  data.compat.protocol_min = 1;
+  data.compat.shell_hash[mac] = 'c'.repeat(64);
+  assert.equal(verifyRelease(proof(data), {...member, channel: 'dmg'}).kind, 'cold-installer');
+  assert.equal(verifyRelease(proof(), context).kind, 'cold-installer');
+  const blocked = verifyRelease(proof(), {...context, overlayStore: {isFailedVersion: () => true}});
+  assert.equal(blocked.status, 'quarantined');
+  assert.equal(blocked.asset, undefined);
+});
+
+test('a saved overlay is bound to the signed tree and the embedded compat hashes on every launch', t => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'reroll-proof-'));
+  t.after(() => rmSync(directory, {recursive: true, force: true}));
+  const data = withBundles();
+  const {version, release_sequence} = data;
+  const projectDir = path.join(directory, version);
+  mkdirSync(projectDir);
+  const content = version + '\n';
+  writeFileSync(path.join(projectDir, 'VERSION'), content, {mode: 0o644});
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  const tree_sha256 = scanDirectoryTree(projectDir).tree_sha256;
+  const tree = {schema_version: 1, product: 'reroll-desktop', version, release_sequence, file_count: 1,
+    tree_sha256, unpacked_bytes: content.length, files: [{path: 'VERSION', size: content.length, sha256, mode: '0644'}]};
+  const bytes = JSON.stringify(tree) + '\n';
+  writeFileSync(path.join(projectDir, 'app-tree.json'), bytes);
+  Object.assign(data.app_bundles, {file_count: 1, unpacked_bytes: content.length, tree_sha256, delta: null});
+  Object.assign(data.app_bundles.tree, {size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex')});
+  const runtime = {version, release_sequence, projectDir, mode: 'overlay', tree_sha256};
+  const check = (ctx = context) => verifyRuntimeProof(directory, runtime, ctx);
+  assert.throws(() => check());
+  saveReleaseProof(directory, version, proof(data));
+  assert.doesNotThrow(() => check());
+  const saved = path.join(directory, 'release-' + version + '.proof');
+  const record = JSON.parse(readFileSync(saved));
+  writeFileSync(saved, JSON.stringify({...record, signature: record.signature + '*'}));
+  assert.throws(() => check(), {code: 'INVALID_SIGNATURE'});
+  saveReleaseProof(directory, version, proof(data));
+  assert.throws(() => check({...context, current: {...current, shell_hash: '0'.repeat(64)}}));
+  assert.throws(() => check({...context, keys: {}}));
+  writeFileSync(path.join(projectDir, 'VERSION'), 'tampered');
+  assert.throws(() => check());
+});
+
+test('a host scans the real active baseline before selecting an adjacent delta, full bundle or cold installer', t => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'reroll-plan-'));
+  t.after(() => rmSync(dataDir, {recursive: true, force: true}));
+  const bundledDir = path.join(dataDir, 'backend-runtime');
+  mkdirSync(bundledDir);
+  writeFileSync(path.join(bundledDir, 'VERSION'), current.version);
+  const data = withBundles();
+  const {delta} = data.app_bundles;
+  delta.base_tree_sha256 = scanDirectoryTree(bundledDir).tree_sha256;
+  const overlayStore = new AppOverlayStore({dataDir, bundledDir, bundledCompat: current});
+  const runtime = overlayStore.reconcileOnBoot();
+  const check = () => verifyRelease(proof(data), {...context, role: 'host', runtime, overlayStore});
+  assert.equal(check().kind, 'hot-delta');
+  assert.equal(verifyRelease(proof(data), {...context, role: 'host', overlayStore}).kind, 'hot-delta');
+  assert.equal(check().asset.name, delta.name);
+  const noDeltaAsset = {...proof(data), release: {tag_name: data.tag, assets: ['tree', 'full'].map(key => {
+    const {name, size} = data.app_bundles[key];
+    return {name, size, browser_download_url: `https://github.com/${DEFAULT_UPDATE_REPO}/releases/download/${data.tag}/${name}`};
+  })}};
+  assert.equal(verifyRelease(noDeltaAsset, {...context, runtime, overlayStore}).kind, 'hot-full');
+  writeFileSync(path.join(bundledDir, 'VERSION'), 'changed on disk');
+  assert.equal(check().kind, 'hot-full');
+  writeFileSync(path.join(bundledDir, 'VERSION'), current.version);
+  data.app_bundles.delta = null;
+  assert.equal(check().kind, 'hot-full');
+  data.app_bundles.delta = {...delta, base_version: '2026.12.13.1', base_release_sequence: 2026121301,
+    name: `Reroll_2026.12.13.1_to_${data.version}_app-delta.tar.gz`};
+  assert.equal(check().kind, 'hot-full');
+  data.compat.protocol_min = data.compat.protocol_max = 2;
+  assert.equal(check().kind, 'cold-installer');
+  data.compat.protocol_min = 1;
+  data.compat.runtime_compat_hash[mac] = '9'.repeat(64);
+  assert.equal(check().kind, 'cold-installer');
+});
+
+test('signed Python-built app assets survive a restart and a lost signature quarantines the writable version',
+  {skip: !process.env.REROLL_DESKTOP_TEST_PYTHON}, async t => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'reroll-portable-bundle-')));
+    t.after(() => rmSync(root, {recursive: true, force: true}));
+    const dataDir = path.join(root, 'data');
+    const bundledDir = path.join(root, 'base');
+    const directory = path.join(dataDir, 'updates');
+    const scripts = fileURLToPath(new URL('../../scripts/', import.meta.url));
+    const data = manifest();
+    const {version, release_sequence} = data;
+    const builder = `
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import desktop_app_bundle as bundle, desktop_release_manifest as release
+base, target, output = map(Path, ("base", "target", "release"))
+for folder, value in ((base, sys.argv[2]), (target, sys.argv[3])):
+    for name in (*bundle.backend.PROJECT_FILES, "static/keep.js", "backend/main.py", "resources/fixture"):
+        file = folder / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes((value if name == "VERSION" else name).encode())
+(base / "static/obsolete.js").write_bytes(b"old")
+bundle.build_tree(base.resolve(), output.resolve())
+prior = output.resolve() / bundle.tree_name(sys.argv[2])
+bundle.build_full(target.resolve(), output.resolve())
+bundle.build_delta(target.resolve(), output.resolve(), prior)
+print(json.dumps(release.app_bundles(output.resolve(), sys.argv[3], prior)))`;
+    data.app_bundles = JSON.parse(execFileSync(process.env.REROLL_DESKTOP_TEST_PYTHON,
+      ['-I', '-B', '-c', builder, scripts, current.version, version], {cwd: root, encoding: 'utf8',
+        env: {...process.env, HOME: root, USERPROFILE: root, TEMP: root, TMP: root, TMPDIR: root}}));
+    const store = () => new AppOverlayStore({dataDir, bundledDir, bundledCompat: current});
+    const overlayStore = store();
+    const runtime = reconcileVerifiedRuntime(overlayStore, directory, context);
+    const signed = proof(data);
+    const update = verifyRelease(signed, {...context, runtime, overlayStore});
+    assert.equal(update.kind, 'hot-delta');
+    const request = (url, options, consume) => {
+      const bytes = readFileSync(path.join(root, 'release', path.basename(url)));
+      return consume(Object.assign(Readable.from([bytes]), {statusCode: 200, headers: {}}), () => {});
+    };
+    for (const plan of [{...update, kind: 'hot-full', asset: update.fullAsset}, update]) {
+      const staged = await downloadAppBundle({directory, request, update: plan, stage: ({bytes, archivePath, mode}) =>
+        overlayStore.stageOverlay({version, release_sequence, tree: parseAndVerifyAppTree(bytes, update.meta),
+          archivePath, mode, baseProjectDir: runtime.projectDir})});
+      assert.equal(existsSync(path.join(staged.projectDir, 'static/obsolete.js')), false);
+    }
+    saveReleaseProof(directory, version, signed);
+    overlayStore.beginTrial(version, release_sequence);
+    overlayStore.commitTrial(version);
+    assert.equal(reconcileVerifiedRuntime(store(), directory, context).version, version);
+    rmSync(path.join(directory, 'release-' + version + '.proof'));
+    const recovered = store();
+    const fallback = reconcileVerifiedRuntime(recovered, directory, context);
+    assert.equal(fallback.version, current.version);
+    assert.equal(fallback.failedVersion, version);
+    assert.equal(verifyRelease(signed, {...context, runtime: fallback, overlayStore: recovered}).status, 'quarantined');
+    assert.equal(verifyRelease(signed, {...context, runtime: fallback, overlayStore: recovered, repair: true}).kind, 'cold-installer');
+  });
+
+test('all present app release assets must have the canonical GitHub URL and signed size', async () => {
+  const data = withBundles();
+  const assets = ['tree', 'full', 'delta'].map(key => data.app_bundles[key]);
+  function request(change) {
+    return releaseRequest(proof(data), release => {
+      for (const {name, size} of assets) release.assets.push({
+        name, size, browser_download_url: `https://github.com/${DEFAULT_UPDATE_REPO}/releases/download/${data.tag}/${name}`,
+      });
+      change(release.assets);
+    });
+  }
+  const check = change => checkForDesktopUpdate({...context, request: request(change), role: 'member'});
+  assert.equal((await check(a => a.pop())).status, 'up-to-date');
+  for (const change of [a => { a.at(-1).browser_download_url += '?x'; }, a => { a.at(-2).size++; },
+    a => { a.at(-3).browser_download_url = 'https://example.org/tree'; }, a => a.push(a.at(-1)), a => a.splice(-2, 1)]) {
+    assert.equal((await check(change)).errorCode, 'INVALID_ASSET');
+  }
+});
+
+test('public update states distinguish restart, rollback, repair and native installation without exposing metadata', () => {
+  const source = {kind: 'hot-full', status: 'ready', latestVersion: '2026.12.14.2', meta: {}, file: 'private', proof: {}};
+  assert.equal(publicUpdateState(source, false).button, '更新并重启主机');
+  assert.equal(publicUpdateState({...source, kind: 'hot-delta'}, true).button, 'Update and restart host');
+  assert.equal(publicUpdateState({...source, kind: 'cold-installer', asset: {channel: 'dmg'}}, false).button, '打开安装包');
+  assert.equal(publicUpdateState({...source, kind: 'cold-installer'}, true).button, 'Quit and install');
+  for (const english of [true, false]) {
+    for (const status of ['saving', 'trial', 'rolling-back', 'verifying']) {
+      const state = publicUpdateState({...source, status}, english);
+      assert.ok(state.busy && state.message);
+      assert.equal(state.meta, undefined);
+      assert.equal(state.proof, undefined);
+    }
+    assert.equal(publicUpdateState({...source, status: 'repair-required'}, english).action, 'repair_host');
+    assert.equal(publicUpdateState({...source, status: 'rolled-back'}, english).action, undefined);
+    assert.equal(publicUpdateState({...source, status: 'quarantined'}, english).action, undefined);
+  }
+  const busy = publicUpdateState({...source, status: 'install-failed', errorCode: 'HOST_TIMEOUT',
+    blocking_count: 5, blocking_reasons: ['generation_runs', 'matting_jobs', 'workspace_move', 'websocket_writes']}, false);
+  assert.match(busy.message, /5.*生成.*抠图.*工作区.*写入/);
+});
+
+test('app downloads never resume, reject damaged deltas, and only use the full fallback if missing', async t => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'reroll-app-'));
+  t.after(() => rmSync(directory, {recursive: true, force: true}));
+  const signed = withBundles().app_bundles;
+  const asset = (record, body) => ({
+    ...record, sha256: createHash('sha256').update(body).digest('hex'), size: body.length, url: record.name,
+  });
+  const delta = asset(signed.delta, 'delta');
+  const full = asset(signed.full, 'full');
+  const update = {kind: 'hot-delta', asset: delta, fullAsset: full, treeAsset: asset(signed.tree, 'tree')};
+  const calls = [];
+  let mode = 'damaged';
+  const request = (url, {headers}, consume) => {
+    calls.push(url);
+    assert.equal(headers.Range, undefined);
+    const data = url === full.url ? 'full' : url === delta.url ? (mode === 'damaged' ? 'wrong' : 'delta') : 'tree';
+    const statusCode = url === delta.url && mode === 'missing' ? 404 : 200;
+    return consume(Object.assign(Readable.from([Buffer.from(data)]), {statusCode, headers: {}}), () => {});
+  };
+  const run = () => downloadAppBundle({request, directory, update, stage: ({bytes, archivePath, mode}) => {
+    assert.equal(bytes.toString(), 'tree');
+    assert.equal(readFileSync(archivePath, 'utf8'), mode);
+    return mode;
+  }});
+  await assert.rejects(run(), {code: 'HASH_MISMATCH'});
+  assert.deepEqual(calls, [update.treeAsset.url, delta.url]);
+  assert.deepEqual(readdirSync(directory), []);
+  mode = 'missing';
+  assert.equal(await run(), 'full');
+  mode = 'ok';
+  assert.equal(await run(), 'delta');
+  update.treeAsset.sha256 = hash;
+  await assert.rejects(run(), {code: 'HASH_MISMATCH'});
+  assert.equal(calls.at(-1), update.treeAsset.url);
+  assert.deepEqual(readdirSync(directory), []);
 });
 
 function releaseRequest(signed, mutate = () => {}, code = 200) {

@@ -16,12 +16,17 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_desktop_backend as backend
+import desktop_app_bundle as bundle
 import desktop_release_manifest as release
 
 
 MAC = "aarch64-apple-darwin"
 WINDOWS = "x86_64-pc-windows-msvc"
 VERSION = "2026.12.14.2"
+PREVIOUS = "2026.12.14.1"
+TREE = f"Reroll_{VERSION}_app-tree.json"
+FULL = f"Reroll_{VERSION}_app-bundle.tar.gz"
+DELTA = f"Reroll_{PREVIOUS}_to_{VERSION}_app-delta.tar.gz"
 ASSETS = {
     MAC: {"dmg": "Reroll_2026.12.14.2_aarch64.dmg", "app_archive": "Reroll.app.tar.gz"},
     WINDOWS: {"nsis": "Reroll_2026.12.14.2_x64-setup.exe", "msi": "Reroll_2026.12.14.2_x64.msi"},
@@ -43,6 +48,10 @@ class ReleaseFixture(unittest.TestCase):
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(b"first\nsecond\n")
         (self.root / "requirements.lock.txt").write_bytes(b"dependency==1\n")
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "backend/start.py", "resources/file.txt"):
+            path = self.root / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"project\n")
         self.set_version(VERSION)
 
     def set_version(self, value):
@@ -60,8 +69,9 @@ class CompatibilityTests(ReleaseFixture):
             "schema_version": 1, "product": "reroll-desktop", "target": MAC,
             "version": VERSION, "release_sequence": 2026121402, "protocol_version": 1,
             "shell_hash": compat["shell_hash"], "runtime_compat_hash": compat["runtime_compat_hash"],
+            "app_tree_sha256": bundle.build_tree(self.root)["tree_sha256"],
         })
-        for key in ("shell_hash", "runtime_compat_hash"):
+        for key in ("shell_hash", "runtime_compat_hash", "app_tree_sha256"):
             self.assertRegex(compat[key], r"^[a-f0-9]{64}$")
         self.set_version("2026.12.15.1")
         (self.desktop / "electron/main.mjs").write_bytes(b"first\r\nsecond\r\n")
@@ -88,12 +98,14 @@ class CompatibilityTests(ReleaseFixture):
         self.assertEqual(updated["version"], "2026.12.15.1")
         self.assertEqual(updated["shell_hash"], compat["shell_hash"])
         self.assertEqual(updated["runtime_compat_hash"], compat["runtime_compat_hash"])
+        self.assertNotEqual(updated["app_tree_sha256"], compat["app_tree_sha256"])
 
     def test_only_shipped_shell_inputs_change_the_shell_hash(self):
         mac = release.compatibility(self.root, MAC)
         win = release.compatibility(self.root, WINDOWS)
         self.assertNotEqual(mac["shell_hash"], win["shell_hash"])
         self.assertNotEqual(mac["runtime_compat_hash"], win["runtime_compat_hash"])
+        self.assertEqual(mac["app_tree_sha256"], win["app_tree_sha256"])
         for name in ("electron/main.mjs", "ui/index.html", "icons/32x32.png", "icons/trayTemplate.png",
                      "icons/icon.icns", "icons/icon.ico"):
             path = self.desktop / name
@@ -171,7 +183,7 @@ class SignedReleaseTests(ReleaseFixture):
         self.cli("sign", "--directory", self.output, key=self.key)
         self.cli("verify", "--directory", self.output, "--public-key", self.public)
         self.assertEqual({p.name for p in self.output.iterdir()}, {
-            self.manifest.name, self.signature.name, *ASSETS[MAC].values(), *ASSETS[WINDOWS].values(),
+            self.manifest.name, self.signature.name, *ASSETS[MAC].values(), *ASSETS[WINDOWS].values(), TREE, FULL,
         })
         raw = self.manifest.read_bytes()
         manifest = json.loads(raw.decode("utf-8"))
@@ -182,6 +194,11 @@ class SignedReleaseTests(ReleaseFixture):
         self.assertEqual(manifest["product"], "reroll-desktop")
         self.assertEqual(manifest["channel"], "stable")
         self.assertEqual(manifest["schema_version"], 1)
+        tree = json.loads((self.output / TREE).read_bytes())
+        self.assertEqual(manifest["app_bundles"], {
+            "format": "tar.gz", "tree_sha256": tree["tree_sha256"], "file_count": tree["file_count"],
+            "unpacked_bytes": tree["unpacked_bytes"], "tree": self.asset(TREE), "full": self.asset(FULL),
+        })
         self.assertRegex(manifest["published_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(manifest["compat"]["protocol_min"], 1)
         self.assertEqual(manifest["compat"]["protocol_max"], 1)
@@ -198,6 +215,108 @@ class SignedReleaseTests(ReleaseFixture):
         self.assertEqual(envelope, {"schema_version": 1, "algorithm": "ed25519", "key_id": "prod-2026-12"})
         self.assertEqual(len(signature), 64)
         self.key.public_key().verify(signature, raw)
+
+    def asset(self, name):
+        raw = (self.output / name).read_bytes()
+        return {"name": name, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+
+    def previous_tree(self):
+        previous = self.root / "previous"
+        previous.mkdir()
+        backend.copy_project(self.root, previous)
+        (previous / "VERSION").write_bytes((PREVIOUS + "\n").encode())
+        (previous / "static/update-notes.json").write_bytes(json.dumps({"version": PREVIOUS}).encode())
+        (previous / "static/deleted").write_bytes(b"removed")
+        bundle.build_tree(previous, self.root)
+        return self.root / f"Reroll_{PREVIOUS}_app-tree.json"
+
+    def test_cli_signs_full_and_adjacent_delta_with_a_disposable_key(self):
+        base = self.previous_tree()
+        assets = self.root / "bundles"
+        bundle.build_full(self.root, assets)
+        bundle.build_delta(self.root, assets, base)
+        self.cli("assemble", "--artifacts", self.incoming, "--output", self.output,
+                 "--bundles", assets, "--base-tree", base)
+        self.cli("sign", "--directory", self.output, "--base-tree", base, key=self.key)
+        self.cli("verify", "--directory", self.output, "--public-key", self.public, "--base-tree", base)
+        signed = release.verify_release(self.output, self.key.public_key())
+        self.assertEqual(signed["app_bundles"]["delta"], {
+            **self.asset(DELTA), "changed_count": 2, "deleted_count": 1, "base_version": PREVIOUS,
+            "base_release_sequence": 2026121401, "base_tree_sha256": bundle.load_tree(base)["tree_sha256"],
+        })
+        for name in (TREE, FULL, DELTA):
+            path = self.output / name
+            raw = path.read_bytes()
+            path.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                release.verify_release(self.output, self.key.public_key())
+            path.write_bytes(raw)
+
+    def test_signer_recomputes_delta_metadata_and_checks_the_target_tree(self):
+        base = self.previous_tree()
+        release.assemble(self.root, self.incoming, self.output, base_tree=base)
+        manifest = json.loads(self.manifest.read_bytes())
+        assets = manifest["app_bundles"]
+        for field, bad in (("base_version", VERSION), ("base_release_sequence", 2026121402),
+                           ("base_tree_sha256", "0" * 64), ("deleted_count", 2), ("changed_count", True),
+                           ("changed_count", 1), ("size", 1), ("sha256", "a" * 64), ("name", "../bad")):
+            delta = {**assets["delta"], field: bad}
+            self.manifest.write_bytes(release.json_bytes({**manifest, "app_bundles": {**assets, "delta": delta}}))
+            with self.subTest(field=field):
+                self.cli("sign", "--directory", self.output, "--base-tree", base, key=self.key, success=False)
+                self.assertFalse(self.signature.exists())
+        self.manifest.write_bytes(release.json_bytes(manifest))
+        self.cli("sign", "--directory", self.output, key=self.key, success=False)
+        (self.root / "backend/start.py").write_bytes(b"changed after assembly")
+        self.cli("sign", "--directory", self.output, "--base-tree", base, key=self.key, success=False)
+
+    def test_checked_assembly_rejects_stale_or_incomplete_bundles(self):
+        assets = self.root / "bundles"
+        bundle.build_full(self.root, assets)
+        (assets / FULL).write_bytes(b"not the generated archive")
+        with self.assertRaises(ValueError):
+            release.assemble(self.root, self.incoming, self.output, bundles=assets)
+        self.assertFalse(self.output.exists())
+        bundle.build_full(self.root, assets)
+        (assets / DELTA).write_bytes(b"extra")
+        with self.assertRaises(ValueError):
+            release.assemble(self.root, self.incoming, self.output, bundles=assets)
+        self.assertFalse(self.output.exists())
+
+    def test_signed_app_metadata_still_requires_the_exact_assets_and_older_baseline(self):
+        base = self.previous_tree()
+        release.assemble(self.root, self.incoming, self.output, base_tree=base)
+        manifest = json.loads(self.manifest.read_bytes())
+        assets = manifest["app_bundles"]
+        for field, bad in (
+            ("format", "zip"), ("tree_sha256", "a" * 64), ("file_count", 1), ("unpacked_bytes", 1),
+            ("tree", {**assets["tree"], "sha256": "0" * 64}), ("full", {**assets["full"], "size": 1}),
+            ("delta", {**assets["delta"], "base_version": VERSION, "base_release_sequence": 2026121402}),
+            ("delta", {**assets["delta"], "base_release_sequence": 2026121402}),
+            ("delta", {**assets["delta"], "base_tree_sha256": "bad"}),
+            ("delta", {**assets["delta"], "changed_count": 0}),
+            ("delta", {**assets["delta"], "deleted_count": -1}),
+            ("delta", {**assets["delta"], "name": "../escape"}), ("delta", None),
+        ):
+            raw = release.json_bytes({**manifest, "app_bundles": {**assets, field: bad}})
+            self.manifest.write_bytes(raw)
+            self.signature.write_bytes(release.json_bytes({
+                "schema_version": 1, "algorithm": "ed25519", "key_id": "prod-2026-12",
+                "signature_base64": base64.b64encode(self.key.sign(raw)).decode(),
+            }))
+            with self.subTest(field=field, value=bad), self.assertRaises(ValueError):
+                release.verify_release(self.output, self.key.public_key())
+
+    def test_linked_release_metadata_is_rejected_before_signing_or_verification(self):
+        release.assemble(self.root, self.incoming, self.output)
+        link = self.root / "linked"
+        os.link(self.manifest, link)
+        self.cli("sign", "--directory", self.output, key=self.key, success=False)
+        link.unlink()
+        self.cli("sign", "--directory", self.output, key=self.key)
+        os.link(self.signature, link)
+        with self.assertRaises(ValueError):
+            release.verify_release(self.output, self.key.public_key())
 
     def test_assembly_rejects_missing_extra_or_modified_assets_and_stale_compat(self):
         folder = self.incoming / WINDOWS
@@ -268,7 +387,7 @@ class SignedReleaseTests(ReleaseFixture):
         wrong_key = Ed25519PrivateKey.generate().public_key()
         with self.assertRaises(ValueError):
             release.verify_release(self.output, wrong_key)
-        for path in (self.manifest, self.output / ASSETS[MAC]["app_archive"]):
+        for path in (self.manifest, self.output / ASSETS[MAC]["app_archive"], self.output / TREE, self.output / FULL):
             raw = path.read_bytes()
             path.write_bytes(raw + b" ")
             with self.assertRaises(ValueError):

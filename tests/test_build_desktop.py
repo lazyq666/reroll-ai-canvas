@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_desktop as desktop
 import build_desktop_backend as backend
+import desktop_app_bundle as bundle
 import desktop_release_manifest as release
 
 
@@ -107,7 +108,9 @@ class DesktopBuildTests(unittest.TestCase):
 
     def source_files(self):
         self.write("VERSION", (VERSION + "\n").encode())
-        self.write("requirements.lock.txt")
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "requirements.lock.txt",
+                     "backend/main.py", "static/app.js", "resources/data.json"):
+            self.write(name)
         for name in ("package.json", "package-lock.json"):
             self.write(f"desktop/{name}", (desktop.DESKTOP / name).read_bytes())
 
@@ -147,8 +150,11 @@ class DesktopBuildTests(unittest.TestCase):
                         self.assertEqual(config["extraMetadata"]["shortVersionWindows"], VERSION)
                     resource, = [r for r in config["extraResources"]
                                  if r["to"] == "backend-runtime/.reroll-desktop-compat.json"]
-                    self.assertEqual(json.loads(Path(resource["from"]).read_bytes()),
-                                     release.compatibility(self.root, target))
+                    raw = Path(resource["from"]).read_bytes()
+                    self.assertNotIn(b"\r", raw)
+                    compat = json.loads(raw)
+                    self.assertEqual(compat, release.compatibility(self.root, target))
+                    self.assertEqual(compat["app_tree_sha256"], bundle.build_tree(self.root)["tree_sha256"])
 
                 with patch.object(desktop, "ROOT", self.root), patch.object(desktop, "executable", return_value="node"), \
                         patch.object(desktop, "electron_cli", return_value="cli.js"), \
@@ -194,12 +200,44 @@ class DesktopBuildTests(unittest.TestCase):
             "CFBundleIdentifier": "com.reroll.canvas", "CFBundleShortVersionString": "2026.102.3",
             "CFBundleVersion": "2026.102.3",
         }))
-        runtime = desktop.installed_runtime(app, MAC).relative_to(self.root)
-        for name in ("VERSION", "requirements.lock.txt"):
-            self.write(runtime / name, (self.root / name).read_bytes())
-        self.write(runtime / backend.MANIFEST, json.dumps(backend.provenance(self.root, MAC)).encode())
-        self.write(runtime / release.COMPAT_FILE, json.dumps(release.compatibility(self.root, MAC)).encode())
+        self.embed_runtime(app, MAC)
         return app
+
+    def embed_runtime(self, app, target):
+        runtime = desktop.installed_runtime(app, target)
+        runtime.mkdir(parents=True)
+        backend.copy_project(self.root, runtime)
+        (runtime / backend.MANIFEST).write_bytes(json.dumps(backend.provenance(self.root, target)).encode())
+        (runtime / release.COMPAT_FILE).write_bytes(release.json_bytes(release.compatibility(self.root, target)))
+        return runtime
+
+    def test_installed_tree_and_its_embedded_fingerprint_are_both_verified(self):
+        app = self.mac_app()
+        exe = self.root / "win-unpacked/Reroll.exe"
+        self.embed_runtime(exe, WINDOWS)
+        with patch.object(desktop, "ROOT", self.root):
+            for target, artifact in ((MAC, app), (WINDOWS, exe)):
+                runtime = desktop.installed_runtime(artifact, target)
+                def check():
+                    if target == MAC:
+                        return desktop.verify_mac_app(app, check_signature=False)
+                    return desktop.verify_packaged_runtime(exe, target, smoke_test=False)
+                original = check()
+                self.assertEqual(original["app_tree_sha256"], bundle.build_tree(self.root)["tree_sha256"])
+                compat = runtime / release.COMPAT_FILE
+                for value in (None, "a" * 64, "invalid"):
+                    broken = original.copy()
+                    if value is None:
+                        broken.pop("app_tree_sha256")
+                    else:
+                        broken["app_tree_sha256"] = value
+                    compat.write_bytes(release.json_bytes(broken))
+                    with self.subTest(target=target, value=value), self.assertRaises(backend.BuildError):
+                        check()
+                compat.write_bytes(release.json_bytes(original))
+                (runtime / "backend/main.py").write_bytes(b"tampered")
+                with self.subTest(target=target), self.assertRaises(backend.BuildError):
+                    check()
 
     def test_raw_app_detects_wrong_plist_and_inconsistent_runtime(self):
         app = self.mac_app()
@@ -303,13 +341,15 @@ class DesktopBuildTests(unittest.TestCase):
         self.assertEqual(old.read_bytes(), b"fixture")
 
     def test_verification_starts_backend_in_the_actual_app_resources(self):
+        self.source_files()
         executable = self.root / "win-unpacked/Reroll.exe"
+        self.embed_runtime(executable, WINDOWS)
         for relative in (
             "app.asar", "licenses/electron/LICENSE", "licenses/electron/LICENSES.chromium.html",
             "licenses/dns-packet/LICENSE", "licenses/ip-codec/LICENSE",
         ):
             self.write(f"win-unpacked/resources/{relative}")
-        with patch.object(desktop.subprocess, "run") as run:
+        with patch.object(desktop, "ROOT", self.root), patch.object(desktop.subprocess, "run") as run:
             desktop.verify_packaged_runtime(executable, WINDOWS)
         command = run.call_args.args[0]
         self.assertEqual(command[0], sys.executable)
@@ -327,6 +367,8 @@ class DesktopBuildTests(unittest.TestCase):
         before_release, publish = workflow.split("\n  release:\n")
         self.assertIn("pull_request:", before_release)
         self.assertIn("tests.test_desktop_release_manifest", before_release)
+        self.assertIn("tests.test_desktop_app_bundle", before_release)
+        self.assertLess(before_release.index("core.autocrlf false"), before_release.rindex("actions/checkout@"))
         self.assertIn("tests.test_readiness_version", before_release)
         self.assertNotIn("REROLL_UPDATE_SIGNING_PRIVATE_KEY", before_release)
         self.assertNotIn("contents: write", before_release)
@@ -340,6 +382,17 @@ class DesktopBuildTests(unittest.TestCase):
         self.assertEqual(workflow.count("secrets.REROLL_UPDATE_SIGNING_PRIVATE_KEY"), 1)
         self.assertIn("desktop_release_manifest.py assemble", publish)
         self.assertIn("desktop_release_manifest.py sign", publish)
+        for command in ("build-tree", "build-full", "build-delta", "fetch-base"):
+            self.assertIn(f"desktop_app_bundle.py {command}", publish)
+        self.assertIn('gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"', publish)
+        self.assertIn("--base-tree previous-app-tree.json", publish)
+        self.assertIn("TRUSTED_UPDATE_PUBLIC_KEYS", publish)
+        self.assertIn("desktop_release_manifest.py verify", publish)
+        self.assertLess(publish.index("desktop_release_manifest.py verify"), publish.index("sha256sum "))
+        sums = next(line for line in publish.splitlines() if "> SHA256SUMS.txt" in line)
+        for pattern in ("*.tar.gz", "*_app-tree.json", "release-manifest.json.sig"):
+            self.assertIn(pattern, sums)
+        self.assertIn('gh release create "$RELEASE_TAG" release-files/*', publish)
         self.assertIn("cryptography==", before_release)
         self.assertIn("cryptography==", publish)
         self.assertIn("actions/download-artifact@", workflow)

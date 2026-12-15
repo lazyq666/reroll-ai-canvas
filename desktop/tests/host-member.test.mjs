@@ -9,8 +9,9 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
+import {verifyTrialHost} from '../electron/health.mjs';
 import {HostManager, installationId, resolveBackend} from '../electron/host-manager.mjs';
-import {MemberConnection} from '../electron/member-connection.mjs';
+import {MemberConnection, updateHostName} from '../electron/member-connection.mjs';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
 const password = 'synthetic-desktop-test-only';
@@ -58,6 +59,34 @@ function sandbox(t) {
     },
   };
 }
+
+test('trial requires matching runtime identity, ready workspace and both static resources', async t => {
+  let status;
+  let broken;
+  const server = http.createServer((request, reply) => {
+    if (request.url === '/api/runtime/status') return reply.end(JSON.stringify(status));
+    reply.writeHead(request.url === broken ? 302 : 200).end('asset');
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => close(server));
+  const port = server.address().port;
+  const expected = {port, team_id: randomUUID(), installation_id: '4'.repeat(24), version: '2026.12.14.2', requireReady: true};
+  const ready = {team_name: 'Test', team_id: expected.team_id, stage: 'ready', lan_port: port,
+    installation_id: expected.installation_id, app_version: expected.version};
+  for (const patch of [{stage: 'setup_required'}, {stage: 'recovery_required'}, {installation_id: '0'.repeat(24)},
+    {team_id: randomUUID()}, {lan_port: port + 1}, {app_version: '2026.12.14.1'}]) {
+    status = {...ready, ...patch};
+    await assert.rejects(verifyTrialHost(expected));
+  }
+  status = ready;
+  for (broken of ['/static/css/design-tokens.css', '/static/js/studio-shell.js']) {
+    await assert.rejects(verifyTrialHost(expected));
+  }
+  broken = null;
+  assert.equal((await verifyTrialHost(expected)).stage, 'ready');
+  status = {...ready, stage: 'setup_required'};
+  assert.equal((await verifyTrialHost({...expected, requireReady: false})).stage, 'setup_required');
+});
 
 test('a member never resolves a backend runtime', async t => {
   const {directory} = sandbox(t);
@@ -117,6 +146,9 @@ exec ${quote(env.REROLL_DESKTOP_PYTHON)} "$@"
     const host = manager.state.host;
     return host?.pid !== initial.pid && host?.status.stage === 'ready' && host;
   }, 'ready replacement process');
+  const checked = await verifyTrialHost({port: next.port, team_id: next.status.team_id,
+    installation_id: next.status.installation_id, version: next.status.app_version});
+  assert.equal(checked.stage, 'ready', 'a cookie-free probe checks public static assets without a login redirect');
   assert.throws(() => process.kill(initial.pid, 0), {code: 'ESRCH'});
   assert.match(readFileSync(path.join(stateDir, 'host-runtime.log'), 'utf8'), /exited with code 75/);
   await manager.restart();
@@ -147,9 +179,10 @@ test('a bound member waits after three failures and follows the verified team to
   const team = randomUUID();
   const otherTeam = randomUUID();
   let currentTeam = team;
+  let version = '2026.12.13.3';
   function server() {
     return http.createServer((_, reply) => reply.end(JSON.stringify({
-      team_id: currentTeam, team_name: 'Fixture', stage: 'ready', app_version: '2026.12.13.3',
+      team_id: currentTeam, team_name: 'Fixture', stage: 'ready', app_version: version,
       lan_port: reply.socket.localPort, installation_id: '0123456789abcdef01234567',
     })));
   }
@@ -160,17 +193,33 @@ test('a bound member waits after three failures and follows the verified team to
   const endpoints = [a, b].map(s => `http://127.0.0.1:${s.address().port}/`);
   const states = [];
   let candidates = [];
+  let preparations = 0;
   let aChecks = 0;
   a.on('request', () => aChecks++);
   let binding = {bound_team_id: team, bound_team_name: 'Fixture', last_known_url: endpoints[0]};
   const member = new MemberConnection({
     candidates: () => candidates, change: state => states.push(state),
+    prepareUpdate: () => preparations++,
     save: next => { binding = next; },
     healthInterval: 90, retryInterval: 50, loopback: true,
   });
   t.after(() => member.stop());
   member.follow(binding);
   await waitFor(() => member.state.endpoint?.baseUrl === endpoints[0], 'initial member connection');
+  const notice = {team_id: team, port: a.address().port, host_name: updateHostName('Studio'), app_version: version};
+  candidates = [{...notice, ip: '192.168.1.33'}];
+  await delay(150);
+  assert.equal(preparations, 0, 'unrelated LAN hints cannot trigger a save');
+  candidates = [{...notice, ip: '127.0.0.1'}];
+  await waitFor(() => preparations === 1, 'verified update notice', 1200);
+  await delay(140);
+  assert.equal(preparations, 1);
+  candidates = [];
+  version = '2026.12.14.1';
+  const previous = binding;
+  await waitFor(() => states.at(-1)?.endpoint?.app_version === version, 'same-port version change', 1500);
+  assert.equal(binding, previous, 'same team, address and login identity remain bound');
+  assert.equal(states.filter(state => state.phase === 'connected').length, 2);
   currentTeam = otherTeam;
   const before = aChecks;
   await waitFor(() => states.some(state => state.phase === 'waiting'), 'three unsuccessful probes');
@@ -194,6 +243,12 @@ test('packaged hosts pin Python and keep the first canonical installation ID whe
   writeFileSync(module, '');
   writeFileSync(python, '');
   assert.deepEqual(resolveBackend(env, directory, true), {project: runtime, python});
+  const overlay = path.join(directory, 'overlay');
+  mkdirSync(path.join(overlay, 'backend/infinite_canvas'), {recursive: true});
+  writeFileSync(path.join(overlay, 'backend/infinite_canvas/__main__.py'), '');
+  const activated = resolveBackend(env, directory, true, overlay);
+  assert.equal(activated.project, overlay);
+  assert.equal(activated.python, python);
   const expected = createHash('sha256').update(realpathSync.native(runtime)).digest('hex').slice(0, 24);
   assert.equal(installationId(directory, runtime), expected);
   assert.equal(installationId(directory, path.join(directory, 'moved')), expected);
@@ -201,6 +256,7 @@ test('packaged hosts pin Python and keep the first canonical installation ID whe
   assert.throws(() => installationId(directory, runtime), /installation ID/);
   rmSync(python);
   assert.throws(() => resolveBackend(env, directory, true), /unavailable/);
+  assert.throws(() => resolveBackend(env, directory, true, overlay), /unavailable/);
 });
 
 // A disposable loopback child gives the supervisor real process exit events,
@@ -215,12 +271,18 @@ state = Path(env["INFINITE_CANVAS_STATE_DIR"])
 port = int(env["INFINITE_CANVAS_PORT"])
 identity = (state / "installation-id").read_text().strip()
 assert env["INFINITE_CANVAS_INSTALLATION_ID"] == identity
+assert Path.cwd().resolve() == Path(env["INFINITE_CANVAS_PROJECT_DIR"]).resolve()
+assert Path(env["PYTHONPATH"]).resolve() == (Path.cwd() / "backend").resolve()
+version_file = Path.cwd() / "VERSION"
+version = version_file.read_text().strip() if version_file.exists() else "2026.12.14.1"
+if version == "crash":
+    raise SystemExit(75)
 class Status(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(json.dumps(dict(team_id=env["INFINITE_CANVAS_TEAM_ID"],
-          team_name="test", stage="ready", app_version="2026.12.14.1", lan_port=port,
+          team_name="test", stage="ready", app_version=version, lan_port=port,
           installation_id=identity)).encode())
 with HTTPServer(("127.0.0.1", port), Status) as server:
     server.timeout = 0.01
@@ -275,8 +337,91 @@ async function managedFixture(t) {
     await manager.stop();
     rmSync(directory, {recursive: true, force: true});
   };
-  return {manager, config, host, stop, scenario: mode => writeFileSync(path.join(stateDir, 'scenario'), mode)};
+  return {manager, config, host, stop, source, directory, scenario: mode => writeFileSync(path.join(stateDir, 'scenario'), mode)};
 }
+
+async function trialFixture(t, candidate = '2026.12.14.2', fallback = true) {
+  const fixture = await managedFixture(t);
+  const {manager, host, source, directory, config} = fixture;
+  const projectDir = path.join(directory, 'candidate');
+  mkdirSync(path.join(projectDir, 'backend/infinite_canvas'), {recursive: true});
+  writeFileSync(path.join(projectDir, 'backend/infinite_canvas/__main__.py'), fixturePython);
+  writeFileSync(path.join(projectDir, 'VERSION'), candidate);
+  const events = [];
+  const version = '2026.12.14.2';
+  const active = {version: host.status.app_version, projectDir: source, release_sequence: 2026121401};
+  const overlayStore = {
+    getActiveRuntime: () => active,
+    beginTrial(target, sequence) {
+      assert.throws(() => process.kill(host.pid, 0), {code: 'ESRCH'});
+      assert.equal(sequence, 2026121402);
+      events.push(['trial', target]);
+      return projectDir;
+    },
+    commitTrial(target) {
+      events.push(['committed', target, manager.state.phase]);
+      Object.assign(active, {version: target, projectDir, release_sequence: 2026121402});
+    },
+    abortTrial(target) {
+      events.push(['quarantined', target]);
+      if (!fallback) writeFileSync(path.join(source, 'VERSION'), 'crash');
+      return active;
+    },
+  };
+  fixture.scenario('accepted');
+  const apply = () => manager.applyOverlay({config, overlayStore, version, release_sequence: 2026121402, timeoutMs: 500});
+  return {...fixture, apply, events, version};
+}
+
+test('an accepted shutdown starts a private same-port trial and publishes only the committed version', async t => {
+  const {manager, config, host, events, apply, version, stop} = await trialFixture(t);
+  try {
+    const update = apply();
+    for (const action of [() => manager.restart(), () => manager.start(config), () => manager.stop(),
+      () => manager.shutdownForUpdate(), apply]) await assert.rejects(action(), {code: 'HOST_BUSY'});
+    const result = await update;
+    assert.equal(result.status, 'updated');
+    assert.deepEqual(events, [['trial', version], ['committed', version, 'trial']]);
+    assert.equal(manager.state.host.port, host.port);
+    assert.equal(manager.state.host.status.installation_id, host.status.installation_id);
+    assert.equal(manager.state.host.status.app_version, version);
+    await manager.stop();
+    assert.equal((await manager.start(config)).status.app_version, version);
+  } finally {
+    await stop();
+  }
+});
+
+test('a wrong version or failed start is quarantined, and a broken fallback requires repair', async t => {
+  for (const [candidate, fallback] of [['2026.12.14.3', true], ['crash', true], ['crash', false]]) {
+    const {manager, events, host, apply, version, stop} = await trialFixture(t, candidate, fallback);
+    try {
+      const result = await apply();
+      assert.equal(result.status, fallback ? 'rolled-back' : 'repair-required');
+      assert.deepEqual(events, [['trial', version], ['quarantined', version]]);
+      assert.equal(manager.state.phase, fallback ? 'running' : 'failed');
+      if (fallback) {
+        assert.equal(manager.state.host.status.app_version, host.status.app_version);
+        assert.equal(manager.state.host.status.installation_id, host.status.installation_id);
+        assert.equal(manager.state.host.port, host.port);
+      }
+    } finally {
+      await stop();
+    }
+  }
+});
+
+test('an update timeout preserves the old PID and never marks the candidate pending', async t => {
+  const {manager, host, events, apply, scenario, stop} = await trialFixture(t);
+  try {
+    scenario('timeout');
+    await assert.rejects(apply(), {code: 'HOST_TIMEOUT'});
+    assert.deepEqual(events, []);
+    assert.equal(manager.state.host.pid, host.pid);
+  } finally {
+    await stop();
+  }
+});
 
 test('maintenance blocks start, stop and restart, reports active tasks and never forces a timeout', async t => {
   const {manager, host, config, scenario, stop} = await managedFixture(t);
