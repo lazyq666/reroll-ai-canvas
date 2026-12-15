@@ -1486,6 +1486,190 @@ class AuthHttpTests(unittest.TestCase):
             self.assertEqual(response.status_code, 403)
             self.assertIsNone(auth.authenticate("alice", "alice-password"))
 
+    def test_logged_in_user_can_change_password_and_other_sessions_are_revoked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            auth = AuthSystem(Path(tmp) / "auth.db")
+            auth.create_user(username="admin", password="admin-password", role="admin")
+            designer = auth.create_user(
+                username="designer", password="old-password", role="designer"
+            )
+            auth.submit_password_reset_request(
+                username="designer", new_password="stale-pending-password"
+            )
+            other_session = auth.create_session(designer["id"])
+            app = FastAPI()
+            install_auth_routes(app, auth)
+            install_access_control(app, auth)
+
+            with TestClient(app) as client:
+                login = client.post(
+                    "/api/auth/login",
+                    json={"username": "designer", "password": "old-password"},
+                )
+                self.assertEqual(login.status_code, 200)
+
+                wrong = client.post(
+                    "/api/auth/password",
+                    json={
+                        "current_password": "wrong-password",
+                        "new_password": "new-password-1",
+                    },
+                )
+                self.assertEqual(wrong.status_code, 400)
+
+                same = client.post(
+                    "/api/auth/password",
+                    json={
+                        "current_password": "old-password",
+                        "new_password": "old-password",
+                    },
+                )
+                self.assertEqual(same.status_code, 400)
+
+                short = client.post(
+                    "/api/auth/password",
+                    json={
+                        "current_password": "old-password",
+                        "new_password": "short",
+                    },
+                )
+                self.assertEqual(short.status_code, 400)
+
+                cross_site = client.post(
+                    "/api/auth/password",
+                    headers={"Origin": "https://attacker.example"},
+                    json={
+                        "current_password": "old-password",
+                        "new_password": "new-password-1",
+                    },
+                )
+                self.assertEqual(cross_site.status_code, 403)
+
+                changed = client.post(
+                    "/api/auth/password",
+                    json={
+                        "current_password": "old-password",
+                        "new_password": "new-password-1",
+                    },
+                )
+                self.assertEqual(changed.status_code, 200)
+                self.assertTrue(changed.json()["ok"])
+
+                # Current browser stays authenticated via rotated session cookie.
+                me = client.get("/api/auth/me")
+                self.assertEqual(me.status_code, 200)
+                self.assertEqual(me.json()["user"]["username"], "designer")
+
+            # Other device session was revoked and stale pending reset request cleared.
+            self.assertIsNone(auth.user_for_session(other_session))
+            self.assertEqual(auth.list_password_reset_requests(), [])
+            self.assertIsNone(auth.authenticate("designer", "old-password"))
+            self.assertIsNotNone(auth.authenticate("designer", "new-password-1"))
+
+    def test_password_reset_request_submit_approve_reject_and_sole_admin_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            auth = AuthSystem(Path(tmp) / "auth.db")
+            auth.create_user(username="admin", password="admin-password", role="admin")
+            designer = auth.create_user(
+                username="designer",
+                display_name="Designer One",
+                password="initial-password",
+                role="designer",
+            )
+            existing_session = auth.create_session(designer["id"])
+            app = FastAPI()
+            install_auth_routes(app, auth)
+            install_access_control(app, auth)
+
+            with TestClient(app) as anon, TestClient(app) as admin_client, TestClient(app) as designer_client:
+                # Cross-site reset request is rejected.
+                cross = anon.post(
+                    "/api/auth/password-reset-requests",
+                    headers={"Origin": "https://attacker.example"},
+                    json={"username": "designer", "new_password": "reset-password-1"},
+                )
+                self.assertEqual(cross.status_code, 403)
+
+                # Sole admin cannot submit online reset request.
+                sole_admin = anon.post(
+                    "/api/auth/password-reset-requests",
+                    json={"username": "admin", "new_password": "admin-reset-pass"},
+                )
+                self.assertEqual(sole_admin.status_code, 400)
+
+                # Designer submits reset request.
+                submitted = anon.post(
+                    "/api/auth/password-reset-requests",
+                    json={"username": "designer", "new_password": "reset-password-1"},
+                )
+                self.assertEqual(submitted.status_code, 202)
+                req_payload = submitted.json()["request"]
+                self.assertEqual(req_payload["username"], "designer")
+                self.assertEqual(req_payload["status"], "pending")
+                self.assertNotIn("password_hash", req_payload)
+
+                # Password does NOT change before approval.
+                self.assertIsNotNone(auth.authenticate("designer", "initial-password"))
+                self.assertIsNone(auth.authenticate("designer", "reset-password-1"))
+
+                # Non-admin cannot approve.
+                designer_client.post(
+                    "/api/auth/login",
+                    json={"username": "designer", "password": "initial-password"},
+                )
+                forbidden = designer_client.post(
+                    f"/api/admin/password-reset-requests/{req_payload['id']}/approve"
+                )
+                self.assertEqual(forbidden.status_code, 403)
+
+                # Admin sees pending request and rejects it.
+                admin_client.post(
+                    "/api/auth/login",
+                    json={"username": "admin", "password": "admin-password"},
+                )
+                listing = admin_client.get("/api/admin/accounts")
+                self.assertEqual(listing.status_code, 200)
+                self.assertEqual(len(listing.json()["password_reset_requests"]), 1)
+
+                rejected = admin_client.post(
+                    f"/api/admin/password-reset-requests/{req_payload['id']}/reject"
+                )
+                self.assertEqual(rejected.status_code, 200)
+                self.assertEqual(rejected.json()["request"]["status"], "rejected")
+                self.assertIsNotNone(auth.authenticate("designer", "initial-password"))
+
+                # Re-submitting replaces rejected request with a new pending request.
+                resubmitted = anon.post(
+                    "/api/auth/password-reset-requests",
+                    json={"username": "designer", "new_password": "reset-password-2"},
+                )
+                self.assertEqual(resubmitted.status_code, 202)
+                self.assertEqual(resubmitted.json()["request"]["status"], "pending")
+
+                # Admin approves -> new password active, old password invalid, sessions revoked.
+                approved = admin_client.post(
+                    f"/api/admin/password-reset-requests/{resubmitted.json()['request']['id']}/approve"
+                )
+                self.assertEqual(approved.status_code, 200)
+                self.assertEqual(approved.json()["request"]["status"], "approved")
+                self.assertIsNone(auth.user_for_session(existing_session))
+                self.assertIsNone(auth.authenticate("designer", "initial-password"))
+                self.assertIsNotNone(auth.authenticate("designer", "reset-password-2"))
+
+                # Approved requests are no longer listed as pending/rejected.
+                after_approve = admin_client.get("/api/admin/accounts")
+                self.assertEqual(after_approve.json()["password_reset_requests"], [])
+
+                # Deleting a second admin who reviewed a request succeeds cleanly.
+                second_admin = auth.create_user(
+                    username="admin2", password="admin2-password", role="admin"
+                )
+                req2 = auth.submit_password_reset_request(
+                    username="admin", new_password="admin-new-password"
+                )
+                auth.reject_password_reset_request(req2["id"], second_admin["id"])
+                auth.delete_user(second_admin["id"], actor_id=auth.first_admin()["id"])
+
 
 if __name__ == "__main__":
     unittest.main()

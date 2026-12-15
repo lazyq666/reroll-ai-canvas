@@ -70,6 +70,7 @@ PUBLIC_EXACT_PATHS = {
     "/api/auth/login",
     "/api/auth/register",
     "/api/auth/registration",
+    "/api/auth/password-reset-requests",
     "/api/auth/logout",
     "/api/auth/me",
 }
@@ -115,6 +116,16 @@ class RegisterRequest(BaseModel):
     username: str
     display_name: str = ""
     password: str
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class PasswordResetRequestPayload(BaseModel):
+    username: str
+    new_password: str
 
 
 class InitialSetupRequest(BaseModel):
@@ -510,6 +521,21 @@ class AuthSystem:
 
                 CREATE INDEX IF NOT EXISTS idx_account_applications_status
                     ON account_applications(status, requested_at);
+
+                CREATE TABLE IF NOT EXISTS password_reset_requests (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+                    username TEXT NOT NULL,
+                    display_name TEXT NOT NULL DEFAULT '',
+                    password_hash TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+                    requested_at INTEGER NOT NULL,
+                    reviewed_at INTEGER,
+                    reviewed_by TEXT REFERENCES users(id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_password_reset_requests_status
+                    ON password_reset_requests(status, requested_at);
 
                 CREATE TABLE IF NOT EXISTS canvas_shares (
                     token_hash TEXT PRIMARY KEY,
@@ -1375,6 +1401,10 @@ class AuthSystem:
                 (user_id,),
             )
             connection.execute(
+                "UPDATE password_reset_requests SET reviewed_by = NULL WHERE reviewed_by = ?",
+                (user_id,),
+            )
+            connection.execute(
                 "DELETE FROM canvas_shares WHERE created_by = ?", (user_id,)
             )
             connection.execute(
@@ -1569,6 +1599,10 @@ class AuthSystem:
                 "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
                 (now, user_id),
             )
+            connection.execute(
+                "DELETE FROM password_reset_requests WHERE user_id = ? AND status = 'pending'",
+                (user_id,),
+            )
             user = self._updated_user(connection, user_id)
         self.audit(
             "account_password_reset",
@@ -1577,6 +1611,249 @@ class AuthSystem:
             target_id=user_id,
         )
         return user
+
+    @staticmethod
+    def public_password_reset_request(
+        row: sqlite3.Row | Dict[str, Any],
+    ) -> Dict[str, Any]:
+        return {
+            "id": row["id"],
+            "user_id": row["user_id"],
+            "username": row["username"],
+            "display_name": row["display_name"],
+            "status": row["status"],
+            "requested_at": row["requested_at"],
+            "reviewed_at": row["reviewed_at"],
+            "reviewed_by": row["reviewed_by"],
+        }
+
+    def change_password(
+        self,
+        user_id: str,
+        current_password: str,
+        new_password: str,
+    ) -> Dict[str, Any]:
+        now = int(time.time())
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            if not row or row["status"] != "active":
+                raise ValueError("账号不存在或已停用")
+            if row["role"] == "guest":
+                raise PermissionError("当前账号不支持修改密码")
+            if not verify_password(current_password or "", row["password_hash"]):
+                raise PermissionError("当前密码错误")
+            if (new_password or "") == (current_password or ""):
+                raise ValueError("新密码不能与当前密码相同")
+            password_hash = hash_password(new_password)
+            connection.execute(
+                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+                (password_hash, now, user_id),
+            )
+            connection.execute(
+                "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+                (now, user_id),
+            )
+            connection.execute(
+                "DELETE FROM password_reset_requests WHERE user_id = ? AND status = 'pending'",
+                (user_id,),
+            )
+            user = self._updated_user(connection, user_id)
+        self.audit(
+            "account_password_changed",
+            actor_id=user_id,
+            target_type="user",
+            target_id=user_id,
+            details={"username": user["username"]},
+        )
+        return user
+
+    def submit_password_reset_request(
+        self, *, username: str, new_password: str
+    ) -> Dict[str, Any]:
+        if not self.first_admin():
+            raise PermissionError("首次管理员设置尚未完成")
+        normalized_username = str(username or "").strip()
+        if not normalized_username:
+            raise ValueError("请输入登录账号")
+        password_hash = hash_password(new_password)
+        now = int(time.time())
+        request_id = uuid.uuid4().hex
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            user = connection.execute(
+                "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+                (normalized_username,),
+            ).fetchone()
+            if not user:
+                raise ValueError("账号不存在")
+            if user["status"] != "active":
+                raise ValueError("该账号已停用，请联系管理员")
+            if user["role"] == "guest":
+                raise ValueError("游客账号不支持找回密码")
+            if user["role"] == "admin":
+                active_admins = int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active'"
+                    ).fetchone()[0]
+                )
+                if active_admins <= 1:
+                    raise ValueError(
+                        "唯一管理员账号无法在线审批，请在主机上使用账号管理工具重置密码"
+                    )
+            existing = connection.execute(
+                "SELECT * FROM password_reset_requests WHERE user_id = ?",
+                (user["id"],),
+            ).fetchone()
+            if existing:
+                request_id = existing["id"]
+                connection.execute(
+                    """
+                    UPDATE password_reset_requests
+                    SET username = ?, display_name = ?, password_hash = ?,
+                        status = 'pending', requested_at = ?,
+                        reviewed_at = NULL, reviewed_by = NULL
+                    WHERE id = ?
+                    """,
+                    (
+                        user["username"],
+                        user["display_name"],
+                        password_hash,
+                        now,
+                        request_id,
+                    ),
+                )
+            else:
+                connection.execute(
+                    """
+                    INSERT INTO password_reset_requests
+                        (id, user_id, username, display_name, password_hash,
+                         status, requested_at, reviewed_at, reviewed_by)
+                    VALUES (?, ?, ?, ?, ?, 'pending', ?, NULL, NULL)
+                    """,
+                    (
+                        request_id,
+                        user["id"],
+                        user["username"],
+                        user["display_name"],
+                        password_hash,
+                        now,
+                    ),
+                )
+            row = connection.execute(
+                "SELECT * FROM password_reset_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()
+        reset_request = self.public_password_reset_request(row)
+        self.audit(
+            "password_reset_request_submitted",
+            actor_id="anonymous",
+            target_type="password_reset_request",
+            target_id=reset_request["id"],
+            details={"username": reset_request["username"]},
+        )
+        return reset_request
+
+    def list_password_reset_requests(self) -> list[Dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM password_reset_requests
+                WHERE status IN ('pending', 'rejected')
+                ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,
+                         requested_at, username
+                """
+            ).fetchall()
+        return [self.public_password_reset_request(row) for row in rows]
+
+    def approve_password_reset_request(
+        self, request_id: str, actor_id: str
+    ) -> Dict[str, Any]:
+        now = int(time.time())
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM password_reset_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("密码重置申请不存在")
+            if row["status"] != "pending":
+                raise ValueError("该密码重置申请已处理")
+            user = connection.execute(
+                "SELECT * FROM users WHERE id = ?", (row["user_id"],)
+            ).fetchone()
+            if not user:
+                raise ValueError("账号不存在")
+            if user["status"] != "active":
+                raise ValueError("该账号已停用，无法批准密码重置")
+            connection.execute(
+                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+                (row["password_hash"], now, user["id"]),
+            )
+            connection.execute(
+                "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+                (now, user["id"]),
+            )
+            connection.execute(
+                """
+                UPDATE password_reset_requests
+                SET status = 'approved', reviewed_at = ?, reviewed_by = ?
+                WHERE id = ?
+                """,
+                (now, actor_id, request_id),
+            )
+            updated_row = connection.execute(
+                "SELECT * FROM password_reset_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()
+            updated_user = self._updated_user(connection, user["id"])
+        reset_request = self.public_password_reset_request(updated_row)
+        self.audit(
+            "password_reset_request_approved",
+            actor_id=actor_id,
+            target_type="user",
+            target_id=updated_user["id"],
+            details={"username": updated_user["username"], "request_id": request_id},
+        )
+        return {"request": reset_request, "user": updated_user}
+
+    def reject_password_reset_request(
+        self, request_id: str, actor_id: str
+    ) -> Dict[str, Any]:
+        now = int(time.time())
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE password_reset_requests
+                SET status = 'rejected', reviewed_at = ?, reviewed_by = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                (now, actor_id, request_id),
+            )
+            if not cursor.rowcount:
+                row = connection.execute(
+                    "SELECT status FROM password_reset_requests WHERE id = ?",
+                    (request_id,),
+                ).fetchone()
+                if not row:
+                    raise ValueError("密码重置申请不存在")
+                raise ValueError("该密码重置申请已处理")
+            row = connection.execute(
+                "SELECT * FROM password_reset_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()
+        reset_request = self.public_password_reset_request(row)
+        self.audit(
+            "password_reset_request_rejected",
+            actor_id=actor_id,
+            target_type="password_reset_request",
+            target_id=request_id,
+            details={"username": reset_request["username"]},
+        )
+        return reset_request
 
     @staticmethod
     def _token_hash(token: str) -> str:
@@ -1937,6 +2214,13 @@ def install_auth_routes(
     ] = None,
 ) -> None:
     failed_logins: Dict[str, list[float]] = {}
+    failed_password_changes: Dict[str, list[float]] = {}
+    reset_request_attempts: Dict[str, list[float]] = {}
+
+    def clear_failed_logins_for_username(username_value: str) -> None:
+        suffix = f":{str(username_value or '').strip().lower()}"
+        for key in [item for item in failed_logins if item.endswith(suffix)]:
+            failed_logins.pop(key, None)
 
     def setup_error(status_code: int, reason: str, detail: str) -> JSONResponse:
         """Keep setup diagnostics compatible while exposing a stable UI code."""
@@ -2150,6 +2434,93 @@ def install_auth_routes(
     async def registration_status():
         return auth.registration_status()
 
+    @app.post("/api/auth/password-reset-requests", status_code=202)
+    async def request_password_reset(
+        payload: PasswordResetRequestPayload, request: Request
+    ):
+        if _cross_site_write(request, "POST"):
+            raise HTTPException(status_code=403, detail="已拒绝跨站密码重置申请")
+        username = payload.username.strip()
+        if not username:
+            raise HTTPException(status_code=400, detail="请输入登录账号")
+        if len(payload.new_password) < 8:
+            raise HTTPException(status_code=400, detail="密码至少需要 8 个字符")
+        now = time.monotonic()
+        remote = request.client.host if request.client else "local"
+        rate_key = f"{remote}:{username.lower()}"
+        attempts = [
+            stamp
+            for stamp in reset_request_attempts.get(rate_key, [])
+            if now - stamp < 300
+        ]
+        reset_request_attempts[rate_key] = attempts
+        if len(attempts) >= 5:
+            retry_after = max(1, int(300 - (now - attempts[0])))
+            raise HTTPException(
+                status_code=429,
+                detail="密码重置申请过于频繁，请稍后再试",
+                headers={"Retry-After": str(retry_after)},
+            )
+        attempts.append(now)
+        try:
+            reset_request = auth.submit_password_reset_request(
+                username=username,
+                new_password=payload.new_password,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"request": reset_request}
+
+    @app.post("/api/auth/password")
+    async def change_current_password(
+        payload: ChangePasswordRequest, request: Request, response: Response
+    ):
+        if _cross_site_write(request, "POST"):
+            raise HTTPException(status_code=403, detail="已拒绝跨站密码修改请求")
+        user = getattr(request.state, "user", None) or auth.user_for_session(
+            request.cookies.get(SESSION_COOKIE, "")
+        )
+        if not user:
+            raise HTTPException(status_code=401, detail="未登录或登录已失效")
+        if user.get("role") == "guest":
+            raise HTTPException(status_code=403, detail="当前账号不支持修改密码")
+        if len(payload.new_password) < 8:
+            raise HTTPException(status_code=400, detail="密码至少需要 8 个字符")
+        now = time.monotonic()
+        remote = request.client.host if request.client else "local"
+        rate_key = f"{remote}:{user['id']}"
+        failures = [
+            stamp
+            for stamp in failed_password_changes.get(rate_key, [])
+            if now - stamp < 300
+        ]
+        failed_password_changes[rate_key] = failures
+        if len(failures) >= 5:
+            retry_after = max(1, int(300 - (now - failures[0])))
+            raise HTTPException(
+                status_code=429,
+                detail="密码验证失败次数过多，请稍后再试",
+                headers={"Retry-After": str(retry_after)},
+            )
+        try:
+            updated = auth.change_password(
+                user["id"],
+                payload.current_password,
+                payload.new_password,
+            )
+        except PermissionError as exc:
+            failures.append(now)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        failed_password_changes.pop(rate_key, None)
+        clear_failed_logins_for_username(updated["username"])
+        token = auth.create_session(updated["id"])
+        _set_session_cookie(response, auth, token)
+        return {"ok": True, "user": public_session_user(updated)}
+
     @app.post("/api/auth/login")
     async def login(payload: LoginRequest, request: Request, response: Response):
         now = time.monotonic()
@@ -2248,8 +2619,31 @@ def install_auth_routes(
         return {
             "users": [public_session_user(user) for user in auth.list_users()],
             "applications": auth.list_applications(),
+            "password_reset_requests": auth.list_password_reset_requests(),
             "registration": auth.registration_status(),
         }
+
+    @app.post("/api/admin/password-reset-requests/{request_id}/approve")
+    async def approve_password_reset_request(request_id: str, request: Request):
+        actor = admin_from_request(request)
+        try:
+            outcome = auth.approve_password_reset_request(request_id, actor["id"])
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        clear_failed_logins_for_username(outcome["user"]["username"])
+        return {
+            "request": outcome["request"],
+            "user": public_session_user(outcome["user"]),
+        }
+
+    @app.post("/api/admin/password-reset-requests/{request_id}/reject")
+    async def reject_password_reset_request(request_id: str, request: Request):
+        actor = admin_from_request(request)
+        try:
+            reset_request = auth.reject_password_reset_request(request_id, actor["id"])
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"request": reset_request}
 
     @app.post("/api/admin/account-applications/{application_id}/approve")
     async def approve_account_application(application_id: str, request: Request):
@@ -2280,6 +2674,7 @@ def install_auth_routes(
             )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        clear_failed_logins_for_username(user["username"])
         return {"user": user, "temporary_password": temporary_password}
 
     @app.delete("/api/admin/accounts/{user_id}")

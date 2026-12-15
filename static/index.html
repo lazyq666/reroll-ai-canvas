@@ -25,13 +25,13 @@
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
   <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
-  <link rel="stylesheet" href="/static/css/studio-shell.css?v=asset-6c9dcd0e152b">
+  <link rel="stylesheet" href="/static/css/studio-shell.css?v=asset-3a319c5bb764">
   <link rel="stylesheet" href="/static/css/feedback-dialog.css?v=asset-12719baa12dc">
   <link rel="stylesheet" href="/static/css/studio-entry-motion.css?v=asset-d799549e6c47">
   <link rel="stylesheet" href="/static/css/preferences.css?v=asset-6ef44e81d3c8">
   <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-5ac9e99246a0">
   <title>Reroll</title>
-    <script src="/static/js/i18n.js?v=asset-8b05e7150654"></script>
+    <script src="/static/js/i18n.js?v=asset-f9cee5d20bec"></script>
     <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-60794c0311be"></script>
     <script src="/static/js/feedback-diagnostics.js?v=asset-3e83d0b49070"></script>
     <script src="/static/js/i18n/feedback.js?v=asset-516ef9549902"></script>
@@ -113,6 +113,7 @@
             </ic-button>
           </section>
           <span role="separator" aria-hidden="true"></span>
+          <ic-menu-item id="account-change-password" value="change-password" kind="command" icon="lock" label="修改密码" data-i18n-label="auth.changePassword"></ic-menu-item>
           <ic-menu-item id="account-logout" value="logout" kind="command" icon="logout" tone="danger" label="退出登录" data-i18n-label="auth.logout"></ic-menu-item>
         </ic-menu>
       </div>
@@ -138,6 +139,24 @@
     <ic-button id="cliUpdateCopyPrompt" slot="footer" type="button" hierarchy="primary" data-i18n="cliUpdates.copyPrompt" disabled>复制更新 Prompt</ic-button>
   </ic-dialog>
 
+  <ic-dialog id="change-password-dialog" class="change-password-dialog" label="修改密码" data-i18n-label="auth.changePassword" size="small" dismiss-policy="explicit">
+    <form id="change-password-form" class="change-password-form">
+      <p class="change-password-copy" data-i18n="auth.changePasswordDescription">验证当前密码后立即生效，其他设备的登录会话将自动退出。</p>
+      <ic-form-field id="current-password-field" label="当前密码" data-i18n-label="auth.currentPassword" required>
+        <ic-input id="current-password" name="current_password" type="password" autocomplete="current-password"></ic-input>
+      </ic-form-field>
+      <ic-form-field id="new-password-field" label="新密码" data-i18n-label="auth.newPassword" hint="至少 8 个字符" data-i18n-hint="auth.passwordMinLengthHint" required>
+        <ic-input id="new-password" name="new_password" type="password" minlength="8" autocomplete="new-password"></ic-input>
+      </ic-form-field>
+      <ic-form-field id="confirm-new-password-field" label="确认新密码" data-i18n-label="auth.confirmNewPassword" required>
+        <ic-input id="confirm-new-password" name="confirm_new_password" type="password" minlength="8" autocomplete="new-password"></ic-input>
+      </ic-form-field>
+      <ic-alert id="change-password-error" tone="danger" data-i18n="auth.changePasswordFailed" hidden>修改密码失败</ic-alert>
+    </form>
+    <ic-button id="change-password-cancel" slot="footer" type="button" hierarchy="secondary" data-i18n="common.cancel">取消</ic-button>
+    <ic-button id="change-password-submit" slot="footer" type="button" hierarchy="primary" data-i18n="auth.savePassword">保存密码</ic-button>
+  </ic-dialog>
+
   <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/canvas-navigation.js?v=asset-5c0a237d9461"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
@@ -157,7 +176,7 @@
   <script src="/static/js/preferences.js?v=asset-43b00b9862b0" defer></script>
   <script src="/static/js/account-avatar.js?v=asset-e24180e8c9db" defer></script>
   <script src="/static/js/account-session.js?v=asset-488cce3783d2" defer></script>
-  <script src="/static/js/account-ui.js?v=asset-fa0764c96b63" defer></script>
+  <script src="/static/js/account-ui.js?v=asset-e8e7834627fc" defer></script>
   <script src="/static/js/cli-updates.js?v=asset-d4babf060948" defer></script>
   <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 </body>

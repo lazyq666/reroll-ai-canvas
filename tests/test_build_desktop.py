@@ -415,3 +415,103 @@ class DesktopBuildTests(unittest.TestCase):
             self.assertIn(expected, script)
         workflow = (desktop.ROOT / ".github/workflows/desktop-release.yml").read_text(encoding="utf-8")
         self.assertNotIn("-VerifyUpgrade", workflow)
+
+    def test_macos_icon_icns_has_rgba_transparent_safe_margins(self):
+        import struct
+        import zlib
+
+        raw = (desktop.DESKTOP / "icons/icon.icns").read_bytes()
+        self.assertEqual(raw[:4], b"icns")
+        chunks = {}
+        offset = 8
+        while offset + 8 <= len(raw):
+            tag = raw[offset : offset + 4]
+            length = struct.unpack(">I", raw[offset + 4 : offset + 8])[0]
+            self.assertGreaterEqual(length, 8)
+            chunks[tag] = raw[offset + 8 : offset + length]
+            offset += length
+
+        png_bytes = chunks.get(b"ic10") or chunks.get(b"ic09")
+        self.assertIsNotNone(png_bytes, "icon.icns must include a 512px or 1024px PNG representation")
+        self.assertEqual(png_bytes[:8], b"\x89PNG\r\n\x1a\n")
+
+        width = height = bit_depth = color_type = None
+        idat = bytearray()
+        pos = 8
+        while pos + 8 <= len(png_bytes):
+            chunk_len = struct.unpack(">I", png_bytes[pos : pos + 4])[0]
+            chunk_type = png_bytes[pos + 4 : pos + 8]
+            chunk_data = png_bytes[pos + 8 : pos + 8 + chunk_len]
+            if chunk_type == b"IHDR":
+                width, height, bit_depth, color_type = struct.unpack(">IIBB", chunk_data[:10])
+            elif chunk_type == b"IDAT":
+                idat.extend(chunk_data)
+            pos += 12 + chunk_len
+
+        self.assertEqual(bit_depth, 8)
+        self.assertEqual(color_type, 6, "macOS icon PNG must be RGBA with an alpha channel")
+        self.assertGreaterEqual(width, 512)
+        self.assertEqual(width, height)
+
+        decompressed = zlib.decompress(bytes(idat))
+        stride = width * 4
+        prev = bytearray(stride)
+        solid_left, solid_top, solid_right, solid_bottom = width, height, -1, -1
+        corners = {}
+
+        for y in range(height):
+            row_start = y * (stride + 1)
+            filter_type = decompressed[row_start]
+            row = bytearray(decompressed[row_start + 1 : row_start + 1 + stride])
+            if filter_type == 1:
+                for i in range(4, stride):
+                    row[i] = (row[i] + row[i - 4]) & 0xFF
+            elif filter_type == 2:
+                for i in range(stride):
+                    row[i] = (row[i] + prev[i]) & 0xFF
+            elif filter_type == 3:
+                for i in range(stride):
+                    left_val = row[i - 4] if i >= 4 else 0
+                    row[i] = (row[i] + ((left_val + prev[i]) >> 1)) & 0xFF
+            elif filter_type == 4:
+                for i in range(stride):
+                    a = row[i - 4] if i >= 4 else 0
+                    b = prev[i]
+                    c = prev[i - 4] if i >= 4 else 0
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                    row[i] = (row[i] + pr) & 0xFF
+            else:
+                self.assertEqual(filter_type, 0)
+            prev = row
+
+            if y in (0, height - 1):
+                corners[(0, y)] = row[3]
+                corners[(width - 1, y)] = row[(width - 1) * 4 + 3]
+
+            alphas = row[3::4]
+            if max(alphas) >= 250:
+                if y < solid_top:
+                    solid_top = y
+                if y > solid_bottom:
+                    solid_bottom = y
+                for x, alpha in enumerate(alphas):
+                    if alpha >= 250:
+                        if x < solid_left:
+                            solid_left = x
+                        break
+                for x in range(width - 1, -1, -1):
+                    if alphas[x] >= 250:
+                        if x > solid_right:
+                            solid_right = x
+                        break
+
+        for corner, alpha in corners.items():
+            self.assertEqual(alpha, 0, f"corner {corner} must be transparent")
+        self.assertGreater(solid_right, solid_left)
+        self.assertGreater(solid_bottom, solid_top)
+        self.assertGreaterEqual(solid_left / width, 0.08)
+        self.assertGreaterEqual(solid_top / height, 0.08)
+        self.assertLessEqual((solid_right + 1) / width, 0.92)
+        self.assertLessEqual((solid_bottom + 1) / height, 0.92)
