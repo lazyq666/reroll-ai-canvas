@@ -1,4 +1,4 @@
-"""Install the CLI zipapp and its Skill into the current user's directories."""
+"""Install the CLI, Skill and optional stdio MCP bridge for the current user."""
 import base64
 import hashlib
 import json
@@ -6,19 +6,22 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import zipfile
 
 from bridge import Bridge
-from cli_access import authorized_summary, credential_file, row
+from cli_access import authorized_summary, credential_file, credential_options, row
 from cli_http import Client, TransportError
 from credentials import Credentials, store_credential, write_json
 from targets import SAFE_ID, Profiles, Target, TargetError, canonical_url, config_root, probe
 
 
 PATH_MARKER = '# Reroll CLI PATH'
+CLIENT_NAME = 'Reroll CLI'
 
 
 def replace_file(path, content, mode=0o600):
@@ -125,7 +128,98 @@ def save_connected_profile(profiles, target, credential):
         raise
 
 
-def install(base_url, bootstrap=None):
+def skill_plugin(directory, source):
+    # Magpie Library can import a local plugin via its CLI. Never offer the
+    # Reroll config root (which also contains credentials) for recursive import.
+    plugin = directory / 'skill-plugin'
+    manifest = plugin / '.claude-plugin/plugin.json'
+    skill = plugin / 'skills/reroll/SKILL.md'
+    allowed = {manifest, manifest.parent, skill, skill.parent, skill.parent.parent}
+    try:
+        if plugin.is_symlink() or any(path not in allowed or path.is_symlink() for path in plugin.rglob('*')):
+            return None
+        replace_file(manifest, b'{"name":"reroll","description":"Reroll CLI Skill"}\n')
+        replace_file(skill, source)
+        return str(plugin.absolute())
+    except OSError:
+        return None
+
+
+def mcp_python(destination):
+    import tomllib
+
+    def run(*command, timeout=20):
+        subprocess.run(list(command), check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=timeout,
+                       env={k: v for k, v in os.environ.items() if not k.startswith('REROLL_')})
+
+    def check(python):
+        run(str(python), '-I', str(destination), '--check-mcp')
+        return str(python)
+
+    # Keep the standalone CLI usable offline. Only the access prompt opts into
+    # installing the bridge's dependencies, never into the system interpreter.
+    try:
+        return check(sys.executable)
+    except subprocess.CalledProcessError:
+        pass
+    with zipfile.ZipFile(destination) as package:
+        requirements = tomllib.loads(package.read('pyproject.toml').decode())['project']['dependencies']
+    digest = hashlib.sha256(json.dumps([sys.version, requirements]).encode()).hexdigest()[:16]
+    runtime = destination.parent / ('mcp-' + digest)
+    python = runtime / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+    try:
+        runtime.mkdir(mode=0o700)
+    except FileExistsError:
+        if runtime.is_symlink() or not (runtime / '.ready').is_file():
+            raise OSError('runtime unavailable') from None
+        return check(python)
+    try:
+        run(sys.executable, '-I', '-m', 'venv', str(runtime), timeout=60)
+        run(str(python), '-I', '-m', 'pip', '--isolated', '--disable-pip-version-check', '--no-input',
+            'install', '--only-binary=:all:', '--retries', '1', *requirements, timeout=120)
+        check(python)
+        (runtime / '.ready').touch()
+        return str(python)
+    except BaseException:
+        shutil.rmtree(runtime, ignore_errors=True)
+        raise
+
+
+def prepare_mcp(destination, target):
+    destination = destination.absolute()
+    try:
+        python = mcp_python(destination)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, zipfile.BadZipFile):
+        return {'status': 'unavailable', 'reason': 'mcp_dependencies_unavailable'}
+    # A URL may have several saved workspaces after a port is reused.
+    env = {'REROLL_URL': target.url, 'REROLL_TARGET': target.name,
+           'REROLL_CLIENT_NAME': CLIENT_NAME, 'REROLL_ALLOWED_DIRS': '[]'}
+    if os.getenv('REROLL_CREDENTIAL_DIR'):
+        env['REROLL_CREDENTIAL_DIR'] = str(credential_file(target).parent)
+    if os.getenv('XDG_CONFIG_HOME'):
+        env['XDG_CONFIG_HOME'] = str(config_root().absolute().parent)
+    return {'status': 'ready', 'command': python, 'args': ['-I', str(destination), '--mcp'], 'env': env}
+
+
+def retry_mcp(url):
+    # Never consume a new grant or accept a legacy environment token on retry.
+    os.environ['REROLL_CLIENT_NAME'] = CLIENT_NAME
+    url = canonical_url(url)
+    profiles = Profiles()
+    target = profiles.saved().get(profiles.default())
+    if not target or target.url != url:
+        target = profiles.resolve(url)
+    if not target.name or not credential_file(target).is_file():
+        raise TargetError('authorization_required')
+    target = target.bind(probe(target.url))
+    Bridge(target.url, binding=target, **credential_options(target)).info()
+    launch = prepare_mcp(Path(sys.argv[0]), target)
+    print(json.dumps(launch))
+    return 0 if launch['status'] == 'ready' else 1
+
+
+def install(base_url, bootstrap=None, *, with_mcp=False):
     url = canonical_url(base_url)
     archive = Path(sys.argv[0])
     with zipfile.ZipFile(archive) as package:
@@ -163,9 +257,12 @@ def install(base_url, bootstrap=None):
                      if item.url == target.url and item.identity == target.identity), None)
     if authorization is not None:
         selected = save_connected_profile(profiles, matching or target, credential)
+        if with_mcp:
+            authorization['skill_plugin_path'] = skill_plugin(destination.parent, skill_source)
+            authorization['mcp'] = prepare_mcp(destination, selected)
         print(json.dumps({'status': 'ready', 'target': row(selected, selected.name,
                           {'service_id': target.service_id, 'workspace_id': target.workspace_id}),
-                          'skill_path': str(skill), **authorization}, ensure_ascii=True))
+                          'cli_path': str(filename), 'skill_path': str(skill), **authorization}, ensure_ascii=True))
     else:
         # A package-only update preserves an existing default and its device.
         matching = matching or profiles.save(target, default=False)
@@ -175,14 +272,45 @@ def install(base_url, bootstrap=None):
         print(f'Skill: {skill}')
 
 
+def mcp_main(check):
+    # Use the bridge shipped by this service, never an unrelated executable on PATH.
+    from importlib.metadata import version
+    try:
+        import reroll_mcp
+        major, minor = version('mcp').split('.')[:2]
+        if major != '1' or int(minor) < 20:
+            return 1
+    except (ImportError, ValueError):
+        return 1
+    if check:
+        return 0
+    # GUI clients may inherit legacy token and target overrides from a login shell.
+    selected = Profiles().saved().get(os.environ.get('REROLL_TARGET'))
+    if not selected or selected.url != os.environ.get('REROLL_URL'):
+        return 1
+    os.environ.pop('REROLL_AGENT_TOKEN', None)
+    os.environ['REROLL_CLIENT_NAME'] = CLIENT_NAME
+    reroll_mcp.main()
+    return 0
+
+
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] == '--install':
+    if sys.argv[1:] in (['--mcp'], ['--check-mcp']):
+        return mcp_main(sys.argv[1] == '--check-mcp')
+    if len(sys.argv) > 1 and sys.argv[1] in ('--install', '--prepare-mcp'):
         try:
             arguments = sys.argv[2:]
+            if sys.argv[1] == '--prepare-mcp':
+                if len(arguments) != 1:
+                    raise TargetError('invalid_server_url')
+                return retry_mcp(arguments[0])
             if len(arguments) == 1:
                 install(arguments[0])
-            elif len(arguments) == 2 and arguments[1] == '--bootstrap-stdin':
-                install(arguments[0], sys.stdin.readline(2050).strip())
+            elif arguments[1:] in (['--bootstrap-stdin'], ['--bootstrap-stdin', '--with-mcp']):
+                with_mcp = '--with-mcp' in arguments
+                if with_mcp:
+                    os.environ['REROLL_CLIENT_NAME'] = CLIENT_NAME
+                install(arguments[0], sys.stdin.readline(2050).strip(), with_mcp=with_mcp)
             else:
                 raise TargetError('invalid_bootstrap')
         except (OSError, KeyError, TypeError, ValueError, TransportError, zipfile.BadZipFile) as error:

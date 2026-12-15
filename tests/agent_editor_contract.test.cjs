@@ -142,7 +142,7 @@ test('validation failure is reported once and stale replies cannot automatically
     assert.equal(h.sent.at(-1).submitted, true);
 });
 
-function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], role = 'designer',
+function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], role = 'designer', device = {},
     enabled = true, bootstrap = 'synthetic-bootstrap', denyCopy = false} = {}) {
     const copied = [], requests = [], events = {};
     let dictionary, language = 'zh', dialog, confirmIssuance;
@@ -154,7 +154,7 @@ function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], role =
         addEventListener(key, listener) { events[key] = listener; },
     };
     const context = vm.createContext({
-        window, URL, Blob, navigator: {clipboard: {async writeText(value) {
+        window, URL, Blob, navigator: {...device, clipboard: {async writeText(value) {
             if (denyCopy) throw new Error();
             copied.push(value);
         }}},
@@ -189,6 +189,39 @@ function accessHarness({origin = 'http://127.0.0.1:4317', addresses = [], role =
     };
 }
 
+test('only a known local desktop gets a single install command for that system', async () => {
+    const lan = 'http://192.168.1.25:4317';
+    const both = ['macOS / Linux (Bash / Zsh)', 'Windows (PowerShell)'];
+    for (const [device, expected, mode] of [
+        [{userAgentData: {platform: 'Windows'}, platform: 'MacIntel'}, [both[1]]],
+        [{platform: 'Win32'}, [both[1]]],
+        [{platform: 'MacIntel'}, ['macOS (Bash / Zsh)']],
+        [{userAgentData: {platform: 'Linux'}}, ['Linux (Bash / Zsh)']],
+        [{userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}, [both[1]]],
+        [{userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'}, ['macOS (Bash / Zsh)']],
+        [{platform: 'Linux x86_64'}, ['Linux (Bash / Zsh)']],
+        [{}, both], [{platform: 'FreeBSD'}, both],
+        [{platform: 'Linux armv8l', userAgent: 'Mozilla/5.0 (Linux; Android 14)'}, both],
+        [{platform: 'MacIntel', maxTouchPoints: 5}, both],
+        [{platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; CrOS x86_64)'}, both],
+        [{platform: 'Win32'}, both, 'lan'],
+        [{platform: 'MacIntel'}, both, 'auto-lan'],
+    ]) {
+        const h = accessHarness({device, addresses: [lan], origin: mode === 'auto-lan' ? lan : undefined});
+        await h.show();
+        if (mode === 'lan') h.mode('lan');
+        const clicked = h.click('copy-prompt');
+        h.sign();
+        await clicked;
+        const prompt = h.copied[0];
+        assert.deepEqual(prompt.split('\n').filter(line => /\((?:Bash \/ Zsh|PowerShell)\)$/.test(line)),
+            expected, JSON.stringify({device, mode}));
+        assert.equal(prompt.includes('/install.sh'), expected[0] !== both[1]);
+        assert.equal(prompt.includes('/install.ps1'), expected.includes(both[1]));
+        assert.equal(prompt.split('synthetic-bootstrap').length - 1, expected.length);
+    }
+});
+
 test('clicking copy signs one localized prompt for the exact local or LAN service', async () => {
     const h = accessHarness({addresses: ['http://192.168.1.25:4317']});
     await h.show();
@@ -221,6 +254,28 @@ test('clicking copy signs one localized prompt for the exact local or LAN servic
     assert.match(h.copied[1], /curl\.exe .*'http:\/\/192\.168\.1\.25:4317\/api\/agent\/installer\/install\.ps1'/);
     assert.match(h.copied[1], /SKILL\.md.*authorization is authorized/);
     assert.doesNotMatch(h.copied[1], /127\.0\.0\.1|localhost|Device|reroll login/);
+});
+
+test('both languages ask the receiving Agent to finish Skill and MCP setup after authorization', async () => {
+    for (const language of ['zh', 'en']) {
+        const h = accessHarness();
+        await h.show();
+        h.lang(language);
+        const clicked = h.click('copy-prompt');
+        h.sign();
+        await clicked;
+        const prompt = h.copied[0];
+        assert.match(prompt, /--bootstrap-stdin --with-mcp/);
+        assert.match(prompt, /-BootstrapStdin -WithMcp/);
+        for (const value of ['skill_path', 'SKILL.md', 'Claude Code', 'Codex', 'OpenCode', 'Magpie Library',
+            'mcp.status', 'command', 'args', 'env', 'stdio', 'REROLL_TARGET', 'REROLL_CLIENT_NAME=Reroll CLI', 'REROLL_ALLOWED_DIRS=[]']) {
+            assert.ok(prompt.includes(value), value);
+        }
+        assert.match(prompt, /当前客户端|current client/);
+        assert.match(prompt, /不覆盖|do not overwrite/i);
+        assert.match(prompt, /新会话|new session/);
+        assert.doesNotMatch(prompt, /Then stop|然后结束|reroll login/);
+    }
 });
 
 test('disabled access, missing LAN, unsafe receipt and clipboard failure do not expose a grant', async () => {

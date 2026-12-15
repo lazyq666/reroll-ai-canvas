@@ -181,15 +181,36 @@ python -m unittest discover -s tools/reroll-mcp/tests
 
 ## Reroll CLI / 命令行
 
-Open **Agent access** from the settings menu. Choose **Local** or **Local network**,
-then **Copy access prompt** and paste it into a terminal-capable Agent. The Agent
-runs the single command for its system. It installs the CLI and Skill, sets the
-default target, checks the connection, and reports the address, workspace, and
-available model names and count. Onboarding ends there.
+Open **Agent access** from the account menu. Choose **Local** or **Local network**,
+then **Copy access prompt** and paste it into an Agent that can run terminal commands.
+Local prompts show just the detected desktop OS. Network prompts and unrecognized
+devices include both commands because the Agent may run on another computer.
 
-从设置菜单打开「Agent 接入」，选择「本机」或「局域网」，点击「复制接入 Prompt」并粘贴给
-能执行终端命令的 AI。AI 执行对应系统的一条命令，自动安装、授权并自检，回复连接地址、工作区
-和可用模型的名称与数量。到这里接入就完成了。
+The installer authorizes the CLI, sets the default service and prepares the bundled
+stdio bridge. The Agent registers the Skill and MCP server for its own user profile,
+using Magpie Library when managed. It reports the connection, workspace, available
+models and each registration result. Conflicting settings are left intact. A new
+session or a client restart may be needed for discovery.
+
+从账号菜单打开「Agent 接入」，选择「本机」或「局域网」，点击「复制接入 Prompt」并粘贴给
+能执行终端命令的 AI。本机模式识别到电脑系统后只提供对应命令。局域网模式可能跨设备，
+因此和无法识别系统时一样保留两套命令，由 AI 只执行适用的一条。
+
+安装器会授权 CLI、设好默认服务并准备 MCP。AI 只为当前客户端注册 Skill 和 MCP，
+受 Magpie 管理时通过 Library 操作。AI 会报告连接地址、工作区、可用模型和两项注册结果。
+遇到同名冲突会保留原配置。部分客户端需要新开会话或重启才能发现它们。
+
+The [onboarding instructions](SKILL.md#access-prompts) use the returned
+`skill_path` and `mcp.command`, `mcp.args`, `mcp.env`. The MCP server shares the
+CLI's device grant at the same URL and saved profile (`REROLL_TARGET`) with `REROLL_CLIENT_NAME=Reroll CLI` and
+`REROLL_ALLOWED_DIRS=[]`. If the Python MCP SDK is missing, the installer uses
+a private virtual environment and may need internet access. If this fails, the
+CLI stays connected. The installed CLI can retry with
+`reroll --prepare-mcp <authorized-URL>` and return the launch settings.
+
+MCP 复用 CLI 在同一地址的授权，默认不能读取本机文件。首次缺少依赖时，安装器会在独立的
+Python 环境中联网安装。若下载失败，CLI 仍可使用。恢复网络后，AI 可用已安装的
+`reroll --prepare-mcp <已授权地址>` 重新获取启动配置，无需再次配对。
 
 Each prompt is a sensitive credential tied to the signed-in account, service
 address, and current workspace. It can be used once within ten minutes. On the

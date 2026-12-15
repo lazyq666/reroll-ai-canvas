@@ -1,4 +1,4 @@
-param([switch]$BootstrapStdin)
+param([switch]$BootstrapStdin, [switch]$WithMcp)
 
 $Bootstrap = if ($BootstrapStdin) { $input | Select-Object -First 1 }
 & {
@@ -24,7 +24,9 @@ $Bootstrap = if ($BootstrapStdin) { $input | Select-Object -First 1 }
         try {
             $env:REROLL_INSTALL_PYTHON = [IO.Path]::GetFileNameWithoutExtension($Launcher)
             if ($BootstrapStdin) {
-                [string]$Bootstrap | & $Launcher @LauncherArgs -I $Package --install $RerollUrl --bootstrap-stdin
+                $Options = @()
+                if ($WithMcp) { $Options += '--with-mcp' }
+                [string]$Bootstrap | & $Launcher @LauncherArgs -I $Package --install $RerollUrl --bootstrap-stdin @Options
             } else {
                 & $Launcher @LauncherArgs -I $Package --install $RerollUrl
             }

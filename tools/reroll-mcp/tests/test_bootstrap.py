@@ -1,11 +1,14 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import httpx
 
@@ -13,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'installer'))
 import cli_bootstrap
 from bridge import Bridge, BridgeError
-from targets import TargetError
+from targets import Target, TargetError
 
 
 URL = 'http://testserver:4321'
@@ -27,6 +30,62 @@ def receipt(**overrides):
 
 
 class BootstrapTests(unittest.TestCase):
+    def test_magpie_export_skips_unrelated_contents_and_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            package = base / 'skill-plugin'
+            package.mkdir()
+            extra = package / '.mcp.json'
+            extra.write_text('unrelated config')
+            self.assertIsNone(cli_bootstrap.skill_plugin(base, b'fixture Skill'))
+            self.assertEqual(extra.read_text(), 'unrelated config')
+            extra.unlink()
+            if os.name == 'posix':
+                outside = base / 'other'
+                outside.mkdir()
+                (package / 'skills').symlink_to(outside)
+                self.assertIsNone(cli_bootstrap.skill_plugin(base, b'fixture Skill'))
+                self.assertEqual(list(outside.iterdir()), [])
+
+    def test_missing_mcp_dependencies_use_a_private_runtime_and_retry_without_the_grant(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / 'reroll.pyz'
+            with zipfile.ZipFile(archive, 'w') as package:
+                package.write(Path(__file__).resolve().parents[1] / 'pyproject.toml', 'pyproject.toml')
+            base = Path(directory)
+            installs = []
+
+            def run(command, **options):
+                self.assertEqual(subprocess.DEVNULL, options['stdin'])
+                self.assertNotIn('REROLL_AGENT_TOKEN', options['env'])
+                if command[0] == sys.executable and command[-1] == '--check-mcp':
+                    raise subprocess.CalledProcessError(1, command)
+                if 'venv' in command:
+                    venv = Path(command[-1])
+                    self.assertTrue(venv.is_relative_to(base))
+                    python = venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+                    python.parent.mkdir(parents=True)
+                    python.touch()
+                if 'pip' in command:
+                    self.assertTrue(Path(command[0]).is_relative_to(base))
+                    self.assertIn('mcp>=1.20,<2', command)
+                    self.assertIn('--only-binary=:all:', command)
+                    installs.append(command)
+                    if len(installs) == 1:
+                        raise subprocess.TimeoutExpired(command, 90)
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.dict(os.environ, {'REROLL_AGENT_TOKEN': 'legacy-token'}), \
+                 patch.object(subprocess, 'run', side_effect=run):
+                target = Target(URL).bind(HEALTH)
+                failed = cli_bootstrap.prepare_mcp(archive, target)
+                self.assertEqual({'status': 'unavailable', 'reason': 'mcp_dependencies_unavailable'}, failed)
+                launch = cli_bootstrap.prepare_mcp(archive, target)
+                self.assertEqual('ready', launch['status'])
+                self.assertTrue(Path(launch['command']).is_relative_to(base))
+                self.assertEqual(launch, cli_bootstrap.prepare_mcp(archive, target))
+                self.assertEqual(2, len(installs))
+
     def test_wrong_target_or_malformed_envelope_never_sends_a_grant(self):
         with patch.object(cli_bootstrap, 'probe') as probe, patch.object(cli_bootstrap, 'Client') as client:
             for value in (receipt(target='http://other:4321'), receipt(grant='malformed'), 'Z' * 3000, 'x'):

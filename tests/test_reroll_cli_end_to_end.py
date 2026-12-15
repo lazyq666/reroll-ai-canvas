@@ -1,4 +1,5 @@
 """Real CLI processes against the Agent HTTP boundary with no browser editor."""
+import asyncio
 from contextlib import contextmanager
 import json
 import os
@@ -27,6 +28,88 @@ import main
 
 
 class CliHttpAcceptanceTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix' and shutil.which('bash') and shutil.which('curl'), 'needs Bash and curl')
+    def test_access_prompt_starts_the_bundled_mcp_with_the_same_device(self):
+        try:
+            from mcp import ClientSession, StdioServerParameters
+            from mcp.client.stdio import stdio_client
+        except ImportError:
+            self.skipTest('requires the optional MCP test dependencies')
+
+        fixture = fixtures.AgentImageRunApiTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        with self.serve_agent(fixture) as address, tempfile.TemporaryDirectory(prefix='reroll mcp ') as home:
+            root = Path(home)
+            environment = {key: value for key, value in os.environ.items() if not key.startswith('REROLL_')}
+            environment.update(HOME=home, XDG_CONFIG_HOME=str(root / 'config'), SHELL='/bin/bash',
+                               REROLL_CREDENTIAL_DIR=str(root / 'private'), REROLL_CLIENT_NAME='Other client',
+                               PATH=os.pathsep.join((str(Path(sys.executable).parent), os.defpath)))
+            owner, auth = fixture.fixture.other, fixture.fixture.auth
+            with httpx.Client(base_url=address, cookies={SESSION_COOKIE: auth.create_session(owner['id'])}, trust_env=False) as browser:
+                # This address previously belonged to a different Workspace. An
+                # unqualified URL alone cannot identify the newly authorized grant.
+                profiles = root / 'config/reroll/profiles'
+                profiles.mkdir(parents=True)
+                (profiles / 'previous.json').write_text(json.dumps({
+                    'url': address, 'service_id': 'previous-service', 'workspace_id': 'previous-workspace',
+                }))
+                bootstrap = browser.post('/api/account/agent-bootstrap', json={'target': address},
+                    headers={'Origin': address, 'X-Reroll-Intent': 'agent-bootstrap'}).json()['bootstrap']
+                script = root / 'install.sh'
+                script.write_bytes(browser.get('/api/agent/installer/install.sh').content)
+                result = subprocess.run(['bash', str(script), '--bootstrap-stdin', '--with-mcp'],
+                    input=bootstrap + '\n', env=environment, cwd=home, capture_output=True, text=True, timeout=20)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertNotIn(bootstrap, result.stdout + result.stderr)
+                summary = json.loads(result.stdout)
+                self.assertEqual(summary['authorization'], 'authorized')
+                # Magpie imports a plugin folder recursively. Its source must never
+                # include the CLI, credential cache, profiles or unrelated Skills.
+                plugin = Path(summary['skill_plugin_path'])
+                self.assertEqual({'.claude-plugin/plugin.json', 'skills/reroll/SKILL.md'},
+                    {file.relative_to(plugin).as_posix() for file in plugin.rglob('*') if file.is_file()})
+                self.assertEqual('reroll', json.loads((plugin / '.claude-plugin/plugin.json').read_text())['name'])
+                self.assertEqual(Path(summary['skill_path']).read_bytes(), (plugin / 'skills/reroll/SKILL.md').read_bytes())
+                launch = summary['mcp']
+                self.assertEqual('ready', launch['status'])
+                self.assertTrue(Path(launch['command']).is_absolute())
+                self.assertEqual(address, launch['env']['REROLL_URL'])
+                self.assertEqual('Reroll CLI', launch['env']['REROLL_CLIENT_NAME'])
+                self.assertEqual('[]', launch['env']['REROLL_ALLOWED_DIRS'])
+                self.assertNotIn('REROLL_AGENT_TOKEN', launch['env'])
+                self.assertNotIn('reroll_agent_', result.stdout + result.stderr)
+                # A client can lose the first response or need to finish MCP setup
+                # later. Recover the config without another one-use prompt.
+                retry = subprocess.run([summary['cli_path'], '--prepare-mcp', address],
+                    env=environment, cwd=home, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+                self.assertEqual(0, retry.returncode, retry.stderr)
+                self.assertEqual(launch, json.loads(retry.stdout))
+                # The GUI may have a different PATH and stale shell overrides.
+                params = StdioServerParameters(command=launch['command'], args=launch['args'], env={
+                    'HOME': home, 'PATH': os.defpath, 'REROLL_AGENT_TOKEN': 'stale',
+                    'REROLL_TARGET': 'http://127.0.0.1:1', **launch['env']})
+
+                async def read_models():
+                    async with stdio_client(params) as (read, write):
+                        async with ClientSession(read, write) as session:
+                            await session.initialize()
+                            models = await session.call_tool('list_models', {})
+                            return json.loads(models.content[0].text)
+
+                models = asyncio.run(asyncio.wait_for(read_models(), timeout=15))
+                self.assertEqual(['image'], [item['model'] for item in models['models']])
+                devices = browser.get('/api/account/agent-access').json()['tokens']
+                self.assertEqual(1, len(devices))
+                self.assertEqual(1, len(list((root / 'private').glob('*.json'))))
+                browser.delete('/api/account/agent-tokens/' + devices[0]['id']).raise_for_status()
+                revoked = subprocess.run([summary['cli_path'], '--prepare-mcp', address],
+                    env={**environment, 'REROLL_URL': address, 'REROLL_AGENT_TOKEN': fixture.fixture.token['token']},
+                    cwd=home, capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(0, revoked.returncode)
+                self.assertEqual('', revoked.stdout)
+                self.assertNotIn('reroll_agent_', revoked.stderr)
+
     def test_generate_edit_retrieve_and_duplicate_replay_without_an_editor(self):
         fixture = fixtures.AgentImageRunApiTests()
         fixture.setUp()

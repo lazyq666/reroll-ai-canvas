@@ -6,7 +6,7 @@
         '/static/js/i18n/onboarding.js?v=asset-e239958de25d',
         '/static/js/i18n/workspace.js?v=asset-7ec57eaf4188',
         '/static/js/i18n/model-management.js?v=asset-8d6f08239426',
-        '/static/js/i18n/preferences.js?v=asset-2afd719e3dbb',
+        '/static/js/i18n/preferences.js?v=asset-c9f1dbf35906',
         '/static/js/i18n/batch-generation.js?v=asset-b6f038c1cbd0',
         '/static/js/i18n/runtime.js?v=asset-481887aa9882',
         '/static/js/i18n/music.js?v=asset-c968cde59586',

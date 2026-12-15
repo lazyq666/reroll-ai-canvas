@@ -93,21 +93,37 @@ class CliInstallerTests(unittest.TestCase):
                 self.assertIn(base_url, response.text)
                 self.assertIn('/api/agent/installer/reroll.pyz', response.text)
                 self.assertIn('"$@"' if extension == 'sh' else '--bootstrap-stdin', response.text)
+                if extension == 'ps1':
+                    self.assertIn('[switch]$WithMcp', response.text)
+                    self.assertIn("'--with-mcp'", response.text)
                 self.assertNotIn(self.token['token'], response.text)
                 self.assertEqual(response.headers['cache-control'], 'no-store')
         response = self.client.get('/api/agent/installer/reroll.pyz')
         self.assertEqual(response.status_code, 200)
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             self.assertIn('__main__.py', archive.namelist())
+            self.assertIn('reroll_mcp.py', archive.namelist())
+            self.assertIn(b'reroll-mcp = "reroll_mcp:main"', archive.read('pyproject.toml'))
             self.assertIn('SKILL.md', archive.namelist())
             self.assertIn(b'reroll doctor', archive.read('SKILL.md'))
             self.assertIn(b'reroll search', archive.read('SKILL.md'))
             self.assertNotIn(b'reroll login', archive.read('SKILL.md'))
             self.assertIn(b'recipe.params', archive.read('SKILL.md'))
+            skill = archive.read('SKILL.md').decode()
+            for value in ('skill_path', '~/.claude/skills', '~/.agents/skills', '~/.codex/skills',
+                          '~/.config/opencode/skills', 'Magpie Library', 'magpie library plugin import',
+                          'skill_plugin_path', 'REROLL_ALLOWED_DIRS', 'list_models'):
+                self.assertIn(value, skill)
+            self.assertNotIn('End there.', skill)
             self.assertFalse(any(name.endswith(('.db', '.json')) for name in archive.namelist()))
         with tempfile.TemporaryDirectory() as directory:
             archive_path = Path(directory) / 'reroll.pyz'
             archive_path.write_bytes(response.content)
+            probe = subprocess.run([sys.executable, '-I', '-S', str(archive_path), '--check-mcp'],
+                                   capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(probe.returncode, 0, 'no third-party packages under -S')
+            self.assertNotIn('Traceback', probe.stderr)
+            self.assertEqual(probe.stdout, '')
             result = subprocess.run([sys.executable, '-I', str(archive_path), 'search', '--help'],
                                     env={**os.environ, 'REROLL_LANGUAGE': 'en'},
                                     capture_output=True, text=True, check=True, timeout=15)

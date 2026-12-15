@@ -85,7 +85,7 @@ def build_cli_package() -> bytes:
     package = ROOT / 'tools/reroll-mcp'
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name in CLI_FILES:
+        for name in PACKAGE_FILES:
             archive.write(package / name, name)
         archive.write(package / 'installer/cli_bootstrap.py', '__main__.py')
     return buffer.getvalue()
