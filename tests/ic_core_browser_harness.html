@@ -52,6 +52,7 @@
 
     <script type="module">
       import { INFINITE_CANVAS_UI_ENGINE } from '/static/js/infinite-canvas-ui/core.js';
+      import { buildPaperBodyPath } from '/static/js/infinite-canvas-ui/brand-motion.js';
 
       const resultsElement = document.querySelector('#ic-results');
       const nextPaint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -250,8 +251,9 @@
         brandLoading.setAttribute('loading-animation', 'brand');
         document.querySelector('#brand-loading-host').prepend(brandLoading);
         const invalidLoading = document.querySelector('#invalid-loading');
-        const brandPath = () => brandLoading.shadowRoot.querySelector('.brand path')?.getAttribute('d') || '';
-        const isLogo = d => d.startsWith('M3 71C3 33 34 2 72 2H106');
+        // The first SVG path clips an eye. Track the paper and its animated corner instead.
+        const brandPath = () => brandLoading.shadowRoot.querySelector('.brand .rr08-light > path')?.getAttribute('d') || '';
+        const isLogo = d => d === buildPaperBodyPath();
         const brandStart = brandPath();
         await pause(450);
         const brandLater = brandPath();

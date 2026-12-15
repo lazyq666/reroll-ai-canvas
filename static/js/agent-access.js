@@ -31,14 +31,30 @@
         ? lanOrigins().find(address => address === browserOrigin()) || lanOrigins()[0]
         : browserOrigin();
 
+    function installPlatform() {
+        // A LAN prompt can be pasted on a different device, even when both URLs match.
+        if (mode !== 'local') return '';
+        const {userAgentData, platform, userAgent = '', maxTouchPoints} = navigator;
+        const system = userAgentData?.platform || platform || userAgent;
+        if (userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile|CrOS|Chrome OS/i.test(userAgent)) return '';
+        if (/\bWin(?:32|64|dows)\b/i.test(system)) return 'Windows';
+        if (/\bMac(?:Intel|intosh|OS|PPC| OS)?\b/i.test(system)) return maxTouchPoints > 1 ? '' : 'macOS';
+        if (/\bLinux\b/i.test(system)) return 'Linux';
+        return '';
+    }
+
     function installPrompt(url, bootstrap) {
         if (origin(url) !== url || typeof bootstrap !== 'string' || !/^[A-Za-z0-9_-]{1,2048}$/.test(bootstrap)) {
             throw new Error('invalid_bootstrap');
         }
         const script = `${url}/api/agent/installer/install`;
-        const posix = `(set +x; set -o pipefail; reroll_setup=$(mktemp) && trap 'rm -f -- "$reroll_setup"' EXIT && curl -q -fsS --noproxy '*' --globoff --proto '=http,https' --output "$reroll_setup" -- '${script}.sh' && printf '%s\\n' '${bootstrap}' | bash "$reroll_setup" --bootstrap-stdin) && export PATH="$HOME/.local/bin:$PATH"`;
-        const windows = `& { $ErrorActionPreference='Stop'; $script=curl.exe -q -fsS --noproxy '*' --globoff --proto '=http,https' -- '${script}.ps1'; if ($LASTEXITCODE -ne 0) { throw 'Reroll installer download failed.' }; '${bootstrap}' | & ([ScriptBlock]::Create(($script -join "` + '`n' + `"))) -BootstrapStdin }`;
-        const commands = `macOS / Linux (Bash / Zsh)\n${posix}\n\nWindows (PowerShell)\n${windows}`;
+        const posix = `(set +x; set -o pipefail; reroll_setup=$(mktemp) && trap 'rm -f -- "$reroll_setup"' EXIT && curl -q -fsS --noproxy '*' --globoff --proto '=http,https' --output "$reroll_setup" -- '${script}.sh' && printf '%s\\n' '${bootstrap}' | bash "$reroll_setup" --bootstrap-stdin --with-mcp) && export PATH="$HOME/.local/bin:$PATH"`;
+        const windows = `& { $ErrorActionPreference='Stop'; $script=curl.exe -q -fsS --noproxy '*' --globoff --proto '=http,https' -- '${script}.ps1'; if ($LASTEXITCODE -ne 0) { throw 'Reroll installer download failed.' }; '${bootstrap}' | & ([ScriptBlock]::Create(($script -join "` + '`n' + `"))) -BootstrapStdin -WithMcp }`;
+        const platform = installPlatform();
+        const commands = [
+            platform !== 'Windows' && `${platform || 'macOS / Linux'} (Bash / Zsh)\n${posix}`,
+            (!platform || platform === 'Windows') && `Windows (PowerShell)\n${windows}`,
+        ].filter(Boolean).join('\n\n');
         return trf('agent.onboarding.prompt', {url, commands});
     }
 
