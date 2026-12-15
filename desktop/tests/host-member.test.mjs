@@ -271,8 +271,8 @@ state = Path(env["INFINITE_CANVAS_STATE_DIR"])
 port = int(env["INFINITE_CANVAS_PORT"])
 identity = (state / "installation-id").read_text().strip()
 assert env["INFINITE_CANVAS_INSTALLATION_ID"] == identity
-assert Path.cwd() == Path(env["INFINITE_CANVAS_PROJECT_DIR"]).resolve()
-assert Path(env["PYTHONPATH"]).resolve() == Path.cwd() / "backend"
+assert Path.cwd().resolve() == Path(env["INFINITE_CANVAS_PROJECT_DIR"]).resolve()
+assert Path(env["PYTHONPATH"]).resolve() == (Path.cwd() / "backend").resolve()
 version_file = Path.cwd() / "VERSION"
 version = version_file.read_text().strip() if version_file.exists() else "2026.12.14.1"
 if version == "crash":
