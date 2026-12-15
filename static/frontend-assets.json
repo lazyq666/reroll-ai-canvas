@@ -19,7 +19,7 @@
       ]
     },
     "static/api-settings.html": {
-      "version": "asset-e7a63af29ca1",
+      "version": "asset-813c09836dea",
       "dependencies": [
         "static/css/api-settings.css",
         "static/css/available-model-management.css",
@@ -1169,7 +1169,7 @@
       "dependencies": []
     },
     "static/js/api-settings.js": {
-      "version": "asset-0262f1fa1376",
+      "version": "asset-486052ceff07",
       "dependencies": [
         "static/images/providers/chatgpt.svg",
         "static/images/providers/doubao.svg",
@@ -3070,7 +3070,7 @@
       ]
     },
     "static/update-notes.json": {
-      "version": "asset-06cb9892dcc5",
+      "version": "asset-e68f9210ccf9",
       "dependencies": []
     },
     "static/vendor/css/fonts.css": {

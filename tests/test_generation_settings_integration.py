@@ -14,6 +14,88 @@ import main
 
 
 class GenerationSettingsIntegrationTests(unittest.TestCase):
+    def test_workspace_openai_uses_preset_without_a_device_url(self):
+        for connection in (
+            None, [], [{"id": "openai"}],
+            [{"id": "openai", "base_url": ""}],
+            [{"id": "openai", "base_url": "  "}],
+        ):
+            with self.subTest(connection=connection), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                shared = root / "api_providers.json"
+                connections = root / "provider-connections.json"
+                shared.write_text(json.dumps([{"id": "openai", "name": "OpenAI", "protocol": "openai"}]))
+                if connection is not None:
+                    connections.write_text(json.dumps({"connections": connection}))
+                with (
+                    patch.dict(os.environ, {}, clear=True),
+                    patch.object(main, "api_providers_file", return_value=str(shared)),
+                    patch.object(main, "PROVIDER_CONNECTIONS_FILE", str(connections)),
+                    patch.object(main, "API_ENV_FILE", str(root / "api.env")),
+                ):
+                    provider, = asyncio.run(main.api_providers())["providers"]
+                    self.assertEqual("https://api.openai.com/v1", provider["base_url"])
+                    self.assertNotIn("base_url", shared.read_text())
+
+    def test_only_known_http_presets_default_and_device_overrides_survive(self):
+        presets = {
+            "openai": "https://api.openai.com/v1",
+            "gemini": "https://generativelanguage.googleapis.com/v1beta",
+            "apimart": "https://api.apimart.ai/v1",
+            "volcengine": "https://ark.cn-beijing.volces.com/api/v3",
+            "deepseek": "https://api.deepseek.com",
+            "openrouter": "https://openrouter.ai/api/v1",
+            "siliconflow": "https://api.siliconflow.cn/v1",
+            "dashscope": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "zhipu": "https://open.bigmodel.cn/api/paas/v4",
+        }
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {}, clear=True):
+            root = Path(temporary)
+            shared = root / "api_providers.json"
+            connections = root / "provider-connections.json"
+            items = [{"id": pid, "explicitly_added": True} for pid in presets]
+            items += [{"id": "custom-api", "name": "OpenAI"}, {"id": "unknown", "protocol": "openai"}]
+            items += [{"id": pid, "name": "Gemini", "protocol": pid} for pid in ("gemini-cli", "codex", "jimeng")]
+            shared.write_text(json.dumps(items))
+            with (
+                patch.object(main, "api_providers_file", return_value=str(shared)),
+                patch.object(main, "PROVIDER_CONNECTIONS_FILE", str(connections)),
+                patch.object(main, "API_ENV_FILE", str(root / "api.env")),
+            ):
+                loaded = main.load_api_providers()
+                self.assertEqual(len(items), len(loaded))
+                for item in loaded:
+                    self.assertEqual(presets.get(item["id"], ""), item["base_url"], item["id"])
+                by_id = {item["id"]: item for item in loaded}
+                for pid in ("gemini", "apimart", "volcengine"):
+                    self.assertEqual(pid, by_id[pid]["protocol"])
+                main.save_api_providers(loaded)
+                self.assertNotIn("base_url", shared.read_text())
+                self.assertEqual(presets["openai"], json.loads(connections.read_text())["connections"][0]["base_url"])
+                relay = "https://relay.example.test/custom/v1"
+                connections.write_text(json.dumps({"connections": [{"id": pid, "base_url": relay} for pid in presets]}))
+                for item in main.load_api_providers():
+                    if item["id"] in presets:
+                        self.assertEqual(relay, item["base_url"])
+
+    def test_legacy_provider_in_a_fresh_workspace_keeps_its_device_relay(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {}, clear=True):
+            root = Path(temporary)
+            connections = root / "provider-connections.json"
+            relay = "https://relay.example.test/custom/v1"
+            connections.write_text(json.dumps({"connections": [{"id": "volcengine", "base_url": relay}]}))
+            credentials = root / "api.env"
+            credentials.write_text("ARK_API_KEY=relay-test-key\n")
+            with (
+                patch.object(main, "api_providers_file", return_value=str(root / "api_providers.json")),
+                patch.object(main, "PROVIDER_CONNECTIONS_FILE", str(connections)),
+                patch.object(main, "API_ENV_FILE", str(credentials)),
+            ):
+                provider, = asyncio.run(main.api_providers())["providers"]
+                self.assertEqual(relay, provider["base_url"])
+                self.assertTrue(provider["has_key"])
+                self.assertEqual("", main.provider_inspection_api_key("volcengine", main.VOLCENGINE_DEFAULT_BASE_URL))
+
     def test_only_configured_or_explicit_legacy_providers_appear(self):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {}, clear=True):
             root = Path(temporary)

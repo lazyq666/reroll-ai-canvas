@@ -222,6 +222,14 @@ class GenerationSettingsService:
         }
         return connections, unclassified
 
+    def device_base_urls(self) -> dict[str, str]:
+        """Return only saved addresses, before any preset defaults are applied."""
+        connections, _ = self._read_local()
+        return {
+            provider_id: str(item.get("base_url") or "").strip()
+            for provider_id, item in connections.items()
+        }
+
     def _write_local(
         self,
         connections: dict[str, dict[str, Any]],

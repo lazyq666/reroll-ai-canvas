@@ -629,8 +629,20 @@ def _import_api_settings_payload(
         _exportable_providers(imported),
         payload.get("secrets"),
     )
+    # Older backups can carry a key without a URL. A preset added by
+    # normalization is not evidence that this key belongs to that origin.
+    supplied_urls = {
+        str(item.get("id") or "").strip().lower()
+        for item in payload["providers"]
+        if isinstance(item, dict) and str(item.get("base_url") or "").strip()
+    }
+    for provider in imported:
+        if provider.get("base_url") and provider["id"] not in supplied_urls:
+            env_updates.pop(_provider_key_env(provider["id"]), None)
     environment = adapter.environment if adapter.environment is not None else os.environ
-    env_before = {key: environment.get(key) for key in env_updates}
+    # Saving the merged addresses can detach a key absent from the backup.
+    affected_keys = set(env_updates) | {_provider_key_env(item["id"]) for item in merged}
+    env_before = {key: environment.get(key) for key in affected_keys}
     transaction_paths = _required_adapter_dependency(
         adapter.transaction_paths,
         "transaction_paths",
