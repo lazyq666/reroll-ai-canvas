@@ -11957,49 +11957,16 @@ async function smartClipboardPngBlob(item){
         );
     });
 }
-async function writeResolvedSmartClipboardPng(ClipboardItemType,png){
-    let lastError = null;
-    for(let attempt = 0; attempt < 2; attempt += 1){
-        if(attempt) await new Promise(resolve => setTimeout(resolve,60));
-        try {
-            await navigator.clipboard.write([
-                new ClipboardItemType({'image/png':png})
-            ]);
-            return;
-        } catch(error){
-            lastError = error;
-        }
-    }
-    throw lastError || new Error(tr('smart.contextCopyAsImageFailed'));
-}
 async function copySmartImageToClipboard(item){
     invalidateNodeClipboard();
-    const ClipboardItemType = window.ClipboardItem;
-    if(
-        !item?.url
-        || mediaKindForItem(item) !== 'image'
-        || !navigator.clipboard?.write
-        || !ClipboardItemType
-    ){
+    if(!item?.url || mediaKindForItem(item) !== 'image' || !window.StudioImageClipboard.available()){
         toast(tr('smart.contextCopyAsImageFailed'));
         return false;
     }
-    try {
-        const png = smartClipboardPngBlob(item);
-        try {
-            await navigator.clipboard.write([
-                new ClipboardItemType({'image/png':png})
-            ]);
-        } catch{
-            const resolvedPng = await png;
-            await writeResolvedSmartClipboardPng(ClipboardItemType,resolvedPng);
-        }
-        toast(tr('smart.contextCopyAsImageDone'), {tone:'success'});
-        return true;
-    } catch(error){
-        toast(tr('smart.contextCopyAsImageFailed'));
-        return false;
-    }
+    const copied = await window.StudioImageClipboard.write(smartClipboardPngBlob(item), {retryResolved:true});
+    if(copied) toast(tr('smart.contextCopyAsImageDone'), {tone:'success'});
+    else toast(tr('smart.contextCopyAsImageFailed'));
+    return copied;
 }
 function openSmartContextResult(options={}){
     if(!smartContextResultBackdrop) return;
@@ -17225,6 +17192,7 @@ window.addEventListener('keydown', e => {
         const item = smartSelectedCopyImageItem();
         if(!item) return;
         e.preventDefault();
+        if(e.repeat) return;
         closeSmartNodeContextMenu();
         copySmartImageToClipboard(item);
         return;

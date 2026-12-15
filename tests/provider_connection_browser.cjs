@@ -38,17 +38,19 @@ function catalog(protocol, account = '') {
   };
 }
 
-async function openSettings(t, { check, discover, width = 1440 } = {}) {
+async function openSettings(t, { check, discover, width = 1440, initial = [], keys = {} } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   t.after(() => context.close());
+  await context.route('**/*', route => new URL(route.request().url()).origin === new URL(url).origin
+    ? route.continue() : route.abort());
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
-  let providers = [];
+  let providers = initial;
   const saves = [];
   const checks = [];
   const discoveries = [];
   let visibility = {};
-  const credentials = new Map();
+  const credentials = new Map(Object.entries(keys));
 
   await page.route('**/api/providers', async route => {
     if (route.request().method() === 'PUT') {
@@ -91,9 +93,154 @@ async function openSettings(t, { check, discover, width = 1440 } = {}) {
     await route.fulfill({ json: { total: data.all.length, ...data } });
   });
   await page.goto(url, { waitUntil: 'load' });
-  await page.locator('#providerList ic-empty-state').waitFor();
+  await page.locator(initial.length ? '.provider-open' : '#providerList ic-empty-state').first().waitFor();
   return { page, saves, checks, discoveries, credentials };
 }
+
+const httpPresets = [
+  ['openai', 'ChatGPT', 'OpenAI', 'https://api.openai.com/v1', 'openai'],
+  ['apimart', 'APIB', 'APIMart', 'https://api.apimart.ai/v1', 'apimart'],
+  ['volcengine', '火山', 'Volcengine', 'https://ark.cn-beijing.volces.com/api/v3', 'volcengine'],
+  ['deepseek', '深度求索', 'DeepSeek', 'https://api.deepseek.com', 'openai'],
+  ['openrouter', 'Open Router', 'OpenRouter', 'https://openrouter.ai/api/v1', 'openai'],
+  ['siliconflow', '硅基流动', 'SiliconFlow', 'https://api.siliconflow.cn/v1', 'openai'],
+  ['dashscope', '通义千问', 'DashScope', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'openai'],
+  ['zhipu', '智谱', 'Zhipu', 'https://open.bigmodel.cn/api/paas/v4', 'openai'],
+  ['gemini', '谷歌', 'Google Gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gemini'],
+];
+
+test('Opening and reselecting existing HTTP presets fills only blank addresses without duplicates', async t => {
+  const initial = httpPresets.map(([id, , name, , protocol], index) => ({
+    id, name, protocol, base_url: [undefined, '', '  '][index % 3],
+  }));
+  const { page } = await openSettings(t, { initial });
+  await page.evaluate(() => window.StudioI18n.set('en'));
+  const back = page.locator('ic-button[onclick="closeProviderEditor()"]');
+  const base = page.locator('#baseInput input');
+  await page.locator('.provider-open').filter({ hasText: 'OpenAI' }).click();
+  await page.locator('#providerEditor').waitFor();
+  assert.equal(await base.inputValue(), 'https://api.openai.com/v1');
+  await back.click();
+  for (const [, alias, name, expectedUrl] of httpPresets) {
+    await addPreset(page, alias, name);
+    assert.equal(await base.inputValue(), expectedUrl, name);
+    await back.click();
+    assert.equal(await page.locator('.provider-summary').count(), initial.length);
+  }
+});
+
+test('CLI providers and unknown compatible services do not inherit HTTP addresses', async t => {
+  const { page } = await openSettings(t, { initial: [
+    { id: 'local', name: 'Gemini', protocol: 'gemini-cli' },
+    { id: 'unknown', name: 'Unknown', protocol: 'openai' },
+  ] });
+  for (const id of ['local', 'unknown']) {
+    await page.locator(`.provider-summary[data-provider-id="${id}"] .provider-open`).click();
+    await page.locator('#providerEditor').waitFor();
+    assert.equal(await page.locator('#baseInput input').inputValue(), '');
+    assert.equal(await page.locator('#baseUrlSuggestions').isVisible(), false);
+    await page.locator('ic-button[onclick="closeProviderEditor()"]').click();
+  }
+});
+
+test('Resetting an existing relay restores the official URL and drops its key', async t => {
+  const relay = 'https://relay.example.test/custom/v1';
+  const { page, credentials, saves, checks } = await openSettings(t, {
+    initial: [{ id: 'openai', name: 'OpenAI', protocol: 'openai', base_url: relay }],
+    keys: { openai: 'relay-test-key' },
+  });
+  await page.evaluate(() => window.StudioI18n.set('en'));
+  await addPreset(page, 'OpenAI', 'OpenAI');
+  await page.locator('#connectionDetails > summary').click();
+  const base = page.locator('#baseInput input');
+  assert.equal(await base.inputValue(), relay);
+  await base.fill('https://relay.example.test:443/another/v1');
+  await base.press('Enter');
+  await page.locator('#providerSaveStatus').filter({ hasText: /^Saved$/ }).waitFor();
+  assert.equal(credentials.has('openai'), true);
+  await base.fill('');
+  await base.press('Enter');
+  await page.locator('#providerSaveStatus').filter({ hasText: /^Saved$/ }).waitFor();
+  assert.equal(await base.inputValue(), 'https://api.openai.com/v1');
+  assert.equal(saves.at(-1)[0].base_url, 'https://api.openai.com/v1');
+  assert.equal(saves.at(-1)[0].clear_key, true);
+  assert.equal(saves.at(-1)[0].api_key, undefined);
+  assert.equal(credentials.has('openai'), false);
+  await page.locator('#testUrlBtn').click();
+  assert.equal(checks.length, 0);
+});
+
+test('A key without a saved origin never unlocks the filled-in address', async t => {
+  const { page, saves, credentials, discoveries, checks } = await openSettings(t, {
+    initial: [{ id: 'openai', name: 'OpenAI', base_url: '  ', protocol: 'openai' }],
+    keys: { openai: 'orphan-test-key' },
+  });
+  await page.evaluate(() => window.StudioI18n.set('en'));
+  await page.locator('.provider-open').click();
+  await page.locator('#providerEditor').waitFor();
+  assert.equal(await page.locator('#connectionDetails').evaluate(el => el.open), true);
+  assert.equal(await page.locator('#baseInput input').inputValue(), 'https://api.openai.com/v1');
+  await page.locator('#testUrlBtn').click();
+  assert.equal(checks.length, 0);
+  assert.equal(discoveries.length, 0);
+  await page.locator('#nameInput input').fill('Team OpenAI');
+  await page.locator('#nameInput input').press('Enter');
+  await page.locator('#providerSaveStatus').filter({ hasText: /^Saved$/ }).waitFor();
+  assert.equal(saves.at(-1)[0].clear_key, true);
+  assert.equal(credentials.has('openai'), false);
+});
+
+test('Custom names offer an exact, opt-in match only while the URL is empty', async t => {
+  const { page, saves } = await openSettings(t, { width: 390 });
+  await page.evaluate(() => window.StudioI18n.set('en'));
+  await page.locator('#providerOverview ic-button[onclick="openProviderChooser()"]').click();
+  await page.locator('#providerPresets ic-button').filter({ hasText: 'Custom provider' }).click();
+  await page.locator('#providerEditor').waitFor();
+  const base = page.locator('#baseInput input');
+  const name = page.locator('#nameInput input');
+  const options = page.locator('#baseUrlSuggestions ic-button');
+  const saved = page.locator('#providerSaveStatus').filter({ hasText: /^Saved$/ });
+  for (const partial of ['Open', 'OpenAI proxy', '谷', 'GPT CLI', 'Unknown']) {
+    await name.fill(partial);
+    assert.equal(await options.count(), 0);
+    assert.equal(await base.inputValue(), '');
+  }
+  await name.fill('OpenAI');
+  assert.equal(await options.count(), 1);
+  await name.fill('OpenAI proxy');
+  assert.equal(await options.count(), 0);
+  await name.fill('谷歌');
+  assert.equal(await base.inputValue(), '');
+  await options.filter({ hasText: 'Google Gemini' }).click();
+  await saved.waitFor();
+  const custom = saves.at(-1)[0];
+  assert.equal(custom.id, 'custom-api');
+  assert.equal(custom.base_url, 'https://generativelanguage.googleapis.com/v1beta');
+  assert.equal(custom.protocol, 'gemini');
+  const relay = 'https://relay.example.test/v1';
+  await base.fill(relay);
+  await base.press('Enter');
+  await saved.waitFor();
+  await name.fill('ChatGPT');
+  await name.press('Enter');
+  await saved.waitFor();
+  assert.equal(await options.count(), 0);
+  assert.equal(await base.inputValue(), relay);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test('A draft key entered before an address cannot follow a name suggestion', async t => {
+  const { page, saves } = await openSettings(t, {
+    initial: [{ id: 'custom-api', name: 'ChatGPT', protocol: 'openai', base_url: '' }],
+  });
+  await page.evaluate(() => window.StudioI18n.set('en'));
+  await page.locator('.provider-open').click();
+  await page.locator('#keyInput input').fill('unbound-draft');
+  await page.locator('#baseUrlSuggestions ic-button').filter({ hasText: 'OpenAI' }).click();
+  await page.locator('#providerSaveStatus').filter({ hasText: /^Saved$/ }).waitFor();
+  assert.ok(saves.every(save => !save[0].api_key));
+  assert.equal(saves.at(-1)[0].base_url, 'https://api.openai.com/v1');
+});
 
 test('Both provider searches recognize aliases and fill the Base URL and protocol', async t => {
   const { page, saves, checks, credentials } = await openSettings(t, { width: 390 });
@@ -104,17 +251,7 @@ test('Both provider searches recognize aliases and fill the Base URL and protoco
   await testKey(page, 'test-google-key');
   await page.locator('#connectionVerificationResult[tone="success"]').waitFor();
 
-  for (const [alias, name, expectedUrl, protocol] of [
-    ['ChatGPT', 'OpenAI', 'https://api.openai.com/v1', 'openai'],
-    ['APIB', 'APIMart', 'https://api.apimart.ai/v1', 'apimart'],
-    ['火山', 'Volcengine', 'https://ark.cn-beijing.volces.com/api/v3', 'volcengine'],
-    ['深度求索', 'DeepSeek', 'https://api.deepseek.com', 'openai'],
-    ['Open Router', 'OpenRouter', 'https://openrouter.ai/api/v1', 'openai'],
-    ['硅基流动', 'SiliconFlow', 'https://api.siliconflow.cn/v1', 'openai'],
-    ['通义千问', 'DashScope', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'openai'],
-    ['智谱', 'Zhipu', 'https://open.bigmodel.cn/api/paas/v4', 'openai'],
-    ['谷歌', 'Google Gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gemini'],
-  ]) {
+  for (const [, alias, name, expectedUrl, protocol] of httpPresets) {
     await base.fill(alias);
     assert.equal(await page.locator('#baseUrlSuggestions [data-ic-contract-status="invalid"]').count(), 0);
     await page.locator('#baseUrlSuggestions ic-button').filter({ hasText: name }).click();

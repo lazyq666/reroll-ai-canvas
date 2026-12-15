@@ -260,7 +260,7 @@ function handleAutoSaveInput(event){
 }
 function handleAutoSaveFocusOut(event){
     const control = autoSaveControl(event);
-    if(!control || (control === baseInput && baseUrlSuggestions.contains(event.relatedTarget))) return;
+    if(!control || baseUrlSuggestions.contains(event.relatedTarget)) return;
     commitAutoSave();
 }
 function handleAutoSaveKeyDown(event){
@@ -347,7 +347,6 @@ function applyProviderOnboardingDefaults(id){
     const item = providers.find(provider => provider.id === id);
     if(!item) return;
     if(id === 'volcengine'){
-        item.base_url = VOLCENGINE_DEFAULT_BASE_URL;
         item.protocol = 'volcengine';
         item.video_models = unique(item.video_models || []);
         item.volcengine_project_name = item.volcengine_project_name || VOLCENGINE_DEFAULT_PROJECT_NAME;
@@ -385,6 +384,7 @@ function syncEditor(){
     item.base_url = CLI_PROTOCOLS.has(selectedProtocol) ? '' : baseInput.value.trim();
     // 固定平台不从协议下拉读取
     item.protocol = selectedProtocol;
+    if(fillMissingPresetUrl(item)) baseInput.value = item.base_url;
     item.image_request_mode = normalizeImageRequestMode(
         item.id === 'volcengine' || CLI_PROTOCOLS.has(selectedProtocol)
             ? 'openai'
@@ -402,7 +402,7 @@ function syncEditor(){
     if(key){
         item.api_key = key;
         item._draftKeyOrigin = origin;
-    } else if(item._draftKeyOrigin !== origin){
+    } else {
         delete item.api_key;
         delete item._draftKeyOrigin;
     }
@@ -433,9 +433,10 @@ function updateProtocolFromInput(){
     // 协议会改变整个表单（如即梦 CLI 账户面板、默认模型、Key 占位）。renderEditor 是唯一切换这些的入口，
     // 这里复跑一次让面板立即出现；保存并恢复 Key 输入框，避免推荐流程里先填的 Key 被 renderEditor 清空。
     const savedKey = currentProviderApiKey(item);
+    const savedOrigin = connectionOrigin(baseInput.value);
     renderEditor();
-    keyInput.value = savedKey;
     keyInputOrigin = connectionOrigin(baseInput.value);
+    if(savedOrigin === keyInputOrigin) keyInput.value = savedKey;
     updateApimartDomesticHint(item);
 }
 function isVolcengineProvider(item){
@@ -540,12 +541,14 @@ function handleProviderDragEnd(){
 function renderEditor(){
     const item = provider();
     if(!item) return;
+    fillMissingPresetUrl(item);
     document.getElementById('providerName').textContent = item.name || item.id;
     window.ProviderModels?.selectProvider(item.id);
     nameInput.value = item.name || '';
     idInput.value = item.id || '';
     baseInput.value = item.base_url || '';
-    baseUrlSuggestions.hidden = true;
+    if(baseInput.value.trim()) baseUrlSuggestions.hidden = true;
+    else renderBaseUrlSuggestions();
     const lockedApi = lockedRecommendedApi(item);
     if(lockedApi) applyLockedRecommendedProtocol(item);
     if(protocolInput){
@@ -596,7 +599,6 @@ function renderEditor(){
         item.protocol = editorProtocol;
     }
     if(isVolcengine){
-        item.base_url = item.base_url || VOLCENGINE_DEFAULT_BASE_URL;
         item.protocol = 'volcengine';
         item.volcengine_project_name = item.volcengine_project_name || VOLCENGINE_DEFAULT_PROJECT_NAME;
         item.volcengine_region = item.volcengine_region || VOLCENGINE_DEFAULT_REGION;
@@ -922,13 +924,23 @@ function connectionOrigin(value){
     } catch (_) { return ''; }
 }
 function rememberProviderConnections(items){
-    savedProviderConnections = new Map(items.map(item => [item.id, {
-        origin:connectionOrigin(item.base_url), hasKey:Boolean(item.has_key),
-    }]));
+    savedProviderConnections = new Map();
+    for(const item of items){
+        // Keep the original origin for clear_key, even if the editor fills a preset.
+        const origin = connectionOrigin(item.base_url);
+        savedProviderConnections.set(item.id, {origin, hasKey:Boolean(item.has_key)});
+        if(!origin && item.has_key){
+            item.has_key = false;
+            item.key_preview = '';
+            delete item.model_cache_token;
+        }
+        fillMissingPresetUrl(item);
+    }
 }
 function currentProviderApiKey(item){
     const origin = connectionOrigin(baseInput.value);
-    if(keyInput.value.trim() && (!keyInputOrigin || keyInputOrigin === origin)) return keyInput.value.trim();
+    if(!origin) return '';
+    if(keyInput.value.trim() && keyInputOrigin === origin) return keyInput.value.trim();
     return item?._draftKeyOrigin === origin ? item.api_key || '' : '';
 }
 function providerChangesKeyOrigin(item, baseUrl){
@@ -1415,9 +1427,8 @@ async function applyModelPicker(){
 async function saveKeyOnly(){
     const item = provider();
     if(!item) return;
-    const key = keyInput.value.trim();
+    const key = currentProviderApiKey(item);
     if(!key){ showError(tr('api.enterKeyAlert')); return; }
-    item.api_key = key;
     const ok = await saveProviders();
     if(ok) keyInput.value = '';
 }
@@ -1790,20 +1801,38 @@ function resetModelDiscovery(){
 function providerPresetName(preset){
     return preset.name || tr(preset.nameKey);
 }
-function matchesProviderPreset(preset, query){
-    const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '');
-    const term = normalize(query);
+function fillMissingPresetUrl(item){
+    if(CLI_PROTOCOLS.has(item.protocol) || String(item.base_url || '').trim()) return false;
+    const preset = PROVIDER_PRESETS.find(entry => entry.id === item.id && entry.base_url);
+    if(!preset) return false;
+    item.base_url = preset.base_url;
+    item.protocol ||= preset.protocol;
+    return true;
+}
+function providerPresetNames(preset){
     const lookup = window.StudioI18n?.t;
     const names = preset.nameKey && lookup ? ['zh', 'en'].map(lang => lookup(preset.nameKey, lang)) : [preset.name];
     const aliases = preset.base_url && lookup
         ? ['zh', 'en'].flatMap(lang => lookup(`providers.searchAliases.${preset.id}`, lang).split('|')) : [];
-    return [preset.id, ...names, preset.base_url || '', ...aliases]
+    return [preset.id, ...names, ...aliases].filter(Boolean);
+}
+function matchesProviderPreset(preset, query){
+    const normalize = value => value.normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '');
+    const term = normalize(query);
+    return [...providerPresetNames(preset), preset.base_url || '']
         .some(value => normalize(value).includes(term));
 }
 function matchingBaseUrlPresets(){
     const item = provider();
     const query = baseInput.value.trim();
-    if(!query || !item || lockedRecommendedApi(item)) return [];
+    if(!item || CLI_PROTOCOLS.has(item.protocol) || CLI_PROTOCOLS.has(item.id) || lockedRecommendedApi(item)) return [];
+    if(!query){
+        if(PROVIDER_PRESETS.some(entry => entry.id === item.id && entry.base_url)) return [];
+        const exact = value => value.trim().normalize('NFKC').toLowerCase();
+        const name = exact(nameInput.value);
+        return PROVIDER_PRESETS.filter(preset => preset.base_url
+            && providerPresetNames(preset).some(alias => exact(alias) === name));
+    }
     return PROVIDER_PRESETS.filter(preset => preset.base_url && preset.base_url !== query
         && (item.id !== 'volcengine' || preset.protocol === 'volcengine') && matchesProviderPreset(preset, query));
 }
@@ -1817,7 +1846,7 @@ async function chooseBaseUrlPreset(id){
     const item = provider();
     if(!preset || !item) return;
     const needsKey = providerChangesKeyOrigin(item, preset.base_url);
-    if(keyInputOrigin && keyInputOrigin !== connectionOrigin(preset.base_url)) keyInput.value = '';
+    if(keyInputOrigin !== connectionOrigin(preset.base_url)) keyInput.value = '';
     baseInput.value = preset.base_url;
     baseInput.setCustomValidity('');
     protocolInput.value = preset.protocol;
@@ -2061,6 +2090,9 @@ window.onload = () => {
         syncEditor();
         updateProtocolFromInput();
         requestAutoSave({affectsVerification:true});
+    });
+    nameInput.addEventListener('input', () => {
+        if(!baseInput.value.trim()) renderBaseUrlSuggestions();
     });
     baseInput.addEventListener('input', () => {
         updateApimartDomesticHint();

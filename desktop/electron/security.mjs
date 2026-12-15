@@ -25,6 +25,21 @@ export function isCanvasNavigation(value, origin, mainFrame) {
   }
 }
 
+export function allowedCanvasClipboardSender(event, contents, origin, frameToken) {
+  if (!contents || event.sender !== contents || contents.isDestroyed() || !contents.isFocused()) return false;
+  const main = contents.mainFrame;
+  const source = contents.focusedFrame;
+  // Only the top-level sandbox has a preload. Its isolated listener identifies
+  // the document that received the input, independently of any page arguments.
+  const trusted = frame => frame && !frame.detached && !frame.isDestroyed()
+    && frame.origin === origin && isCanvasNavigation(frame.url, origin, true);
+  if (!main || event.senderFrame !== main || !trusted(main) || !trusted(source)
+      || !frameToken || source.frameToken !== frameToken) return false;
+  if (source !== main && (source.parent !== main
+      || !['/', '/static/index.html'].includes(new URL(main.url).pathname))) return false;
+  return ['/static/smart-canvas.html', '/static/online.html'].includes(new URL(source.url).pathname);
+}
+
 export function denyPermissions(session) {
   session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   session.setPermissionCheckHandler(() => false);

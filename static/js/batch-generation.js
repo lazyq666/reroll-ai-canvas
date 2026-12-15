@@ -1042,7 +1042,7 @@
 
     function openBatchImageContextMenu(event) {
         if (!batchImagePreviewItems[currentBatchOutputIndex]
-            || !navigator.clipboard?.write || !window.ClipboardItem) return;
+            || !window.StudioImageClipboard.available()) return;
         if (event.target.closest('[data-no-pan]')) return;
         event.preventDefault();
         event.stopPropagation();
@@ -1055,18 +1055,14 @@
     async function copyBatchImageToClipboard() {
         const item = batchImagePreviewItems[currentBatchOutputIndex];
         const button = $('batchImageCopyImage');
-        const ClipboardItemType = window.ClipboardItem;
-        if (!item?.url || !navigator.clipboard?.write || !ClipboardItemType) return;
+        if (!item?.url || !window.StudioImageClipboard.available()) return;
         button.disabled = true;
         button.querySelector('span').textContent = tr('batch.copyingImage');
-        try {
-            const pngBlob = batchClipboardPngBlob(item);
-            await navigator.clipboard.write([new ClipboardItemType({'image/png':pngBlob})]);
+        if (await window.StudioImageClipboard.write(batchClipboardPngBlob(item))) {
             button.classList.add('copied');
             button.querySelector('span').textContent = tr('batch.imageCopied');
             batchImageCopyResetTimer = setTimeout(hideBatchImageContextMenu, 1100);
-        } catch (error) {
-            console.error(error);
+        } else {
             button.classList.add('failed');
             button.querySelector('span').textContent = tr('batch.copyImageFailed');
             batchImageCopyResetTimer = setTimeout(hideBatchImageContextMenu, 2200);

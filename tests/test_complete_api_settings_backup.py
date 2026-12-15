@@ -148,6 +148,35 @@ class CompleteApiSettingsBackupTests(unittest.TestCase):
         self.assertEqual(environment, dict(os.environ))
         self.assertEqual(revision, self.catalog.revision)
 
+    def test_import_without_an_address_cannot_attach_old_keys_to_a_preset(self):
+        provider = main.normalize_provider({"id": "openai", "base_url": "https://relay.example.test/v1"})
+        main.save_api_providers([provider])
+        key = main.provider_key_env("openai")
+        main.update_env_values({key: "relay-test-key"})
+        payload = {
+            "schema": "infinite-canvas.api-settings",
+            "version": 1,
+            "providers": [{"id": "openai", "base_url": "  "}],
+            "secrets": {"openai": {"api_key": "unbound-test-key"}},
+        }
+        self.package.import_encrypted(_encrypt_payload(payload, "test-password"), "test-password")
+        self.assertEqual("https://api.openai.com/v1", main.get_api_provider_exact("openai")["base_url"])
+        self.assertFalse(os.environ.get(key))
+        self.assertFalse(main.read_api_env_value(key))
+
+    def test_failed_import_restores_keys_detached_by_address_change(self):
+        payload = _decrypt_payload(self.export(), "test-password")
+        payload["secrets"] = {}
+        relay = main.normalize_provider({"id": "alpha", "base_url": "https://relay.example.test/v1"})
+        main.save_api_providers([relay])
+        key = main.provider_key_env("alpha")
+        main.update_env_values({key: "relay-test-key"})
+        with patch.object(self.catalog, "refresh", side_effect=[{"ok": False}, {"ok": True}]):
+            with self.assertRaises(Exception):
+                self.package.import_encrypted(_encrypt_payload(payload, "test-password"), "test-password")
+        self.assertEqual("relay-test-key", os.environ.get(key))
+        self.assertEqual("relay-test-key", main.read_api_env_value(key))
+
     def test_wrong_password_and_legacy_package(self):
         before = self.files()
         with self.assertRaises(ApiSettingsTransferError):

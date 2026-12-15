@@ -89,6 +89,7 @@ from infinite_canvas.outbound_security import (
 from infinite_canvas.api_settings_transfer import (
     ApiSettingsTransferError,
     ApiSettingsPackage,
+    CLI_PROTOCOLS,
     MAX_PACKAGE_BYTES,
     _ApiSettingsStorageAdapter,
 )
@@ -1605,6 +1606,19 @@ except Exception:
 VOLCENGINE_DEFAULT_BASE_URL = "https://ark.cn-beijing.volces.com/api/v3"
 VOLCENGINE_DEFAULT_PROJECT_NAME = "default"
 VOLCENGINE_DEFAULT_REGION = "cn-beijing"
+# Match the HTTP entries in api-settings.js PROVIDER_PRESETS. An OpenAI-compatible
+# protocol alone does not identify an endpoint.
+HTTP_PROVIDER_PRESETS = {
+    "openai": ("https://api.openai.com/v1", "openai"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta", "gemini"),
+    "apimart": ("https://api.apimart.ai/v1", "apimart"),
+    "volcengine": (VOLCENGINE_DEFAULT_BASE_URL, "volcengine"),
+    "deepseek": ("https://api.deepseek.com", "openai"),
+    "openrouter": ("https://openrouter.ai/api/v1", "openai"),
+    "siliconflow": ("https://api.siliconflow.cn/v1", "openai"),
+    "dashscope": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "openai"),
+    "zhipu": ("https://open.bigmodel.cn/api/paas/v4", "openai"),
+}
 
 def ensure_runtime_config_files():
     """Create device-local configuration without inventing a workspace."""
@@ -1777,8 +1791,7 @@ LEGACY_PROVIDER_KEY_ENVS = {
     "runninghub": "RUNNINGHUB_API_KEY",
 }
 
-def provider_env_key_value(provider_id: str) -> str:
-    provider_id = str(provider_id or "").strip().lower()
+def _stored_provider_key(provider_id: str) -> str:
     env_key = provider_key_env(provider_id)
     key = os.getenv(env_key)
     if key:
@@ -1790,6 +1803,17 @@ def provider_env_key_value(provider_id: str) -> str:
         return key
     legacy_env = LEGACY_PROVIDER_KEY_ENVS.get(provider_id, "")
     return os.getenv(legacy_env, "") or read_api_env_value(legacy_env)
+
+def provider_env_key_value(provider_id: str) -> str:
+    provider_id = str(provider_id or "").strip().lower()
+    with GLOBAL_CONFIG_LOCK:
+        key = _stored_provider_key(provider_id)
+        if key and provider_id in HTTP_PROVIDER_PRESETS:
+            # An inferred address is safe to display, but cannot establish key ownership.
+            saved_url = _generation_settings().device_base_urls().get(provider_id)
+            if not provider_origin(saved_url):
+                return ""
+        return key
 
 def volcengine_access_key_value() -> str:
     env_key = volcengine_access_key_env()
@@ -1851,8 +1875,12 @@ def legacy_provider_has_credentials(provider_id):
 
 
 def default_api_providers():
+    saved_urls = _generation_settings().device_base_urls()
     return [
-        normalize_provider({"id": provider_id, "name": name, "base_url": base_url, "protocol": protocol})
+        normalize_provider({
+            "id": provider_id, "name": name, "protocol": protocol,
+            "base_url": saved_urls.get(provider_id) or base_url,
+        })
         for provider_id, (name, base_url, protocol) in LEGACY_PROVIDER_PRESETS.items()
         if legacy_provider_has_credentials(provider_id)
     ]
@@ -1995,20 +2023,23 @@ def normalize_provider(item):
     if not PROVIDER_ID_RE.fullmatch(provider_id):
         raise HTTPException(status_code=400, detail=f"API 平台 ID 不合法：{provider_id or '(empty)'}")
     name = re.sub(r"\s+", " ", str(item.get("name") or provider_id).strip())[:60] or provider_id
-    base_url = str(item.get("base_url") or "").strip().rstrip("/")
+    preset_url, preset_protocol = HTTP_PROVIDER_PRESETS.get(provider_id, ("", "openai"))
+    protocol = str(item.get("protocol") or preset_protocol).strip().lower()
+    if protocol not in SUPPORTED_PROVIDER_PROTOCOLS:
+        protocol = preset_protocol
+    base_url = str(item.get("base_url") or "").strip()
+    if not base_url and protocol not in CLI_PROTOCOLS:
+        base_url = preset_url
+    base_url = base_url.rstrip("/")
     if base_url and not re.match(r"^https?://", base_url):
         raise HTTPException(status_code=400, detail=f"{name} 的 Base URL 需要以 http:// 或 https:// 开头")
-    protocol = str(item.get("protocol") or "openai").strip().lower()
-    if protocol not in SUPPORTED_PROVIDER_PROTOCOLS:
-        protocol = "openai"
     image_request_mode = detect_image_request_mode(base_url, item.get("image_models") or []) or normalize_image_request_mode(item.get("image_request_mode"))
     image_generation_endpoint = normalize_endpoint_override(item.get("image_generation_endpoint"), "文生图端口")
     image_edit_endpoint = normalize_endpoint_override(item.get("image_edit_endpoint"), "图生图/编辑端口")
     volc_project = re.sub(r"\s+", " ", str(item.get("volcengine_project_name") or "").strip())[:80]
     volc_region = re.sub(r"\s+", " ", str(item.get("volcengine_region") or "").strip())[:40]
-    if provider_id == "volcengine":
+    if provider_id == "volcengine" and protocol not in CLI_PROTOCOLS:
         protocol = "volcengine"
-        base_url = base_url or VOLCENGINE_DEFAULT_BASE_URL
         volc_project = volc_project or VOLCENGINE_DEFAULT_PROJECT_NAME
         volc_region = volc_region or VOLCENGINE_DEFAULT_REGION
     if provider_id == "jimeng" or protocol == "jimeng":
@@ -2116,17 +2147,16 @@ def retire_legacy_shared_generation_env() -> None:
             pass
 
 
+def _generation_settings():
+    return GenerationSettingsService(api_providers_file(), PROVIDER_CONNECTIONS_FILE)
+
+
 def _load_api_providers_unlocked():
-    shared_path = api_providers_file()
-    settings = GenerationSettingsService(
-        shared_path,
-        PROVIDER_CONNECTIONS_FILE,
-    )
-    if not os.path.exists(shared_path):
+    settings = _generation_settings()
+    if not settings.shared_settings_path.exists():
         providers = default_api_providers()
         if WORKSPACE_CONFIGURED:
-            settings.save(providers)
-            retire_legacy_shared_generation_env()
+            save_api_providers(providers)
         return providers
     try:
         merged = merge_default_api_providers(settings.load(legacy_fields=("rh_apps", "rh_workflows")))
@@ -2144,10 +2174,27 @@ def load_api_providers():
 
 def save_api_providers(providers):
     with GLOBAL_CONFIG_LOCK:
-        GenerationSettingsService(
-            api_providers_file(),
-            PROVIDER_CONNECTIONS_FILE,
-        ).save(providers)
+        settings = _generation_settings()
+        saved_urls = settings.device_base_urls()
+        detached_keys = {}
+        for provider in providers:
+            if "base_url" not in provider:
+                continue
+            provider_id = provider["id"]
+            # A new, explicitly provisioned custom connection has no preset to inherit.
+            if provider_id not in saved_urls and provider_id not in HTTP_PROVIDER_PRESETS:
+                continue
+            previous = provider_origin(saved_urls.get(provider_id))
+            if previous and previous == provider_origin(provider["base_url"]):
+                continue
+            if _stored_provider_key(provider_id):
+                detached_keys[provider_key_env(provider_id)] = ""
+        # Clear before changing the device address, including on a model-only save
+        # that persists a preset for the first time.
+        if detached_keys:
+            update_env_values(detached_keys)
+            reload_env_globals()
+        settings.save(providers)
         retire_legacy_shared_generation_env()
 
 
@@ -6728,11 +6775,12 @@ async def save_providers(payload: List[ApiProviderPayload]):
                 raise HTTPException(status_code=400, detail=f"API 平台 ID 重复：{provider['id']}")
             providers.append(provider)
             key_env = provider_key_env(provider["id"])
-            if (not previous or provider_origin(previous.get("base_url")) != provider_origin(provider["base_url"])) and provider_env_key_value(provider["id"]):
+            # A new or previously unaddressed entry must not adopt a leftover key.
+            if not provider_origin(previous.get("base_url")) and _stored_provider_key(provider["id"]):
                 detached_keys[key_env] = ""
             if item.clear_key:
                 env_updates[key_env] = ""
-            elif item.api_key is not None and item.api_key.strip():
+            elif (item.api_key or "").strip() and item.base_url.strip() and provider_origin(provider["base_url"]):
                 env_updates[key_env] = item.api_key.strip()
             if provider["id"] == "volcengine":
                 ak_env = volcengine_access_key_env()
@@ -6747,15 +6795,12 @@ async def save_providers(payload: List[ApiProviderPayload]):
                     env_updates[sk_env] = item.volcengine_secret_access_key.strip()
             if provider["id"] == "comfly":
                 env_updates["COMFLY_BASE_URL"] = provider["base_url"]
-            if provider["id"] == "volcengine":
-                provider["protocol"] = "volcengine"
         # 强制最多一个 primary（取最后被标记的；都没标记则保持原样不强制）
         primary_indices = [i for i, flag in enumerate(raw_primary_flags) if flag]
         if primary_indices:
             winner = primary_indices[-1]
             for i, p in enumerate(providers):
                 p["primary"] = (i == winner)
-        # Clear old keys before a saved address can point to another origin.
         if detached_keys:
             update_env_values(detached_keys)
         save_api_providers(providers)

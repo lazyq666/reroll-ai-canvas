@@ -212,6 +212,34 @@ test('Arrangement previews are read-only, and removing a group or frame keeps bo
     }
 });
 
+test('Web image shortcuts and context menu write the original PNG via ClipboardItem', async t => {
+    const page = await openCanvas(t, {nodes:[{
+        id:'copy', type:'smart-image', x:200, y:150,
+        images:[{url:sampleImageUrl, kind:'image', natural_w:480, natural_h:320}],
+    }], mock:url => url.pathname === '/api/download-output' && url.searchParams.get('url') === sampleImageUrl
+        ? {contentType:'image/png', body:sampleImage} : null});
+    await page.evaluate(() => {
+        window.copies = [];
+        window.ClipboardItem = class {
+            constructor(data) { this.data = data; }
+        };
+        Object.defineProperty(navigator, 'clipboard', {value:{async write([item]) {
+            const data = item.data['image/png'];
+            const blob = await data;
+            window.copies.push([data instanceof Promise, blob.type, blob.size]);
+        }}});
+    });
+    await page.locator('#shell').focus();
+    await page.keyboard.press('Control+a');
+    for (const modifier of ['Meta', 'Control']) {
+        await page.keyboard.press(`${modifier}+Shift+c`);
+    }
+    await page.locator('#world [data-id="copy"] img').first().click({button:'right'});
+    await page.locator('#smartNodeContextMenu [value="copy-image"]').click();
+    await page.waitForFunction(() => window.copies.length >= 3);
+    assert.deepEqual(await page.evaluate(() => window.copies), Array(3).fill([true, 'image/png', sampleImage.length]));
+});
+
 test('Image Studio retries a failed original without accepting an older image response', async t => {
     const brokenUrl = '/assets/first-original.png';
     const secondUrl = '/assets/second-original.png';

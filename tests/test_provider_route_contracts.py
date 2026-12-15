@@ -122,6 +122,45 @@ class ProviderRouteContractTests(unittest.TestCase):
                 other_origin = same_origin.model_copy(update={"base_url": foreign.base_url})
                 self.assertFalse(asyncio.run(main.save_providers([other_origin]))["providers"][0]["has_key"])
 
+    def test_default_address_cannot_adopt_an_orphaned_key_or_a_relay_key(self):
+        for local_url in (None, "  ", "https://relay.example/v1"):
+            with self.subTest(url=local_url), tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ, {}, clear=True):
+                root = Path(temp)
+                shared = root / "api_providers.json"
+                connections = root / "connections.json"
+                credentials = root / "api.env"
+                shared.write_text('[{"id":"openai","name":"OpenAI"}]')
+                if local_url is not None:
+                    connections.write_text(json.dumps({"connections": [{"id": "openai", "base_url": local_url}]}))
+                credentials.write_text("API_PROVIDER_OPENAI_KEY=old-test-key\n")
+                official = "https://api.openai.com/v1"
+                with (
+                    mock.patch.object(main, "api_providers_file", return_value=str(shared)),
+                    mock.patch.object(main, "PROVIDER_CONNECTIONS_FILE", str(connections)),
+                    mock.patch.object(main, "API_ENV_FILE", str(credentials)),
+                    mock.patch.object(inspection_impl.httpx, "AsyncClient") as client,
+                ):
+                    current, = asyncio.run(main.api_providers())["providers"]
+                    self.assertEqual(bool((local_url or "").strip()), current["has_key"])
+                    payload = main.TestConnectionPayload(provider_id="openai", base_url=official)
+                    for endpoint in (main.test_provider_connection, main.fetch_upstream_models_from_payload):
+                        with self.assertRaises(HTTPException) as rejected:
+                            asyncio.run(endpoint(payload))
+                        self.assertEqual(400, rejected.exception.status_code)
+                    client.assert_not_called()
+                    reset = main.ApiProviderPayload(id="openai", base_url="  ")
+                    saved, = asyncio.run(main.save_providers([reset]))["providers"]
+                    self.assertEqual(official, saved["base_url"])
+                    self.assertFalse(saved["has_key"])
+                    self.assertNotIn("old-test-key", credentials.read_text())
+                    self.assertEqual("", main.provider_inspection_api_key("openai", official))
+                    unbound = reset.model_copy(update={"api_key": "unbound-test-key"})
+                    self.assertFalse(asyncio.run(main.save_providers([unbound]))["providers"][0]["has_key"])
+                    replacement = reset.model_copy(update={"base_url": official, "api_key": "fresh-test-key"})
+                    asyncio.run(main.save_providers([replacement]))
+                    self.assertEqual("fresh-test-key", main.provider_inspection_api_key("openai", official))
+                    self.assertNotIn("fresh-test-key", shared.read_text())
+
     def test_dreamina_legacy_quality_reaches_cli_without_quality_argument(self):
         provider = {"id": "jimeng", "protocol": "jimeng"}
         references = [{"url": "/assets/reference.png"}]

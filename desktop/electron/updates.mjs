@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 import {
   MAX_APP_TREE_BYTES, MAX_APP_BUNDLE_BYTES, MAX_UNPACKED_APP_BYTES, parseAndVerifyAppTree, scanDirectoryTree,
 } from './app-overlay.mjs';
-import {releaseSequence, writeAtomic} from './config.mjs';
+import {localCheckDate, MAX_UPDATE_DELAY, releaseSequence, writeAtomic} from './config.mjs';
 import {MAX_INSTALLER_BYTES, readUpdateBytes, updateError} from './update-downloader.mjs';
 import {TRUSTED_UPDATE_PUBLIC_KEYS} from './update-keys.mjs';
 
@@ -411,21 +411,22 @@ export async function checkForDesktopUpdate({request, current, repo = DEFAULT_UP
 
 export function updateInterval(env = process.env) {
   const interval = Number(env.REROLL_DESKTOP_UPDATE_INTERVAL_MS ?? env.REROLL_DESKTOP_UPDATE_CHECK_INTERVAL_MS);
-  return Number.isSafeInteger(interval) && interval > 0 && interval <= 7 * 86400000 ? interval : DEFAULT_UPDATE_INTERVAL;
+  return Number.isSafeInteger(interval) && interval > 0 && interval <= MAX_UPDATE_DELAY ? interval : DEFAULT_UPDATE_INTERVAL;
 }
 
 export function nextCheck(result, updates, now, interval) {
+  const last_check_date = localCheckDate(now);
   if (result.status !== 'error') {
     return {
-      next_check_at: now + interval, failure_count: 0,
+      last_check_date, next_check_at: now + interval, failure_count: 0,
       ...(result.verified ? {verified_release: result.verified} : {}),
     };
   }
-  const failure_count = Math.min(10, updates.failure_count + 1);
+  const failure_count = Math.min(10, (updates.failure_count ?? 0) + 1);
   const backoff = Math.min(interval, 15 * 60 * 1000 * 2 ** (failure_count - 1));
   const limited = result.errorCode === 'RATE_LIMITED'
-    ? Math.max(now + 60 * 60 * 1000, result.retryAt || 0) : 0;
-  return {next_check_at: Math.min(now + 7 * 86400000, Math.max(now + backoff, limited)), failure_count};
+    ? Math.max(now + 60 * 60 * 1000, Math.ceil(result.retryAt) || 0) : 0;
+  return {last_check_date, next_check_at: Math.min(now + MAX_UPDATE_DELAY, Math.max(now + backoff, limited)), failure_count};
 }
 
 // All entry points share the same promise until the dialog is dismissed. A
@@ -438,26 +439,51 @@ export function updateScheduler({store, check, prompt, powerMonitor, env = proce
   let stopped = false;
   let startup;
   let periodic;
-  const run = (interactive = false, force = false) => {
+  const run = (interactive = false, trigger = 'scheduled') => {
     if (stopped || disabled || busy()) return Promise.resolve();
     if (activeUpdateCheck) {
       activeUpdateCheck.manual ||= interactive;
       return activeUpdateCheck.promise;
     }
-    if (!force && !interactive && store.value.updates.next_check_at > now()) return Promise.resolve();
+    if (!interactive && trigger !== 'role') {
+      const time = now();
+      const today = localCheckDate(time);
+      if (!today) return Promise.resolve();
+      const {last_check_date, next_check_at, failure_count} = store.value.updates;
+      // Only startup can advance a regular check. Retry deadlines survive midnight.
+      const firstToday = trigger === 'startup' && !failure_count && last_check_date !== today;
+      if (!firstToday && next_check_at > time && next_check_at <= time + MAX_UPDATE_DELAY) return Promise.resolve();
+    }
     const task = {manual: interactive, controller: new AbortController()};
+    const saveResult = (result, time) => {
+      const previous = store.value.updates;
+      const next = nextCheck(result, previous, time, interval);
+      // A silent startup check must not postpone a reminder already promised to the user.
+      if (trigger === 'startup' && !task.manual && result.status === 'available' && previous.remind_after > time) {
+        next.next_check_at = Math.min(next.next_check_at, previous.remind_after);
+      }
+      return store.update({updates: next}).updates;
+    };
     activeUpdateCheck = task;
     task.promise = Promise.resolve().then(async () => {
-      if (stopped || task.controller.signal.aborted) return;
-      const result = await check(task.controller.signal);
-      if (stopped || task.controller.signal.aborted) return;
+      const {signal} = task.controller;
+      if (stopped || signal.aborted) return;
+      let result;
+      try {
+        result = await check(signal);
+      } catch (error) {
+        if (stopped || signal.aborted) return;
+        saveResult({status: 'error', errorCode: error?.code, retryAt: error?.retryAt}, now());
+        throw error;
+      }
+      if (stopped || signal.aborted) return;
       const time = now();
-      const {updates} = store.update({updates: nextCheck(result, store.value.updates, time, interval)});
+      const updates = saveResult(result, time);
       if (result.status === 'quarantined') return;
       if (task.manual || (result.status === 'available' && result.latestVersion !== updates.dismissed_version
           && !(updates.remind_after > time))) {
         const choice = await prompt(result);
-        if (stopped || task.controller.signal.aborted) return;
+        if (stopped || signal.aborted) return;
         if (choice === 'later') {
           const remind_after = now() + interval;
           store.update({updates: {remind_after, next_check_at: remind_after}});
@@ -477,14 +503,15 @@ export function updateScheduler({store, check, prompt, powerMonitor, env = proce
     roleChanged() {
       activeUpdateCheck?.controller.abort();
       activeUpdateCheck = null;
-      return run(false, true);
+      return run(false, 'role');
     },
     start() {
       if (disabled || stopped || startup) return;
       startup = timers.setTimeout(() => {
+        if (stopped) return;
         periodic = timers.setInterval(automatic, Math.min(interval, 60000));
         periodic.unref?.();
-        return automatic();
+        return run(false, 'startup');
       }, 4000);
       startup.unref?.();
       powerMonitor.on('resume', automatic);

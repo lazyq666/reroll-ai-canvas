@@ -5,6 +5,7 @@ import path from 'node:path';
 
 const APP_ID = 'com.reroll.canvas';
 export const DEFAULT_HOST_PORT = 18420;
+export const MAX_UPDATE_DELAY = 7 * 86400000;
 export const isTeamId = value => typeof value === 'string'
   && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 export const isPort = value => Number.isInteger(value) && value > 0 && value <= 65535;
@@ -66,12 +67,27 @@ export function releaseSequence(version) {
   return year * 1_000_000 + month * 10_000 + day * 100 + revision;
 }
 
+export function localCheckDate(time) {
+  if (!Number.isSafeInteger(time) || time <= 0) return null;
+  const date = new Date(time);
+  const year = date.getFullYear();
+  if (!Number.isFinite(year) || year > 9999) return null;
+  const pad = value => String(value).padStart(2, '0');
+  return `${year}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 function updateSettings(saved) {
   // Epoch milliseconds. A corrupt clock or config must not silence checks indefinitely.
-  const latest = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const today = localCheckDate(now);
+  const latest = today ? now + MAX_UPDATE_DELAY : 0;
   const timestamp = value => Number.isSafeInteger(value) && value > 0 && value <= latest ? value : null;
+  const last = saved?.last_check_date;
   const pin = saved?.verified_release;
   return {
+    // Round-trip local noon to reject dates that JS rolls into the next month.
+    last_check_date: today && typeof last === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(last) && last <= today
+      && localCheckDate(Date.parse(`${last}T12:00:00`)) === last ? last : null,
     next_check_at: timestamp(saved?.next_check_at),
     remind_after: timestamp(saved?.remind_after),
     dismissed_version: releaseSequence(saved?.dismissed_version) ? saved.dismissed_version : null,
