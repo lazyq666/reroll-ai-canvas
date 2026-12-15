@@ -29,6 +29,7 @@ MAX_APP_BUNDLE_BYTES = 64 * 1024 * 1024
 MAX_UNPACKED_APP_BYTES = 128 * 1024 * 1024
 DIGEST = re.compile(r"[0-9a-f]{64}")
 OMITTED_TOOL_DIRS = {"build", "dist", "tests"}
+IS_WINDOWS = os.name == "nt"
 
 
 def tree_name(value: str) -> str:
@@ -202,7 +203,7 @@ def project_snapshot(root: Path, *, expected_tree: dict | None = None):
         project = Path(directory).resolve()
         backend.copy_project(root, project)
         modes = {}
-        if os.name == "nt":
+        if IS_WINDOWS:
             modes = (_windows_modes(root) if expected_tree is None else
                      {entry["path"]: entry["mode"] for entry in expected_tree["files"]})
         files = []
@@ -211,7 +212,8 @@ def project_snapshot(root: Path, *, expected_tree: dict | None = None):
                 continue
             name = path.relative_to(project).as_posix()
             info = regular_file(path, MAX_APP_BUNDLE_BYTES)
-            mode = modes.get(name, "0755" if info.st_mode & 0o111 else "0644")
+            # On Windows, _wstat synthesizes 0o111 for .bat/.cmd/.exe files; only Git/manifest modes apply there.
+            mode = modes.get(name, "0644") if IS_WINDOWS else ("0755" if info.st_mode & 0o111 else "0644")
             files.append({"path": name, "size": info.st_size, "mode": mode, "sha256": backend.sha256_file(path)})
         files.sort(key=lambda entry: entry["path"])
         yield project, _tree(read_version(project), files)

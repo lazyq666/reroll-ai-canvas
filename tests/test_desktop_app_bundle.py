@@ -279,6 +279,16 @@ class AppBundleTests(unittest.TestCase):
             ], cwd=backend.ROOT)
             self.assertEqual(actual.decode().strip(), tree["tree_sha256"])
 
+    def test_windows_ignores_synthesized_exec_bits_on_non_executable_files(self):
+        script = self.write("tools/reroll-mcp/installer/Install.cmd", b"@echo off\n")
+        if os.name != "nt":
+            script.chmod(0o755)
+        with patch.object(bundle, "IS_WINDOWS", True), patch.object(bundle, "_windows_modes", return_value={"backend/entry.py": "0755"}):
+            tree = bundle.build_tree(self.root)
+        modes = {f["path"]: f["mode"] for f in tree["files"]}
+        self.assertEqual(modes["tools/reroll-mcp/installer/Install.cmd"], "0644")
+        self.assertEqual(modes["backend/entry.py"], "0755")
+
     def test_limits_and_archive_content_are_checked(self):
         tree = bundle.build_tree(self.root)
         with patch.object(bundle, "MAX_UNPACKED_APP_BYTES", tree["unpacked_bytes"] - 1):
