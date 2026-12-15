@@ -27,6 +27,8 @@ const copy = {
     starting: '正在启动',
     restarting: '正在重启',
     draining: '等待停机',
+    trial: '正在检查新版主机',
+    'rolling-back': '正在恢复主机',
     running: '运行中',
     failed: '启动失败',
     waitingHost: '正在核验主机并打开画布…',
@@ -89,6 +91,8 @@ const copy = {
     starting: 'Starting',
     restarting: 'Restarting',
     draining: 'Shutting down',
+    trial: 'Checking updated host',
+    'rolling-back': 'Restoring host',
     running: 'Running',
     failed: 'Couldn’t start',
     waitingHost: 'Checking the host and opening the canvas…',
@@ -212,8 +216,8 @@ function render() {
   const alert = $('screen').querySelector('.error');
   alert.textContent = issue || snapshot.error || '';
   alert.hidden = !alert.textContent;
-  $('language').disabled = Boolean(busy) || snapshot.update.installing;
-  $('screen').inert = snapshot.update.installing;
+  $('language').disabled = Boolean(busy) || snapshot.update.locked;
+  $('screen').inert = snapshot.update.locked;
 }
 
 function setDisabled(id, value) {
@@ -228,7 +232,7 @@ function renderUpdateFooter() {
   visible('update-progress', status === 'downloading');
   $('update-progress').value = percent ?? 0;
   text('check-updates', status === 'error' ? t('retry') : t('checkUpdates'));
-  visible('check-updates', !updating && !installing);
+  visible('check-updates', !updating && !installing && status !== 'repair-required');
   setDisabled('check-updates', Boolean(busy));
   text('download-update', button);
   visible('download-update', Boolean(button) && !installing);
@@ -463,7 +467,7 @@ listen('language', () => act('language', () => invoke('save_desktop_config', {
 listen('check-updates', () => act('updates', () => invoke('check_for_updates')));
 listen('download-update', () => {
   const action = snapshot.update.action;
-  if (['download_update', 'cancel_update', 'install_update'].includes(action)) act('update-action', () => invoke(action));
+  if (['download_update', 'cancel_update', 'install_update', 'repair_host'].includes(action)) act('update-action', () => invoke(action));
 });
 async function poll() {
   await refreshSnapshot();

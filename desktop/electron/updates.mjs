@@ -1,10 +1,13 @@
 import {execFile} from 'node:child_process';
 import {createHash, createPublicKey, verify} from 'node:crypto';
-import {lstatSync, readFileSync} from 'node:fs';
+import {closeSync, constants, fstatSync, lstatSync, openSync, readSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {releaseSequence} from './config.mjs';
+import {
+  MAX_APP_TREE_BYTES, MAX_APP_BUNDLE_BYTES, MAX_UNPACKED_APP_BYTES, parseAndVerifyAppTree, scanDirectoryTree,
+} from './app-overlay.mjs';
+import {releaseSequence, writeAtomic} from './config.mjs';
 import {MAX_INSTALLER_BYTES, readUpdateBytes, updateError} from './update-downloader.mjs';
 import {TRUSTED_UPDATE_PUBLIC_KEYS} from './update-keys.mjs';
 
@@ -42,12 +45,7 @@ export function installedRelease({packaged, resources = process.resourcesPath,
   const target = desktopTarget(platform, arch);
   try {
     const runtime = packaged ? path.join(resources, 'backend-runtime') : source;
-    const readEmbedded = (name, limit) => {
-      const file = path.join(runtime, name);
-      const info = lstatSync(file);
-      if (!info.isFile() || info.size > limit) throw updateError('INVALID_VERSION');
-      return readFileSync(file);
-    };
+    const readEmbedded = (name, limit) => regularBytes(path.join(runtime, name), limit);
     const version = readEmbedded('VERSION', 64).toString('utf8').replace(/\r?\n$/, '');
     const release_sequence = releaseSequence(version);
     if (!release_sequence) throw updateError('INVALID_VERSION');
@@ -55,7 +53,8 @@ export function installedRelease({packaged, resources = process.resourcesPath,
     const local = jsonBytes(readEmbedded('.reroll-desktop-compat.json', 16384), 'INVALID_VERSION');
     if (local.schema_version !== 1 || local.product !== PRODUCT || local.version !== version
         || local.release_sequence !== release_sequence || local.target !== target || local.protocol_version !== PROTOCOL
-        || !digest(local.shell_hash) || !digest(local.runtime_compat_hash)) throw updateError('INVALID_VERSION');
+        || !digest(local.shell_hash) || !digest(local.runtime_compat_hash)
+        || ('app_tree_sha256' in local && !digest(local.app_tree_sha256))) throw updateError('INVALID_VERSION');
     return local;
   } catch {
     throw updateError('INVALID_VERSION');
@@ -148,7 +147,32 @@ function verifySignature(bytes, signature, keys) {
   throw updateError('INVALID_SIGNATURE');
 }
 
-function validateManifest(manifest, tag, current) {
+const count = (value, max, min = 1) => Number.isSafeInteger(value) && value >= min && value <= max;
+
+function validateAsset(asset, name, limit, fields = 3) {
+  if (!record(asset) || Object.keys(asset).length !== fields || asset.name !== name
+      || !count(asset.size, limit) || !digest(asset.sha256)) throw updateError('INVALID_ASSET');
+}
+
+function validateBundles(bundles, version, sequence) {
+  // Even an empty file needs more than 100 bytes for the digest, mode, path and size.
+  const maxFiles = Math.floor(MAX_APP_TREE_BYTES / 100);
+  if (!record(bundles) || Object.keys(bundles).length !== (Object.hasOwn(bundles, 'delta') ? 7 : 6)
+      || bundles.format !== 'tar.gz' || !digest(bundles.tree_sha256) || !count(bundles.file_count, maxFiles)
+      || !count(bundles.unpacked_bytes, MAX_UNPACKED_APP_BYTES)) throw updateError('INVALID_MANIFEST');
+  validateAsset(bundles.tree, `Reroll_${version}_app-tree.json`, MAX_APP_TREE_BYTES);
+  validateAsset(bundles.full, `Reroll_${version}_app-bundle.tar.gz`, MAX_APP_BUNDLE_BYTES);
+  const {delta} = bundles;
+  if (delta == null) return;
+  const base = releaseSequence(delta.base_version);
+  if (!base || base >= sequence || delta.base_release_sequence !== base || !digest(delta.base_tree_sha256)
+      || !count(delta.changed_count, bundles.file_count, 0) || !count(delta.deleted_count, maxFiles, 0)) {
+    throw updateError('INVALID_MANIFEST');
+  }
+  validateAsset(delta, `Reroll_${delta.base_version}_to_${version}_app-delta.tar.gz`, MAX_APP_BUNDLE_BYTES, 8);
+}
+
+function validateManifest(manifest, tag) {
   const {schema_version, product, channel, version, release_sequence, compat, installers, published_at, notes} = manifest;
   const sequence = releaseSequence(version);
   if (schema_version !== 1 || product !== PRODUCT || channel !== 'stable' || !sequence
@@ -156,8 +180,9 @@ function validateManifest(manifest, tag, current) {
       || typeof notes !== 'string' || typeof published_at !== 'string'
       || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(published_at)
       || !Number.isFinite(Date.parse(published_at)) || new Date(published_at).toISOString().slice(0, 19) !== published_at.slice(0, 19)
-      || !record(compat) || compat.protocol_min !== PROTOCOL || compat.protocol_max !== PROTOCOL
+      || !record(compat) || !count(compat.protocol_min, compat.protocol_max) || !Number.isSafeInteger(compat.protocol_max)
       || !record(installers) || Object.keys(installers).length !== 2) throw updateError('INVALID_MANIFEST');
+  if (Object.hasOwn(manifest, 'app_bundles')) validateBundles(manifest.app_bundles, version, sequence);
 
   const expected = {
     [MAC]: {dmg: `Reroll_${version}_aarch64.dmg`, app_archive: 'Reroll.app.tar.gz'},
@@ -167,42 +192,173 @@ function validateManifest(manifest, tag, current) {
     if (!digest(compat.shell_hash?.[target]) || !digest(compat.runtime_compat_hash?.[target])
         || !record(installers[target]) || Object.keys(installers[target]).length !== 2) throw updateError('INVALID_MANIFEST');
     for (const [format, name] of Object.entries(formats)) {
-      const asset = installers[target][format];
-      if (!record(asset) || Object.keys(asset).length !== 3 || asset.name !== name || !Number.isSafeInteger(asset.size) || asset.size <= 0
-          || asset.size > MAX_INSTALLER_BYTES || !digest(asset.sha256)) throw updateError('INVALID_ASSET');
+      validateAsset(installers[target][format], name, MAX_INSTALLER_BYTES);
     }
   }
-  if (sequence < current.release_sequence) throw updateError('DOWNGRADE');
-  // A newer full installer may legitimately change either fingerprint.
-  if (sequence === current.release_sequence && current.shell_hash
-      && (compat.shell_hash[current.target] !== current.shell_hash
-        || compat.runtime_compat_hash[current.target] !== current.runtime_compat_hash)) throw updateError('REPACKAGED');
 }
 
-export function verifyRelease({bytes, signature, tag}, {current, channel, pin, keys = TRUSTED_UPDATE_PUBLIC_KEYS,
-  repo = DEFAULT_UPDATE_REPO}) {
-  if (!current || !releaseSequence(current.version) || current.release_sequence !== releaseSequence(current.version)
-      || current.protocol_version !== PROTOCOL) throw updateError('INVALID_VERSION');
+function appAssets(bundles, release, repo, tag) {
+  const asset = item => {
+    const url = release ? releaseAsset(release, repo, item.name, item.size, true).url
+      : `https://github.com/${repo}/releases/download/${tag}/${item.name}`;
+    return {...item, url};
+  };
+  const {tree, full, delta} = bundles;
+  // A missing delta is optional. A published delta with wrong metadata is not.
+  const present = delta && (!release || release.assets.some(a => a?.name === delta.name));
+  return {...bundles, tree: asset(tree), full: asset(full), delta: present ? asset(delta) : null};
+}
+
+function localBaseline(runtime, delta) {
+  if (!delta || runtime.version !== delta.base_version || runtime.release_sequence !== delta.base_release_sequence) return null;
+  const scan = scanDirectoryTree(runtime.projectDir);
+  return scan.ok && (!runtime.tree_sha256 || scan.tree_sha256 === runtime.tree_sha256) ? scan.tree_sha256 : null;
+}
+
+function signedManifest({bytes, signature, tag}, keys) {
   verifySignature(bytes, signature, keys);
   const manifest = jsonBytes(bytes, 'INVALID_MANIFEST');
-  validateManifest(manifest, tag, current);
-  const {version, release_sequence, installers} = manifest;
+  validateManifest(manifest, tag);
+  return manifest;
+}
+
+function compatibility(current, compat) {
+  const shell = current.shell_hash === compat.shell_hash[current.target]
+    && compat.protocol_min <= current.protocol_version && current.protocol_version <= compat.protocol_max;
+  return {shell, runtime: shell && current.runtime_compat_hash === compat.runtime_compat_hash[current.target]};
+}
+
+// Keep the signed bytes beside, never inside, the writable project. A local
+// app-tree.json and active pointer alone cannot establish release authenticity.
+function proofFile(directory, version) {
+  if (!releaseSequence(version) || !lstatSync(directory).isDirectory()) throw updateError('INVALID_VERSION');
+  return path.join(directory, `release-${version}.proof`);
+}
+
+export function saveReleaseProof(directory, version, {bytes, signature}) {
+  writeAtomic(proofFile(directory, version), JSON.stringify({
+    bytes: bytes.toString('base64'), signature: signature.toString('base64'),
+  }));
+}
+
+function regularBytes(file, limit) {
+  const info = lstatSync(file);
+  if (!info.isFile() || info.nlink !== 1 || info.size > limit) throw updateError('INVALID_FILE');
+  const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino || opened.nlink !== 1
+        || opened.size !== info.size) throw updateError('INVALID_FILE');
+    const bytes = Buffer.alloc(opened.size);
+    for (let offset = 0; offset < bytes.length;) {
+      const read = readSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (!read) throw updateError('INVALID_FILE');
+      offset += read;
+    }
+    if (fstatSync(fd).size !== opened.size) throw updateError('INVALID_FILE');
+    return bytes;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function proofBytes(value, max) {
+  if (typeof value !== 'string') throw updateError('INVALID_SIGNATURE');
+  const bytes = Buffer.from(value, 'base64');
+  if (!bytes.length || bytes.length > max || bytes.toString('base64') !== value) throw updateError('INVALID_SIGNATURE');
+  return bytes;
+}
+
+export function verifyRuntimeProof(directory, runtime, {current, keys = TRUSTED_UPDATE_PUBLIC_KEYS}) {
+  const {version, release_sequence, projectDir} = runtime;
+  const saved = jsonBytes(regularBytes(proofFile(directory, version), 360 * 1024), 'INVALID_SIGNATURE');
+  const manifest = signedManifest({
+    bytes: proofBytes(saved.bytes, 256 * 1024), signature: proofBytes(saved.signature, 4096), tag: 'desktop-v' + version,
+  }, keys);
+  const bundles = manifest.app_bundles;
+  if (!bundles || release_sequence !== manifest.release_sequence || release_sequence <= current.release_sequence
+      || !compatibility(current, manifest.compat).runtime) throw updateError('INVALID_VERSION');
+  const bytes = regularBytes(path.join(projectDir, 'app-tree.json'), MAX_APP_TREE_BYTES);
+  if (bytes.length !== bundles.tree.size || createHash('sha256').update(bytes).digest('hex') !== bundles.tree.sha256) {
+    throw updateError('HASH_MISMATCH');
+  }
+  const tree = parseAndVerifyAppTree(bytes, {version, release_sequence, ...bundles});
+  const scanned = scanDirectoryTree(projectDir, tree);
+  if (!scanned.ok || scanned.tree_sha256 !== bundles.tree_sha256) throw updateError('HASH_MISMATCH');
+}
+
+export function reconcileVerifiedRuntime(overlayStore, directory, context) {
+  const boot = overlayStore.reconcileOnBoot();
+  let runtime = boot;
+  let failedVersion = boot.failedVersion;
+  while (runtime.mode === 'overlay') {
+    try {
+      verifyRuntimeProof(directory, runtime, context);
+      break;
+    } catch (error) {
+      failedVersion ||= runtime.version;
+      const {fallback} = overlayStore.rollbackActive(error.code || 'INVALID_SIGNATURE');
+      if (!fallback || fallback.release_sequence >= runtime.release_sequence) throw updateError('INVALID_VERSION');
+      runtime = fallback;
+    }
+  }
+  return {...runtime, recoveredFromCrash: boot.recoveredFromCrash, failedVersion};
+}
+
+export function verifyRelease(proof, {current, channel, pin, keys = TRUSTED_UPDATE_PUBLIC_KEYS, role = 'host',
+  runtime, overlayStore, repair = false, repo = DEFAULT_UPDATE_REPO}) {
+  const {bytes, tag, release} = proof;
+  const baseline = role === 'host' ? runtime ?? overlayStore?.getActiveRuntime?.() ?? current : current;
+  if (!current || !releaseSequence(current.version) || current.release_sequence !== releaseSequence(current.version)
+      || current.protocol_version !== PROTOCOL || !releaseSequence(baseline?.version)
+      || baseline.release_sequence !== releaseSequence(baseline.version)
+      || baseline.release_sequence < current.release_sequence) throw updateError('INVALID_VERSION');
+  const manifest = signedManifest(proof, keys);
+  const {version, release_sequence, installers, app_bundles, compat} = manifest;
+  if (release && release.tag_name !== tag) throw updateError('INVALID_RELEASE');
+  const bundles = app_bundles && appAssets(app_bundles, release, repo, tag);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  if (pin && release_sequence < releaseSequence(pin.version)) throw updateError('DOWNGRADE');
+  if (release_sequence < baseline.release_sequence || (pin && release_sequence < releaseSequence(pin.version))) {
+    throw updateError('DOWNGRADE');
+  }
   if (pin?.version === version && pin.sha256 !== sha256) throw updateError('REPACKAGED');
   const verified = {version, sha256};
-  if (version === current.version) return {status: 'up-to-date', latestVersion: version, verified};
+  const matches = compatibility(current, compat);
+  const latest = {latestVersion: version, verified};
+  if (version === baseline.version && current.shell_hash) {
+    const tree = baseline.tree_sha256 || baseline.app_tree_sha256;
+    if (!matches.shell || (role === 'host' && (!matches.runtime || (tree && bundles && tree !== bundles.tree_sha256)))) {
+      throw updateError('REPACKAGED');
+    }
+  }
+  if (!repair && (version === baseline.version || (role !== 'host' && matches.shell))) return {...latest, status: 'up-to-date'};
+  if (!repair && overlayStore?.isFailedVersion(version)) return {...latest, status: 'quarantined'};
+  const available = {...latest, status: 'available', notes: summarizeReleaseNotes(manifest.notes)};
+  if (!repair && role === 'host' && matches.runtime && bundles && overlayStore) {
+    const {kind, asset, treeAsset} = overlayStore.selectBundlePlan(bundles, localBaseline(baseline, bundles.delta));
+    const {tree_sha256, file_count, unpacked_bytes} = bundles;
+    return {...available, kind: 'hot-' + kind, asset, treeAsset, fullAsset: bundles.full,
+      meta: {version, release_sequence, tree_sha256, file_count, unpacked_bytes}};
+  }
   if (!(current.target === MAC && channel === 'dmg')
       && !(current.target === WINDOWS && ['nsis', 'msi'].includes(channel))) throw updateError('UNKNOWN_CHANNEL');
   const {name, size, sha256: hash} = installers[current.target][channel];
+  if (release) releaseAsset(release, repo, name, size, true);
   return {
-    status: 'available', latestVersion: version, notes: summarizeReleaseNotes(manifest.notes), verified,
+    ...available, kind: 'cold-installer', repair,
     asset: {name, size, sha256: hash, channel, url: `https://github.com/${repo}/releases/download/${tag}/${name}`},
   };
 }
 
 export function initialUpdateState(currentVersion) {
   return {status: 'idle', currentVersion, latestVersion: null, notes: '', errorCode: null, checkedAt: null};
+}
+
+// Native menu actions and shell IPC share the same exclusion boundary.
+export function updateAllowsAction(action, {transferring, installing}) {
+  if (!transferring && !installing) return true;
+  if (action === 'cancel_update') return Boolean(transferring && !installing);
+  return ['get_desktop_state', 'get_local_lan_ips', 'scan_lan_hosts'].includes(action);
 }
 
 function releaseAsset(release, repo, name, max, exact = false) {
@@ -214,8 +370,9 @@ function releaseAsset(release, repo, name, max, exact = false) {
   return {url, size};
 }
 
-export async function checkForDesktopUpdate({request, current, channel, repo = DEFAULT_UPDATE_REPO, keys, pin, signal}) {
-  const base = {...initialUpdateState(current?.version), checkedAt: new Date().toISOString()};
+export async function checkForDesktopUpdate({request, current, repo = DEFAULT_UPDATE_REPO, signal, ...options}) {
+  const base = {...initialUpdateState(options.role === 'host' ? options.runtime?.version ?? current?.version : current?.version),
+    checkedAt: new Date().toISOString()};
   try {
     if (!releaseSequence(current?.version) || current.release_sequence !== releaseSequence(current.version)) {
       throw updateError('INVALID_VERSION');
@@ -236,13 +393,17 @@ export async function checkForDesktopUpdate({request, current, channel, repo = D
     };
     const bytes = await get('release-manifest.json', 256 * 1024);
     const signature = await get('release-manifest.json.sig', 4096);
-    const proof = {bytes, signature, tag};
-    const result = verifyRelease(proof, {current, repo, keys, channel, pin});
-    if (result.asset) {
-      releaseAsset(release, repo, result.asset.name, result.asset.size, true);
-      return {...base, ...result, proof};
+    const proof = {bytes, signature, tag, release: {tag_name: tag, assets: release.assets}};
+    const context = {...options, current, repo};
+    let result;
+    try {
+      result = verifyRelease(proof, context);
+    } catch (error) {
+      // Looking up the Windows install channel is only needed for native updates.
+      if (error.code !== 'UNKNOWN_CHANNEL' || options.channel !== undefined) throw error;
+      result = verifyRelease(proof, {...context, channel: await installerChannel(current.target)});
     }
-    return {...base, ...result};
+    return {...base, ...result, ...(result.asset ? {proof} : {})};
   } catch (error) {
     return {...base, status: 'error', errorCode: error.code || 'NETWORK', retryAt: error.retryAt};
   }
@@ -277,37 +438,47 @@ export function updateScheduler({store, check, prompt, powerMonitor, env = proce
   let stopped = false;
   let startup;
   let periodic;
-  const run = (interactive = false) => {
+  const run = (interactive = false, force = false) => {
     if (stopped || disabled || busy()) return Promise.resolve();
     if (activeUpdateCheck) {
       activeUpdateCheck.manual ||= interactive;
       return activeUpdateCheck.promise;
     }
-    if (!interactive && store.value.updates.next_check_at > now()) return Promise.resolve();
+    if (!force && !interactive && store.value.updates.next_check_at > now()) return Promise.resolve();
     const task = {manual: interactive, controller: new AbortController()};
     activeUpdateCheck = task;
     task.promise = Promise.resolve().then(async () => {
-      if (stopped) return;
+      if (stopped || task.controller.signal.aborted) return;
       const result = await check(task.controller.signal);
-      if (stopped) return;
+      if (stopped || task.controller.signal.aborted) return;
       const time = now();
       const {updates} = store.update({updates: nextCheck(result, store.value.updates, time, interval)});
+      if (result.status === 'quarantined') return;
       if (task.manual || (result.status === 'available' && result.latestVersion !== updates.dismissed_version
           && !(updates.remind_after > time))) {
         const choice = await prompt(result);
-        if (stopped) return;
+        if (stopped || task.controller.signal.aborted) return;
         if (choice === 'later') {
           const remind_after = now() + interval;
           store.update({updates: {remind_after, next_check_at: remind_after}});
         }
         if (choice === 'skip') store.update({updates: {dismissed_version: result.latestVersion, remind_after: null}});
       }
-    }).catch(onError).finally(() => { activeUpdateCheck = null; });
+    }).catch(error => {
+      if (!task.controller.signal.aborted) onError(error);
+    }).finally(() => {
+      if (activeUpdateCheck === task) activeUpdateCheck = null;
+    });
     return task.promise;
   };
   const automatic = () => run(false);
   return {
     run,
+    roleChanged() {
+      activeUpdateCheck?.controller.abort();
+      activeUpdateCheck = null;
+      return run(false, true);
+    },
     start() {
       if (disabled || stopped || startup) return;
       startup = timers.setTimeout(() => {
@@ -336,10 +507,12 @@ function failureText(code, t) {
     case 'RATE_LIMITED': return t('检查过于频繁，请稍后再试', 'Too many requests. Try again later.');
     case 'UNKNOWN_KEY': case 'INVALID_SIGNATURE':
       return t('无法验证更新签名，已停止更新', 'Couldn’t verify the update signature. The update was stopped.');
-    case 'HASH_MISMATCH': return t('安装包校验失败，请重新下载', 'The installer failed verification. Download it again.');
-    case 'HOST_TIMEOUT': return t('主机仍有任务，本次安装已取消', 'The host is still busy. Installation was canceled.');
+    case 'HASH_MISMATCH': return t('更新包校验失败，请重新下载', 'Update verification failed. Download it again.');
+    case 'HOST_TIMEOUT': return t('等待超时，本次更新已取消', 'The host is still busy. Update canceled.');
+    case 'HOST_OFFLINE': return t('请先启动主机，再重试', 'Start the host and try again.');
+    case 'SAVE_PENDING': return t('画布仍忙或尚未保存，请稍后重试', 'The canvas is busy or has unsaved edits. Try again later.');
     case 'HOST_EXIT': case 'HOST_REJECTED': case 'HOST_BUSY':
-      return t('主机未确认安全停机，本次安装已取消', 'The host didn’t confirm shutdown. Installation was canceled.');
+      return t('主机未确认安全停机，本次更新已取消', 'The host didn’t confirm shutdown. Update canceled.');
     case 'OPEN_FAILED': return t('无法打开安装包', 'Couldn’t open the installer.');
     case 'ENOSPC': return t('磁盘空间不足', 'Not enough disk space.');
     case 'NETWORK': case 'HTTP_STATUS': case 'TIMEOUT': case 'INCOMPLETE':
@@ -363,6 +536,7 @@ function blockerText(reasons = [], t) {
 export function publicUpdateState(result, english) {
   const {status, latestVersion, percent, errorCode, blocking_count, blocking_reasons} = result;
   const t = (zh, en) => english ? en : zh;
+  const hot = ['hot-delta', 'hot-full'].includes(result.kind);
   const install = result.asset?.channel === 'dmg' ? t('打开安装包', 'Open installer') : t('退出并安装', 'Quit and install');
   const retry = t('重试', 'Retry');
   let message = '';
@@ -376,18 +550,29 @@ export function publicUpdateState(result, english) {
     case 'available':
       message = t('发现新版本 ', 'Update available ') + latestVersion;
       action = 'download_update';
-      button = t('下载更新', 'Download update');
+      button = result.repair ? t('下载安装包', 'Download installer') : t('下载更新', 'Download update');
       break;
     case 'downloading':
       message = t('正在下载 ', 'Downloading ') + percent + '%';
       action = 'cancel_update';
       button = t('取消下载', 'Cancel download');
       break;
-    case 'verifying': message = t('正在验证安装包…', 'Verifying installer…'); break;
+    case 'verifying': message = hot ? t('正在验证更新…', 'Verifying update…') : t('正在验证安装包…', 'Verifying installer…'); break;
+    case 'saving': message = t('正在通知成员保存…', 'Asking members to save…'); break;
+    case 'trial': message = t('正在检查新版主机…', 'Checking the updated host…'); break;
+    case 'rolling-back': message = t('正在恢复上一版本…', 'Restoring the previous version…'); break;
+    case 'updated': message = t('已更新至 ', 'Updated to ') + result.currentVersion; break;
+    case 'rolled-back': message = t('更新失败，已回滚至 ', 'Update failed. Restored ') + result.currentVersion; break;
+    case 'quarantined': message = t('已跳过启动失败的版本', 'Skipped a version that failed to start.'); break;
+    case 'repair-required':
+      message = t('主机未能恢复，请重新安装 Reroll', 'Couldn’t restore the host. Reinstall Reroll.');
+      action = 'repair_host';
+      button = t('修复主机', 'Repair host');
+      break;
     case 'ready':
-      message = t('安装包已就绪 ', 'Installer ready ') + latestVersion;
+      message = (hot ? t('更新已就绪 ', 'Update ready ') : t('安装包已就绪 ', 'Installer ready ')) + latestVersion;
       action = 'install_update';
-      button = install;
+      button = hot ? t('更新并重启主机', 'Update and restart host') : install;
       break;
     case 'waiting-host':
       message = blocking_count
@@ -407,8 +592,10 @@ export function publicUpdateState(result, english) {
       break;
     case 'error': message = failureText(errorCode, t); break;
   }
+  if (status === 'install-failed' && blocking_count) message += t(`，仍有 ${blocking_count} 项任务`, ` · ${blocking_count} active`);
   const reasons = blockerText(blocking_reasons, t);
   if (reasons) message += ` (${reasons})`;
-  const busy = ['checking', 'downloading', 'verifying', 'waiting-host', 'disabled'].includes(status);
-  return {status, latestVersion, percent, message, action, button, busy, failed: Boolean(errorCode)};
+  const busy = ['checking', 'downloading', 'verifying', 'saving', 'waiting-host', 'trial', 'rolling-back', 'disabled'].includes(status);
+  const failed = Boolean(errorCode) || ['rolled-back', 'repair-required'].includes(status);
+  return {status, latestVersion, percent, message, action, button, busy, failed};
 }

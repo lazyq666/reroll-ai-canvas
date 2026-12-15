@@ -1,14 +1,61 @@
 import {hostOrigin, verifyHost} from './health.mjs';
+import {isLabel} from './config.mjs';
+
+// Both discovery transports carry the display name. A transient status in that
+// name lets older clients display the notice too. It is only a hint to save,
+// never authority to reconnect, reload, download or change the team binding.
+const updateSuffix = ' · Reroll update';
+export function updateHostName(name) {
+  return isLabel(name + updateSuffix) ? name + updateSuffix : 'Host' + updateSuffix;
+}
+
+export const MEMBER_HEALTH_INTERVAL = 6000;
+
+// This self-contained function is evaluated in the unprivileged page. Keep
+// the same save boundary as static/js/frontend-update.js, including frames.
+export async function checkpointCanvas() {
+  try {
+    const pages = root => [root, ...[...root.document.querySelectorAll('iframe')].flatMap(frame => {
+      try {
+        return frame.contentWindow?.location.origin === window.location.origin ? pages(frame.contentWindow) : [];
+      } catch { return []; }
+    })];
+    const busy = page => {
+      const {activeElement} = page.document;
+      return activeElement?.isContentEditable || activeElement?.matches('textarea, input:not([type=button])')
+        || page.document.querySelector('ic-dialog[open], ic-confirmation-dialog[open], dialog[open]');
+    };
+    const before = pages(window);
+    const documents = before.map(page => page.document);
+    if (!window.dispatchEvent(new Event('reroll:before-host-update', {cancelable: true}))) return false;
+    await Promise.all(before.map(async page => {
+      const modules = page.SmartCanvasModules;
+      if (page.location.pathname === '/static/smart-canvas.html' || modules?.preparePageRefresh) {
+        await modules.preparePageRefresh();
+      } else if (modules?.canvasPersistence) {
+        await modules.canvasPersistence.checkpoint({timeout: 5000});
+      }
+    }));
+    const after = pages(window);
+    return after.length === before.length && after.every((page, index) => {
+      const modules = page.SmartCanvasModules;
+      return page === before[index] && page.document === documents[index] && !busy(page)
+        && !modules?.pageRefreshBlocked?.() && !modules?.canvasPersistence?.status().pending;
+    });
+  } catch { return false; }
+}
 
 export class MemberConnection {
   #binding;
   #controller;
   #timer;
   #failures = 0;
+  #preparing = false;
   #state = {phase: 'idle', endpoint: null};
 
-  constructor({candidates, save, change, healthInterval = 6000, retryInterval = 1800, loopback = false}) {
-    Object.assign(this, {candidates, save, change, healthInterval, retryInterval, loopback});
+  constructor({candidates, save, change, prepareUpdate = () => {}, healthInterval = MEMBER_HEALTH_INTERVAL,
+    retryInterval = 1800, loopback = false}) {
+    Object.assign(this, {candidates, save, change, prepareUpdate, healthInterval, retryInterval, loopback});
   }
 
   get state() {
@@ -53,6 +100,7 @@ export class MemberConnection {
     this.#controller?.abort();
     this.#controller = new AbortController();
     this.#failures = 0;
+    this.#preparing = false;
   }
 
   #set(phase, endpoint = null) {
@@ -99,7 +147,14 @@ export class MemberConnection {
       if (signal.aborted) return;
       if (host) {
         this.#failures = 0;
-        if (host.installation_id !== endpoint.installation_id || host.team_name !== endpoint.team_name) this.#connected(host);
+        const ip = new URL(host.baseUrl).hostname;
+        const preparing = this.candidates(host.team_id).some(item =>
+          item.team_id === host.team_id && item.ip === ip && item.port === host.lan_port
+          && item.app_version === host.app_version && item.host_name?.endsWith(updateSuffix));
+        if (preparing && !this.#preparing) this.prepareUpdate();
+        this.#preparing = preparing;
+        if (host.installation_id !== endpoint.installation_id || host.team_name !== endpoint.team_name
+            || host.app_version !== endpoint.app_version) this.#connected(host);
         return;
       }
       if (++this.#failures >= 3) this.#set('waiting');

@@ -163,3 +163,36 @@ test('stopping while a request is pending aborts it and prevents a late prompt o
   assert.equal(calls.prompt, 0);
   assert.equal(store.value.updates.next_check_at, null);
 });
+
+test('switching to host invalidates a pending member result and bypasses the twelve-hour due time', async t => {
+  const stale = Promise.withResolvers();
+  let role = 'member';
+  let memberSignal;
+  const seen = [];
+  const {scheduler, store, clock, calls} = fixture(t, {
+    check: signal => {
+      seen.push(role);
+      if (role === 'host') return available;
+      memberSignal = signal;
+      return stale.promise;
+    },
+  });
+  store.update({updates: {next_check_at: clock.time + DEFAULT_UPDATE_INTERVAL}});
+  const pending = scheduler.run(true);
+  await tick();
+  role = 'host';
+  await scheduler.roleChanged();
+  assert.equal(memberSignal.aborted, true);
+  stale.resolve({status: 'error', errorCode: 'NETWORK'});
+  await pending;
+  assert.deepEqual(seen, ['member', 'host']);
+  assert.equal(calls.prompt, 1);
+  assert.equal(store.value.updates.failure_count, 0);
+});
+
+test('a quarantined version never prompts or downloads, including during role changes', async t => {
+  const {scheduler, calls} = fixture(t, {check: () => ({...available, status: 'quarantined'})});
+  await scheduler.run(true);
+  await scheduler.roleChanged();
+  assert.equal(calls.prompt, 0);
+});

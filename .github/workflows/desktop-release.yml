@@ -86,7 +86,7 @@ jobs:
       PYTHONUTF8: "1"
       REROLL_DESKTOP_SKIP_LOGIN_ITEMS: "1"
     steps:
-      # backend.provenance hashes raw requirements.lock.txt bytes on both native runners.
+      # Both runtime and project fingerprints cover raw file bytes, including line endings.
       - name: Preserve repository line endings on Windows
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
@@ -110,10 +110,10 @@ jobs:
         run: npm --prefix desktop ci --no-audit --no-fund
       - name: Build and verify the backend runtime
         run: python scripts/build_desktop_backend.py --verify
-      - name: Test native build contracts and sign and verify with disposable Ed25519 keys
+      - name: Test native builds and sign and verify full and simulated delta releases with disposable keys
         run: >-
           python -m unittest tests.test_build_desktop_backend tests.test_build_desktop
-          tests.test_readiness_version tests.test_desktop_release_manifest
+          tests.test_readiness_version tests.test_desktop_app_bundle tests.test_desktop_release_manifest
       - name: Test the Electron desktop code
         env:
           REROLL_DESKTOP_TEST_PYTHON: ${{ github.workspace }}/${{ matrix.runtime-python }}
@@ -156,6 +156,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      REROLL_UPDATE_SIGNING_KEY_ID: ${{ vars.REROLL_UPDATE_SIGNING_KEY_ID || 'prod-2026-12' }}
     steps:
       - name: Check out the verified source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,6 +167,10 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
+      - name: Set up Node.js 24 for the embedded public key
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
       - name: Install release signing dependency
         run: >-
           python -m pip install --disable-pip-version-check --only-binary=:all: cryptography==50.0.1
@@ -178,14 +184,49 @@ jobs:
         with:
           name: Reroll-Windows-x64
           path: release-incoming/windows
-      - name: Match four installers to verified native builds and assemble the release
-        run: python scripts/desktop_release_manifest.py assemble --artifacts release-incoming --output release-files
+      - name: Build the app tree and full project archive
+        run: |
+          set -euo pipefail
+          python scripts/desktop_app_bundle.py build-tree --output release-bundles
+          python scripts/desktop_app_bundle.py build-full --output release-bundles
+      - name: Select the adjacent stable release and download only its matching tree
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            python scripts/desktop_app_bundle.py fetch-base --repository "$GITHUB_REPOSITORY" \
+              --version "$RELEASE_VERSION" --output previous-app-tree.json
+      - name: Build a delta only with a valid adjacent app tree
+        id: delta
+        run: |
+          set -euo pipefail
+          if [[ -f previous-app-tree.json ]]; then
+            python scripts/desktop_app_bundle.py build-delta --output release-bundles --base-tree previous-app-tree.json
+            echo "base_args=--base-tree previous-app-tree.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "No valid tree on the preceding stable release. Publishing the full bundle only."
+          fi
+      - name: Match installers and app bundles to verified native builds
+        run: >-
+          python scripts/desktop_release_manifest.py assemble --artifacts release-incoming
+          --bundles release-bundles --output release-files ${{ steps.delta.outputs.base_args }}
       - name: Sign and self-verify the release manifest
         env:
           REROLL_UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.REROLL_UPDATE_SIGNING_PRIVATE_KEY }}
-          REROLL_UPDATE_SIGNING_KEY_ID: ${{ vars.REROLL_UPDATE_SIGNING_KEY_ID || 'prod-2026-12' }}
-        run: python scripts/desktop_release_manifest.py sign --directory release-files
-      - name: Publish a new tag and its signed installers
+        run: python scripts/desktop_release_manifest.py sign --directory release-files ${{ steps.delta.outputs.base_args }}
+      - name: Verify all assets with the public key shipped in the desktop app
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+            import {TRUSTED_UPDATE_PUBLIC_KEYS} from "./desktop/electron/update-keys.mjs"
+            process.stdout.write(TRUSTED_UPDATE_PUBLIC_KEYS[process.env.REROLL_UPDATE_SIGNING_KEY_ID])
+          ' > "$RUNNER_TEMP/desktop-release-public.pem"
+          python scripts/desktop_release_manifest.py verify --directory release-files \
+            --public-key "$RUNNER_TEMP/desktop-release-public.pem" --key-id "$REROLL_UPDATE_SIGNING_KEY_ID" \
+            ${{ steps.delta.outputs.base_args }}
+      - name: Publish a new tag and all signed release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -194,7 +235,8 @@ jobs:
           set -euo pipefail
           (
             cd release-files
-            sha256sum *.dmg *.tar.gz *.exe *.msi release-manifest.json release-manifest.json.sig > SHA256SUMS.txt
+            sha256sum *.dmg *.tar.gz *.exe *.msi *_app-tree.json release-manifest.json release-manifest.json.sig > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
           )
           # Atomic tag creation also rejects a concurrent publisher after the prepare check.
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \

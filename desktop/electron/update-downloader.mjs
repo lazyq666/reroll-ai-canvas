@@ -1,7 +1,8 @@
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {constants} from 'node:fs';
 import {lstat, mkdir, open, readFile, rename, rm} from 'node:fs/promises';
 import path from 'node:path';
+import {MAX_APP_BUNDLE_BYTES, MAX_APP_TREE_BYTES} from './app-overlay.mjs';
 import {writeAtomic} from './config.mjs';
 
 const CDN_HOSTS = new Set([
@@ -201,7 +202,7 @@ async function writeBody(body, touch, part, metadata, asset, offset, onProgress,
   try {
     const info = await handle.stat();
     if (!info.isFile() || info.nlink !== 1 || info.size !== offset) throw updateError('INVALID_FILE');
-    const token = validator(body);
+    const token = metadata && validator(body);
     if (!offset && token) {
       writeAtomic(metadata, JSON.stringify({url: asset.url, sha256: asset.sha256, size: asset.size, validator: token}));
     }
@@ -219,6 +220,51 @@ async function writeBody(body, touch, part, metadata, asset, offset, onProgress,
     await handle.sync();
   } finally {
     await handle.close();
+  }
+}
+
+// Business archives are small, single-response assets. A missing delta may be
+// replaced by the signed full bundle. A malformed or corrupt response must fail.
+export async function downloadAppBundle({request, directory, update, stage, signal,
+  onProgress = () => {}, onVerify = () => {}}) {
+  const {treeAsset, fullAsset} = update;
+  const valid = (asset, limit) => Number.isSafeInteger(asset?.size) && asset.size > 0 && asset.size <= limit;
+  if (!valid(treeAsset, MAX_APP_TREE_BYTES) || !valid(fullAsset, MAX_APP_BUNDLE_BYTES)
+      || !valid(update.asset, MAX_APP_BUNDLE_BYTES)) throw updateError('INVALID_ASSET');
+  const bytes = await readUpdateBytes(request, treeAsset.url, treeAsset.size, {signal});
+  if (bytes.length !== treeAsset.size || createHash('sha256').update(bytes).digest('hex') !== treeAsset.sha256) {
+    throw updateError('HASH_MISMATCH');
+  }
+  signal?.throwIfAborted();
+  await mkdir(directory, {recursive: true, mode: 0o700});
+  if (!(await lstat(directory)).isDirectory()) throw updateError('INVALID_FILE');
+  const archivePath = path.join(directory, randomUUID() + '.tar.gz');
+  const download = (asset, delta) => request(asset.url, {
+    headers: {Accept: 'application/octet-stream'}, signal, timeoutMs: 10 * 60 * 1000,
+  }, async (body, touch) => {
+    if (delta && [404, 410].includes(body.statusCode)) return false;
+    checkStatus(body);
+    if (body.statusCode !== 200 || header(body, 'content-range') != null) throw updateError('INVALID_RESPONSE');
+    checkLength(body, asset.size, true);
+    await writeBody(body, touch, archivePath, null, asset, 0,
+      received => onProgress(treeAsset.size + received, treeAsset.size + asset.size), signal);
+    return true;
+  });
+  try {
+    let {asset} = update;
+    let delta = update.kind === 'hot-delta';
+    if (!await download(asset, delta)) {
+      asset = fullAsset;
+      delta = false;
+      await download(asset, false);
+    }
+    signal?.throwIfAborted();
+    onVerify();
+    await verifyInstaller(archivePath, asset, signal);
+    signal?.throwIfAborted();
+    return await stage({bytes, archivePath, mode: delta ? 'delta' : 'full'});
+  } finally {
+    await rm(archivePath, {force: true});
   }
 }
 

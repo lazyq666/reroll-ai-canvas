@@ -59,10 +59,11 @@ footer { padding: 12px 0 20px; color: var(--muted); font-size: 12px; font-varian
   background: var(--paper);
 }
 .footer-updates { display: flex; align-items: center; justify-content: flex-end; gap: 4px 10px; flex-wrap: wrap; min-width: 0; margin-inline-start: auto; }
-.update-status { overflow-wrap: anywhere; }
+.update-status { overflow-wrap: anywhere; flex: 1 1 auto; min-width: 0; text-align: end; }
 #update-progress { width: clamp(72px, 13vw, 140px); height: 7px; accent-color: var(--accent); }
 .footer-button { min-height: 28px; padding: 3px 8px; font-size: 12px; font-weight: 500; }
-.update-status[data-state="available"] { color: var(--accent); font-weight: 600; }
+.update-status:is([data-state="available"], [data-state="ready"]) { color: var(--accent); font-weight: 600; }
+.update-status[data-state="updated"] { color: var(--online); }
 .update-status[data-state="error"] { color: var(--danger); }
 .footer-updates .update-link { color: var(--accent); font-weight: 600; }
 h1, h2, p { margin: 0; }

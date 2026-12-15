@@ -4,8 +4,8 @@ import {appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-import {isLabel, isPort, isTeamId, writeAtomic} from './config.mjs';
-import {canOpenCanvas, requestJson, verifyHost} from './health.mjs';
+import {isLabel, isPort, isTeamId, releaseSequence, writeAtomic} from './config.mjs';
+import {canOpenCanvas, requestJson, verifyHost, verifyTrialHost} from './health.mjs';
 import {findAvailablePort} from './network.mjs';
 
 const SOURCE = fileURLToPath(new URL('../../', import.meta.url));
@@ -14,18 +14,19 @@ const PORT_COUNT = 100;
 const BOOT_TIMEOUT = 30000;
 const INITIAL = {phase: 'stopped', host: null, error: null};
 
-export function resolveBackend(env = process.env, resources = process.resourcesPath, packaged) {
+export function resolveBackend(env = process.env, resources = process.resourcesPath, packaged, projectDir) {
   const bundle = resources && path.join(resources, 'backend-runtime');
   const bundled = packaged ?? (bundle && existsSync(bundle));
-  const project = path.resolve(bundled ? bundle : env.REROLL_DESKTOP_PROJECT_DIR || SOURCE);
+  const base = path.resolve(bundled ? bundle : env.REROLL_DESKTOP_PROJECT_DIR || SOURCE);
+  const project = projectDir ? path.resolve(projectDir) : base;
   const relative = bundled
     ? (process.platform === 'win32' ? 'python/python.exe' : 'python/bin/python3')
     : (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
-  const python = path.resolve((!bundled && env.REROLL_DESKTOP_PYTHON) || path.join(project, relative));
+  const python = path.resolve((!bundled && env.REROLL_DESKTOP_PYTHON) || path.join(base, relative));
   if (!existsSync(python) || !existsSync(path.join(project, 'backend', 'infinite_canvas', '__main__.py'))) {
     throw new Error('The Reroll Python runtime is unavailable');
   }
-  return {project, python};
+  return {project, python, ...(projectDir ? {base} : {})};
 }
 
 export function installationId(stateDir, project) {
@@ -62,7 +63,7 @@ function childEnvironment(base, stateDir, runtime, settings, control, port) {
     INFINITE_CANVAS_TEAM_NAME: settings.team_name,
     INFINITE_CANVAS_SUPERVISOR_PID: String(process.pid),
     INFINITE_CANVAS_PROJECT_DIR: runtime.project,
-    INFINITE_CANVAS_INSTALLATION_ID: installationId(stateDir, runtime.project),
+    INFINITE_CANVAS_INSTALLATION_ID: installationId(stateDir, runtime.base ?? runtime.project),
     INFINITE_CANVAS_DESKTOP_CONTROL_DIR: control,
     PYTHONPATH: path.join(runtime.project, 'backend'),
     PYTHONUTF8: '1',
@@ -143,9 +144,12 @@ export class HostManager {
   #operation = null;
   #restartTimes = [];
   #updating = false;
+  #projectDir;
 
-  constructor({stateDir, env = process.env, resources = process.resourcesPath, packaged, change = () => {}}) {
-    Object.assign(this, {stateDir, env, resources, packaged, change});
+  constructor({stateDir, env = process.env, resources = process.resourcesPath, packaged, projectDir,
+    verifyActive = () => {}, change = () => {}}) {
+    this.#projectDir = projectDir;
+    Object.assign(this, {stateDir, env, resources, packaged, change, verifyActive});
     this.log = path.join(stateDir, 'host-runtime.log');
   }
 
@@ -197,32 +201,93 @@ export class HostManager {
   }
 
   async shutdownForUpdate({timeoutMs = 30000, progress = () => {}} = {}) {
+    return this.#maintenance(timeoutMs, () => this.#drain(timeoutMs, progress));
+  }
+
+  async #maintenance(timeoutMs, operation) {
     if (this.#updating || this.#operation || !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 0x7fffffff
         || !['running', 'stopped', 'failed'].includes(this.#state.phase)) throw maintenanceError('HOST_BUSY');
-    const record = this.#record;
-    if (!record && !this.#state.host) return;
-    if (!record || record.result || this.#state.phase !== 'running') throw maintenanceError('HOST_BUSY');
     this.#updating = true;
-    const previous = this.#state;
     try {
-      await this.#enqueue(async () => {
-        this.#set({...previous, phase: 'draining'});
-        try {
-          await requestUpdateShutdown(record, timeoutMs, progress);
-        } finally {
-          if (record.result) {
-            this.#target?.controller.abort();
-            this.#target = null;
-            this.#reap(record);
-            this.#set(INITIAL);
-          } else {
-            this.#set(previous);
-          }
-        }
-      });
+      return await this.#enqueue(operation);
     } finally {
       this.#updating = false;
     }
+  }
+
+  async #drain(timeoutMs, progress) {
+    const record = this.#record;
+    if (!record && !this.#state.host) return;
+    if (!record || record.result || this.#state.phase !== 'running') throw maintenanceError('HOST_BUSY');
+    const previous = this.#state;
+    this.#set({...previous, phase: 'draining'});
+    try {
+      await requestUpdateShutdown(record, timeoutMs, progress);
+    } finally {
+      if (record.result) {
+        this.#target?.controller.abort();
+        this.#target = null;
+        this.#reap(record);
+        this.#set(INITIAL);
+      } else {
+        this.#set(previous);
+      }
+    }
+  }
+
+  async applyOverlay({config, overlayStore, version, release_sequence, timeoutMs = 30000,
+    progress = () => {}, verifyRuntime = () => {}}) {
+    return this.#maintenance(timeoutMs, async () => {
+      const {host} = this.#state;
+      const settings = this.#target?.settings;
+      if (!host || !settings || config.role !== 'host' || config.host.team_id !== settings.team_id) {
+        throw maintenanceError('HOST_OFFLINE');
+      }
+      const active = overlayStore.getActiveRuntime();
+      const {installation_id, stage, app_version} = await verifyHost(host.status.baseUrl, settings.team_id)
+        .catch(() => { throw maintenanceError('HOST_BUSY'); });
+      if (!releaseSequence(version) || release_sequence !== releaseSequence(version)
+          || release_sequence <= active.release_sequence || active.version !== app_version
+          || installation_id !== host.status.installation_id
+          || installation_id !== installationId(this.stateDir, this.#record.base)) throw maintenanceError('HOST_REJECTED');
+      const expected = {team_id: settings.team_id, installation_id, port: host.port,
+        requireReady: stage !== 'setup_required' || Boolean(config.host.workspace_dir)};
+      await this.#drain(timeoutMs, progress);
+      const boot = async (runtime, phase, deadline) => {
+        this.#set({phase, host: null, error: null});
+        progress({state: phase});
+        await verifyRuntime(runtime);
+        if (performance.now() >= deadline) throw maintenanceError('TRIAL_TIMEOUT');
+        const target = {settings, controller: new AbortController()};
+        this.#target = target;
+        this.#restartTimes = [];
+        await this.#boot(target, {
+          ...expected, version: runtime.version, projectDir: runtime.projectDir, deadline,
+          commit: () => {
+            if (phase === 'trial') overlayStore.commitTrial(version);
+            this.#projectDir = runtime.projectDir;
+          },
+        });
+      };
+      try {
+        const deadline = performance.now() + BOOT_TIMEOUT;
+        const projectDir = overlayStore.beginTrial(version, release_sequence);
+        await boot({mode: 'overlay', projectDir, version, release_sequence}, 'trial', deadline);
+        return {status: 'updated', runtime: overlayStore.getActiveRuntime()};
+      } catch (error) {
+        this.#log('Trial failed, reverting to the previous release');
+        try {
+          if (this.#record) throw maintenanceError('HOST_BUSY');
+          const fallback = overlayStore.abortTrial(version, error.code || 'TRIAL_FAILED');
+          await boot(fallback, 'rolling-back', performance.now() + BOOT_TIMEOUT);
+          return {status: 'rolled-back', runtime: fallback};
+        } catch {
+          this.#target = null;
+          this.#set({phase: 'failed', host: null, error: null});
+          return {status: 'repair-required'};
+        }
+      }
+    });
   }
 
   async inspectWorkspace(host, workspaceDir) {
@@ -281,21 +346,25 @@ export class HostManager {
     }
   }
 
-  async #boot(target) {
-    const {settings, controller: {signal}} = target;
+  async #boot(target, trial = null) {
+    const {settings, controller} = target;
+    const signal = trial ? AbortSignal.any([controller.signal,
+      AbortSignal.timeout(Math.max(0, Math.floor(trial.deadline - performance.now())))]) : controller.signal;
     try {
       signal.throwIfAborted();
-      const runtime = resolveBackend(this.env, this.resources, this.packaged);
+      if (!trial) this.verifyActive();
+      const runtime = resolveBackend(this.env, this.resources, this.packaged, trial?.projectDir ?? this.#projectDir);
       mkdirSync(this.stateDir, {recursive: true, mode: 0o700});
-      const last = Math.min(settings.preferred_port + PORT_COUNT, 65536);
-      for (let next = settings.preferred_port; next < last;) {
+      const first = trial?.port ?? settings.preferred_port;
+      const last = Math.min(first + (trial ? 1 : PORT_COUNT), 65536);
+      for (let next = first; next < last;) {
         signal.throwIfAborted();
         const port = await findAvailablePort(next, last - next);
         next = port + 1;
         signal.throwIfAborted();
         const record = this.#spawn(runtime, settings, port);
         this.#record = record;
-        const result = await this.#awaitHealth(record, settings, signal);
+        const result = await this.#awaitHealth(record, settings, signal, trial);
         if (result === 'port-in-use') {
           this.#log(`Port ${port} was claimed after the probe, trying the next port`);
           await this.#stopRecord();
@@ -303,13 +372,19 @@ export class HostManager {
         }
         if (this.#record !== record || record.result) throw new Error('The Python host stopped during startup');
         const host = {pid: record.child.pid, port, status: result};
+        if (trial) {
+          signal.throwIfAborted();
+          if (performance.now() >= trial.deadline) throw maintenanceError('TRIAL_TIMEOUT');
+          trial.commit();
+        }
         this.#set({phase: 'running', host, error: null});
         record.closed.then(exit => this.#enqueue(() => this.#onExit(record, target, exit))).catch(() => {});
         return host;
       }
       throw new Error('No local host port is available');
     } catch (error) {
-      await this.#stopRecord();
+      await this.#stopRecord(!trial);
+      if (trial) throw error;
       if (signal.aborted) return null;
       this.#set({phase: 'failed', host: null, error: error.message});
       throw error;
@@ -332,7 +407,7 @@ export class HostManager {
       } finally {
         closeSync(fd);
       }
-      const record = {child, control, port, result: null};
+      const record = {child, control, port, base: runtime.base ?? runtime.project, result: null};
       record.closed = new Promise(resolve => {
         child.once('error', () => resolve(record.result = {code: null, signal: null, spawnError: true}));
         child.once('exit', (code, signal) => resolve(record.result = {code, signal}));
@@ -345,7 +420,7 @@ export class HostManager {
     }
   }
 
-  async #awaitHealth(record, settings, signal) {
+  async #awaitHealth(record, settings, signal, trial) {
     const origin = `http://127.0.0.1:${record.port}/`;
     const deadline = performance.now() + BOOT_TIMEOUT;
     while (performance.now() < deadline) {
@@ -355,7 +430,8 @@ export class HostManager {
         throw new Error(record.result.spawnError ? 'Could not start the Python runtime' : 'The Python host exited during startup');
       }
       if (existsSync(path.join(record.control, 'listening'))) {
-        const status = await verifyHost(origin, settings.team_id, {signal}).catch(() => null);
+        const status = trial ? await verifyTrialHost(trial, signal)
+          : await verifyHost(origin, settings.team_id, {signal}).catch(() => null);
         signal.throwIfAborted();
         if (canOpenCanvas(status)) return status;
       }
@@ -364,12 +440,13 @@ export class HostManager {
     throw new Error('The Reroll host did not become ready');
   }
 
-  async #stopRecord() {
+  async #stopRecord(allowForce = true) {
     const record = this.#record;
     if (!record) return;
     if (!record.result) {
       try { writeFileSync(path.join(record.control, 'stop'), '', {mode: 0o600}); } catch {}
       if (!await waitForExit(record, 5000)) {
+        if (!allowForce) throw maintenanceError('HOST_BUSY');
         await this.#signal(record, 'SIGTERM');
         if (!await waitForExit(record, 2000)) {
           await this.#signal(record, 'SIGKILL');

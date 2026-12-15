@@ -208,6 +208,7 @@ def package_app(target: str, profile: str, bundles: tuple[str, ...], output: Pat
         command = [node, str(cli), platform[0], *kinds, platform[1], "--publish", "never",
                    "--config", str(config_path)]
         env = os.environ.copy()
+        env["USE_HARD_LINKS"] = "false"
         if target == MAC and config.get("mac", {}).get("identity") == "-":
             # Ad-hoc local signing ("-") uses no certificate secrets, but electron-builder skips
             # it on pull_request events unless CSC_FOR_PULL_REQUEST is enabled.
@@ -216,7 +217,13 @@ def package_app(target: str, profile: str, bundles: tuple[str, ...], output: Pat
         subprocess.run(command, cwd=DESKTOP, env=env, check=True)
 
 
-def verify_packaged_runtime(app_or_exe: Path, target: str) -> None:
+def verify_packaged_runtime(app_or_exe: Path, target: str, *, smoke_test: bool = True) -> dict:
+    runtime = installed_runtime(app_or_exe, target)
+    # Always check the packaged project bytes and embedded fingerprint, even
+    # when the optional native startup test is disabled.
+    compat = release.verify_runtime_metadata(ROOT, runtime, target)
+    if not smoke_test:
+        return compat
     resources = physical_path(installed_resources(app_or_exe, target))
     for relative in (
         "app.asar", "licenses/electron/LICENSE", "licenses/electron/LICENSES.chromium.html",
@@ -226,11 +233,12 @@ def verify_packaged_runtime(app_or_exe: Path, target: str) -> None:
         regular_file(physical_path(location.parent) / location.name)
     subprocess.run([
         sys.executable, "-B", str(ROOT / "scripts/build_desktop_backend.py"),
-        "--verify-only", "--smoke-test", "--output", str(installed_runtime(app_or_exe, target)),
+        "--verify-only", "--smoke-test", "--output", str(runtime),
     ], check=True)
+    return compat
 
 
-def verify_mac_app(app: Path, *, check_signature: bool = True) -> dict:
+def verify_mac_app(app: Path, *, check_signature: bool = True, smoke_test: bool = False) -> dict:
     plist = physical_path(app / "Contents") / "Info.plist"
     regular_file(plist)
     info = plistlib.loads(plist.read_bytes())
@@ -240,10 +248,9 @@ def verify_mac_app(app: Path, *, check_signature: bool = True) -> dict:
             raise BuildError(f"Expected {key} {expected} in {plist}, found {info.get(key)!r}")
     if info.get("CFBundleIdentifier") != APP_ID:
         raise BuildError(f"Expected {APP_ID} in {plist}")
-    compat = release.verify_runtime_metadata(ROOT, installed_runtime(app, MAC), MAC)
     if check_signature:
         subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], check=True)
-    return compat
+    return verify_packaged_runtime(app, MAC, smoke_test=smoke_test)
 
 
 def verify_mac_image(image: Path, expected: tuple[int, bytes]) -> None:
@@ -357,11 +364,10 @@ def build_desktop(target: str, profile: str, bundles: tuple[str, ...], *, skip_b
 
             app = delivery / APP
             if target == MAC:
-                compat = verify_mac_app(app, check_signature=verify)
+                compat = verify_mac_app(app, check_signature=verify, smoke_test=verify)
                 app_data = app_inventory(app)
                 (delivery / INVENTORY).write_bytes(app_data[1])
                 if verify:
-                    verify_packaged_runtime(app, target)
                     for image in delivery.glob("*.dmg"):
                         verify_mac_image(image, app_data)
                 subprocess.run(
@@ -371,9 +377,7 @@ def build_desktop(target: str, profile: str, bundles: tuple[str, ...], *, skip_b
             else:
                 exe = physical_path(packaged / "win-unpacked") / "Reroll.exe"
                 regular_file(exe)
-                compat = release.verify_runtime_metadata(ROOT, installed_runtime(exe, target), target)
-                if verify:
-                    verify_packaged_runtime(exe, target)
+                compat = verify_packaged_runtime(exe, target, smoke_test=verify)
 
             records = {entry.name: artifact_record(entry) for entry in sorted(delivery.iterdir())}
             data = {"format": 1, "profile": profile, "target": target, "compat": compat, "artifacts": records}
