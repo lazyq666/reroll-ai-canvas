@@ -1,4 +1,4 @@
-import {app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, session, Tray, WebContentsView} from 'electron';
+import {app, BaseWindow, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, session, Tray, WebContentsView} from 'electron';
 import {execFile, spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdirSync} from 'node:fs';
@@ -9,6 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {AppOverlayStore, parseAndVerifyAppTree} from './app-overlay.mjs';
+import {installCanvasClipboard} from './canvas-clipboard.mjs';
 import {DesktopConfigStore, desktopDataDirectory, isLabel, isTeamId} from './config.mjs';
 import {LanDiscovery} from './discovery.mjs';
 import {hostOrigin} from './health.mjs';
@@ -28,7 +29,8 @@ const assets = fileURLToPath(new URL('../ui', import.meta.url));
 const icon = fileURLToPath(new URL('../icons/32x32.png', import.meta.url));
 const trayIconPath = fileURLToPath(new URL('../icons/trayTemplate.png', import.meta.url));
 const windowIcon = process.platform === 'win32' ? {icon} : {};
-const preload = fileURLToPath(new URL('./preload-shell.cjs', import.meta.url));
+const shellPreload = fileURLToPath(new URL('./preload-shell.cjs', import.meta.url));
+const canvasPreload = fileURLToPath(new URL('./preload-canvas.cjs', import.meta.url));
 const readInstalled = () => installedRelease({packaged: app.isPackaged});
 const directory = desktopDataDirectory();
 const resources = new Map([
@@ -338,10 +340,19 @@ async function launch() {
 
     if (!canvas || canvas.profile !== profile || canvas.origin !== base.origin) {
       disposeCanvas();
-      const preferences = rendererPreferences(partition);
-      const view = new WebContentsView({webPreferences: preferences});
+      const view = new WebContentsView({webPreferences: rendererPreferences(partition, canvasPreload)});
       const contents = view.webContents;
-      guardCanvas(contents, base.origin, url => openPopup(url, base.origin, preferences, contents));
+      guardCanvas(contents, base.origin, url => openPopup(url, base.origin, rendererPreferences(partition), contents));
+      installCanvasClipboard(contents, base.origin, {
+        isCurrent: () => {
+          const active = role === 'host' ? host.state.host?.status : member.state.endpoint;
+          return !quitting && !switchingRole && canvas?.view === view && getScreen() === 'canvas'
+            && window?.isFocused() && active?.baseUrl === base.href
+            && active.team_id === endpoint.team_id && active.installation_id === endpoint.installation_id;
+        },
+        nativeImage,
+        writePng: bytes => clipboard.write([new ClipboardItem({'image/png': new Blob([bytes], {type: 'image/png'})})]),
+      });
       canvas = {view, profile, role, origin: base.origin, generation: null};
       window.contentView.addChildView(view, 0);
     }
@@ -373,7 +384,7 @@ async function launch() {
       start.hash = 'desktop-workspace';
       const url = JSON.stringify(start.href);
       const detail = JSON.stringify(selection);
-      // This transfers data to the one loopback setup document without giving Canvas an IPC bridge.
+      // This transfers data to the one loopback setup document without exposing shell commands.
       current.deliverSelection = () => {
         if (quitting || current !== canvas || host.state.host !== local || contents.getURL() !== start.href) return;
         contents.executeJavaScript(`if (window === window.top && location.href === ${url}) {
@@ -402,7 +413,7 @@ async function launch() {
       title: 'Reroll', width: 1280, height: 860, minWidth: 760, minHeight: 540, show: false,
       ...windowIcon,
     });
-    shellView = new WebContentsView({webPreferences: rendererPreferences(shellSession, preload)});
+    shellView = new WebContentsView({webPreferences: rendererPreferences(shellSession, shellPreload)});
     const contents = shellView.webContents;
     guardShell(contents);
     window.contentView.addChildView(shellView);

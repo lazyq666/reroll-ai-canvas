@@ -1188,7 +1188,7 @@
       "dependencies": []
     },
     "static/js/batch-generation.js": {
-      "version": "asset-35c36766d635",
+      "version": "asset-1b08e0f07d3d",
       "dependencies": []
     },
     "static/js/canvas-list-presence.js": {
@@ -1308,6 +1308,10 @@
     },
     "static/js/i18n/workspace.js": {
       "version": "asset-7ec57eaf4188",
+      "dependencies": []
+    },
+    "static/js/image-clipboard.js": {
+      "version": "asset-0e4c3de850f2",
       "dependencies": []
     },
     "static/js/image-dimensions.js": {
@@ -2388,7 +2392,7 @@
       "dependencies": []
     },
     "static/js/smart-canvas.js": {
-      "version": "asset-5368288c916d",
+      "version": "asset-c0008f891513",
       "dependencies": [
         "static/js/infinite-canvas-ui/feedback-progress/stacked-feedback-queue.js",
         "static/js/smart-canvas/grid-gif.js",
@@ -2834,7 +2838,7 @@
       ]
     },
     "static/online.html": {
-      "version": "asset-b110882f58cb",
+      "version": "asset-634b490c7b22",
       "dependencies": [
         "static/css/batch-generation.css",
         "static/css/design-tokens.css",
@@ -2843,6 +2847,7 @@
         "static/images/brand/favicon.png",
         "static/js/batch-generation.js",
         "static/js/i18n.js",
+        "static/js/image-clipboard.js",
         "static/js/image-preview.js",
         "static/js/infinite-canvas-ui/aspect-ratio-picker.js",
         "static/js/infinite-canvas-ui/containers-data.js",
@@ -2923,7 +2928,7 @@
       ]
     },
     "static/smart-canvas.html": {
-      "version": "asset-33df022e4a22",
+      "version": "asset-d54e5020ed6e",
       "dependencies": [
         "static/css/account-avatar.css",
         "static/css/canvas-batch.css",
@@ -2943,6 +2948,7 @@
         "static/js/i18n.js",
         "static/js/i18n/canvas-batch.js",
         "static/js/i18n/feedback.js",
+        "static/js/image-clipboard.js",
         "static/js/image-dimensions.js",
         "static/js/infinite-canvas-ui/actions/video-play-button.js",
         "static/js/infinite-canvas-ui/ai-processor-dialog.js",
@@ -3070,7 +3076,7 @@
       ]
     },
     "static/update-notes.json": {
-      "version": "asset-e68f9210ccf9",
+      "version": "asset-e35bee138b06",
       "dependencies": []
     },
     "static/vendor/css/fonts.css": {
