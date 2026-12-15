@@ -3,8 +3,10 @@
   const tr = (key) => window.StudioI18n?.t?.(key) || key;
   const tf = (key, values) => window.StudioI18n?.format?.(key, values) || tr(key);
   const applicationsHost = document.getElementById('account-applications');
+  const passwordResetHost = document.getElementById('password-reset-requests');
   const usersHost = document.getElementById('account-users');
   const pendingCount = document.getElementById('pending-count');
+  const pendingPasswordResetCount = document.getElementById('pending-password-reset-count');
   const capacity = document.getElementById('capacity-value');
   const message = document.getElementById('page-message');
   const passwordDialog = document.getElementById('temporary-password-dialog');
@@ -212,6 +214,62 @@
     });
   };
 
+  const renderPasswordResetRequests = (requests) => {
+    if (!passwordResetHost) return;
+    passwordResetHost.replaceChildren();
+    const pending = requests.filter((item) => item.status === 'pending');
+    if (pendingPasswordResetCount) pendingPasswordResetCount.textContent = String(pending.length);
+    if (!requests.length) {
+      const empty = element('ic-empty-state');
+      empty.title = tr('auth.noPasswordResetRequests');
+      empty.label = tr('auth.passwordResetRequests');
+      passwordResetHost.appendChild(empty);
+      return;
+    }
+    requests.forEach((resetRequest) => {
+      const card = element('article', `application-card${resetRequest.status === 'rejected' ? ' is-rejected' : ''}`);
+      const identity = element('div', 'application-identity');
+      identity.append(
+        labeledAccountField(tr('auth.loginAccount'), resetRequest.username),
+        labeledAccountField(tr('auth.displayName'), resetRequest.display_name),
+        element('div', 'application-meta', `${tr(resetRequest.status === 'pending' ? 'auth.pendingReview' : 'auth.rejected')} · ${formatTime(resetRequest.requested_at)}`),
+      );
+      card.appendChild(identity);
+      const actions = element('div', 'application-actions');
+      if (resetRequest.status === 'pending') {
+        actions.append(
+          button(tr('auth.reject'), 'secondary', async () => {
+            const confirmed = await confirmAction({
+              label: tr('auth.reject'),
+              description: tf('auth.rejectPasswordResetConfirm', { username: resetRequest.username }),
+              confirmLabel: tr('auth.reject'),
+              consequence: 'destructive',
+            });
+            if (!confirmed) return;
+            await request(`/api/admin/password-reset-requests/${encodeURIComponent(resetRequest.id)}/reject`, { method: 'POST' });
+            setMessage(tf('auth.rejectedPasswordReset', { username: resetRequest.username }));
+            await load();
+          }, { tone: 'danger', actionName: `reject-reset-${resetRequest.id}` }),
+          button(tr('auth.approvePasswordReset'), 'primary', async () => {
+            const confirmed = await confirmAction({
+              label: tr('auth.approvePasswordReset'),
+              description: tf('auth.approvePasswordResetConfirm', { username: resetRequest.username }),
+              confirmLabel: tr('auth.approvePasswordReset'),
+            });
+            if (!confirmed) return;
+            await request(`/api/admin/password-reset-requests/${encodeURIComponent(resetRequest.id)}/approve`, { method: 'POST' });
+            setMessage(tf('auth.approvedPasswordReset', { username: resetRequest.username }));
+            await load();
+          }, { actionName: `approve-reset-${resetRequest.id}` }),
+        );
+      } else {
+        actions.appendChild(badge(tr('auth.rejected'), 'danger'));
+      }
+      card.appendChild(actions);
+      passwordResetHost.appendChild(card);
+    });
+  };
+
   const renderUsers = (users) => {
     usersHost.replaceChildren();
     users.forEach((user) => {
@@ -284,6 +342,7 @@
     const reserved = (registration.active_accounts || 0) + (registration.pending_applications || 0);
     capacity.textContent = `${reserved} / ${registration.max_accounts || 40}`;
     renderApplications(accounts.applications || []);
+    renderPasswordResetRequests(accounts.password_reset_requests || []);
     renderUsers(accounts.users || []);
   };
 

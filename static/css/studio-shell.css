@@ -222,6 +222,17 @@ ic-menu-item[hidden],
   height: 80px;
 }
 
+.change-password-form {
+  display: grid;
+  gap: var(--ui-space-3);
+}
+
+.change-password-copy {
+  margin: var(--ui-space-0);
+  color: var(--ui-color-text-tertiary);
+  font: var(--ui-text-body-compact);
+}
+
 .sidebar:not(.is-pinned) .account-menu-trigger {
   width: var(--ui-control-height-m);
   min-width: var(--ui-control-height-m);

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
-    <script src="/static/js/i18n.js?v=asset-8b05e7150654"></script>
+    <script src="/static/js/i18n.js?v=asset-f9cee5d20bec"></script>
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <title data-i18n="auth.accountsPageTitle">账号管理 · Reroll</title>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
@@ -17,7 +17,7 @@
     <header class="page-header ui-page-header">
       <div>
         <h1 data-i18n="auth.accountManagement">账号管理</h1>
-        <p class="subtitle ui-subtitle" data-i18n="auth.accountManagementSubtitle">审核新账号、设置项目权限、重置密码或移除账号。</p>
+        <p class="subtitle ui-subtitle" data-i18n="auth.accountManagementSubtitle">审核账号与密码重置申请、设置项目权限、重置密码或移除账号。</p>
       </div>
       <div class="capacity" aria-label="账号上限" data-i18n-aria-label="auth.accountCapacity" aria-live="polite">
         <strong id="capacity-value">—</strong>
@@ -37,6 +37,19 @@
           <ic-badge id="pending-count" kind="count" tone="neutral">0</ic-badge>
         </div>
         <div id="account-applications" class="application-list" aria-live="polite"></div>
+      </section>
+    </ic-card>
+
+    <ic-card class="account-section" label="密码重置申请" data-i18n-label="auth.passwordResetRequests">
+      <section aria-labelledby="password-reset-requests-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="password-reset-requests-title" data-i18n="auth.passwordResetRequests">密码重置申请</h2>
+            <p data-i18n="auth.passwordResetRequestHint">批准后将立即生效用户提交的新密码，并退出该账号现有会话。</p>
+          </div>
+          <ic-badge id="pending-password-reset-count" kind="count" tone="neutral">0</ic-badge>
+        </div>
+        <div id="password-reset-requests" class="application-list" aria-live="polite"></div>
       </section>
     </ic-card>
 
@@ -92,6 +105,6 @@
   <script type="module" src="/static/js/infinite-canvas-ui/containers-data.js?v=asset-aa797404de2a"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/select.js?v=asset-fd53f9a9bac2"></script>
   <script src="/static/js/account-avatar.js?v=asset-e24180e8c9db" defer></script>
-  <script src="/static/js/account-management.js?v=asset-b159d7f0b114" defer></script>
+  <script src="/static/js/account-management.js?v=asset-b10515f7a5ed" defer></script>
 </body>
 </html>

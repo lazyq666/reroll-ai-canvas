@@ -1,9 +1,124 @@
 (() => {
   const roleKeys = { admin: 'auth.admin', designer: 'auth.designer', guest: 'auth.guest' };
+  const rememberedLoginKey = 'infinite_canvas_remembered_login';
   let currentUser = null;
 
   const tr = key => window.StudioI18n?.t?.(key) || key;
   const byId = id => document.getElementById(id);
+
+  function applyChangePasswordLabels() {
+    byId('change-password-dialog')?.setAttribute('label', tr('auth.changePassword'));
+    byId('current-password-field')?.setAttribute('label', tr('auth.currentPassword'));
+    byId('new-password-field')?.setAttribute('label', tr('auth.newPassword'));
+    byId('new-password-field')?.setAttribute('hint', tr('auth.passwordMinLengthHint'));
+    byId('confirm-new-password-field')?.setAttribute('label', tr('auth.confirmNewPassword'));
+  }
+
+  function showChangePasswordError(message) {
+    const alert = byId('change-password-error');
+    if (!alert) return;
+    alert.textContent = message || tr('auth.changePasswordFailed');
+    alert.hidden = !message;
+  }
+
+  function clearChangePasswordFields() {
+    for (const id of ['current-password', 'new-password', 'confirm-new-password']) {
+      const input = byId(id);
+      if (input) input.value = '';
+    }
+    showChangePasswordError('');
+  }
+
+  function syncRememberedPassword(nextPassword) {
+    if (!currentUser?.username) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(rememberedLoginKey) || 'null');
+      if (!saved || typeof saved.username !== 'string') return;
+      if (saved.username.trim().toLowerCase() !== currentUser.username.trim().toLowerCase()) return;
+      localStorage.setItem(rememberedLoginKey, JSON.stringify({
+        username: saved.username,
+        password: nextPassword,
+      }));
+    } catch (_) {}
+  }
+
+  async function focusInput(control) {
+    if (!control) return;
+    await customElements.whenDefined(control.localName);
+    await control.updateComplete;
+    requestAnimationFrame(() => control.focus?.());
+  }
+
+  async function openChangePasswordDialog() {
+    const dialog = byId('change-password-dialog');
+    if (!dialog) return;
+    applyChangePasswordLabels();
+    clearChangePasswordFields();
+    await customElements.whenDefined('ic-dialog');
+    dialog.show();
+    focusInput(byId('current-password'));
+  }
+
+  async function submitChangePassword(event) {
+    event?.preventDefault?.();
+    const submit = byId('change-password-submit');
+    const currentInput = byId('current-password');
+    const nextInput = byId('new-password');
+    const confirmInput = byId('confirm-new-password');
+    if (!submit || submit.loading || submit.disabled || !currentInput || !nextInput || !confirmInput) return;
+
+    showChangePasswordError('');
+    const currentPassword = String(currentInput.value || '');
+    const nextPassword = String(nextInput.value || '');
+    const confirmPassword = String(confirmInput.value || '');
+
+    if (!currentPassword) {
+      showChangePasswordError(tr('auth.currentPasswordRequired'));
+      focusInput(currentInput);
+      return;
+    }
+    if (nextPassword.length < 8) {
+      showChangePasswordError(tr('auth.passwordTooShort'));
+      focusInput(nextInput);
+      return;
+    }
+    if (nextPassword !== confirmPassword) {
+      showChangePasswordError(tr('auth.passwordMismatch'));
+      focusInput(confirmInput);
+      return;
+    }
+    if (nextPassword === currentPassword) {
+      showChangePasswordError(tr('auth.passwordUnchanged'));
+      focusInput(nextInput);
+      return;
+    }
+
+    submit.loading = true;
+    submit.disabled = true;
+    try {
+      const response = await fetch('/api/auth/password', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: nextPassword,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || tr('auth.changePasswordFailed'));
+      syncRememberedPassword(nextPassword);
+      if (payload.user) renderAccount(payload.user, { initialize: false });
+      await byId('change-password-dialog')?.hide('saved');
+      clearChangePasswordFields();
+      notify(tr('auth.passwordChanged'), 'success');
+    } catch (error) {
+      showChangePasswordError(error?.message || tr('auth.changePasswordFailed'));
+    } finally {
+      submit.loading = false;
+      submit.disabled = false;
+    }
+  }
 
   function roleLabel(user) {
     return roleKeys[user?.role] ? tr(roleKeys[user.role]) : (user?.role || '');
@@ -87,9 +202,21 @@
     window.location.replace('/login');
   }
 
+  byId('account-change-password')?.addEventListener('ic-select', openChangePasswordDialog);
   byId('account-logout')?.addEventListener('ic-select', logout);
   byId('account-random-avatar')?.addEventListener('click', randomizeAvatar);
+  byId('change-password-form')?.addEventListener('submit', submitChangePassword);
+  byId('change-password-submit')?.addEventListener('click', submitChangePassword);
+  byId('change-password-cancel')?.addEventListener('click', () => byId('change-password-dialog')?.hide('cancel'));
+  byId('change-password-dialog')?.addEventListener('ic-after-hide', clearChangePasswordFields);
+  for (const id of ['current-password', 'new-password', 'confirm-new-password']) {
+    byId(id)?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') submitChangePassword(event);
+    });
+  }
+  applyChangePasswordLabels();
   window.addEventListener('studio-lang-change', () => {
+    applyChangePasswordLabels();
     if (!currentUser) return;
     const role = byId('account-trigger-role');
     const trigger = byId('account-menu-trigger');

@@ -2,7 +2,7 @@
     const scripts = [
         '/static/js/i18n-core.js?v=asset-e739513c9174',
         '/static/js/i18n/common.js?v=asset-a4916691b269',
-        '/static/js/i18n/auth.js?v=asset-8e966bd75839',
+        '/static/js/i18n/auth.js?v=asset-c98cdd7c91e9',
         '/static/js/i18n/onboarding.js?v=asset-e239958de25d',
         '/static/js/i18n/workspace.js?v=asset-7ec57eaf4188',
         '/static/js/i18n/model-management.js?v=asset-8d6f08239426',

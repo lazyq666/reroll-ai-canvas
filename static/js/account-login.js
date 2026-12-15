@@ -3,21 +3,33 @@
   const tf = (key, values) => window.StudioI18n?.format?.(key, values) || tr(key);
   const loginForm = document.getElementById('login-form');
   const registerForm = document.getElementById('register-form');
+  const resetForm = document.getElementById('reset-form');
   const authMode = document.getElementById('auth-mode');
+  const loginTitle = document.getElementById('login-title');
+  const loginSubtitle = document.getElementById('login-subtitle');
   const registerTab = document.getElementById('register-tab');
   const loginSubmit = document.getElementById('login-submit');
   const registerSubmit = document.getElementById('register-submit');
+  const resetSubmit = document.getElementById('reset-submit');
+  const resetBack = document.getElementById('reset-back');
+  const forgotPasswordTrigger = document.getElementById('forgot-password-trigger');
   const loginError = document.getElementById('login-error');
   const registerError = document.getElementById('register-error');
   const registerSuccess = document.getElementById('register-success');
+  const resetError = document.getElementById('reset-error');
+  const resetSuccess = document.getElementById('reset-success');
   const username = document.getElementById('username');
   const password = document.getElementById('password');
   const registerUsername = document.getElementById('register-username');
   const registerDisplayName = document.getElementById('register-display-name');
   const registerPassword = document.getElementById('register-password');
   const registerPasswordConfirm = document.getElementById('register-password-confirm');
+  const resetUsername = document.getElementById('reset-username');
+  const resetPassword = document.getElementById('reset-password');
+  const resetPasswordConfirm = document.getElementById('reset-password-confirm');
   const rememberPassword = document.getElementById('remember-password');
   const rememberedLoginKey = 'infinite_canvas_remembered_login';
+  let currentMode = 'login';
 
   const clearRememberedLogin = () => {
     try { localStorage.removeItem(rememberedLoginKey); } catch (_) {}
@@ -58,6 +70,12 @@
     button.loading = busy;
   };
 
+  const applyModeCopy = () => {
+    const resetting = currentMode === 'reset';
+    if (loginTitle) loginTitle.textContent = tr(resetting ? 'auth.forgotPasswordTitle' : 'auth.enterStudio');
+    if (loginSubtitle) loginSubtitle.textContent = tr(resetting ? 'auth.forgotPasswordSubtitle' : 'auth.loginSubtitle');
+  };
+
   const applyTranslatedComponentLabels = () => {
     authMode.setAttribute('label', tr('auth.accountActions'));
     document.querySelector('.login-card').setAttribute('label', tr('auth.workspaceAccess'));
@@ -68,8 +86,13 @@
     document.getElementById('register-display-name-field').setAttribute('label', `${tr('auth.displayName')} · ${tr('auth.optional')}`);
     document.getElementById('register-password-field').setAttribute('label', tr('auth.password'));
     document.getElementById('register-password-confirm-field').setAttribute('label', tr('auth.confirmPassword'));
+    document.getElementById('reset-username-field').setAttribute('label', tr('auth.loginAccount'));
+    document.getElementById('reset-password-field').setAttribute('label', tr('auth.newPassword'));
+    document.getElementById('reset-password-field').setAttribute('hint', tr('auth.passwordMinLengthHint'));
+    document.getElementById('reset-password-confirm-field').setAttribute('label', tr('auth.confirmNewPassword'));
     rememberPassword.setAttribute('label', tr('auth.rememberPassword'));
     rememberPassword.setAttribute('hint', tr('auth.localOnly'));
+    applyModeCopy();
   };
 
   const focusControl = async (control) => {
@@ -81,17 +104,35 @@
   };
 
   const setMode = (mode) => {
+    const resetting = mode === 'reset';
     const registering = mode === 'register' && !registerTab.hidden;
-    authMode.setAttribute('value', registering ? 'register' : 'login');
-    loginForm.hidden = registering;
-    registerForm.hidden = !registering;
+    currentMode = resetting ? 'reset' : (registering ? 'register' : 'login');
+    authMode.hidden = resetting;
+    if (!resetting) authMode.setAttribute('value', registering ? 'register' : 'login');
+    loginForm.hidden = resetting || registering;
+    registerForm.hidden = resetting || !registering;
+    resetForm.hidden = !resetting;
     showMessage(loginError, '');
     showMessage(registerError, '');
     showMessage(registerSuccess, '');
+    showMessage(resetError, '');
+    showMessage(resetSuccess, '');
+    applyModeCopy();
+    if (resetting) {
+      const currentResetUsername = String(resetUsername.value || '').trim();
+      const currentLoginUsername = String(username.value || '').trim();
+      if (!currentResetUsername && currentLoginUsername) {
+        resetUsername.value = currentLoginUsername;
+      }
+      focusControl(String(resetUsername.value || '').trim() ? resetPassword : resetUsername);
+      return;
+    }
     focusControl(registering ? registerUsername : username);
   };
 
   authMode.addEventListener('ic-change', (event) => setMode(event.detail.value));
+  forgotPasswordTrigger.addEventListener('click', () => setMode('reset'));
+  resetBack.addEventListener('click', () => setMode('login'));
   rememberPassword.addEventListener('change', () => {
     if (!rememberPassword.checked) clearRememberedLogin();
   });
@@ -121,14 +162,14 @@
     .then((status) => {
       registerTab.hidden = !status.enabled;
       if (!status.enabled) {
-        setMode('login');
+        if (currentMode === 'register') setMode('login');
         return;
       }
       registerSubmit.disabled = status.remaining <= 0;
     })
     .catch(() => {
       registerTab.hidden = true;
-      setMode('login');
+      if (currentMode === 'register') setMode('login');
     });
   refreshRegistrationStatus();
 
@@ -190,6 +231,51 @@
     } catch (reason) {
       showMessage(registerError, reason.message || tr('auth.createRetry'));
       setBusy(registerSubmit, false);
+    }
+  });
+
+  resetForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    showMessage(resetError, '');
+    showMessage(resetSuccess, '');
+    const targetUsername = String(resetUsername.value || '').trim();
+    const nextPassword = String(resetPassword.value || '');
+    const confirmPassword = String(resetPasswordConfirm.value || '');
+    if (!targetUsername) {
+      showMessage(resetError, tr('auth.usernameRequired'));
+      focusControl(resetUsername);
+      return;
+    }
+    if (nextPassword.length < 8) {
+      showMessage(resetError, tr('auth.passwordTooShort'));
+      focusControl(resetPassword);
+      return;
+    }
+    if (nextPassword !== confirmPassword) {
+      showMessage(resetError, tr('auth.passwordMismatch'));
+      focusControl(resetPasswordConfirm);
+      return;
+    }
+    setBusy(resetSubmit, true);
+    try {
+      const response = await fetch('/api/auth/password-reset-requests', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: targetUsername,
+          new_password: nextPassword,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.detail || tr('auth.passwordResetSubmitFailed'));
+      resetPassword.value = '';
+      resetPasswordConfirm.value = '';
+      showMessage(resetSuccess, tf('auth.passwordResetSubmitted', { username: payload.request?.username || targetUsername }));
+    } catch (reason) {
+      showMessage(resetError, reason.message || tr('auth.passwordResetSubmitRetry'));
+    } finally {
+      setBusy(resetSubmit, false);
     }
   });
 })();

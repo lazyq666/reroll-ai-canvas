@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <script src="/static/js/page-zoom-guard.js?v=asset-16dab7025174"></script>
-    <script src="/static/js/i18n.js?v=asset-8b05e7150654"></script>
+    <script src="/static/js/i18n.js?v=asset-f9cee5d20bec"></script>
   <script src="/static/js/theme.js?v=asset-8c811c49f42a"></script>
   <title data-i18n="auth.loginPageTitle">登录 · Reroll</title>
   <link rel="icon" href="/static/images/brand/favicon.png?v=asset-2f67fd187950" type="image/png">
   <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-  <link rel="stylesheet" href="/static/css/account-login.css?v=asset-0c6679cf3531">
+  <link rel="stylesheet" href="/static/css/account-login.css?v=asset-4c7f0cf0f59e">
   <link rel="stylesheet" href="/static/css/page-loading.css?v=asset-983f03d13149">
 </head>
 <body class="ui-page">
@@ -34,7 +34,7 @@
         </div>
         <p class="eyebrow ui-eyebrow" data-i18n="auth.workspaceAccess">工作区访问</p>
         <h1 id="login-title" data-i18n="auth.enterStudio">进入工作台</h1>
-        <p class="subtitle ui-subtitle" data-i18n="auth.loginSubtitle">登录已有账号，或提交一个设计师账号申请。</p>
+        <p id="login-subtitle" class="subtitle ui-subtitle" data-i18n="auth.loginSubtitle">登录已有账号，或提交一个设计师账号申请。</p>
 
         <ic-segmented-control id="auth-mode" class="auth-mode" label="账号操作" value="login" data-legal-combination="single-label">
           <button id="login-tab" class="auth-mode-option" type="button" data-value="login" aria-controls="login-form" data-i18n="auth.login">登录</button>
@@ -48,9 +48,28 @@
           <ic-form-field id="password-field" label="密码" required>
             <ic-input id="password" name="password" type="password" autocomplete="current-password"></ic-input>
           </ic-form-field>
-          <ic-checkbox id="remember-password" label="记住密码" hint="仅保存在本机"></ic-checkbox>
+          <div class="login-options-row">
+            <ic-checkbox id="remember-password" label="记住密码" hint="仅保存在本机"></ic-checkbox>
+            <ic-button id="forgot-password-trigger" class="login-inline-action" type="button" hierarchy="quiet" size="small" data-i18n="auth.forgotPassword">忘记密码？</ic-button>
+          </div>
           <ic-alert id="login-error" tone="danger" hidden>登录失败</ic-alert>
           <ic-button id="login-submit" type="submit" hierarchy="primary" data-i18n="auth.login">登录</ic-button>
+        </form>
+
+        <form id="reset-form" class="auth-form" hidden>
+          <ic-form-field id="reset-username-field" label="登录账号" data-i18n-label="auth.loginAccount" required>
+            <ic-input id="reset-username" name="username" autocomplete="username"></ic-input>
+          </ic-form-field>
+          <ic-form-field id="reset-password-field" label="新密码" data-i18n-label="auth.newPassword" hint="至少 8 个字符" data-i18n-hint="auth.passwordMinLengthHint" required>
+            <ic-input id="reset-password" name="new_password" type="password" minlength="8" autocomplete="new-password"></ic-input>
+          </ic-form-field>
+          <ic-form-field id="reset-password-confirm-field" label="确认新密码" data-i18n-label="auth.confirmNewPassword" required>
+            <ic-input id="reset-password-confirm" name="new_password_confirm" type="password" minlength="8" autocomplete="new-password"></ic-input>
+          </ic-form-field>
+          <ic-alert id="reset-error" tone="danger" data-i18n="auth.passwordResetSubmitFailed" hidden>提交密码重置申请失败</ic-alert>
+          <ic-alert id="reset-success" tone="success" data-i18n="auth.passwordResetRequests" hidden>密码重置申请</ic-alert>
+          <ic-button id="reset-submit" type="submit" hierarchy="primary" data-i18n="auth.submitPasswordReset">提交重置申请</ic-button>
+          <ic-button id="reset-back" type="button" hierarchy="secondary" data-i18n="auth.backToLogin">返回登录</ic-button>
         </form>
 
         <form id="register-form" class="auth-form" hidden>
@@ -78,6 +97,6 @@
   <script type="module" src="/static/js/infinite-canvas-ui/navigation-command/segmented-control.js?v=asset-d9b9a98a9a18"></script>
   <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/checkbox.js?v=asset-4374e310b0ee"></script>
   <script src="/static/js/account-session.js?v=asset-488cce3783d2" defer></script>
-  <script src="/static/js/account-login.js?v=asset-4df5d1cfbc1d" defer></script>
+  <script src="/static/js/account-login.js?v=asset-76eab7537758" defer></script>
 </body>
 </html>
