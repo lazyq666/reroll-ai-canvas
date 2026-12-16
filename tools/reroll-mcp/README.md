@@ -222,8 +222,7 @@ administrator can turn it off for the instance.
 The access prompt replaces the earlier terminal and browser pairing flow so the
 user can finish onboarding with one paste. Previously authorized devices remain
 valid. Existing account confirmation and concurrency preferences continue to
-load for compatibility. New authorized requests use the normal generation queue
-and its validation.
+load for compatibility. New CLI runs use the independent Agent queue.
 
 ### Manual installation / 手动安装
 
@@ -301,7 +300,7 @@ model ID for both. Image generation uses declared defaults for ratio and resolut
 `--ratio auto` requires one reference. Multiple image references require an explicit
 ratio and retain their order, including repeated files.
 
-For images, `--dry-run` checks advertised settings and local inputs without
+For `generate` with images, `--dry-run` checks advertised settings and local inputs without
 uploading, creating an output directory or starting a generation. It cannot
 confirm provider availability or cost. Omit it to generate. Use `--request-id`
 and `--async` only on a real submission. Check the selected operation's
@@ -398,11 +397,11 @@ stderr. By default, the command waits and saves the result in `./reroll-output`
 relative to the current directory. Use `--output` to select another folder.
 Existing filenames get numbered alternatives. Images report the detected format
 and dimensions. With `--async`, generation returns the Run ID after submission.
-Use `reroll result <run_id>` to wait and download either kind of result.
+Use `reroll result <run_id>` to retrieve images, video, repairs or layers.
 
 设置 `REROLL_LANGUAGE=zh` 或 `en` 选择文案；未设置时使用 shell 语言。`--json` 的 stdout
 只有一个完整对象，进度写入 stderr。默认等待生成并下载到当前目录下的 `./reroll-output`。
-同名文件追加序号，图片会返回实测像素尺寸。`--async` 在提交后立即返回 Run ID，图片和视频
+同名文件追加序号，图片会返回实测像素尺寸。`--async` 在提交后立即返回 Run ID，图片、视频、局部修复和智能分层
 都可通过 `reroll result <run_id>` 等待和下载。
 
 | Exit / 退出码 | Meaning / 含义 |
@@ -416,16 +415,94 @@ Use `reroll result <run_id>` to wait and download either kind of result.
 
 Waiting, including download, is limited to 900 seconds per command. A timeout or
 Ctrl-C does not cancel the server task. Use `result <run_id>` after a known-run timeout
-or download failure. For an unconfirmed submission, repeat `generate` with the
+or download failure. For an unconfirmed submission, repeat the original command with the
 reported `--request-id` and the original prompt, reference files and settings.
 The same ID and inputs reconcile the original Run, including after model/default
-changes; different inputs produce `request_conflict`. An ordinary new `generate`
+changes. Different inputs produce `request_conflict`. An ordinary new `generate`
 uses a fresh ID. Never replace the ID automatically after an unknown response.
 
 每次等待任务与下载最多 900 秒，超时或 Ctrl-C 不取消服务端任务。已知任务超时或下载失败后，
 使用 `result <run_id>` 取回原结果。提交结果未知时，使用返回的 `--request-id`，以及原提示词、
-参考素材和设置原样重试 `generate`。即使模型或默认值后来变化，同一身份与输入仍对账原任务；
+参考素材和设置原样重试原命令。即使模型或默认值后来变化，同一身份与输入仍对账原任务；
 不同输入返回 `request_conflict`。普通的新 `generate` 自动创建新身份，不应在未知响应后自动换号。
+
+### Masked repair / 局部修复
+
+**LAZ-264 · Architecture A.** The external Agent reads the image, locates the target and checks the result.
+The service draws the grid, rasterizes shapes, renders the overlay, composites the patch and encodes PSDs.
+This keeps the standalone Python 3.11+ CLI free of third-party dependencies. No additional vision model,
+browser session or Canvas node is involved. Both commands use the independent Agent queue.
+
+在 `reroll models --kind image --json` 中查看 `supports_binary_mask`。默认模型为
+`gemini-nano-banana-3`，默认渠道为 `auto`。网格和预览会上传图片至所连接的工作区，均不调用付费模型。
+第一张 `--image` 是不透明原图，后续同名参数按顺序添加参考图。
+
+```sh
+reroll repair --image portrait.png --grid-only --output ./checks --json
+reroll repair --image portrait.png --grid-only --crop 500,400,850,800 --output ./checks --json
+reroll repair 'A relaxed hand with five fingers holding the cup' --image portrait.png \
+  --box 610,490,740,640 --expand 12 --dry-run --preview-mask ./checks/hand.png --json
+reroll repair 'A relaxed hand with five fingers holding the cup' --image portrait.png \
+  --box 610,490,740,640 --expand 12 --psd --request-id hand-1 --output ./results --json
+```
+
+Use the actual image to choose coordinates. The origin is the top left. A zoomed grid keeps the full
+image's 0..1000 coordinates. Repeat shapes to select their union. `--expand` adds a margin in original
+pixels on each side. Check the red overlay before submitting. Grid and repair previews upload images
+to the selected Workspace without starting a generation.
+
+| Selection / 选区 | Units / 单位 |
+| --- | --- |
+| `--box x1,y1,x2,y2` | Opposite corners on the 0..1000 grid / 左上角和右下角，原图归一化坐标 |
+| `--rect x,y,w,h` | Top left, width and height in pixels / 左上角及宽高，像素 |
+| `--polygon '500,400;650,410;580,520'` | Grid coordinates by default. Use `'px:50,40;65,41;58,52'` for pixels / 默认归一化，加 `px:` 使用像素 |
+| `--ellipse cx,cy,rx,ry` | Center and radii in pixels / 圆心和两个半径，像素 |
+| `--mask mask.png` | Opaque binary PNG matching the original dimensions / 等大纯黑白 PNG，白色重绘，黑色保留 |
+
+Use a mask file on its own, without shapes or expansion. The native protocol scales the input pair
+together within its 2K pixel budget. The final PNG retains original dimensions and every unselected
+pixel. Add `--psd` for an editable original and patch per output (up to 64 million source pixels). Use `--n` for multiple results within
+the model's limit. Ratio, resolution and background overrides are unavailable for repairs.
+
+裁切放大后仍按原图刻度读数。多个几何选区自动合并，`--expand` 按原图像素向四周外扩。
+传入 `--mask` 时不能再传几何选区或外扩值。默认下载原尺寸合成图，未选中区域逐像素保留。
+`--psd` 额外下载原图和修复补丁组成的双层文件，原图最多 6400 万像素。可用 `--n` 指定张数，修复尺寸和背景由协议决定。
+
+### Editable layers / 智能分层
+
+Check `operations["image.layer_decomposition"]` in `reroll models --json`. Both modes take one local image.
+Use `--dry-run` to check settings and local image headers without uploading or generating.
+
+| Model / 模型 | Prompt and layout / 提示词与图层 | Resolution / 分辨率 |
+| --- | --- | --- |
+| `gemini-nano-banana-3` (default) | Required prompt, full-size layers / 必填提示词，整图对齐。 `--thinking-level minimal\|medium\|high` (default `high`) | `1K`, `2K` (default) |
+| `apimart` / `seedream-5-0-pro` | Optional prompt, positioned regions / 提示词可选，按区域定位 | `auto`, `1K`, `1.5K`, `2K` (default) |
+
+```sh
+reroll layers 'Separate the person, cup and background' --image portrait.png --dry-run --json
+reroll layers 'Separate the person, cup and background' --image portrait.png --output ./results
+reroll layers --provider apimart --model seedream-5-0-pro --image portrait.png --async --json
+reroll result '<run_id>' --save-layers --output ./results --json
+```
+
+The default download is an editable PSD. Add `--save-layers` or `--all` for the base, transparent PNGs
+and a JSON manifest. Its `bbox` is `[left, top, right, bottom]` on the original layer canvas. The PNG's
+pixel size can differ from the region size. For a repair mask, position the layer first, then convert
+its alpha to opaque black and white. Keep the original source dimensions.
+
+智能分层仅需一张本地图片。预检不会上传。默认下载 PSD，`--save-layers` 或 `--all` 另存底图、
+透明 PNG 和清单。清单包含文件名、图层名、顺序 `z_index`、像素尺寸和位置 `bbox`。
+区域图层需要放回对应位置，再将透明度转成与原图等大的纯黑白蒙版，才能交给局部修复。
+
+**HTTP.** Use `POST /api/agent/v1/repair-runs` or `POST /api/agent/v1/layer-runs` with
+`request_id`, `provider_id`, `model`, `prompt` and `images: [{"media_id": "..."}]` from Agent uploads.
+Repairs accept `shapes: [{"type":"box","coords":[610,490,740,640]}]`, `expand`, `n` and `psd`,
+or a `mask` media reference. Layers accept `resolution`, `thinking_level` and `save_layers`.
+POST to `repair-runs/grid` with `image` and optional `crop`, or `repair-runs/preview` with the repair
+parameters and `preview_mask: true` for a base64 PNG in `image.data`.
+Use the same route prefix with `GET /by-request?request_id=...`, `GET /{run_id}` and each
+`outputs[].download_url`. Files are scoped to the submitting account. PSDs are assembled on download
+from persisted results. Use `result --psd` or `result --save-layers` to get extra files later.
 
 ### Search Canvas history / 搜索画布历史
 

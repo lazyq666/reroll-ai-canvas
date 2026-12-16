@@ -161,7 +161,8 @@ class Bridge:
         suffix = quote(run_id, safe="") if run_id is not None else "by-request"
         if request_id is not None:
             options["params"] = {"request_id": request_id}
-        for candidate in (kind,) if kind else ("image", "video"):
+        candidates = ("image", "video", "repair", "layer") if run_id is not None else ("image", "video")
+        for candidate in (kind,) if kind else candidates:
             try:
                 return candidate, self.request("GET", f"{candidate}-runs/{suffix}", **options)
             except BridgeError as error:
@@ -344,7 +345,7 @@ class Bridge:
         if parsed.scheme or parsed.netloc or parsed.fragment:
             return False
         media = re.fullmatch(r'/api/agent/v1/media/[A-Za-z0-9_-]+/content', parsed.path)
-        run = re.fullmatch(r'/api/agent/v1/(?:image|video)-runs/[A-Za-z0-9_-]+/outputs/[0-9]+', parsed.path)
+        run = re.fullmatch(r'/api/agent/v1/(?:image|video|repair|layer)-runs/[A-Za-z0-9_-]+/outputs/[0-9]+', parsed.path)
         return bool(media or run and not parsed.query)
 
     def download(self, tasks):

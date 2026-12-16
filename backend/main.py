@@ -7638,8 +7638,30 @@ def _compile_agent_image_run(intent):
     )
 
 
-def _layer_decomposition_run(payload: LayerDecompositionRequest) -> ImageRun:
-    provider = get_api_provider(payload.provider_id)
+def _compile_agent_repair_run(intent):
+    # Leave size unset. The native mask protocol derives it from the original.
+    payload = OnlineImageRequest(
+        prompt=intent["prompt"], provider_id=intent["provider_id"], model=intent["model"],
+        reference_images=intent["references"], n=intent["n"], catalog_revision=intent["catalog_revision"],
+    )
+    return _compile_flat_image_run(
+        payload, provider=get_api_provider_exact(payload.provider_id), publication="agent-image",
+    )
+
+
+def _compile_agent_layer_run(intent):
+    payload = LayerDecompositionRequest(
+        prompt=intent["prompt"], provider_id=intent["provider_id"], model=intent["model"],
+        image=intent["references"][0], source_media_id=intent["references"][0]["media_id"],
+        resolution_tier=intent["resolution"], thinking_level=intent["thinking_level"] or "",
+        catalog_revision=intent["catalog_revision"],
+    )
+    return _layer_decomposition_run(payload, provider=get_api_provider_exact(payload.provider_id))
+
+
+def _layer_decomposition_run(payload: LayerDecompositionRequest, *, provider=None) -> ImageRun:
+    if provider is None:
+        provider = get_api_provider(payload.provider_id)
     provider_id = str(provider.get("id") or payload.provider_id).strip().lower()
     model = str(payload.model or "").strip()
     operation = "image.layer_decomposition"
@@ -11937,6 +11959,8 @@ AGENT_API = AgentAPI(
     generation_runs=lambda: _AGENT_GENERATION_RUNS,
     compile_image=_compile_agent_image_run,
     compile_video=_compile_agent_video_run,
+    compile_repair=_compile_agent_repair_run,
+    compile_layer=_compile_agent_layer_run,
     workspace_name=lambda: Path(WORKSPACE_SERVICE.current().directory).name,
     image_prompt_maximum=ONLINE_IMAGE_PROMPT_MAX_LENGTH,
     video_prompt_maximum=VIDEO_PROMPT_MAX_LENGTH,

@@ -1,4 +1,4 @@
-"""Build an editable PSD from one persisted Layer Decomposition Node."""
+"""Build editable PSDs from persisted layer results or Canvas nodes."""
 
 from __future__ import annotations
 
@@ -118,11 +118,10 @@ def _open_media(
         raise LayeredPsdError("media_invalid") from exc
 
 
-def _extract_layers(
+def _find_node(
     canvas: Mapping[str, Any],
     node_id: str,
-    resolve_media: Callable[[str], Any],
-) -> tuple[Mapping[str, Any], int, int, list[_Layer]]:
+) -> Mapping[str, Any]:
     nodes = canvas.get("nodes")
     if not isinstance(nodes, list):
         raise LayeredPsdError("node_not_found")
@@ -140,14 +139,16 @@ def _extract_layers(
         or not isinstance(node.get("layerDecompositionManifest"), Mapping)
     ):
         raise LayeredPsdError("node_not_found")
-    manifest = node["layerDecompositionManifest"]
+    return node
+
+
+def _extract_layers(manifest, raw_items, resolve_media) -> tuple[int, int, list[_Layer]]:
     if _integer(manifest.get("manifest_version"), minimum=1, maximum=1) != 1:
         raise LayeredPsdError("node_invalid")
     width = _integer(manifest.get("canvas_width"), minimum=1, maximum=PSD_MAX_DIMENSION)
     height = _integer(manifest.get("canvas_height"), minimum=1, maximum=PSD_MAX_DIMENSION)
     if width * height > PSD_MAX_CANVAS_PIXELS:
         raise LayeredPsdError("node_invalid")
-    raw_items = node.get("layerDecompositionItems")
     if (
         not isinstance(raw_items, list)
         or not raw_items
@@ -203,7 +204,7 @@ def _extract_layers(
         )
     if base_count != 1:
         raise LayeredPsdError("node_invalid")
-    return node, width, height, layers
+    return width, height, layers
 
 
 def _packbits(row: bytes) -> bytes:
@@ -337,6 +338,13 @@ def _build_psd(width: int, height: int, layers: list[_Layer]) -> bytes:
     )
 
 
+def full_canvas_psd_fits(width: int, height: int, layer_count: int) -> bool:
+    """Check the encoder's limits before requesting full-canvas patches."""
+    return (1 <= width <= PSD_MAX_DIMENSION and 1 <= height <= PSD_MAX_DIMENSION
+            and 1 <= layer_count <= PSD_MAX_LAYERS and width * height <= PSD_MAX_CANVAS_PIXELS
+            and width * height * layer_count <= PSD_MAX_LAYER_PIXELS)
+
+
 def build_rgba_psd(width: int, height: int, layers: list[dict], *, title: str = "") -> LayeredPsdResult:
     """Encode already-resolved RGBA layers without coupling to a node kind."""
     width = _integer(width, minimum=1, maximum=PSD_MAX_DIMENSION)
@@ -357,6 +365,38 @@ def build_rgba_psd(width: int, height: int, layers: list[dict], *, title: str = 
     return LayeredPsdResult(content=_build_psd(width, height, resolved), filename=_filename(title))
 
 
+def _export_layers(manifest, items, resolve_media, title):
+    try:
+        width, height, layers = _extract_layers(manifest, items, resolve_media)
+        content = _build_psd(width, height, layers)
+    except LayeredPsdError:
+        raise
+    except (MemoryError, OSError, OverflowError, struct.error, ValueError) as exc:
+        raise LayeredPsdError("export_failed") from exc
+    return LayeredPsdResult(content=content, filename=_filename(title))
+
+
+def layer_run_items(result: Mapping[str, Any]) -> list[dict]:
+    """Adapt both aligned layers and region outputs to the same bottom-up stack."""
+    manifest, base, layers = result.get("manifest"), result.get("base"), result.get("layers")
+    if (not isinstance(manifest, Mapping) or not isinstance(base, Mapping)
+            or not isinstance(layers, list) or not 1 <= len(layers) < PSD_MAX_LAYERS
+            or not all(isinstance(layer, Mapping) for layer in layers)):
+        raise LayeredPsdError("node_invalid")
+    bounds = [0, 0, manifest.get("canvas_width"), manifest.get("canvas_height")]
+    return [
+        {"role": "base", "media": base, "name": "Background", "absolute_bbox": bounds, "z_index": 0},
+        *({"role": "layer", "media": layer, "name": layer.get("name") or f"Layer {index}",
+           "absolute_bbox": layer.get("absolute_bbox"), "z_index": layer.get("z_index", index)}
+          for index, layer in enumerate(layers, 1)),
+    ]
+
+
+def build_layer_run_psd(result: Mapping[str, Any], *, resolve_media: Callable) -> LayeredPsdResult:
+    items = layer_run_items(result)
+    return _export_layers(result["manifest"], items, resolve_media, "layers")
+
+
 def build_layer_decomposition_psd(
     canvas: Mapping[str, Any],
     node_id: str,
@@ -364,30 +404,23 @@ def build_layer_decomposition_psd(
     resolve_media: Callable[[str], Any],
 ) -> LayeredPsdResult:
     """Return a complete PSD built only from the persisted current node state."""
-
-    try:
-        node, width, height, layers = _extract_layers(
-            canvas,
-            node_id,
-            resolve_media,
-        )
-        content = _build_psd(width, height, layers)
-    except LayeredPsdError:
-        raise
-    except (MemoryError, OSError, OverflowError, struct.error, ValueError) as exc:
-        raise LayeredPsdError("export_failed") from exc
+    node = _find_node(canvas, node_id)
     named_result = next(
         (str(item.get("name") or "").rsplit(".", 1)[0]
          for item in node.get("images", [])
          if (item.get("autoName") or {}).get("prefix") == "layers"),
         node.get("title"),
     )
-    return LayeredPsdResult(content=content, filename=_filename(named_result))
+    return _export_layers(node["layerDecompositionManifest"], node.get("layerDecompositionItems"),
+                          resolve_media, named_result)
 
 
 __all__ = [
     "LayeredPsdError",
     "LayeredPsdResult",
     "build_layer_decomposition_psd",
+    "build_layer_run_psd",
+    "layer_run_items",
     "build_rgba_psd",
+    "full_canvas_psd_fits",
 ]
