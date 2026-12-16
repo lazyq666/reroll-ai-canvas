@@ -735,8 +735,8 @@ def generation_error_message(details):
         if isinstance(value, str) and re.fullmatch(r'[a-z][a-z0-9_]{0,63}', value):
             context.append(value)
     message_key = 'generation_failed'
-    if details.get('reason') == 'transparency_unsupported':
-        message_key = 'transparency_unsupported'
+    if details.get('reason') in ('transparency_unsupported', 'monthly_spending_cap'):
+        message_key = details['reason']
     elif details.get('reason') in ('provider_network_timeout', 'provider_connection_interrupted'):
         context.append(details['reason'])
     elif details.get('provider_code') in ('invalid_value', 'unsupported_value'):

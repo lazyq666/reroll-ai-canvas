@@ -240,6 +240,36 @@ test('Web image shortcuts and context menu write the original PNG via ClipboardI
     assert.deepEqual(await page.evaluate(() => window.copies), Array(3).fill([true, 'image/png', sampleImage.length]));
 });
 
+test('Desktop node reference copy waits for validation and works with browser clipboard blocked', async t => {
+    const page = await openCanvas(t, {nodes:[promptNodes[0]],mock(url,request){
+        if(!url.pathname.endsWith('/node-reference')) return;
+        assert.equal(request.postDataJSON().reference,'Reroll workspace=desktop canvas=canvas-usability nodes=first');
+        return {json:{ok:true}};
+    }});
+    await page.evaluate(() => {
+        canvasPersistence.startTransientSession({document:canvas});
+        canvasPersistenceWorkspaceId = 'desktop';
+        window.copies = [];
+        window.rerollNodeReferenceClipboard = {async write(reference){
+            window.copies.push(await reference);
+            return 'ok';
+        }};
+        window.ClipboardItem = class {};
+        Object.defineProperty(navigator, 'clipboard', {value:{
+            async write(){ throw new DOMException('Blocked','NotAllowedError'); }
+        }});
+    });
+    await page.locator('#world [data-id="first"]').click({button:'right'});
+    await page.locator('#smartNodeContextMenu [value="copy-node-reference"]').click();
+    await page.waitForFunction(() => smartReferenceFeedback?.key && smartReferenceFeedback.key !== 'referenceSaving');
+    assert.equal(await page.evaluate(() => smartReferenceFeedback.key), 'referenceCopiedOne');
+    await page.locator('#shell').focus();
+    const primary = await page.evaluate(() => shortcutPlatform() === 'apple' ? 'Meta' : 'Control');
+    await page.keyboard.press(primary+'+l');
+    await page.waitForFunction(() => window.copies.length === 2);
+    assert.deepEqual(await page.evaluate(() => window.copies), Array(2).fill('Reroll workspace=desktop canvas=canvas-usability nodes=first'));
+});
+
 test('Image Studio retries a failed original without accepting an older image response', async t => {
     const brokenUrl = '/assets/first-original.png';
     const secondUrl = '/assets/second-original.png';
@@ -724,6 +754,165 @@ test('Image Studio protects a draft on Escape, the close button and the next ima
     await studio.waitFor({state:'detached'});
 });
 
+test('A blank generation node restores only its own failed operation without replaying old alerts', async t => {
+    const failed = {id:'empty',type:'smart-image',x:250,y:120,images:[],generationOutputNode:true,
+        generationOperationId:'op-2',referenceGenerationKind:'image',pending:0,running:false};
+    const old = {id:'first-log',runId:'first-run',nodeId:'empty',status:'failed',createdAt:Date.now()-1000,
+        generationOperationId:'op-1',error:'Earlier failure',tasks:[]};
+    const page = await openCanvas(t,{nodes:[failed,{...failed,id:'replaced',x:660,generationOperationId:'new-op'}],
+        logs:[{...old,id:'unrelated',nodeId:'replaced',runId:'other-run',createdAt:Date.now()+500},
+            {...old,id:'latest',runId:'second-run',generationOperationId:'op-2',createdAt:Date.now(),
+             error:"Client error '429 Too Many Requests' for url 'https://example.invalid'",diagnostics:{status_code:429}},old]});
+    const target = page.locator('[data-id="empty"] [data-node-generation-failure]');
+    await target.waitFor({state:'visible'});
+    assert.match(await target.textContent(),/请求过于频繁/);
+    assert.equal(await page.locator('[data-node-generation-failure]').count(),1);
+    assert.equal(await page.locator('#generationFailureAlertQueue ic-alert').count(),0);
+    await target.locator('[data-view-generation-log]').click();
+    const detail = page.locator('[data-generation-log-selected-detail][data-generation-run-id="second-run"]');
+    await detail.waitFor({state:'visible'});
+    assert.match(await detail.textContent(), /请求过于频繁/);
+    assert.equal(await page.locator('[data-generation-log-select]').count(),3);
+});
+
+test('An OpenAI multi-image rejection has matching node, log and copied diagnostics', async t => {
+    const page = await openCanvas(t, {nodes:[{
+        id:'edit',type:'smart-image',x:250,y:120,images:[],generationOutputNode:true,
+        generationOperationId:'edit-op',referenceGenerationKind:'image',
+    }],logs:[{
+        id:'edit-log',runId:'edit-run',nodeId:'edit',generationOperationId:'edit-op',status:'failed',createdAt:Date.now(),
+        platform:'openai',model:'gpt-image-2.5-sunburst',request:{size:'1024x1536',count:1},
+        refs:[{url:sampleImageUrl},{url:sampleImageUrl}],tasks:[],
+        diagnostics:{status_code:400,request_fingerprint:'edit-fingerprint'},
+        error:'OpenAI 图片接口错误（HTTP 400）：'+JSON.stringify({error:{
+            message:"Duplicate parameter: 'image'.",code:'duplicate_parameter',param:'image',
+        }}),
+    }]});
+    const target = page.locator('[data-id="edit"] [data-node-generation-failure]');
+    await target.waitFor({state:'visible'});
+    assert.match(await target.textContent(),/参考图提交失败/);
+    await target.locator('[data-view-generation-log]').click();
+    const dialog = page.locator('#smartLogModal[open]');
+    const detail = dialog.locator('[data-generation-log-selected-detail][data-generation-run-id="edit-run"]');
+    assert.match(await detail.locator('.generation-log-failure-summary').textContent(),/多张参考图的提交格式有误/);
+    assert.match(await detail.locator('.generation-log-technical').textContent(),/400 · duplicate_parameter/);
+    await page.evaluate(() => {
+        document.execCommand = command => {
+            if(command !== 'copy') return false;
+            const clipboardData = new DataTransfer();
+            document.dispatchEvent(new ClipboardEvent('copy',{clipboardData,cancelable:true}));
+            window.testCopiedDiagnostics = clipboardData.getData('text/plain');
+            return true;
+        };
+    });
+    await dialog.locator('[data-generation-log-copy]').click();
+    await page.waitForFunction(() => window.testCopiedDiagnostics);
+    const report = await page.evaluate(() => window.testCopiedDiagnostics);
+    assert.match(report,/HTTP 状态码: 400/);
+    assert.match(report,/上游错误码: duplicate_parameter/);
+    assert.match(report,/请求指纹: edit-fingerprint/);
+    assert.match(report,/引用图数量: 2/);
+    assert.match(report,/成功\/失败\/总数: 0\/1\/1/);
+    assert.doesNotMatch(report,/子任务/);
+});
+
+test('Repeated 429 failures on one output each show an alert and refresh the open log once', async t => {
+    const page = await openCanvas(t,{nodes:[{
+        id:'output',type:'smart-image',x:395,y:150,images:[],generationOutputNode:true,referenceGenerationKind:'image',
+    }],mock(url){
+        if(url.pathname.startsWith('/api/canvas-image-tasks/')){
+            const error = url.pathname.endsWith('/first') ? "Client error '429 Too Many Requests'" : 'Request rejected';
+            return {json:{status:'failed',error,diagnostics:{status_code:429,provider_id:'gemini',tasks:[]}}};
+        }
+    }});
+    await page.evaluate(() => canvasPersistence.startTransientSession({document:canvas}));
+    const alert = page.locator('#generationFailureAlertQueue ic-alert');
+    const modal = page.locator('#smartLogModal');
+    for(const id of ['first','second']){
+        await page.evaluate(async id => {
+            const node = nodes.find(item=>item.id==='output');
+            node.generationOperationId = 'op-'+id;
+            const pending = generationRecovery.settle({
+                node, submission:{state:'pending',kind:'image',tasks:[{taskId:id,kind:'image'}]},
+                logContext:{run:{kind:'image',settings:{provider_id:'gemini'}}},
+            });
+            setTimeout(() => {
+                delete node.pendingTasks;
+                node.pending = 0;
+                render();
+            }, 20);
+            await pending.catch(error=>{ if(!error.smartGenerationLogged) throw error; });
+        },id);
+        assert.equal(await alert.count(),id==='first'?1:2);
+        assert.match(await alert.last().textContent(),/限制请求频率/);
+        assert.match(await page.locator('[data-node-generation-failure]').textContent(),/请求过于频繁/);
+        if(id==='first'){
+            await capture(page,'rate-limit');
+            await alert.locator('ic-button.action').click();
+            await modal.locator('[data-generation-log-selected-detail][data-generation-run-id="first"]').waitFor();
+        }
+        assert.equal(await modal.locator(`[data-generation-log-select][data-generation-run-id="${id}"]`).count(),1);
+    }
+    assert.equal(await modal.locator('[data-generation-log-select]').count(),2);
+});
+
+test('A failed output older than the latest 50 runs stays linked to its own history', async t => {
+    const interrupted = {id:'older',type:'smart-image',x:250,y:120,images:[],generationOutputNode:true,
+        generationOperationId:'old-op',referenceGenerationKind:'image',pending:0,running:false};
+    const saved = {id:'old-log',runId:'old-run',nodeId:'older',status:'failed',createdAt:Date.now()-10000,
+        generationOperationId:'old-op',diagnostics:{status_code:429},error:'Request rejected'};
+    const newer = Array.from({length:50},(_,i)=>({id:'recent-'+i,runId:'run-'+i,status:'success',createdAt:Date.now()-i}));
+    const page = await openCanvas(t, {nodes:[interrupted],mock(url){
+        if(!url.pathname.endsWith('/logs')) return;
+        return {json:url.searchParams.get('node_id')==='older' ? {logs:[saved]} : {logs:newer,next_cursor:'more'}};
+    }});
+    await page.locator('[data-id="older"] [data-view-generation-log]').click();
+    await page.locator('[data-generation-log-selected-detail][data-generation-run-id="old-run"]').waitFor();
+    assert.equal(await page.locator('[data-generation-log-select]').count(),51);
+});
+
+test('a repair failure published before polling shows one alert linked to the right log', async t => {
+    let statusChecks = 0;
+    const page = await openCanvas(t, {nodes:[{
+        id:'repair-output', type:'smart-image', x:250, y:120, images:[], generationOperationId:'repair-op',
+        generationOutputNode:true, referenceGenerationKind:'image',
+    }], logs:[{
+        id:'other-log', runId:'other-run', status:'failed', createdAt:Date.now()+10000, error:'Other error',
+    }], mock(url){
+        if(url.pathname !== '/api/canvas-image-tasks/run-repair') return;
+        statusChecks++;
+        return {json:{id:'run-repair',status:'failed',status_code:400,
+            error:'Gemini HTTP 400 INVALID_ARGUMENT · Mask image (1533x2735) exceeds the maximum 2K size for masked editing. Resize it to at most 1504x2683 for this aspect ratio.',
+            diagnostics:{generation_run_id:'run-repair',http_status:400,provider_id:'gemini',tasks:[]}}};
+    }});
+    await page.evaluate(async () => {
+        canvasPersistence.startTransientSession({document:canvas});
+        const node = nodes.find(item=>item.id==='repair-output');
+        const pending = generationRecovery.settle({
+            node, submission:{state:'pending',kind:'image',tasks:[{taskId:'run-repair',kind:'image'}]},
+            logContext:{run:{generationRunId:'client-run',kind:'image',settings:{provider_id:'gemini'}}},
+        });
+        setTimeout(() => {
+            delete node.pendingTasks;
+            node.pending = 0;
+            render();
+        }, 20);
+        await pending.catch(error=>{ if(!error.smartGenerationLogged) throw error; });
+    });
+    const alert = page.locator('#generationFailureAlertQueue ic-alert');
+    await alert.waitFor({state:'visible'});
+    assert.equal(statusChecks,1);
+    assert.equal(await alert.count(),1);
+    assert.match(await alert.textContent(),/蒙版尺寸超出/);
+    assert.doesNotMatch(await alert.textContent(),/INVALID_ARGUMENT/);
+    await page.locator('[data-id="repair-output"] [data-node-generation-failure]').waitFor({state:'visible'});
+    await capture(page,'repair-failure');
+    await alert.locator('ic-button.action').click();
+    await page.locator('#smartLogModal [data-generation-log-selected-detail][data-generation-run-id="run-repair"]').waitFor({state:'visible'});
+    assert.match(await page.locator('#smartLogModal .generation-log-technical pre').textContent(),/Gemini HTTP 400 INVALID_ARGUMENT .*1504x2683/);
+    assert.equal(await page.locator('#smartLogModal [data-generation-log-select][data-generation-run-id="run-repair"]').count(),1);
+});
+
 test('Copy and undo feedback can appear while a generation failure stays visible', async t => {
     const page = await openCanvas(t, {nodes:promptNodes, language:'en'});
     const failure = page.locator('#generationFailureAlertQueue ic-alert');
@@ -882,10 +1071,13 @@ for(const [language,copy] of Object.entries({
         await target.locator('[data-reference-generation-target="image"]').click();
         await composer.locator('.input-text-reference').waitFor({state:'visible'});
         await composer.locator('#promptInput').fill('Keep this draft');
-        const action = composer.getByRole('button',{name:copy.settings,exact:true});
-        await action.waitFor({state:'visible'});
+        // Missing models are indicated on the picker. Settings is a log action.
+        const model = composer.locator('#dynamicParams ic-select[data-smart-select-param="modelChoice"]');
+        await model.waitFor({state:'visible'});
+        assert.equal(await model.getAttribute('aria-invalid'),'true');
+        assert.equal(await composer.getByRole('button',{name:copy.settings,exact:true}).count(),0);
         const dock = await page.locator('#smartCanvasDock').boundingBox();
-        const recovery = await action.boundingBox();
+        const recovery = await model.boundingBox();
         const run = await composer.locator('#runBtn button').boundingBox();
         const paramRow = await composer.locator('.param-row').boundingBox();
         const runActions = await composer.locator('.composer-actions').boundingBox();

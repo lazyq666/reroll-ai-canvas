@@ -8,7 +8,7 @@ import json
 _UNSUPPORTED_TRANSPARENCY = "Transparent background is not supported for this model."
 _PUBLIC_PROVIDER_FIELDS = {
     "code": ("provider_code", {
-        "invalid_value", "invalid_parameter", "unsupported_parameter", "unsupported_value",
+        "invalid_value", "invalid_parameter", "duplicate_parameter", "unsupported_parameter", "unsupported_value",
         "invalid_request_error", "model_not_found", "content_policy_violation",
         "rate_limit_exceeded", "insufficient_quota", "invalid_api_key", "server_error",
     }),
@@ -33,6 +33,10 @@ def public_failure_details(status_code, detail):
         return {}
     details = {"http_status": status_code}
     if isinstance(detail, str):
+        if status_code == 429 and detail.startswith(
+            "Gemini HTTP 429 RESOURCE_EXHAUSTED · Your project has exceeded its monthly spending cap"
+        ):
+            return {**details, "reason": "monthly_spending_cap"}
         # HTTP adapters may prefix the JSON with the provider and HTTP status.
         start = detail.find("{")
         if start < 0 or len(detail) - start > 8192:

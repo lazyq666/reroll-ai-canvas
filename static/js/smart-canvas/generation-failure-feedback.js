@@ -16,12 +16,14 @@
         {category:'credential_invalid', retryability:'modify_then_retry', statuses:[401], signals:['invalid api key','incorrect api key','unauthorized api key','authentication failed']},
         {category:'model_unavailable', retryability:'modify_then_retry', statuses:[], signals:['model_not_found','model_unavailable','model not found','model is not available','模型不存在','模型不可用']},
         {category:'quota_insufficient', retryability:'modify_then_retry', statuses:[], signals:['insufficient quota','quota exceeded','insufficient balance','balance insufficient','credits insufficient']},
+        {category:'monthly_spending_cap', retryability:'modify_then_retry', statuses:[], signals:['your project has exceeded its monthly spending cap','monthly_spending_cap']},
         {category:'rate_limited', retryability:'retry_later', statuses:[429], signals:['rate-limiting requests','rate limit','too many requests']},
         {category:'provider_busy', retryability:'retry_later', statuses:[503], signals:['service busy','provider busy','all channels failed','no available channel']},
         {category:'processing_timeout', retryability:'retry_later', statuses:[], signals:['maximum processing time','exceeded 15 minutes','processing timeout','task timed out']},
         {category:'network_timeout', retryability:'retry_later', statuses:[408,504], signals:['provider_network_timeout','connecttimeout','readtimeout','writetimeout','pooltimeout','gateway timeout','context deadline exceeded','network timeout','read timeout','connect timeout']},
         {category:'connection_interrupted', retryability:'retry_later', statuses:[], signals:['provider_connection_interrupted','disconnected','connection reset','connection aborted','tls error','broken pipe']},
         {category:'prompt_too_long', retryability:'modify_then_retry', statuses:[], signals:['prompt too long','prompt length exceeds','maximum prompt length','提示词过长','提示词长度','超过稳定上限']},
+        {category:'repair_mask_too_large', retryability:'modify_then_retry', statuses:[], signals:['exceeds the maximum 2k size for masked editing']},
         {category:'unsupported_size', retryability:'modify_then_retry', statuses:[], signals:['aspect ratio','resolution invalid','invalid resolution','size invalid','unsupported size','image size must be auto','invalid value \'1k\' for \'--size','所选画幅或分辨率已不可用','画幅或分辨率已不可用','分辨率已不可用','画幅已不可用']},
         {category:'safety_blocked', retryability:'modify_then_retry', statuses:[], signals:['moderation','safety violation','content policy','content filtered']},
         {category:'empty_output', retryability:'retry_later', statuses:[], signals:['no image data','no images returned','empty output','没有返回图片数据']},
@@ -100,22 +102,34 @@
     }
     function classify(input={}){
         const technicalError = safeText(input.technicalError || input.technical_error || input.error || input.message || '');
-        const httpStatus = Number(input.httpStatus || input.http_status || input.statusCode || input.status_code || 0);
-        const errorCode = safeText(input.errorCode || input.error_code || input.upstream_error_code || '');
+        // Persisted single-run logs may have only the provider's error string.
+        const gemini = /^Gemini HTTP ([45]\d\d)(?: ([A-Z_]{2,40}))?\b/.exec(technicalError);
+        const legacy = /^(?:Client|Server) error ['"]([45]\d\d)\b/.exec(technicalError);
+        const imageHttp = /图片接口错误[（(]HTTP\s+([45]\d\d)[）)]/i.exec(technicalError);
+        const duplicateImage = /Duplicate parameter:\s*['"]image['"]/i.test(technicalError);
+        const duplicateParameter = duplicateImage || /"code"\s*:\s*"duplicate_parameter"/i.test(technicalError);
+        const httpStatus = Number(input.httpStatus || input.http_status || input.statusCode || input.status_code
+            || input.diagnostics?.status_code || input.diagnostics?.http_status || gemini?.[1] || legacy?.[1] || imageHttp?.[1] || 0);
+        const errorCode = safeText(input.errorCode || input.error_code || input.upstream_error_code
+            || input.diagnostics?.upstream_error_code || gemini?.[2] || (duplicateParameter ? 'duplicate_parameter' : ''));
         const haystack = `${technicalError}\n${errorCode}`.toLowerCase();
-        const rule = RULES.find(candidate =>
-            (candidate.statuses.includes(httpStatus)
+        // Older edit adapters wrapped this rejection in a generic HTTP 502.
+        const rule = RULES.find(candidate => {
+            if(errorCode === 'duplicate_parameter') return candidate.category === 'invalid_parameter';
+            return (candidate.statuses.includes(httpStatus)
                 && !(candidate.category === 'provider_internal_error'
                     && (!technicalError || /^(生成失败|generation failed)$/i.test(technicalError.trim()))
                     && !errorCode))
-            || candidate.signals.some(signal => haystack.includes(signal))
-        );
+                || candidate.signals.some(signal => haystack.includes(signal));
+        });
         const category = rule?.category || 'unknown';
         const providerId = safeText(input.providerId || input.provider_id || '');
-        const providerKey = category === 'provider_account_restricted'
-            && providerId.toLowerCase() === 'apimart'
-            ? '.apimart'
-            : '';
+        let providerKey = '';
+        if(category === 'provider_account_restricted' && providerId.toLowerCase() === 'apimart') providerKey = '.apimart';
+        if(category === 'network_timeout' && /\bWriteTimeout\b/i.test(technicalError)) providerKey = '.upload';
+        if(errorCode === 'duplicate_parameter' && (duplicateImage || /"param"\s*:\s*"image"/.test(technicalError))){
+            providerKey = '.duplicateImage';
+        }
         return {
             category,
             matchSignals:[httpStatus ? `http:${httpStatus}` : '', errorCode ? `code:${errorCode}` : ''].filter(Boolean),
@@ -135,11 +149,12 @@
     }
     function localize(error, translate){
         const tr = typeof translate === 'function' ? translate : key => key;
-        // Revisit unknown errors and generic server errors with explicit timeout
-        // evidence. Empty historical failures cannot identify a network cause.
+        // Revisit generic errors when the stored provider response is more specific.
         const classified = classify(error);
-        const correctedClassification = error?.category === 'provider_internal_error'
-            && ['network_timeout','connection_interrupted','application_internal_error','unknown'].includes(classified.category);
+        const correctedClassification = classified.errorCode === 'duplicate_parameter'
+            || ['monthly_spending_cap','network_timeout'].includes(classified.category)
+            || (error?.category === 'provider_internal_error'
+                && ['network_timeout','connection_interrupted','application_internal_error','unknown'].includes(classified.category));
         const value = error?.category && error.category !== 'unknown' && !correctedClassification
             ? error
             : classified;
@@ -200,7 +215,12 @@
             const group = groups.get(category) || {count:0, error:task.error};
             group.count += 1;
             groups.set(category, group);
-            const detail = task.error.technicalError.trim() || tr(task.error.titleKey);
+            const useDescription = task.error.technicalError.startsWith('Gemini HTTP ')
+                || task.error.errorCode === 'duplicate_parameter'
+                || ['rate_limited','monthly_spending_cap','network_timeout'].includes(category);
+            const detail = useDescription && category !== 'unknown'
+                ? tr(task.error.descriptionKey)
+                : task.error.technicalError.trim() || tr(task.error.titleKey);
             const detailGroup = technicalDetails.get(detail) || {count:0, label:detail};
             detailGroup.count += 1;
             technicalDetails.set(detail, detailGroup);
@@ -297,13 +317,21 @@
         const tr = typeof options.translate === 'function' ? options.translate : key => key;
         const trf = typeof options.format === 'function' ? options.format : (key, values) => `${tr(key)} ${JSON.stringify(values)}`;
         const aggregateValue = aggregate(log.tasks || [], tr, trf);
+        // A single server run can finish without any child task records.
+        const hasTasks = aggregateValue.tasks.length > 0;
+        const successfulCount = hasTasks ? aggregateValue.successfulCount
+            : Number(log.successfulCount || log.outputs?.length || (log.status === 'success' ? 1 : 0));
+        const failedCount = hasTasks ? aggregateValue.failedCount : Number(log.failedCount || (log.status === 'failed' ? 1 : 0));
+        const totalCount = hasTasks ? aggregateValue.totalCount : Math.max(Number(log.totalCount || 0), successfulCount + failedCount);
+        const diagnostics = log.diagnostics || {};
         const primaryTask = aggregateValue.tasks.find(task => task.status === 'failed') || aggregateValue.tasks[0] || {};
-        const storedError = log.errorDetail || log.error_detail || (log.error ? {technicalError:log.error} : null);
-        const primaryError = primaryTask.error
-            ? localize(primaryTask.error, tr)
-            : storedError
-                ? localize(storedError.category ? storedError : classify(storedError), tr)
-                : null;
+        const rawError = primaryTask.error || log.errorDetail || log.error_detail || log.error;
+        const storedError = typeof rawError === 'string' ? {technicalError:rawError} : rawError;
+        const primaryError = storedError ? localize({
+            ...storedError,
+            technicalError:storedError.technicalError || storedError.technical_error || log.error,
+            diagnostics,
+        }, tr) : null;
         const upstreamTaskId = primaryTask.upstreamTaskId || primaryTask.upstream_task_id || log.upstreamTaskId || log.upstream_task_id || '-';
         const durationMs = Number(log.durationMs ?? log.duration_ms ?? log.runMs ?? primaryTask.runMs ?? 0);
         const lines = [
@@ -317,8 +345,8 @@
             `${tr('smart.diagnosticNode')}: ${safeText(options.node || '-')}`,
             `${tr('smart.diagnosticRunId')}: ${safeText(log.generationRunId || log.runId || log.run_id || log.id || '-')}`,
             `${tr('smart.diagnosticUpstreamTaskId')}: ${safeText(upstreamTaskId)}`,
-            `${tr('smart.diagnosticRequestFingerprint')}: ${safeText(log.requestHash || '-')}`,
-            `${tr('smart.diagnosticRecoverable')}: ${Boolean(log.recoverable)}`,
+            `${tr('smart.diagnosticRequestFingerprint')}: ${safeText(log.requestHash || diagnostics.request_fingerprint || '-')}`,
+            `${tr('smart.diagnosticRecoverable')}: ${Boolean(log.recoverable ?? diagnostics.recoverable)}`,
             `${tr('smart.platform')}: ${safeText(log.platform || '-')}`,
             `${tr('smart.model')}: ${safeText(log.model || '-')}`,
             `${tr('smart.diagnosticOutputSettings')}: ${safeText(options.outputSettings || '-')}`,
@@ -329,10 +357,9 @@
             `${tr('smart.diagnosticTechnicalError')}: ${safeText(primaryError?.technicalError || log.error || '-')}`,
             `${tr('smart.diagnosticReferenceCount')}: ${Number((log.refs || []).length)}`,
             `${tr('smart.diagnosticParameters')}: ${JSON.stringify(safeObject(log.request || {}))}`,
-            `${tr('smart.diagnosticCounts')}: ${aggregateValue.successfulCount}/${aggregateValue.failedCount}/${aggregateValue.totalCount}`,
-            '',
-            tr('smart.diagnosticTasks'),
+            `${tr('smart.diagnosticCounts')}: ${successfulCount}/${failedCount}/${totalCount}`,
         ];
+        if(hasTasks) lines.push('', tr('smart.diagnosticTasks'));
         aggregateValue.tasks.forEach((task, index) => {
             const error = task.error ? localize(task.error, tr) : null;
             lines.push(

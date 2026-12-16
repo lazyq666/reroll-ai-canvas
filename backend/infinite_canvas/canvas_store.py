@@ -3231,6 +3231,19 @@ class SqliteCanvasStore:
         ).fetchone()
         if payload is not None:
             detail.update(_json_object(payload["payload_json"]))
+        # An empty output can have several attempts. Only the applied effect
+        # knows which operation on the canvas this historical failure belongs to.
+        if row["final_status"] == "failed" and row["run_id"]:
+            effect = connection.execute(
+                """
+                SELECT generation_operation_id FROM applied_generation_effects
+                WHERE canvas_id = ? AND run_id = ? AND run_id <> ''
+                  AND node_id = ? AND log_id = ? AND applied = 1
+                """,
+                (row["canvas_id"], row["run_id"], row["node_id"], row["log_id"]),
+            ).fetchone()
+            if effect is not None:
+                detail["generationOperationId"] = effect["generation_operation_id"]
         detail["outputs"] = []
         for output in connection.execute(
             """

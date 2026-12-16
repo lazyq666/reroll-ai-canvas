@@ -351,6 +351,7 @@ async function launch() {
             && active.team_id === endpoint.team_id && active.installation_id === endpoint.installation_id;
         },
         nativeImage,
+        writeReference: text => clipboard.writeText(text),
         writePng: bytes => clipboard.write([new ClipboardItem({'image/png': new Blob([bytes], {type: 'image/png'})})]),
       });
       canvas = {view, profile, role, origin: base.origin, generation: null};

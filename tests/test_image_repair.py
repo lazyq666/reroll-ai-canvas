@@ -47,6 +47,20 @@ class ImageRepairTests(unittest.TestCase):
         self.assertEqual((255, 0, 0, 13), patch.getpixel((0, 0)))
         self.assertEqual((255, 0, 0, 128), patch.getpixel((10, 10)))
 
+    def test_saved_binary_repair_accepts_legacy_patch_size_but_not_arbitrary_sizes(self):
+        size = (1533, 2735)
+        Image.new("RGB", size, "blue").save(self.root / "source.png")
+        Image.new("L", size, 255).save(self.root / "mask.png")
+        Image.new("RGB", size, "red").save(self.root / "patch.png")
+        saved = dict(version=3, width=size[0], height=size[1], source=self.recipe["source"],
+                     mask={"url": "/assets/mask.png"}, patch=self.recipe["patch"])
+        _, _, patch, bounds = repair_layers(saved, self.resolve)
+        self.assertEqual((0, 0, *size), bounds)
+        self.assertEqual(size, patch.size)
+        Image.new("RGB", (1532, 2735)).save(self.root / "patch.png")
+        with self.assertRaisesRegex(ImageRepairError, "repair_result_dimensions"):
+            repair_layers(saved, self.resolve)
+
     def test_soft_edge_brush_preserves_center_and_matches_browser(self):
         import json
         import subprocess

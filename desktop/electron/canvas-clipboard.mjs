@@ -24,31 +24,67 @@ function validatePng(bytes, nativeImage) {
   return null;
 }
 
-export function installCanvasClipboard(contents, origin, {isCurrent, nativeImage, writePng, now = () => performance.now()}) {
+// Match the identity-only wire format in node-reference.js. Never grant
+// arbitrary text writes or clipboard access to the web page.
+function validNodeReference(text) {
+  if (typeof text !== 'string' || text.length > 131072 || /[^\x20-\x7e]/.test(text)) return false;
+  const match = /^Reroll workspace=(\S+) canvas=(\S+) nodes=(\S+)$/.exec(text);
+  if (!match) return false;
+  const ids = match[3].split(',');
+  if (ids.length > 1000) return false;
+  try {
+    return [match[1], match[2], ...ids].every(field => {
+      const value = decodeURIComponent(field);
+      return value && !/[\x00-\x1f\x7f]/.test(value) && encodeURIComponent(value) === field;
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function installCanvasClipboard(contents, origin, {isCurrent, nativeImage, writePng, writeReference, now = () => performance.now()}) {
   let gesture;
   const clear = () => { gesture = null; };
-  const remember = () => { gesture = {frame: contents.focusedFrame, time: now()}; };
+  const remember = kind => { gesture = {kind, frame: contents.focusedFrame, time: now()}; };
   contents.on('blur', clear);
   contents.on('did-start-navigation', clear);
   contents.on('before-input-event', (_event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
     // Enter/Space can activate the copy menu item with the keyboard.
-    if ((input.shift && (input.meta || input.control) && !input.alt && input.key.toLowerCase() === 'c')
-        || input.key === 'Enter' || input.key === ' ') remember();
+    if (input.key === 'Enter' || input.key === ' ') remember();
+    if (!(input.meta || input.control) || input.alt) return;
+    if (input.shift && input.key.toLowerCase() === 'c') remember('png');
+    if (!input.shift && input.key.toLowerCase() === 'l') remember('reference');
   });
   contents.on('before-mouse-event', (_event, mouse) => {
     if (mouse.type === 'mouseUp' && mouse.button === 'left') remember();
   });
 
-  contents.ipc.handle('reroll-canvas:write-png', async (event, ...args) => {
+  function authorized(event, args, kind) {
     const input = gesture;
     clear();
-    const [frameToken, bytes] = args;
+    return input && (!input.kind || input.kind === kind) && now() - input.time <= 15_000
+      && args.length === 2 && isCurrent() && allowedCanvasClipboardSender(event, contents, origin, args[0])
+      && input.frame === contents.focusedFrame;
+  }
+
+  contents.ipc.handle('reroll-canvas:write-node-reference', async (event, ...args) => {
+    try {
+      if (!authorized(event, args, 'reference')
+          || new URL(contents.focusedFrame.url).pathname !== '/static/smart-canvas.html') return 'denied';
+      if (!validNodeReference(args[1])) return 'invalid-reference';
+      await writeReference(args[1]);
+      return 'ok';
+    } catch {
+      return 'write-failed';
+    }
+  });
+
+  contents.ipc.handle('reroll-canvas:write-png', async (event, ...args) => {
+    const [, bytes] = args;
     try {
       // Fetching the original and converting it to PNG can take a few seconds.
-      if (!input || now() - input.time > 15_000 || args.length !== 2 || !isCurrent()
-          || !allowedCanvasClipboardSender(event, contents, origin, frameToken)
-          || input.frame !== contents.focusedFrame) return 'denied';
+      if (!authorized(event, args, 'png')) return 'denied';
       const failure = validatePng(bytes, nativeImage);
       if (failure) return failure;
     } catch {

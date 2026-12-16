@@ -245,7 +245,12 @@
             );
             const rawInput = log?.errorDetail || log?.error_detail || taskInput || (log?.error ? {technicalError:log.error} : null);
             const input = typeof rawInput === 'string' ? {technicalError:rawInput} : rawInput;
-            const classified = input?.category ? input : feedback?.classify?.(input || {});
+            const error = {
+                ...input,
+                technicalError:input?.technicalError || input?.technical_error || log?.error,
+                diagnostics:log?.diagnostics,
+            };
+            const classified = input?.category ? error : feedback?.classify?.(error);
             return classified ? (feedback?.localize?.(classified, tr) || classified) : null;
         }
 
@@ -335,7 +340,7 @@
             const failure = errorDetail(log);
             const node = nodeFor(log);
             const recovery = current.tone === 'failed' && options.getRecoveryAction?.(log,node,failure);
-            const explanation = failure?.category === 'canvas_sync_incomplete'
+            const explanation = failure?.category === 'canvas_sync_incomplete' || failure?.errorCode === 'duplicate_parameter'
                 ? failure.description
                 : recovery ? '' : (failure?.action || failure?.description);
             let locateAction = '';

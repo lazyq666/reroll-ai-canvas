@@ -16,6 +16,15 @@ for(const name of ['model-capabilities','generation-failure-feedback','generatio
 vm.runInContext(slice('static/js/smart-canvas.js', 'async function smartResponseErrorMessage(', '\nfunction smartDropDataTypes('),sandbox);
 vm.runInContext(slice('static/js/smart-canvas/generation-run.js', 'function generationRunFailureDetail(', '\nfunction generationRunNodeFailureFeedback('),sandbox);
 (async()=>{
+    vm.runInContext(slice('static/js/smart-canvas/generation-run.js', 'async function settleGenerationProviderResult(', '\nfunction generationSubmissionAcceptance('),sandbox);
+    sandbox.activeGenerationRecoveryModule=()=>({settle:async()=>({state:'completed'})});
+    for(const tasks of [[{taskId:'run-original'}],[{taskId:'run-a'},{taskId:'run-b'}]]){
+        sandbox.logRun={generationRunId:'client',nodeId:'source'};
+        sandbox.submission={state:'pending',tasks};
+        await vm.runInContext("settleGenerationProviderResult({id:'output'},submission,{logContext:{run:logRun}})",sandbox);
+        assert.equal(sandbox.logRun.generationRunId,tasks.length===1?'run-original':'client');
+        assert.equal(sandbox.logRun.nodeId,tasks.length===1?'output':'source');
+    }
     for(const code of ['repair_invalid','repair_source_changed','repair_media_missing','repair_too_large','future_validation_code']){
         response = new Response(JSON.stringify({detail:{code}}), {status:422});
         let rejection;

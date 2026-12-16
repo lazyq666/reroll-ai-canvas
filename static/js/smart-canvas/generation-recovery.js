@@ -422,15 +422,17 @@ async function generationRecoveryStartQueuePoll(node, {initiatedHere=false}={}){
         }
     })();
 }
-function generationRecoveryTaskStillPending(nodeId, taskId, batchOperationId=''){
+function generationRecoveryTaskStillPending(nodeId, taskId, operationId=''){
     if(!nodeId) return true;
-    const node = nodes.find(item => item.id === nodeId);
-    return Boolean(
-        node
-        && (generationRecoveryTasks(node).some(task => task.taskId === taskId)
-            // Realtime publication can clear the task before polling its failure.
-            || batchOperationId && node.generationOperationId === batchOperationId && !node.images?.length)
-    );
+    return generationRecoveryTracksTask(nodes.find(item => item.id === nodeId), taskId, operationId);
+}
+function generationRecoveryTracksTask(node, taskId, operationId){
+    if(!node || (operationId && node.generationOperationId !== operationId)) return false;
+    const tasks = generationRecoveryTasks(node);
+    // A realtime failure clears pendingTasks before the next status poll.
+    // Only follow the accepted operation while its output is still empty.
+    return tasks.some(task => task.taskId === taskId)
+        || Boolean(operationId && !tasks.length && !node.images?.length && !node.jimengPending);
 }
 function generationRecoveryImageProcessorTask(node, task){
     if(!node?.imageProcessorJob) return false;
@@ -488,7 +490,7 @@ function generationRecoveryFinalizeImageProcessor(node, task, error=null){
     node.title = tr('smart.depthMap');
     return true;
 }
-async function generationRecoveryPollTask(taskId, nodeId='', kind='image', batchOperationId=''){
+async function generationRecoveryPollTask(taskId, nodeId='', kind='image', operationId=''){
 
     if(!taskId) throw new Error(tr('smart.errRunFailed'));
     if(generationRecoveryActiveTaskPolls.has(taskId)){
@@ -498,7 +500,7 @@ async function generationRecoveryPollTask(taskId, nodeId='', kind='image', batch
         let transientFailures = 0;
         for(let index = 0; index < 900; index++){
             await new Promise(resolve => setTimeout(resolve, 2000));
-            if(!generationRecoveryTaskStillPending(nodeId, taskId, batchOperationId)){
+            if(!generationRecoveryTaskStillPending(nodeId, taskId, operationId)){
                 const error = new Error(tr('smart.runReplaced'));
                 error.generationDiscarded = true;
                 throw error;
@@ -567,7 +569,7 @@ async function generationRecoveryPollTask(taskId, nodeId='', kind='image', batch
                 const failure = new Error(message);
                 if(aspectMismatch)failure.code = 'repair_aspect_mismatch';
                 failure.generationTask = task;
-                failure.status = Number(task.status_code || task.diagnostics?.http_status || 0);
+                failure.status = Number(task.status_code || task.diagnostics?.http_status || task.diagnostics?.status_code || 0);
                 throw failure;
             }
         }
@@ -605,6 +607,9 @@ async function generationRecoveryResumeNodeOnce(
     logContext={},
     {batchManaged=false}={}
 ){
+    const {id:nodeId, generationOperationId:operationId} = node;
+    const currentTarget = () => nodes.find(item => item.id === nodeId
+        && (!operationId || item.generationOperationId === operationId));
     generationRecoveryApply(node, {
         type:'submitted',
         tasks,
@@ -631,15 +636,12 @@ async function generationRecoveryResumeNodeOnce(
                 task.taskId,
                 node.id,
                 task.kind || 'image',
-                batchManaged ? node.generationOperationId : ''
+                operationId
             );
             const result = polled?.payload || {};
-            const currentNode = nodes.find(item => item.id === node.id);
-            if(!currentNode
-                || (
-                    node.generationOperationId
-                    && currentNode.generationOperationId !== node.generationOperationId
-                )){
+            const currentNode = currentTarget();
+            if(!currentNode){
+                deferred = true;
                 return;
             }
             if(task.kind === 'text'){
@@ -706,10 +708,12 @@ async function generationRecoveryResumeNodeOnce(
             render();
             generationRecoveryPersistenceModule.schedule();
         } catch(error){
-            if(error?.generationDiscarded){
+            const live = currentTarget();
+            if(error?.generationDiscarded || !generationRecoveryTracksTask(live, task.taskId, operationId)){
                 deferred = true;
                 return;
             }
+            node = live;
             if(error?.jimengPending && error.submitId){
                 await generationRecoverySetQueued(node, {
                     ...error,
@@ -741,8 +745,8 @@ async function generationRecoveryResumeNodeOnce(
                     status:'failed',
                     runMs:Math.max(0, Number((taskData.updated_at - taskData.created_at) * 1000) || 0),
                     technicalError:message,
-                    httpStatus:Number(diagnostics.http_status || taskData.status_code || 0),
-                    errorCode:diagnostics.tasks?.[0]?.upstream_error_code || error.code || '',
+                    httpStatus:Number(diagnostics.http_status || diagnostics.status_code || taskData.status_code || 0),
+                    errorCode:diagnostics.tasks?.[0]?.upstream_error_code || diagnostics.upstream_error_code || error.code || '',
                     providerId:diagnostics.provider_id || task.providerId || '',
                     billingEvidence:diagnostics.tasks?.[0]?.billing_evidence
                         || diagnostics.billing_evidence
@@ -783,8 +787,8 @@ async function generationRecoveryResumeNodeOnce(
                 status:'failed',
                 runMs:Math.max(0, Number((taskData.updated_at - taskData.created_at) * 1000) || 0),
                 technicalError:error.message || tr('smart.errRunFailed'),
-                httpStatus:Number(diagnostics.http_status || taskData.status_code || error.status || 0),
-                errorCode:diagnostics.tasks?.[0]?.upstream_error_code || error.code || '',
+                httpStatus:Number(diagnostics.http_status || diagnostics.status_code || taskData.status_code || error.status || 0),
+                errorCode:diagnostics.tasks?.[0]?.upstream_error_code || diagnostics.upstream_error_code || error.code || '',
                 providerId:diagnostics.provider_id || task.providerId || '',
                 billingEvidence:diagnostics.tasks?.[0]?.billing_evidence
                     || diagnostics.billing_evidence
@@ -794,6 +798,8 @@ async function generationRecoveryResumeNodeOnce(
             generationRecoveryPersistenceModule.schedule();
         }
     }));
+    node = currentTarget();
+    if(!node) return {deferred:true};
     if(reportedFailures.length){
         const operationName = generationRecoveryFailureModule.actionName(logContext.run || node, tr);
         const aggregateFailure = () => generationRecoveryFailureModule.aggregate(
@@ -816,8 +822,9 @@ async function generationRecoveryResumeNodeOnce(
             delete node.generationPreviousPresentation;
         }
         const runMs = Math.max(0, nowMs() - Number(logContext.runLogStart || nowMs()));
+        const runId = tasks.length === 1 ? tasks[0].taskId : logContext.run?.generationRunId;
         const entry = batchManaged ? null : addSmartGenerationLog({
-            run:logContext.run,
+            run:{...logContext.run, nodeId:node.id, generationRunId:runId},
             outputs:successfulOutputs,
             runMs,
             error:failureReasons[0] || tr('smart.errRunFailed'),
@@ -829,16 +836,19 @@ async function generationRecoveryResumeNodeOnce(
             if(error && typeof error === 'object') error.smartGenerationLogged = true;
         });
         if(!batchManaged){
+            if(runId) node.generationRunId = runId;
+            render();
+            generationRecoveryPersistenceModule.schedule({generationSettlement:true});
             toast(aggregate.message, {
                 persistent:true,
                 detailLogId:entry?.id || '',
-                detailRunId:logContext.run?.generationRunId || '',
+                detailRunId:runId || '',
                 heading:aggregate.title,
                 headingFactory:() => aggregateFailure().title,
                 textFactory:() => aggregateFailure().message,
             });
         }
-    } else if(!generationRecoveryTasks(node).some(task => task.failed)){
+    } else if(!deferred && !generationRecoveryTasks(node).some(task => task.failed)){
         delete node.generationRunFeedback;
         delete node.generationPreviousPresentation;
     }
@@ -862,16 +872,18 @@ function generationRecoveryResumeKey(node, tasks){
 async function generationRecoveryResumeNode(
     node,
     logContext={},
-    {initiatedHere=false,batchManaged=false,submittedTasks=[]}={}
+    {initiatedHere=false,batchManaged=false,submittedTasks=[],submittedOperationId}={}
 ){
-    if(batchManaged){
+    if(submittedTasks.length){
         const live = nodes.find(item => item.id === node?.id);
-        if(!live || live.generationOperationId !== node.generationOperationId) return {deferred:true};
+        if(!live || live.generationOperationId !== submittedOperationId) return {deferred:true};
         node = live;
     }
     const pending = generationRecoveryTasks(node);
     // A realtime terminal update may already have removed the pending records.
-    const tasks = !pending.length && batchManaged && !node?.images?.length ? submittedTasks : pending;
+    const tasks = !pending.length && node?.generationOperationId && !node.images?.length && !node.jimengPending
+        ? submittedTasks : pending;
+    if(submittedTasks.length && !tasks.length) return {deferred:true};
     if(!node || !tasks.length) return;
     if(
         !initiatedHere
@@ -930,6 +942,7 @@ async function generationRecoverySettle(node, submission, options={}){
             strategy:'archive'
         });
     }
+    const submittedOperationId = node.generationOperationId;
     const tasks = (submission.tasks || []).map(task => ({
         ...task,
         ...(options.submissionSnapshot ? {submissionSnapshot:{...options.submissionSnapshot}} : {})
@@ -952,6 +965,7 @@ async function generationRecoverySettle(node, submission, options={}){
         {
             initiatedHere:true,
             batchManaged:Boolean(options.batchManaged),
+            submittedOperationId,
             submittedTasks:tasks
         }
     );

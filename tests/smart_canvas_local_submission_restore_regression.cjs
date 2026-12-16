@@ -51,10 +51,15 @@ assert.deepEqual(Array.from(sandbox.canvas.nodes,node=>node.id),['source','first
 const host=fs.readFileSync('static/js/smart-canvas.js','utf8');
 const a=host.indexOf('function smartCanvasNodeRenderSignature('),b=host.indexOf('function smartCanvasActiveEditorWithin(',a);
 sandbox.smartCanvasNodeUsesFarPresentation=()=>false;
+let failure=null;
+sandbox.smartCanvasSavedFailure=()=>failure;
 let receipt=null;
 sandbox.window.SmartCanvasModules.localGenerationSubmissions.forNode=()=>receipt;
 vm.runInContext(host.slice(a,b),sandbox);
 const before=vm.runInContext('smartCanvasNodeRenderSignature(canvas.nodes[1])',sandbox);
 receipt={status:'syncing',id:'receipt'};
+assert.notEqual(vm.runInContext('smartCanvasNodeRenderSignature(canvas.nodes[1])',sandbox),before);
+receipt=null;
+failure={id:'saved-failure'};
 assert.notEqual(vm.runInContext('smartCanvasNodeRenderSignature(canvas.nodes[1])',sandbox),before);
 console.log('PASS: refresh preserves sealed operation identities and receipt-only changes invalidate node rendering');

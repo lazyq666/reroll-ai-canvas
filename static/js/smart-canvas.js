@@ -6829,6 +6829,7 @@ function smartRunSnapshot(node, prompt, refs=[], kind='image', sourceSettings=se
     };
 }
 let smartCanvasLogsHydrated = false;
+let smartCanvasLogsRevision = null;
 let smartCanvasLogLoadPromise = null;
 let smartCanvasLogOpenSequence = 0;
 function normalizePersistedSmartCanvasLog(log={}){
@@ -6862,12 +6863,14 @@ function persistSmartCanvasLog(log={}){
         return null;
     });
 }
-async function loadSmartCanvasLogs({force=false}={}){
+async function loadSmartCanvasLogs({force=false, nodeId=''}={}){
     if(!canvasId || !canvas) return [];
-    if(smartCanvasLogsHydrated && !force) return canvas.logs || [];
+    const revision = canvas.revision;
+    if(!nodeId && smartCanvasLogsHydrated && smartCanvasLogsRevision === revision && !force) return canvas.logs || [];
+    const query = nodeId ? `node_id=${encodeURIComponent(nodeId)}&limit=50` : 'limit=50';
     try {
         const response = await fetch(
-            `/api/canvases/${encodeURIComponent(canvasId)}/logs?limit=50`
+            `/api/canvases/${encodeURIComponent(canvasId)}/logs?${query}`, {cache:'no-store'}
         );
         if(!response.ok) throw new Error(`Generation history ${response.status}`);
         const data = await response.json();
@@ -6892,12 +6895,56 @@ async function loadSmartCanvasLogs({force=false}={}){
         canvas.logs = [...mergedByRun.values()]
             .sort((left, right) => Number(right?.createdAt || 0) - Number(left?.createdAt || 0))
             .slice(0, 500);
-        smartCanvasLogsHydrated = true;
+        if(!nodeId){
+            smartCanvasLogsHydrated = true;
+            smartCanvasLogsRevision = revision;
+        }
     } catch(error){
         console.warn('Unable to load persisted Smart Canvas generation history', error);
         canvas.logs = Array.isArray(canvas.logs) ? canvas.logs : [];
     }
     return canvas.logs;
+}
+function requestSmartCanvasLogs(){
+    if(!smartCanvasLogLoadPromise){
+        const revision = canvas.revision;
+        // A snapshot may finish a run while this history page is in flight.
+        // Refresh once, without continuously refetching on a busy canvas.
+        smartCanvasLogLoadPromise = loadSmartCanvasLogs()
+            .then(logs => canvas.revision === revision ? logs : loadSmartCanvasLogs())
+            .finally(() => { smartCanvasLogLoadPromise = null; });
+    }
+    return smartCanvasLogLoadPromise;
+}
+function smartCanvasUnresolvedOutput(node){
+    return node?.generationOutputNode && node.generationOperationId && !node.images?.length
+        && !node.pending && !node.running && !node.queued && !node.jimengPending && !node.pendingTasks?.length
+        && !node.generationRunFeedback && !node.generationFailed;
+}
+function smartCanvasSavedFailure(node){
+    if(!smartCanvasUnresolvedOutput(node)) return null;
+    return canvas?.logs?.find(log => log.status === 'failed' && log.nodeId === node.id
+        && log.generationOperationId === node.generationOperationId);
+}
+const smartCanvasFailureLookups = new WeakMap();
+async function restoreSmartCanvasFailureHistory(){
+    // Older clients can leave a finished slot empty. Keep recovered errors
+    // local to the view, without saving history to the canvas or replaying alerts.
+    const missing = nodes.filter(node => smartCanvasUnresolvedOutput(node) && !smartCanvasSavedFailure(node)
+        && smartCanvasFailureLookups.get(node) !== node.generationOperationId);
+    if(!missing.length) return;
+    // Share the first page across slots. A node-specific query also finds
+    // older failures that have fallen off the canvas-wide page.
+    if(missing.length > 1) await requestSmartCanvasLogs();
+    for(const node of missing){
+        if(!smartCanvasUnresolvedOutput(node) || smartCanvasSavedFailure(node)
+            || smartCanvasFailureLookups.get(node) === node.generationOperationId) continue;
+        smartCanvasFailureLookups.set(node, node.generationOperationId);
+        await loadSmartCanvasLogs({nodeId:node.id});
+    }
+    const nodeIds = missing.filter(smartCanvasSavedFailure).map(node => node.id);
+    if(nodeIds.length) render({nodeIds, syncVirtualization:false});
+    if(smartLogModal?.hasAttribute('open')) smartGenerationLogModal.render();
 }
 function addSmartGenerationLog({run, outputs=[], runMs=0, error='', status='', tasks=[], diagnostics=null}) {
     if(!canvas) return;
@@ -6969,6 +7016,7 @@ function addSmartGenerationLog({run, outputs=[], runMs=0, error='', status='', t
         canvas.logs.splice(existingIndex, 1);
     }
     canvas.logs = [entry, ...canvas.logs].slice(0, 500);
+    if(smartLogModal?.hasAttribute('open')) smartGenerationLogModal.render();
     void persistSmartCanvasLog(entry);
     return entry;
 }
@@ -7256,14 +7304,12 @@ async function openSmartCanvasLog(logId='', generationRunId=''){
     if(!canvas) return;
     const sequence = ++smartCanvasLogOpenSequence;
     deactivateSmartAnnotationTool();
-    smartGenerationLogModal.setLoadState(smartCanvasLogsHydrated ? 'ready' : 'loading');
+    const current = smartCanvasLogsHydrated && smartCanvasLogsRevision === canvas.revision;
+    smartGenerationLogModal.setLoadState(current ? 'ready' : 'loading');
     smartGenerationLogModal.select(logId, generationRunId);
     if(!smartLogModal.hasAttribute('open')) smartGenerationLogModal.beforeOpen();
     const showing = smartLogModal.show();
-    if(!smartCanvasLogLoadPromise){
-        smartCanvasLogLoadPromise = loadSmartCanvasLogs().finally(() => { smartCanvasLogLoadPromise = null; });
-    }
-    await Promise.all([showing, smartCanvasLogLoadPromise]);
+    await Promise.all([showing, requestSmartCanvasLogs()]);
     if(sequence !== smartCanvasLogOpenSequence || !smartLogModal.hasAttribute('open')) return;
     smartGenerationLogModal.setLoadState(smartCanvasLogsHydrated ? 'ready' : 'error');
     if(smartLogModal.hasAttribute('open')) smartGenerationLogModal.afterOpen();
@@ -7847,7 +7893,7 @@ function referenceGenerationTargetHtml(node){
     </div>`;
 }
 function generationNodeHasFailedRun(node){
-    if(node?.generationFailed) return true;
+    if(node?.generationFailed || smartCanvasSavedFailure(node)) return true;
     const feedback = node?.generationRunFeedback;
     return Number(feedback?.failedCount || 0) > 0
         && Number(feedback?.successfulCount || 0) === 0;
@@ -7857,10 +7903,18 @@ function generationNodeFailureReason(node){
 }
 function generationFailureTargetHtml(node){
     const reason = generationNodeFailureReason(node);
-    const error = generationFailureFeedback.classify({technicalError:reason});
+    const saved = smartCanvasSavedFailure(node) || (node.generationRunId && canvas?.logs?.find(log =>
+        log.status === 'failed' && log.nodeId === node.id && (log.generationRunId || log.runId) === node.generationRunId
+    ));
+    const error = generationFailureFeedback.classify({
+        technicalError:reason || saved?.error,
+        diagnostics:saved?.diagnostics,
+    });
     const category = error.category !== 'unknown' ? error.category : node?.generationRunFeedback?.reasonCategories?.[0];
     const action = smartFailureRecoveryAction(node,category ? {...error,category} : error);
-    const title = category && category !== 'unknown' ? tr(`smart.error.${category}.title`) : tr('smart.errRunFailed');
+    const title = category && category !== 'unknown'
+        ? tr(error.category === category ? error.titleKey : `smart.error.${category}.title`)
+        : tr('smart.errRunFailed');
     const legacyReason = !node.generationLogId && !node.generationRunId && (!category || category === 'unknown')
         ? generationFailureFeedback.safeText(reason) : '';
     return `<div class="reference-generation-target generation-failure-target" data-node-generation-failure="1">
@@ -9154,7 +9208,8 @@ function smartCanvasNodeRenderSignature(node){
     const submission = window.SmartCanvasModules?.localGenerationSubmissions?.forNode(node);
     const presentation = smartCanvasNodeUsesFarPresentation(node.id) ? 'far' : 'detail';
     const lang = window.StudioI18n?.lang?.() || 'zh';
-    return `${nodeJson}|${submission === undefined ? '' : JSON.stringify(submission)}|${presentation}|${lang}`;
+    const savedFailure = smartCanvasSavedFailure(node)?.id || '';
+    return `${nodeJson}|${submission === undefined ? '' : JSON.stringify(submission)}|${presentation}|${lang}|${savedFailure}`;
 }
 function smartCanvasActiveEditorWithin(nodeElement){
     const activeElement = document.activeElement;
@@ -11385,7 +11440,8 @@ function bindNodeEvents(){
             e.preventDefault();
             e.stopPropagation();
             const currentNode = nodes.find(item => item.id === id) || nodeForControls;
-            openSmartCanvasLog(currentNode?.generationLogId || '', currentNode?.generationRunId || '');
+            const saved = smartCanvasSavedFailure(currentNode);
+            openSmartCanvasLog(saved?.id || currentNode?.generationLogId || '', saved?.runId || currentNode?.generationRunId || '');
         });
         el.querySelectorAll('[data-node-generation-recovery]').forEach(button => {
             button.addEventListener('mousedown', e => e.stopPropagation());
@@ -11889,6 +11945,14 @@ const copySmartNodeReference = window.SmartCanvasModules.nodeReference.createCop
         assertSmartReferenceIdentity(target);
     },
     write(text){
+        let desktop;
+        try { desktop = window.top.rerollNodeReferenceClipboard; } catch { /* Cross-origin web embed. */ }
+        if(desktop?.write){
+            return desktop.write(text).then(status => {
+                if(status !== 'ok') throw new DOMException('Clipboard rejected','NotAllowedError');
+                invalidateNodeClipboard();
+            });
+        }
         if(navigator.clipboard?.write && typeof ClipboardItem !== 'undefined'){
             return navigator.clipboard.write([new ClipboardItem({
                 'text/plain':text.then(value => new Blob([value], {type:'text/plain'}))

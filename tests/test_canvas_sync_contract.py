@@ -306,6 +306,24 @@ class CanvasSyncContractTests(unittest.TestCase):
         self.assertFalse(legacy_directory.exists())
         self.assertFalse(legacy_index.exists())
 
+    def test_legacy_generation_log_page_and_detail_check_read_access(self):
+        canvas_id = self.create_canvas("smart")["id"]
+        route = f"/api/canvases/{canvas_id}/logs"
+        log = {"id": "single", "runId": "run-a", "nodeId": "node-a", "createdAt": 10,
+               "status": "failed", "error": "Gemini HTTP 429 RESOURCE_EXHAUSTED"}
+        self.assertEqual(200, self.client.post(route, json=log).status_code)
+        page = self.client.get(route, params={"node_id": "node-a"})
+        self.assertEqual(200, page.status_code)
+        self.assertEqual(["single"], [item["id"] for item in page.json()["logs"]])
+        detail = self.client.get(f"{route}/single")
+        self.assertEqual(200, detail.status_code)
+        self.assertEqual(log["error"], detail.json()["log"]["error"])
+        for reader in (self.main.CANVAS_SYNC.read_generation_log_page,
+                       lambda cid, actor: self.main.CANVAS_SYNC.read_generation_log_detail(cid, actor, "single")):
+            with self.assertRaises(CanvasSyncError) as denied:
+                reader(canvas_id, None)
+            self.assertEqual(404, denied.exception.status_code)
+
     def test_failed_generation_log_is_available_after_reopening_smart_canvas(self):
         root = Path(self.temporary.name)
         store = SqliteCanvasStore(

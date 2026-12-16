@@ -494,9 +494,12 @@ class GenerationRunsLifecycleProjectionTests(
 
     async def test_failed_and_cancelled_runs_project_final_logs(self):
         class FailedExecutor:
+            def __init__(self, error):
+                self.error = error
+
             async def execute(self, request):
                 del request
-                return Failed(error="provider rejected prompt")
+                return Failed(error=self.error)
 
         class PendingExecutor:
             async def execute(self, request):
@@ -532,7 +535,10 @@ class GenerationRunsLifecycleProjectionTests(
             await runs.wait_for_lifecycle_projection()
             return snapshot, lifecycle.records
 
-        failed, failed_records = await project(FailedExecutor())
+        failed, failed_records = await project(FailedExecutor("provider rejected prompt"))
+        _, duplicate_records = await project(FailedExecutor(
+            'OpenAI 图片接口错误（HTTP 400）：{"error":{"code":"duplicate_parameter","param":"image"}}'
+        ))
         cancelled, cancelled_records = await project(
             PendingExecutor(),
             cancel=True,
@@ -554,6 +560,11 @@ class GenerationRunsLifecycleProjectionTests(
         self.assertEqual(
             failed_records[-1][1].final_log["error"],
             "provider rejected prompt",
+        )
+        self.assertNotIn("upstream_error_code", failed_records[-1][1].final_log["diagnostics"])
+        self.assertEqual(
+            duplicate_records[-1][1].final_log["diagnostics"]["upstream_error_code"],
+            "duplicate_parameter",
         )
 
     async def test_terminal_projection_reaches_sqlite_outbox(self):

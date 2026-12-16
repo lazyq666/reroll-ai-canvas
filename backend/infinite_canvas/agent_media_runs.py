@@ -263,10 +263,11 @@ class AgentMediaRuns:
                 result.update(status="failed", error=error)
         elif status == "failed":
             details = run.public_metadata.get("provider_failure")
-            if details is None:
+            if details is None or details == {"http_status": 429}:
                 # Older receipts have only the stored text and a generic 500 for internal errors.
                 details = public_failure_details(run.status_code if run.status_code != 500 else 0, run.error)
-            message_key = "transparency_unsupported" if details.get("reason") == "transparency_unsupported" else "generation_failed"
+            reason = details.get("reason")
+            message_key = reason if reason in ("transparency_unsupported", "monthly_spending_cap") else "generation_failed"
             result["error"] = {
                 "code": "generation_failed",
                 "message": await asyncio.to_thread(self.message, message_key, language),

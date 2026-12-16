@@ -2952,6 +2952,10 @@ async def generate_http_provider_image(
                     fh = open(path, "rb")
                     opened.append(fh)
                     files.append(("image", (os.path.basename(path), fh, _ports.content_type_for_path(path))))
+                # OpenAI expects multiple inputs as an ordered array. Some
+                # compatible relays require repeated scalar fields instead.
+                if len(files) > 1 and urllib.parse.urlsplit(edit_url).hostname == "api.openai.com":
+                    files = [("image[]", upload) for _, upload in files]
                 if mask_refs:
                     mask_path = _ports.output_file_from_url(mask_refs[0].get("url", ""))
                     if mask_path:
@@ -3749,12 +3753,42 @@ def yuli_openai_size(aspect_ratio: str) -> str:
         return "9x16"
     return "16x9"
 
+def _gemini_image_error_detail(response, prompt, headers):
+    # Keep Google's reason in the canvas log, never the full body or request URL.
+    prefix = f"Gemini HTTP {response.status_code}"
+    error = parse_error_payload_text(response.text[:65536]).get("error")
+    if not isinstance(error, dict):
+        return prefix
+    status = error.get("status")
+    if isinstance(status, str) and re.fullmatch(r"[A-Z][A-Z_]{1,39}", status):
+        prefix += f" {status}"
+    message = error.get("message")
+    if not isinstance(message, str):
+        return prefix
+    for value in (headers.get("x-goog-api-key"), headers.get("Authorization", "").removeprefix("Bearer ")):
+        if value:
+            message = message.replace(value, "[REDACTED]")
+    # A short prompt like "a" must not break URL redaction or words like "Mask".
+    prompt = prompt.strip()
+    if prompt and prompt in message:
+        if len(prompt) < 4:
+            message = re.sub(rf"(?<!\w){re.escape(prompt)}(?!\w)", "[REDACTED]", message)
+        else:
+            message = message.replace(prompt, "[REDACTED]")
+    message = re.sub(r"(?i)(?:https?://|gs://|file://|data:|/(?:Users|home|private|tmp)/)\S+", "[OMITTED]", message)
+    message = re.sub(r"(?i)\b(?:authorization|cookie|(?:x-goog-)?api[ _-]?key|token|secret|password)[\"']?\s*[:=].*", "[REDACTED]", message)
+    message = re.sub(r"(?i)\bbearer\s+\S+|AIza[\w-]{20,}|[a-z0-9+/=_-]{80,}", "[REDACTED]", message)
+    message = " ".join(message.split())[:500]
+    return f"{prefix} · {message}" if message else prefix
+
+
 async def generate_gemini_provider_image(prompt, size, model, reference_images=None, provider=None, *, aspect_ratio="", resolution_tier="", image_options=None, transparent_png=False, operation="image.generate", image_format=None):
     model_name = gemini_model_name(model)
     capability = _ports.resolved_image_capability(provider or {}, model)
     nano_banana = capability.request_profile == "nano_banana_3"
     layering = operation == "image.layer_decomposition"
     refs = reference_images or []
+    original_prompt = prompt
     masked = any(ref.get("role") in {"base_image", "mask"} for ref in refs)
     if masked:
         if layering or not capability.supports_binary_mask:
@@ -3818,7 +3852,13 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
         headers["Authorization"] = _ports.bearer_auth_value(headers.pop("x-goog-api-key"))
     async with httpx.AsyncClient(timeout=httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0)) as client:
         response = await client.post(endpoint, headers=headers, json=body)
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise HTTPException(
+                status_code=response.status_code,
+                detail=_gemini_image_error_detail(response, original_prompt, headers),
+            ) from exc
         raw = response.json()
         if layering:
             return parse_aligned_layer_decomposition(raw)

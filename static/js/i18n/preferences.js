@@ -152,6 +152,7 @@
         "agent.cli.invalid_download_url": {"zh": "服务返回的下载地址无效。请升级或检查 Reroll 服务。", "en": "The service returned an invalid download URL. Check or update the Reroll service."},
         "agent.cli.invalid_response": {"zh": "服务响应格式无效。请检查客户端与服务版本。", "en": "The service response is invalid. Check the client and service versions."},
         "agent.cli.generation_failed": {"zh": "生成失败。检查模型连接或运行信息后重试。", "en": "Generation failed. Check the model connection or run information before retrying."},
+        "agent.cli.monthly_spending_cap": {"zh": "Gemini 项目已达到本月支出上限。请在 Google AI Studio 查看项目预算。", "en": "The Gemini project has reached its monthly spending cap. Check the project budget in Google AI Studio."},
         "agent.cli.api_error": {"zh": "Reroll 拒绝了请求。检查错误代码与参数后重试。", "en": "Reroll rejected the request. Check the error code and parameters before retrying."},
         "agent.cli.pending": {"zh": "本次等待已结束，任务继续运行。使用 reroll result {run_id} 取回结果。", "en": "This wait has ended; the run continues. Use reroll result {run_id} to retrieve it."},
         "agent.cli.unknown": {"zh": "提交结果尚未确认。保留 request_id，用相同身份和原输入重试以对账。", "en": "Submission is unconfirmed. Keep request_id and retry with the same ID and original input to reconcile it."},
