@@ -1878,6 +1878,7 @@ class GenerationRuns:
                             req_meta["routing"] = routing
                             run.public_metadata[kind_key] = req_meta
                             run.request_data = _canonical_request(candidate)
+                            run.effect_context = copy.deepcopy(dict(candidate.effect_context))
                             run.provider_id = _request_provider_id(candidate)
                             run.error = ""
                             run.status_code = 0
@@ -1903,6 +1904,10 @@ class GenerationRuns:
                             remote_started = bool(
                                 run.remote_refs
                                 or run.recoverable
+                                or any(
+                                    child.get("status") != "submitting" or child.get("remote_ref")
+                                    for child in run.child_attempts
+                                )
                                 or run.phase
                                 in {"provider_completed", "output_prepared"}
                             )
@@ -1916,6 +1921,9 @@ class GenerationRuns:
                         status_code = extract_error_status_code(exc)
                         with self._lock:
                             run = self._runs[run_id]
+                            # A rejected first submission leaves a local placeholder.
+                            # It must not consume an output slot on the next provider.
+                            run.child_attempts.clear()
                             kind_key = (
                                 "image_request"
                                 if isinstance(candidate, ImageRun)
@@ -2059,7 +2067,9 @@ class GenerationRuns:
                     else detail
                 )
                 run.status_code = status_code
-                if run.status == "failed" and run.public_metadata.get("surface") in {"agent-image", "agent-video"}:
+                if run.status == "failed" and run.public_metadata.get("surface") in {
+                    "agent-image", "agent-video", "agent-repair", "agent-layer",
+                }:
                     # Preserve structured HTTP diagnostics before persistence stringifies the error.
                     run.public_metadata["provider_failure"] = public_failure_details(
                         _exception_status_code(exc), getattr(exc, "detail", detail)

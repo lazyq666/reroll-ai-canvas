@@ -67,7 +67,7 @@ class AgentImageRunApiTests(unittest.TestCase):
                     "resolution_tier": {"type": "enum", "values": ["1K", "2K"], "default": "1K"},
                     "count": {"type": "integer", "minimum": 1, "maximum": 1}},
                 "input_rules": {}, "output": {"kind": "image"}}
-        self.api.resolve_model = lambda p, m, op: copy.deepcopy(self.capabilities[op])
+        self.api.resolve_model = lambda p, m, op: copy.deepcopy(self.capabilities.get(op, {"support_state": "unknown"}))
         self.api.models = lambda: [{"provider_id": "fixture", "model": "image", "kind": "image"}]
         app = FastAPI()
         self.api.install(app)

@@ -13,4 +13,4 @@ reroll-mcp = "reroll_mcp:main"
 reroll = "reroll_cli:main"
 
 [tool.setuptools]
-py-modules = ["reroll_mcp", "bridge", "credentials", "reroll_cli", "reroll_cli_i18n", "targets", "cli_access", "cli_http", "cli_images"]
+py-modules = ["reroll_mcp", "bridge", "credentials", "reroll_cli", "reroll_cli_i18n", "targets", "cli_access", "cli_http", "cli_images", "cli_studio"]

@@ -185,6 +185,8 @@ class AgentAPI:
         image_runs=None,
         compile_image=None,
         compile_video=None,
+        compile_repair=None,
+        compile_layer=None,
         workspace_name=None,
         image_prompt_maximum=20000,
         video_prompt_maximum=20000,
@@ -215,10 +217,14 @@ class AgentAPI:
         self.workspace_name = workspace_name
         self.generation_runs, self.compile_video = generation_runs, compile_video
         self.image_runs, self.compile_image = image_runs, compile_image
+        self.compile_repair, self.compile_layer = compile_repair, compile_layer
         from .agent_image_runs import AgentImageRuns
         self.direct_images = AgentImageRuns(self)
         from .agent_video_runs import AgentVideoRuns
         self.direct_videos = AgentVideoRuns(self)
+        from .agent_studio_runs import AgentLayerRuns, AgentRepairRuns
+        self.direct_repairs = AgentRepairRuns(self)
+        self.direct_layers = AgentLayerRuns(self)
         from .agent_image_repairs import AgentImageRepairs
         self.image_repairs = AgentImageRepairs(self)
         self.contexts = {}
@@ -672,9 +678,16 @@ class AgentAPI:
     def capability(self, provider, model, operation, *, hints=None):
         capability = copy.deepcopy(self.resolve_model(provider, model, operation))
         media_contract = capability.get("media_contract", {})
-        if (capability.get("provider_id") == "jimeng" and operation.startswith("image.")
-                and media_contract.get("known") and operation not in media_contract.get("operations", ())):
-            raise AgentError("image_operation_unsupported", {"operation": operation}, 422)
+        if operation.startswith("image."):
+            operations = media_contract.get("operations", ())
+            unsupported_layers = operation == "image.layer_decomposition" and (
+                capability.get("support_state") != "supported"
+                or media_contract.get("layer_decomposition_mode") not in ("prompt", "regions")
+            )
+            restrict_operations = capability.get("provider_id") == "jimeng" or "image.layer_decomposition" in operations
+            if unsupported_layers or (restrict_operations and media_contract.get("known") and operation not in operations):
+                raise AgentError("image_operation_unsupported", {"operation": operation}, 422)
+            capability["supports_binary_mask"] = media_contract.get("supports_binary_mask") is True
         commands = media_contract.get("commands", {})
         if operation == "video.generate" and commands:
             modes = [
@@ -1968,7 +1981,7 @@ class AgentAPI:
         @app.exception_handler(AgentError)
         async def error_handler(request, error):
             message = str(error)
-            if request.url.path.startswith(("/api/agent/v1/image-runs", "/api/agent/v1/video-runs")):
+            if request.url.path.startswith(tuple(f"/api/agent/v1/{kind}-runs" for kind in ("image", "video", "repair", "layer"))):
                 message = await asyncio.to_thread(
                     self.direct_images.message, error.code, self.direct_images.language(request),
                 )
@@ -2216,6 +2229,19 @@ class AgentAPI:
 
         install_direct_runs(self.direct_images)
         install_direct_runs(self.direct_videos)
+        install_direct_runs(self.direct_repairs)
+        install_direct_runs(self.direct_layers)
+
+        def install_repair_helper(name, handler):
+            @app.post(f"{prefix}/repair-runs/{name}", name=f"repair_{name}")
+            async def repair_helper(request: Request):
+                account = actor(request)
+                self.rate_limit(account)
+                self.direct_repairs.permission(account, request.state.agent_token)
+                return await finish_media_io(handler, account, await self.body(request))
+
+        install_repair_helper("grid", self.direct_repairs.grid)
+        install_repair_helper("preview", self.direct_repairs.preview)
 
         models_response_cache: dict[tuple, bytes] = {}
 
@@ -2251,7 +2277,7 @@ class AgentAPI:
                         if item_kind not in ("image", "video"):
                             enriched.append(item)
                             continue
-                        ops = ("image.generate", "image.edit") if item_kind == "image" else ("video.generate",)
+                        ops = ("image.generate", "image.edit", "image.layer_decomposition") if item_kind == "image" else ("video.generate",)
                         operations = {}
                         for operation in ops:
                             try:
@@ -2264,7 +2290,10 @@ class AgentAPI:
                                     "image_operation_unsupported",
                                 ):
                                     raise
-                        enriched.append({**item, "operations": operations})
+                        row = {**item, "operations": operations}
+                        if item_kind == "image":
+                            row["supports_binary_mask"] = operations.get("image.edit", {}).get("supports_binary_mask", False)
+                        enriched.append(row)
                     rows = enriched
                 payload = {
                     "models": rows,
@@ -2292,7 +2321,7 @@ class AgentAPI:
             output_format: str = "",
             image_count: int = 0,
         ):
-            if operation not in ("image.generate", "image.edit", "video.generate"):
+            if operation not in ("image.generate", "image.edit", "image.layer_decomposition", "video.generate"):
                 raise AgentError("invalid_operation")
             from .agent_model_routing import is_auto_provider
             if is_auto_provider(provider):

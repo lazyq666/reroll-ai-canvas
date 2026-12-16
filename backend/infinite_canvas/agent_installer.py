@@ -25,7 +25,7 @@ PUBLIC_DOWNLOADS = {PREFIX + name for name in (*SCRIPTS, 'reroll.pyz', 'status')
 BOOT_ID = uuid.uuid4().hex
 NO_STORE = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}
 CLI_FILES = ('bridge.py', 'credentials.py', 'reroll_cli.py', 'reroll_cli_i18n.py',
-             'targets.py', 'cli_access.py', 'cli_http.py', 'cli_images.py', 'SKILL.md')
+             'targets.py', 'cli_access.py', 'cli_http.py', 'cli_images.py', 'cli_studio.py', 'SKILL.md')
 PACKAGE_FILES = ('pyproject.toml', 'reroll_mcp.py', *CLI_FILES)
 
 

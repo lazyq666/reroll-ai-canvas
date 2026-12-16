@@ -42,6 +42,11 @@ class AgentMediaRuns:
     def surface(self):
         return f"agent-{self.kind}"
 
+    @property
+    def model_kind(self):
+        """Model family and fallback metadata key, independent of the API route."""
+        return self.kind
+
     def service(self):
         resolve = self.api.generation_runs or self.api.image_runs
         runs = resolve() if callable(resolve) else None
@@ -70,7 +75,7 @@ class AgentMediaRuns:
         "auto_ratio_requires_one_image",
     })
 
-    def validate_identity(self, body):
+    def validate_identity(self, body, *, prompt_required=True):
         for key in ("request_id", "model"):
             if not isinstance(body.get(key), str) or not body[key].strip() or len(body[key]) > 160:
                 self.fail("invalid_request", {"field": key})
@@ -83,7 +88,7 @@ class AgentMediaRuns:
             body["provider_id"] = "auto"
         if not body["request_id"].isprintable():
             self.fail("invalid_request_id")
-        if not isinstance(body.get("prompt"), str) or not body["prompt"].strip():
+        if not isinstance(body.get("prompt"), str) or (prompt_required and not body["prompt"].strip()):
             self.fail("prompt_required")
 
     def input_reference(self, ref, index, *, allow_role=False):
@@ -99,7 +104,7 @@ class AgentMediaRuns:
 
     def require_model(self, value):
         if not any(row.get("provider_id") == value["provider_id"] and row.get("model") == value["model"]
-                   and row.get("kind") == self.kind for row in self.api.models()):
+                   and row.get("kind") == self.model_kind for row in self.api.models()):
             self.fail("model_unavailable", status=409)
 
     def compile(self, actor, value):
@@ -107,7 +112,7 @@ class AgentMediaRuns:
 
         if not is_auto_provider(value.get("provider_id")):
             return self._compile_single(actor, value)
-        candidates, skipped_unready = self.api.route_candidates(value["model"], self.kind)
+        candidates, skipped_unready = self.api.route_candidates(value["model"], self.model_kind)
         if not candidates and not skipped_unready:
             self.fail("model_unavailable", status=409)
         if not candidates:
@@ -180,7 +185,7 @@ class AgentMediaRuns:
                     request, metadata = await finish_media_io(self.compile, actor, value)
                     run = await runs.start(request, owner=owner, key=key, delivery=Background(),
                         public_metadata={"surface": self.surface, "request_id": value["request_id"],
-                                         "input_hash": signature, f"{self.kind}_request": metadata})
+                                         "input_hash": signature, f"{self.model_kind}_request": metadata})
                     await runs.wait_for_lifecycle_projection(through_current=True)
         except GenerationRunStoreExecutorClosed:
             self.fail(f"{self.kind}_runs_unavailable", status=503)
@@ -246,7 +251,7 @@ class AgentMediaRuns:
 
     async def public(self, run, language="en"):
         from .agent_api import AgentError
-        metadata = copy.deepcopy(run.public_metadata.get(f"{self.kind}_request", {}))
+        metadata = copy.deepcopy(run.public_metadata.get(f"{self.model_kind}_request", {}))
         status = "succeeded" if run.status == "succeeded" else "pending" if run.status in ACTIVE_STATUSES else "failed"
         result = {"status": status, "request_id": run.public_metadata.get("request_id"), "run_id": run.id,
                   **metadata, "outputs": [], "error": None}

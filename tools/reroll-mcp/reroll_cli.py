@@ -35,6 +35,7 @@ def _load_pil():
 
 
 from bridge import Bridge, BridgeError, TRANSPORT_ERRORS
+import cli_studio
 from cli_access import ACCESS_COMMANDS, access_command, credential_options, resolve_target, workspace_command
 from cli_images import MIME, SUFFIXES, raster_info
 from targets import Profiles, TargetError, DEFAULT_URL
@@ -79,7 +80,7 @@ def parser():
     result.add_argument('--target', help=tr('target_help'))
     result.add_argument('--json', action='store_true', help=tr('json_help'))
     commands = result.add_subparsers(dest='command', parser_class=Parser, title=tr('commands'))
-    for name in ('doctor', 'status', 'targets', 'profiles', 'use', 'models', 'generate', 'result', 'canvases', 'canvas', 'search', 'upload', 'media'):
+    for name in ('doctor', 'status', 'targets', 'profiles', 'use', 'models', 'generate', 'repair', 'layers', 'result', 'canvases', 'canvas', 'search', 'upload', 'media'):
         command = commands.add_parser(name, help=tr(name + '_help'), description=tr(name + '_help'), add_help=False, allow_abbrev=False)
         command.add_argument('-h', '--help', action='help', help=tr('help'))
         command.add_argument('--json', action='store_true', default=argparse.SUPPRESS, help=tr('json_help'))
@@ -109,8 +110,10 @@ def parser():
             command.add_argument('--limit', type=int, choices=range(1, 101), metavar='1-100', default=30,
                                  help=tr('search_limit_help'))
             command.add_argument('--offset', type=int, default=0, help=tr('search_offset_help'))
-        if name in ('generate', 'result', 'media'):
+        if name in ('generate', 'repair', 'layers', 'result', 'media'):
             command.add_argument('--output', default='./reroll-output', help=tr('output_help'))
+        if name in ('repair', 'layers', 'result'):
+            cli_studio.add_arguments(command, name)
         if name == 'generate':
             command.add_argument('prompt', nargs='?', help=tr('prompt_help'))
             command.add_argument('--provider', default='auto', help=tr('provider_help'))
@@ -398,6 +401,12 @@ def select_generation(bridge, args, kind):
             return found_kind, receipt, {}
     catalog = bridge.request('GET', 'models')
     provider = str(args.provider or 'auto').strip()
+    if kind in ('repair', 'layer'):
+        if provider.lower() != 'auto' and not getattr(args, 'grid_only', False):
+            if not any(item.get('kind') == 'image' and item.get('provider_id') == provider
+                       and item.get('model') == args.model for item in catalog.get('models', [])):
+                raise BridgeError('model_unavailable')
+        return kind, None, catalog
     if provider.lower() == 'auto':
         if kind in ('image', 'video'):
             return kind, None, catalog
@@ -494,6 +503,72 @@ def image_inputs(bridge, args, result, catalog, replay):
     return body
 
 
+def studio_inputs(bridge, args, result, catalog, replay):
+    limits = catalog.get('media_upload', {})
+    if args.command == 'layers':
+        if len(args.image) != 1:
+            raise BridgeError('invalid_reference_count', {'minimum': 1, 'maximum': 1})
+        result['operation'] = 'image.layer_decomposition'
+        images = read_images(args.image, limits)
+        options = {k: getattr(args, k) for k in ('resolution', 'thinking_level', 'save_layers')
+                   if getattr(args, k) is not None}
+        if not replay:
+            cap = capability(bridge, args.provider, args.model, result['operation'], hints={'resolution': args.resolution})
+            mode = cap.get('media_contract', {}).get('layer_decomposition_mode')
+            if mode not in ('prompt', 'regions') or cap.get('support_state') != 'supported':
+                raise BridgeError('image_operation_unsupported')
+            if mode == 'prompt' and not args.prompt.strip():
+                raise BridgeError('prompt_required')
+            maximum = catalog.get('image_prompt_maximum', 100000)
+            if len(args.prompt) > maximum:
+                raise BridgeError('prompt_too_long', {'maximum': maximum})
+            rules = cap.get('parameters', {})
+            resolution = validate_parameter(args.resolution, rules.get('resolution_tier'), 'invalid_resolution',
+                                            'resolution_required', normalize=True)
+            thinking = validate_parameter(args.thinking_level, rules.get('thinking_level'), 'parameter_value',
+                                          'parameter_required', normalize=True)
+            if args.dry_run:
+                result.update(status='validated', request_id=None, support_state='supported',
+                              inputs=[{k: images[0][k] for k in ('name', 'width', 'height', 'format')}])
+                result['settings'].update(resolution=resolution, layer_decomposition_mode=mode)
+                if thinking:
+                    result['settings']['thinking_level'] = thinking
+                if 'routing' in cap:
+                    result.update(routing=cap['routing'], provider_id=cap['routing']['selected_provider'],
+                                  model=cap['routing']['selected_model'])
+                return
+        return {**options, 'images': [image_reference(bridge, images[0], replay)]}
+
+    options = cli_studio.repair_settings(args)
+    result['operation'] = 'image.edit'
+    images = read_images(args.image, limits)
+    mask = read_images([args.mask], limits)[0] if args.mask else None
+    if mask and mask['format'] != 'PNG':
+        raise BridgeError('repair_mask_binary')
+    refs = [image_reference(bridge, image, replay) for image in images]
+    if args.grid_only:
+        grid = bridge.direct_write('repair-runs/grid', body={'image': refs[0], **options})
+        path = Path(args.output) / (Path(images[0]['name']).stem + '-grid.png')
+        result.update(status='succeeded', request_id=None, provider_id=None, model=None, operation='image.grid',
+                      settings={'original_size': grid['original_size'], **options}, inputs=refs,
+                      outputs=[cli_studio.save_preview(grid, path, 'grid')])
+        return
+    if mask:
+        options['mask'] = image_reference(bridge, mask, replay)
+    if args.dry_run:
+        payload = bridge.direct_write('repair-runs/preview', body={
+            'model': args.model, 'provider_id': args.provider, 'prompt': args.prompt, 'images': refs,
+            'preview_mask': bool(args.preview_mask), **options,
+        })
+        if payload.get('status') != 'validated':
+            raise BridgeError('invalid_response')
+        result.update({k: v for k, v in payload.items() if k in result or k == 'routing'}, request_id=None)
+        if args.preview_mask:
+            result['outputs'] = [cli_studio.save_preview(payload, args.preview_mask, 'preview')]
+        return
+    return {**options, 'images': refs}
+
+
 def media_file(value, kind, limits):
     try:
         path = Path(value).expanduser().resolve(strict=True)
@@ -547,17 +622,23 @@ def video_inputs(bridge, args, catalog, replay):
     }
 
 
-def download(bridge, result, directory, deadline, clock, kind):
+def download(bridge, result, directory, deadline, clock, kind, args):
     outputs = result.get('outputs')
     if not isinstance(outputs, list) or not outputs:
         raise BridgeError('invalid_response')
     saved = []
-    for index in range(len(outputs)):
-        saved.append(download_output(bridge, result, directory, deadline, clock, kind, index))
+    for index, output in enumerate(outputs):
+        if kind == 'repair' and output.get('role') == 'psd' and not (args.psd or result['settings'].get('psd')):
+            continue
+        if kind == 'layer' and output.get('role') != 'psd' and not (args.save_layers or result['settings'].get('save_layers')):
+            continue
+        saved.append(download_output(bridge, result, directory, deadline, clock, kind, index, saved))
+    if not saved:
+        raise BridgeError('invalid_response')
     return saved
 
 
-def download_output(bridge, result, directory, deadline, clock, media_kind, index):
+def download_output(bridge, result, directory, deadline, clock, media_kind, index, saved):
     outputs = result.get('outputs')
     if not isinstance(outputs,list) or index >= len(outputs):
         raise BridgeError('invalid_response')
@@ -575,7 +656,8 @@ def download_output(bridge, result, directory, deadline, clock, media_kind, inde
         import tempfile
         fd, name = tempfile.mkstemp(prefix='.reroll-download-', suffix='.part', dir=directory)
         temporary = Path(name)
-        with os.fdopen(fd,'wb') as stream, bridge.client.stream('GET',url,timeout=max(0.01,min(60,deadline-clock()))) as response:
+        timeout = deadline - clock() if output.get('role') == 'psd' else min(60, deadline - clock())
+        with os.fdopen(fd,'wb') as stream, bridge.client.stream('GET',url,timeout=max(0.01,timeout)) as response:
             if not response.is_success:
                 response.read()
                 try:
@@ -592,7 +674,9 @@ def download_output(bridge, result, directory, deadline, clock, media_kind, inde
             os.fsync(stream.fileno())
         name = Path(str(output.get('name') or media_kind).replace('\\', '/'))
         metadata = {}
-        if media_kind == 'video':
+        if media_kind in ('repair', 'layer') and output.get('role') in ('psd', 'manifest'):
+            suffix, metadata = cli_studio.check_artifact(temporary, output, saved)
+        elif media_kind == 'video':
             suffix = name.suffix.lower()
             if suffix not in VIDEO_EXTENSIONS or not temporary.stat().st_size:
                 raise BridgeError('download_failed')
@@ -607,22 +691,11 @@ def download_output(bridge, result, directory, deadline, clock, media_kind, inde
                 suffix = next((ext for ext, fmt in pil_image.registered_extensions().items() if fmt == image_format), None)
             if suffix is None:
                 raise BridgeError('download_failed')
+        if media_kind in ('repair', 'layer'):
+            metadata['role'] = output['role']
         stem = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '_', name.stem).strip(' .')[:120] or media_kind
-        for number in range(100000):
-            target = directory / (stem + (f' ({number})' if number else '') + suffix)
-            try:
-                # Exclusive creation works on Windows and POSIX and never overwrites.
-                with target.open('xb') as destination, temporary.open('rb') as source:
-                    final = target
-                    while chunk := source.read(1024 * 1024):
-                        destination.write(chunk)
-                    destination.flush()
-                    os.fsync(destination.fileno())
-                break
-            except FileExistsError:
-                continue
-        else:
-            raise BridgeError('download_failed')
+        with temporary.open('rb') as source:
+            final = cli_studio.copy_unique(source, directory / (stem + suffix))
         with final.open('rb') as source:
             source.read(1)
         if clock() >= deadline:
@@ -689,17 +762,20 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
         if args.command in ACCESS_COMMANDS:
             return access_command(args, profiles, bridge_factory)
         kind = None
-        if args.command == 'generate':
+        submitting_command = args.command in ('generate', 'repair', 'layers')
+        grid = args.command == 'repair' and args.grid_only
+        if submitting_command:
             args.provider = (args.provider or 'auto').strip() or 'auto'
             if args.prompt is None or not args.model:
                 raise UsageError()
             if args.dry_run and (args.async_mode or args.request_id):
                 raise UsageError()
-            kind = generation_kind(args)
+            kind = generation_kind(args) if args.command == 'generate' else 'repair' if args.command == 'repair' else 'layer'
             result.update(request_id=args.request_id or 'req_' + uuid.uuid4().hex,
                           provider_id=args.provider, model=args.model)
-            result['settings'].update(requested_ratio=args.ratio, requested_resolution=args.resolution)
-            if not args.prompt.strip():
+            result['settings'].update(requested_ratio=getattr(args, 'ratio', None),
+                                      requested_resolution=getattr(args, 'resolution', None))
+            if not args.prompt.strip() and not (grid or kind == 'layer'):
                 raise BridgeError('invalid_prompt')
             if not 1 <= len(result['request_id']) <= 160 or not result['request_id'].isprintable():
                 raise BridgeError('invalid_request_id')
@@ -707,9 +783,9 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
             if not args.run_id:
                 raise UsageError()
             result['run_id'] = args.run_id
-        async_mode = args.command == 'generate' and args.async_mode
-        dry_run = args.command == 'generate' and args.dry_run
-        directory = prepare_directory(args.output) if args.command in {'generate', 'result', 'media'} and not (async_mode or dry_run) else None
+        async_mode = submitting_command and args.async_mode
+        dry_run = submitting_command and (args.dry_run or grid)
+        directory = prepare_directory(args.output) if (submitting_command or args.command in {'result', 'media'}) and not (async_mode or dry_run) else None
         target, token = resolve_target(profiles, args)
         url = target.url
         options = credential_options(target)
@@ -732,19 +808,26 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
                     print(item['kind'], item['provider_id'], item['model'], sep='\t')
             return 0
         bridge.authorize()
-        if args.command == 'generate':
+        if submitting_command:
             kind, existing, catalog = select_generation(bridge, args, kind)
             if existing is not None:
                 result['run_id'] = existing['run_id']
-            if kind == 'image':
+            if kind in ('repair', 'layer'):
+                inputs = studio_inputs(bridge, args, result, catalog, existing is not None)
+            elif kind == 'image':
                 result['operation'] = 'image.edit' if args.image else 'image.generate'
                 inputs = image_inputs(bridge, args, result, catalog, existing is not None)
-                if dry_run:
-                    print(json.dumps(result, ensure_ascii=False) if json_mode else tr('dry_run_ok'))
-                    return 0
             else:
                 result['operation'] = 'video.generate'
                 inputs = video_inputs(bridge, args, catalog, existing is not None)
+            if dry_run:
+                if json_mode:
+                    print(json.dumps(result, ensure_ascii=False))
+                elif result['outputs']:
+                    print(tr('saved', path=result['outputs'][0]['path']))
+                else:
+                    print(tr('repair_dry_run_ok' if kind == 'repair' else 'dry_run_ok'))
+                return 0
             body = {'request_id': result['request_id'], 'prompt': args.prompt,
                     'provider_id': args.provider, 'model': args.model, **inputs}
             deadline = clock() + wait_seconds
@@ -757,6 +840,8 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
             deadline = clock() + wait_seconds
             kind, payload = bridge.direct_run(run_id=args.run_id, deadline=deadline, clock=clock)
             adopt_result(result, payload)
+            if (args.psd and kind != 'repair') or (args.save_layers and kind != 'layer'):
+                raise UsageError()
         if async_mode:
             if result['status'] in ('failed', 'canceled', 'cancelled', 'discarded'):
                 raw = result.get('error') or {}
@@ -778,7 +863,7 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
             if result['status'] != 'succeeded':
                 raw = result.get('error') or {}
                 raise BridgeError(raw.get('code', 'generation_failed'), raw.get('details', {}))
-            result['outputs'] = download(bridge, result, directory, deadline, clock, kind)
+            result['outputs'] = download(bridge, result, directory, deadline, clock, kind, args)
         result['error'] = None
         exit_code = 0
     except UsageError:

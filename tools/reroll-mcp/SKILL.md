@@ -1,6 +1,6 @@
 ---
 name: reroll
-description: Use for Reroll onboarding, Canvas nodes, Workspace history, image creation and edits, video, and downloads. Choose models and settings for the requested deliverable using the connected Reroll service.
+description: Use for Reroll onboarding, Canvas nodes, Workspace history, image creation, masked repairs, layered PSDs, video, and downloads. Choose models and settings for the requested deliverable using the connected Reroll service.
 ---
 
 # Reroll
@@ -43,7 +43,7 @@ Keep the user's service and Workspace. Check `reroll doctor --json` and `reroll 
 
 ### Choose the work surface
 
-- **CLI** for history, local files, direct image or video runs, status and downloads. These work with the editor closed. Use `reroll canvases` and `reroll canvas <id-or-name>` to inspect a known Canvas.
+- **CLI** for history, local files, direct image or video runs, masked repairs, layered PSDs, status and downloads. These work with the editor closed. Use `reroll canvases` and `reroll canvas <id-or-name>` to inspect a known Canvas.
 - **MCP** for selected nodes, node references, draft placement, task changes and local repairs in a Canvas. Resolve the target first. For a copied node reference use `read_node_reference`. For a live selection use `get_selection`. For several directions on a Canvas, place distinct drafts side by side. Preview `create_generation_tasks` with `dry_run=true`. For edits, read `get_generation_task` first and use that revision with `update_generation_task`. Save only the requested drafts or changes and read them back. Use `run_tasks` only when generation was requested. Live selection and running Canvas tasks require the signed-in editor on that Canvas.
 - **Both** when reusing team work on a Canvas. Search via CLI, then author there via MCP. Respect a specific tool request. If the chosen tool lacks a required setting, explain the alternative before switching. Do not create a Canvas or run a paid job for a request to plan, compare settings or prepare drafts.
 
@@ -72,6 +72,56 @@ Use these defaults only when the user and project leave a choice open. Ask only 
 - **Canvas drafts.** Use only fields listed in `authoring.parameters`, such as `aspect_ratio`, `resolution_tier` and `count`. Choose `background="transparent"` when available or `transparent_png=true` if its allowed values include true. The Canvas switch alone does not guarantee direct output support.
 - If transparency is required and unavailable, propose a compatible model first. Offer a contrasting solid matte and separate removal only if feasible and accepted. Warn about halos or lost detail on glass, smoke, glows and soft shadows. A prompt, checkerboard or PNG extension cannot establish transparency. Check `outputs[].has_transparency` and review edges on light and dark backgrounds where possible. If missing, verify the pixels independently or report transparency as unverified. If false, report the mismatch without automatically paying for a retry.
 
+### Repair a local area in four steps
+
+When the user says “修复多余手指” (fix extra fingers), use `reroll repair` with a model whose
+`image.edit` supports binary masks. The default is `gemini-nano-banana-3` with automatic routing.
+You locate and verify the hand. The server draws the selection. Grid and preview commands upload
+to the connected Workspace without invoking a generation model.
+
+1. **Locate.** Open the source and the PNG from `reroll repair --image portrait.png --grid-only --json`.
+   Read the top-left origin and the 0..1000 scales. If the hand is small, repeat with
+   `--crop 500,400,850,800`. The zoom keeps the original coordinates. Use values from the actual image.
+2. **Select and describe.** Include the whole hand, wrist junction, object contact and room for shadows.
+   Start with a loose `--box 610,490,740,640 --expand 12`. Repeat shapes for a union or use a quoted
+   `--polygon '610,490;740,520;720,640;600,610'`. Expansion uses source pixels. For tighter control,
+   `--rect x,y,w,h`, `--ellipse cx,cy,rx,ry` and a polygon with a `px:` prefix use pixels.
+   If given a mask, use `--mask mask.png` alone. It must be opaque, same size and strictly black
+   (preserve) and white (edit). Turn a conversational request into a positive description of the
+   intended anatomy, pose, grip and light. Preserve any exact prompt the user supplied.
+3. **Inspect the overlay.** Run the preview below and open the returned file. Confirm the red area
+   covers all fingers and contact points while leaving the face and key details untouched. Adjust
+   and preview again if needed. Resolve ambiguity with the user before spending.
+4. **Submit and verify.** For an authorized edit, reuse the checked source, prompt, model and selection,
+   removing `--dry-run --preview-mask hand-check.png`. Request `--psd` for an editable patch when needed.
+   Open the downloaded PNG. Check finger count, occlusion, edges, lighting and unchanged surroundings
+   against the original. Report any remaining defect and avoid automatic paid retries.
+
+```sh
+reroll repair "A relaxed hand with five anatomically correct fingers naturally gripping the cup, warm light from the left and soft contact shadows" --image portrait.png --box 610,490,740,640 --expand 12 --dry-run --preview-mask hand-check.png --json
+```
+
+The first `--image` is the opaque source. Repeat it for references. The service handles native mask
+sizing and composites each patch at the original size. Omit ratio, resolution and background flags.
+
+### Deliver an editable PSD
+
+Check `operations["image.layer_decomposition"].media_contract.layer_decomposition_mode`.
+Use the approved final PNG as the single input. Preview settings with `--dry-run` before generating.
+
+- **Prompt** — `reroll layers "Separate the person, cup and background" --image final.png --dry-run --json`.
+  Nano Banana 3 needs a prompt. Describe the desired stack. Layers span the full image. Choose 1K or
+  2K (default) and `--thinking-level minimal`, `medium` or `high` (default).
+- **Regions** — `reroll layers --provider apimart --model seedream-5-0-pro --image final.png --dry-run --json`.
+  Instructions are optional. Choose auto, 1K, 1.5K or 2K (default). Omit thinking level.
+
+Remove `--dry-run` for authorized generation. Deliver the PSD by default. For cutouts, animation
+or inspection, add `--save-layers` to download the base, transparent PNGs and JSON. Check names,
+stacking order, edges and placement. Position region layers using their manifest `bbox` before
+comparing them with the composite. A transparent PNG needs a full-size binary mask conversion
+before reuse in `repair`. For either command, use `--async` and `reroll result <run_id>` on the same
+target. Add `--psd` for a prior repair or `--save-layers` for a prior decomposition without regenerating.
+
 ### Submit and verify
 
 Use `reroll media <media_id> --canvas <canvas_id> --output ./references` for accessible Canvas references with a `download_url`. Pass local files in order with repeated `--image`. `reroll upload <file>` imports private Agent media. Keep MCP local file access restricted.
@@ -82,7 +132,7 @@ For example, to **check** a transparent inventory icon without uploading or gene
 reroll generate "Purple potion bottle" --kind image --provider <provider> --model <model> --ratio 1:1 --resolution 2K --background transparent --n 1 --dry-run --json
 ```
 
-For image runs, `--dry-run` checks local inputs and advertised settings only. A `validated` result does not prove provider availability or quality. Omit it to submit an authorized run. Use `--quality` and `--thinking-level` only for supported choices. For video check `reroll models --kind video --json` and use the supported `--image`, `--video`, `--audio`, `--first-frame` or `--last-frame` inputs.
+For `generate` with images, `--dry-run` checks local inputs and advertised settings only. A `validated` result does not prove provider availability or quality. Omit it to submit an authorized run. Use `--quality` and `--thinking-level` only for supported choices. For video check `reroll models --kind video --json` and use the supported `--image`, `--video`, `--audio`, `--first-frame` or `--last-frame` inputs.
 
 ```sh
 reroll generate "The lantern lights up" --kind video --provider <provider> --model <model> --async
