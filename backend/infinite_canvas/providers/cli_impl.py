@@ -39,6 +39,7 @@ import requests
 from fastapi import HTTPException
 from PIL import Image, ImageOps
 
+from ..agy_accounts import quota_rejection
 from ..outbound_security import OutboundUrlError, httpx_get_public
 
 VOLCENGINE_ARK_ASSET_HOST = "open.volcengineapi.com"
@@ -840,7 +841,7 @@ def antigravity_cli_brain_directory():
     )
 
 
-def antigravity_cli_conversation_image_files(conversation_id, image_name):
+def antigravity_cli_conversation_image_files(conversation_id, image_name, *, home=None):
     conversation_text = str(conversation_id or "").strip().lower()
     image_name_text = str(image_name or "").strip()
     if not re.fullmatch(
@@ -850,7 +851,8 @@ def antigravity_cli_conversation_image_files(conversation_id, image_name):
         return []
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", image_name_text):
         return []
-    root = os.path.realpath(os.path.abspath(antigravity_cli_brain_directory()))
+    brain = home / ".gemini/antigravity-cli/brain" if home else antigravity_cli_brain_directory()
+    root = os.path.realpath(os.path.abspath(brain))
     conversation_directory = os.path.realpath(
         os.path.join(root, conversation_text)
     )
@@ -1887,48 +1889,43 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
                 "文件格式优先 png 或 jpg。只输出最终文件路径和一句简短说明；不要修改项目代码，不要创建额外文档。\n"
                 "如果你无法真正创建图片文件，请在 60 秒内直接回复“无法生成图片文件”，不要只写计划，也不要持续尝试。"
             )
-        raw = await run_gemini_cli(
-            image_prompt,
-            model=model or _ports.GEMINI_CLI_DEFAULT_IMAGE_MODELS[0],
-            timeout=gemini_cli_image_timeout() if antigravity else gemini_cli_timeout(),
-            allow_tools=True,
-            workspace_paths=[
-                *ref_paths,
-                run_output_directory,
-            ],
-            output_format="stream-json" if antigravity else "",
-        )
-        quota_failure = gemini_cli_quota_failure_message(raw)
-        if quota_failure:
-            raise HTTPException(
-                status_code=429,
-                detail=(
-                    f"{gemini_cli_display_name(executable)} 图片生成额度已用尽"
-                    f"（insufficient quota）：{quota_failure}"
-                ),
+        async def generate(home):
+            raw = await run_gemini_cli(
+                image_prompt,
+                model=model or _ports.GEMINI_CLI_DEFAULT_IMAGE_MODELS[0],
+                timeout=gemini_cli_image_timeout() if antigravity else gemini_cli_timeout(),
+                allow_tools=True,
+                workspace_paths=[*ref_paths, run_output_directory],
+                output_format="stream-json" if antigravity else "",
+                profile_home=home,
             )
-        failure = gemini_cli_image_failure_message(raw)
-        if failure:
-            raise HTTPException(
-                status_code=502,
-                detail=f"{gemini_cli_display_name()} 未生成图片：{failure}",
-            )
-        files = []
-        preserve_sources = False
-        if antigravity:
-            payload = raw.get("raw") if isinstance(raw, dict) else {}
-            conversation_id = (
-                str(payload.get("conversation_id") or "").strip()
-                if isinstance(payload, dict)
-                else ""
-            )
-            files = antigravity_cli_conversation_image_files(
-                conversation_id,
-                image_name,
-            )
-            preserve_sources = bool(files)
-        if not files:
-            files = gemini_cli_output_image_files(run_output_directory)
+            payload = raw.get("raw") or {}
+            files = []
+            if antigravity and isinstance(payload, dict):
+                files = antigravity_cli_conversation_image_files(
+                    payload.get("conversation_id"), image_name, home=home,
+                )
+            preserve = bool(files)
+            files = files or gemini_cli_output_image_files(run_output_directory)
+            rejection = raw.get("_quota") or quota_rejection(payload, raw.get("text"))
+            if rejection and not files:
+                raise rejection
+            # Never resubmit if the CLI already wrote part of the result.
+            if rejection or (not files and gemini_cli_quota_failure_message(raw)):
+                raise HTTPException(429, detail=f"{gemini_cli_display_name(executable)} 额度不足（insufficient quota）")
+            failure = gemini_cli_image_failure_message(raw)
+            if failure:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"{gemini_cli_display_name()} 未生成图片：{failure}",
+                )
+            return raw, files, preserve
+
+        accounts = getattr(_ports, "AGY_ACCOUNTS", None) if antigravity else None
+        if accounts:
+            raw, files, preserve_sources = await accounts.run("image", model, generate)
+        else:
+            raw, files, preserve_sources = await generate(None)
         urls = []
         for path in files:
             if not gemini_cli_valid_image_file(path):
@@ -2486,13 +2483,27 @@ async def gemini_cli_chat_text(payload, history_messages=None):
         if image_paths:
             prompt = f"{prompt}\n\n可参考的本地图片路径：\n" + "\n".join(image_paths)
         prompt = f"{prompt}\n\n请直接回答用户，输出纯文本，不要修改项目文件。"
-        raw = await run_gemini_cli(
-            prompt,
-            model=getattr(payload, "model", "") or _ports.GEMINI_CLI_DEFAULT_CHAT_MODELS[0],
-            timeout=gemini_cli_timeout(),
-            read_only_tools=bool(image_paths),
-            workspace_paths=image_paths,
-        )
+        model = getattr(payload, "model", "") or _ports.GEMINI_CLI_DEFAULT_CHAT_MODELS[0]
+        accounts = getattr(_ports, "AGY_ACCOUNTS", None)
+
+        async def chat(home):
+            reply = await run_gemini_cli(
+                prompt,
+                model=model,
+                timeout=gemini_cli_timeout(),
+                read_only_tools=bool(image_paths),
+                workspace_paths=image_paths,
+                profile_home=home,
+                output_format="stream-json" if accounts and accounts.settings.exists() else "",
+            )
+            rejection = reply.get("_quota") or quota_rejection(reply.get("raw"), reply.get("text"))
+            if rejection:
+                raise rejection
+            if isinstance(reply.get("raw"), dict) and str(reply["raw"].get("status")).upper() in {"ERROR", "FAILED", "FAILURE"}:
+                raise HTTPException(502, detail=str(reply["raw"].get("error") or "Antigravity CLI 请求失败")[:500])
+            return reply
+
+        raw = await accounts.run("chat", model, chat) if accounts else await chat(None)
         text = str(raw.get("text") or "").strip()
         return text or f"{gemini_cli_display_name()} 返回了空回复。", raw
     finally:
@@ -2654,7 +2665,10 @@ async def gemini_cli_status():
         ok = proc.returncode == 0
         is_agy = is_antigravity_cli(exe)
         logged_in = None
-        if ok and is_agy:
+        accounts = getattr(_ports, "AGY_ACCOUNTS", None)
+        if ok and is_agy and accounts and accounts.settings.exists():
+            logged_in = await accounts.signed_in()
+        elif ok and is_agy:
             # /usage is answered by the CLI, without a model turn or generation.
             status_proc = None
             try:

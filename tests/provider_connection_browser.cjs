@@ -376,3 +376,53 @@ test('Volcengine can be added on demand and removed as the last provider', async
   await page.locator('#providerList ic-empty-state').waitFor();
   assert.equal(await page.locator('.provider-summary').count(), 0);
 });
+
+test('Antigravity accounts use the local sign-in panel and switch independently of provider keys', async t => {
+  const { page, saves } = await openSettings(t, {
+    width: 390,
+    initial: [{ id: 'gemini-cli', name: 'Antigravity CLI', protocol: 'gemini-cli', enabled: true,
+      image_models: ['auto'], chat_models: ['auto'], video_models: [] }],
+  });
+  const account = { id: 'local', email: 'local@example.test', state: 'ready' };
+  const backup = { id: '1'.repeat(32), email: 'backup@example.test', state: 'ready' };
+  const state = { accounts: [account], auto: false, pending: false };
+  const changes = [];
+  await page.route('**/api/gemini-cli/accounts', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const { action, account: id, enabled } = request.postDataJSON();
+      changes.push(action);
+      if (action === 'add') state.pending = true;
+      if (action === 'primary') state.accounts.sort((a, b) => Number(b.id === id) - Number(a.id === id));
+      if (action === 'auto') state.auto = enabled;
+      if (action === 'remove') state.accounts = state.accounts.filter(a => a.id !== id);
+    } else if (state.pending) {
+      state.pending = false;
+      state.accounts.push(backup);
+      state.auto = true;
+      account.until = { image: Date.now() / 1000 + 3600 };
+    }
+    await route.fulfill({ json: state });
+  });
+  await page.locator('.provider-open').filter({ hasText: 'Antigravity CLI' }).click();
+  await page.locator('#agyAdd').click();
+  await page.locator('#agyMessage').filter({ hasText: 'Google' }).waitFor();
+  await page.locator('.agy-account').filter({ hasText: backup.email }).waitFor();
+  await page.locator('#agyAccountList .agy-state').waitFor();
+  assert.equal(await page.locator('#agyAuto').evaluate(el => el.checked), true);
+  await page.locator('#agyAuto').click();
+  await page.waitForFunction(() => !document.getElementById('agyAuto').disabled);
+  assert.equal(state.auto, false);
+  await page.locator('.agy-account ic-button').click();
+  await page.locator('.agy-account').first().filter({ hasText: backup.email }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.evaluate(() => window.StudioI18n.set('en'));
+  await page.locator('#agyAdd').filter({ hasText: 'Add account' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('.agy-account ic-icon-button').click();
+  await page.locator('#apiActionConfirmation [data-ic-confirmation-owned="confirm"]').click();
+  await page.locator('#agyAuto').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.agy-account').count(), 1);
+  assert.deepEqual(changes, ['add', 'auto', 'primary', 'remove']);
+  assert.deepEqual(saves, []);
+});

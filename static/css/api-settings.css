@@ -43,6 +43,12 @@ body:is(.show-jimeng, .show-codex, .show-gemini-cli) :is(.api-base-url-field, .a
 .jimeng-cli-panel { grid-column: 1 / -1; margin: 0; }
 .jimeng-cli-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ui-space-3); }
 .jimeng-actions { justify-self: end; margin: 0; }
+.agy-controls { display: flex; align-items: center; gap: var(--ui-space-3); flex-wrap: wrap; }
+.agy-controls .jimeng-actions { margin-inline-start: auto; }
+.agy-account { display: flex; align-items: center; gap: var(--ui-space-2); flex-wrap: wrap; padding-block: var(--ui-space-2); border-bottom: var(--ui-border-width-thin) solid var(--ui-color-border-secondary); }
+.agy-identity { flex: 1 1 12rem; min-width: 0; font: var(--ui-text-body); overflow-wrap: anywhere; }
+.agy-state { display: block; color: var(--ui-color-text-description); font: var(--ui-text-body-compact); }
+.agy-account .saved-key-actions { margin-inline-start: auto; }
 .jimeng-credit { min-height: 0; color: inherit; font: inherit; white-space: normal; }
 .jimeng-output pre, .jimeng-help-output { margin: 0; color: var(--ui-color-text-primary); font: var(--ui-text-code); white-space: pre-wrap; overflow-wrap: anywhere; }
 .jimeng-output pre { max-height: var(--api-cli-output-max-block-size); overflow: auto; }

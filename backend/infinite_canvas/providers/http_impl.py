@@ -65,6 +65,7 @@ except Exception:
 from .ports import DynamicPorts, HttpPorts
 from .core import Pending
 from ..layer_decomposition import parse_aligned_layer_decomposition, parse_apimart_layer_decomposition
+from ..agy_accounts import profile_environment, quota_rejection
 from ..image_capabilities import image_request_size
 from ..media import finish_media_io
 from ..image_repair import ImageRepairError, binary_repair_prompt, prepare_binary_mask_inputs
@@ -3928,6 +3929,7 @@ async def run_gemini_cli(
     read_only_tools=False,
     workspace_paths=None,
     output_format="",
+    profile_home=None,
 ):
     exe = gemini_cli_executable()
     if not exe:
@@ -3964,24 +3966,33 @@ async def run_gemini_cli(
     try:
         proc = await asyncio.create_subprocess_exec(
             *args,
-            cwd=_ports.BASE_DIR,
+            cwd=profile_home / "work" if profile_home else _ports.BASE_DIR,
+            env=profile_environment(profile_home) if profile_home else None,
+            stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_seconds)
-    except asyncio.TimeoutError as exc:
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
         if proc and proc.returncode is None:
             try:
                 proc.kill()
                 await proc.wait()
             except Exception:
                 pass
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         raise HTTPException(status_code=504, detail=f"{gemini_cli_display_name(exe)} 执行超时。可设置 GEMINI_CLI_TIMEOUT 增大等待时间。") from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=400, detail=f"未找到 {gemini_cli_display_name(exe)}：{exe}") from exc
     out_text, err_text = codex_decode_output(stdout, stderr)
     raw, text = gemini_cli_parse_stdout(out_text)
     if proc.returncode != 0:
+        if is_antigravity_cli(exe):
+            rejection = quota_rejection(raw, f"{text} {err_text}", failed=True)
+            if rejection:
+                # The image adapter must check for an already written artifact first.
+                return {"text": text, "raw": raw, "_quota": rejection}
         message = err_text or out_text or f"exit={proc.returncode}"
         raise HTTPException(status_code=502, detail=f"{gemini_cli_display_name(exe)} 调用失败：{message[:1200]}")
     if not out_text:

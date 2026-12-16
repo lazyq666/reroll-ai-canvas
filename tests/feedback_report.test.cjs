@@ -131,6 +131,17 @@ test('upload timeouts use a readable notification and keep the original error in
     assert.equal(feedback.classify({technicalError:'ReadTimeout'}).titleKey,'smart.error.network_timeout.title');
 });
 
+test('Antigravity account exhaustion points to CLI settings and keeps raw details in diagnostics', () => {
+    const feedback = loadFeedback(['feedback-diagnostics.js']).SmartCanvasModules.generationFailureFeedback;
+    const technicalError = 'Antigravity CLI 额度已用尽（RESOURCE_EXHAUSTED · insufficient quota）';
+    const result = feedback.classify({httpStatus:429, technicalError});
+    assert.equal(result.titleKey, 'smart.error.quota_insufficient.agy.title');
+    assert.equal(feedback.classify({httpStatus:429,technicalError:'rate limit'}).category,'rate_limited');
+    const alert = feedback.aggregate([{status:'failed',technicalError}]);
+    assert.match(alert.message,/quota_insufficient\.agy\.description/);
+    assert.doesNotMatch(alert.message,/RESOURCE_EXHAUSTED/);
+});
+
 test('a Gemini project spending cap is distinct from temporary rate limits in saved and live errors', () => {
     const page = loadFeedback(['feedback-diagnostics.js']);
     const feedback = page.SmartCanvasModules.generationFailureFeedback;
