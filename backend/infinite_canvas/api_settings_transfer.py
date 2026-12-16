@@ -62,6 +62,7 @@ class _ApiSettingsStorageAdapter:
     volcengine_secret_key: Callable[[], str]
     current_app_version: Callable[[], str]
     now_ms: Callable[[], int]
+    provider_api_keys: Optional[Callable[[str], List[str]]] = None
     normalize_provider: Optional[
         Callable[[Dict[str, Any]], Dict[str, Any]]
     ] = None
@@ -182,9 +183,16 @@ def _secrets_for_export(
         if not provider_id:
             continue
         item = {}
-        api_key = adapter.provider_api_key(provider_id)
+        api_keys = (
+            list(adapter.provider_api_keys(provider_id) or [])
+            if callable(adapter.provider_api_keys)
+            else []
+        )
+        api_key = api_keys[0] if api_keys else adapter.provider_api_key(provider_id)
         if api_key:
             item["api_key"] = api_key
+        if len(api_keys) > 1:
+            item["api_keys"] = api_keys
         if provider_id == "volcengine":
             access_key = adapter.volcengine_access_key()
             secret_key = adapter.volcengine_secret_key()
@@ -457,10 +465,16 @@ def _provider_key_env(provider_id: str) -> str:
     return f"API_PROVIDER_{normalized}_KEY"
 
 
+def _provider_extra_keys_env(provider_id: str) -> str:
+    return f"{_provider_key_env(provider_id)}S"
+
+
 def _imported_env_updates(
     providers: List[Dict[str, Any]],
     secrets: object,
 ) -> Dict[str, str]:
+    from .provider_key_pool import deduplicate_api_keys, encode_extra_api_keys
+
     def imported_secret(value: object, label: str) -> str:
         text = str(value or "").strip()
         if len(text) > 8192 or any(ord(char) < 32 for char in text):
@@ -475,12 +489,25 @@ def _imported_env_updates(
         provider_id = str(provider_id or "").strip().lower()
         if provider_id not in provider_ids or not isinstance(raw, dict):
             continue
+        raw_keys = raw.get("api_keys")
+        collected_keys: List[str] = []
+        if isinstance(raw_keys, list):
+            for entry in raw_keys:
+                cleaned = imported_secret(entry, f"{provider_id} API Key")
+                if cleaned:
+                    collected_keys.append(cleaned)
         api_key = imported_secret(
             raw.get("api_key"),
             f"{provider_id} API Key",
         )
         if api_key:
-            updates[_provider_key_env(provider_id)] = api_key
+            collected_keys = [api_key, *collected_keys]
+        collected_keys = deduplicate_api_keys(collected_keys)
+        if collected_keys:
+            updates[_provider_key_env(provider_id)] = collected_keys[0]
+            updates[_provider_extra_keys_env(provider_id)] = encode_extra_api_keys(
+                collected_keys[1:]
+            )
         if provider_id == "volcengine":
             access_key = imported_secret(
                 raw.get("access_key_id"),

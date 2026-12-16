@@ -137,6 +137,14 @@ def api_key_from_payload(payload, protocol: str = ""):
     if explicit:
         return explicit
     provider_id = str(getattr(payload, "provider_id", "") or "").strip().lower()
+    key_id = str(getattr(payload, "key_id", "") or "").strip()
+    if key_id:
+        try:
+            return _ports.provider_inspection_api_key(
+                provider_id, getattr(payload, "base_url", ""), key_id=key_id
+            )
+        except TypeError:
+            pass
     return _ports.provider_inspection_api_key(provider_id, getattr(payload, "base_url", ""))
 
 def classify_upstream_model(mid):

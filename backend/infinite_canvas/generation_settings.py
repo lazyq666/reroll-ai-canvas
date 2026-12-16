@@ -36,6 +36,7 @@ LOCAL_PROVIDER_FIELDS = frozenset(
         "image_edit_endpoint",
         "volcengine_project_name",
         "volcengine_region",
+        "key_strategy",
     }
 )
 _SENSITIVE_KEY_PARTS = (

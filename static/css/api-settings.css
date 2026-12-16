@@ -18,6 +18,17 @@
 .key-input-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ui-space-2); }
 .key-actions { display: flex; align-items: center; gap: var(--ui-space-2); }
 #clearSavedKeyBtn { flex: none; }
+.multi-key-panel { display: grid; gap: var(--ui-space-2); margin-top: var(--ui-space-3); padding: var(--ui-space-3); border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary); border-radius: var(--ui-radius-s); background: var(--ui-color-surface-subtle); }
+.multi-key-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3); flex-wrap: wrap; }
+.multi-key-meta { display: flex; align-items: center; gap: var(--ui-space-2); color: var(--ui-color-text-description); font: var(--ui-text-body-compact); }
+.multi-key-meta strong { color: var(--ui-color-text-primary); font: var(--ui-text-label); }
+.multi-key-strategy { min-width: 0; max-width: 15rem; }
+.saved-keys-list { display: grid; gap: var(--ui-space-2); }
+.saved-key-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-2) var(--ui-space-3); border: var(--ui-border-width-thin) solid var(--ui-color-border-secondary); border-radius: var(--ui-radius-s); background: var(--ui-color-surface); }
+.saved-key-badge { color: var(--ui-color-text-description); font: var(--ui-text-label); white-space: nowrap; }
+.saved-key-preview { color: var(--ui-color-text-primary); font: var(--ui-text-code); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-key-actions { display: flex; align-items: center; gap: var(--ui-space-1); }
+.backup-key-add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ui-space-2); }
 
 /* These visibility states are set by the provider controller. */
 body:is(.show-jimeng, .show-codex, .show-gemini-cli) :is(.api-base-url-field, .api-key-field) { display: none; }

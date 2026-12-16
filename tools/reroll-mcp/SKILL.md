@@ -1,6 +1,6 @@
 ---
 name: reroll
-description: Connect to Reroll to search Canvas history, reuse prompts and media, and generate or download images and video. Use when the user asks to work with a Reroll service or Workspace.
+description: Use for Reroll onboarding, Canvas nodes, Workspace history, image creation and edits, video, and downloads. Choose models and settings for the requested deliverable using the connected Reroll service.
 ---
 
 # Reroll
@@ -39,18 +39,54 @@ Verify Skill discovery and the saved MCP entry independently. When available, ca
 
 ## Later requests
 
-1. Keep the service address and workspace from the user. `reroll doctor --json` checks the default connection. `reroll targets` lists saved and running instances. `reroll use <name|url|port>` changes the default. Use `--target` to override it for one command, or `REROLL_TARGET` for the current shell.
-2. Before creating, search the team's Canvas history for the subject, style, or reference. Start with `reroll search "ceramic lantern" --kind solutions --succeeded-only --json`. Use `--kind prompts` for saved prompts and `--kind assets` for media. Narrow with `--media-kind image|video|text`, `--model`, or `--canvas-id`.
-3. Reuse a matching result's full `recipe.prompt`, provider/model IDs, `recipe.params`, and ordered `references` when they fit the request. Preserve any prompt the user supplied verbatim. Download references with a `download_url` using `reroll media <media_id> --canvas <canvas_id> --output ./references`. Pass the saved local files to `reroll generate` with `--image`, `--video`, `--audio`, or `--first-frame` / `--last-frame` as appropriate. Choose and verify the exact provider and model with `reroll models --kind image|video --json` before submitting.
+Keep the user's service and Workspace. Check `reroll doctor --json` and `reroll targets` if uncertain. Use `--target` for one command or `REROLL_TARGET` for one shell. `reroll use <name|url|port>` changes the saved default. Confirm the MCP server points to the same Workspace before mixing tools.
+
+### Choose the work surface
+
+- **CLI** for history, local files, direct image or video runs, status and downloads. These work with the editor closed. Use `reroll canvases` and `reroll canvas <id-or-name>` to inspect a known Canvas.
+- **MCP** for selected nodes, node references, draft placement, task changes and local repairs in a Canvas. Resolve the target first. For a copied node reference use `read_node_reference`. For a live selection use `get_selection`. For several directions on a Canvas, place distinct drafts side by side. Preview `create_generation_tasks` with `dry_run=true`. For edits, read `get_generation_task` first and use that revision with `update_generation_task`. Save only the requested drafts or changes and read them back. Use `run_tasks` only when generation was requested. Live selection and running Canvas tasks require the signed-in editor on that Canvas.
+- **Both** when reusing team work on a Canvas. Search via CLI, then author there via MCP. Respect a specific tool request. If the chosen tool lacks a required setting, explain the alternative before switching. Do not create a Canvas or run a paid job for a request to plan, compare settings or prepare drafts.
+
+### Select the model and inputs
+
+1. Before creating, search relevant team examples with `reroll search "ceramic lantern" --kind solutions --succeeded-only --json`. Use `--kind prompts` or `--kind assets` for saved prompts or media. Narrow with `--media-kind`, `--model` or `--canvas-id`. Preserve the user's exact prompt. Reuse a fitting result's full `recipe.prompt`, provider/model IDs, `recipe.params` and ordered `references` only where compatible.
+2. Read `reroll models --kind image --json` or MCP `list_models` and `get_model_capability`. For direct CLI/MCP runs, you may omit `--provider` / `provider_id` (or pass `auto`) with a logical model name (such as `gemini-nano-banana-3` or `gpt-image-2.6-sunburst`) so Reroll automatically routes by priority, filters out providers lacking requested capabilities (like `4K` or transparent background), and falls back on rate limits or upstream failures; pass an explicit provider ID when you need to lock a specific channel. Always check `image.generate` for text alone and `image.edit` for references, and verify input limits, allowed parameter values, count, format and transparency together. A listed field or an unknown capability is insufficient evidence of support. Prefer confirmed compatible choices, then relevant successful team results, consistency with the project and cost. Do not invent prices, speed, text accuracy or identity guarantees.
+3. Honor explicit choices. If a required setting and a named model conflict, pause before spending. Explain the conflict and offer a compatible model or a specific compromise. Never silently change the model, crop, drop references or downgrade the requested size. For an unusual but valid choice, follow the user's preference.
+4. For a local change preserve framing, scale and unaffected details. Prefer a masked repair where available. When borrowing style only, choose framing for the new use. Keep reference order and distinguish subject, composition and style. Ask briefly if roles are unclear or if switching orientation could require cropping versus extending the frame.
+
+### Infer image settings from the brief
+
+Use these defaults only when the user and project leave a choice open. Ask only about decisions that will materially change composition, cost or fidelity. State consequential assumptions briefly.
+
+| Use | Starting composition |
+| --- | --- |
+| Icon, inventory item, sticker or avatar | 1:1, center the silhouette with roughly 10–15% clear space on each edge. |
+| Mobile launch screen or vertical video cover | 9:16, clear of interface overlays. |
+| Portrait poster | 3:4 or 2:3. Leave room for titles and credits. Keep exploratory art text-free unless copy was requested. Preserve exact supplied text and check spelling. |
+| Desktop banner or hero | Use the slot's ratio, otherwise 16:9. Offset the subject to leave room for copy. |
+| Edit a reference | Preserve its ratio. CLI `--ratio auto` requires exactly one image and can snap to a supported ratio. With multiple images specify a ratio explicitly. |
+
+- **Resolution and quantity.** Start at 1K for exploration, 2K for routine delivery and 4K for requested large masters, close crops or print when justified by final pixels. Check actual tiers for this operation. A tier does not promise exact dimensions or native rendering. Default to one output for a specific edit or final. For “a few directions” propose three distinct 1K variations. Respect `count.maximum`. For costly, open-ended batches suggest proofing one direction before scaling up. Never add unrequested variants or upscale automatically.
+- **Background.** Prefer transparent PNG for isolated UI overlays, cutouts and stickers. A desktop app icon, a glass object or the word PNG alone does not imply a transparent background.
+- **Direct output.** Check for `transparent` in `direct_run.background`. On older servers check `parameters.background.values` instead. CLI uses `--background transparent` (alias `--transparent-png`). MCP `generate_image` accepts `background="transparent"` in `params`. Both use the same direct Run.
+- **Canvas drafts.** Use only fields listed in `authoring.parameters`, such as `aspect_ratio`, `resolution_tier` and `count`. Choose `background="transparent"` when available or `transparent_png=true` if its allowed values include true. The Canvas switch alone does not guarantee direct output support.
+- If transparency is required and unavailable, propose a compatible model first. Offer a contrasting solid matte and separate removal only if feasible and accepted. Warn about halos or lost detail on glass, smoke, glows and soft shadows. A prompt, checkerboard or PNG extension cannot establish transparency. Check `outputs[].has_transparency` and review edges on light and dark backgrounds where possible. If missing, verify the pixels independently or report transparency as unverified. If false, report the mismatch without automatically paying for a retry.
+
+### Submit and verify
+
+Use `reroll media <media_id> --canvas <canvas_id> --output ./references` for accessible Canvas references with a `download_url`. Pass local files in order with repeated `--image`. `reroll upload <file>` imports private Agent media. Keep MCP local file access restricted.
+
+For example, to **check** a transparent inventory icon without uploading or generating, substitute exact model IDs from the current catalog.
 
 ```sh
-reroll generate "A ceramic lantern at dusk" --kind image --provider <provider> --model <model> --ratio 3:4
+reroll generate "Purple potion bottle" --kind image --provider <provider> --model <model> --ratio 1:1 --resolution 2K --background transparent --n 1 --dry-run --json
+```
+
+For image runs, `--dry-run` checks local inputs and advertised settings only. A `validated` result does not prove provider availability or quality. Omit it to submit an authorized run. Use `--quality` and `--thinking-level` only for supported choices. For video check `reroll models --kind video --json` and use the supported `--image`, `--video`, `--audio`, `--first-frame` or `--last-frame` inputs.
+
+```sh
 reroll generate "The lantern lights up" --kind video --provider <provider> --model <model> --async
 reroll result <run_id> --output ./reroll-output
 ```
 
-Use the selected model's supported parameters. For example, pass `--image` for image references or `--first-frame` for a video model that supports it. Use the same target for the Run ID and any retries. If submission status is unknown, retry with the original `--request-id` to avoid creating another Run. Generation, results and status work with the editor closed.
-
-- `reroll canvases` lists accessible Smart Canvases. `reroll canvas <id-or-name>` reads one directly. `reroll canvas` uses the active editor's context when it has a clear focused Canvas.
-- `reroll upload <file>` imports a local file into your private Agent media. `reroll media <media_id> --output <directory>` downloads media you can access. Use `--canvas <id-or-name>` when the file belongs to a specific Canvas.
-- Live selection and the older MCP canvas run tools require the signed-in editor on that Canvas. If an action reports `no_editor_context`, have the user open the Canvas in the same account. Direct CLI runs use the Workspace queue and do not need MCP draft creation or readback.
+Keep the target and Run ID. On uncertain submission, retry the original request with the same `--request-id` to avoid duplicates. Verify downloaded dimensions, count and required transparency. Report the actual settings and saved paths or Canvas nodes. Distinguish preflight, saved drafts, pending runs and completed outputs.

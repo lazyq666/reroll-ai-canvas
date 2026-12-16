@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import Request, UploadFile, File
-from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 
@@ -188,10 +188,17 @@ class AgentAPI:
         workspace_name=None,
         image_prompt_maximum=20000,
         video_prompt_maximum=20000,
+        provider_order=None,
+        provider_ready=None,
+        logical_router=None,
     ):
         self.auth, self.sync, self.catalog = auth, sync, catalog
         self.corpus = CanvasCorpus(sync.read_corpus)
         self.resolve_model, self.models = resolve_model, list_models
+        self.provider_order = provider_order
+        self.provider_ready = provider_ready
+        from .agent_model_routing import DEFAULT_LOGICAL_MODEL_ROUTER
+        self.logical_router = logical_router or DEFAULT_LOGICAL_MODEL_ROUTER
         self.media, self.assets, self.database, self.media_path = (
             media,
             assets,
@@ -556,7 +563,113 @@ class AgentAPI:
             resolved[label] = ref
         return resolved, errors, warnings
 
-    def capability(self, provider, model, operation):
+    def route_candidates(self, model, kind):
+        order = self.provider_order() if callable(self.provider_order) else ()
+        ready = self.provider_ready if callable(self.provider_ready) else None
+        return self.logical_router.resolve_candidates(
+            model,
+            kind,
+            self.models(),
+            provider_order=order,
+            provider_ready=ready,
+        )
+
+    @staticmethod
+    def _validate_capability_hints(capability, operation, hints):
+        """Apply the same provider constraints to previews and direct submissions."""
+        params = capability.get("parameters", {})
+        bg = str(hints.get("background") or "").strip().lower()
+        output_format = str(hints.get("output_format") or "").strip().lower()
+        if bg == "transparent":
+            if output_format and output_format != "png":
+                raise AgentError("image_format_conflict", {"field": "background"}, 422)
+            allowed_bg = capability.get("direct_run", {}).get("background", ())
+            if "transparent" not in allowed_bg:
+                raise AgentError("transparency_unsupported", {"field": "background"}, 422)
+        resolution = str(hints.get("resolution") or "").strip()
+        if resolution:
+            res_field = "resolution" if operation == "video.generate" else "resolution_tier"
+            res_rule = params.get(res_field, {})
+            allowed_res = res_rule.get("values") or []
+            if allowed_res and not any(
+                isinstance(opt, str) and opt.casefold() == resolution.casefold()
+                for opt in allowed_res
+            ):
+                raise AgentError("parameter_value", {"field": res_field, "allowed": list(allowed_res)}, 422)
+        ratio = str(hints.get("ratio") or "").strip()
+        if ratio and ratio.casefold() != "auto":
+            ratio_rule = params.get("aspect_ratio", {})
+            allowed_ratios = ratio_rule.get("values") or []
+            if allowed_ratios and not any(
+                isinstance(opt, str) and opt.casefold() == ratio.casefold()
+                for opt in allowed_ratios
+            ):
+                raise AgentError("parameter_value", {"field": "aspect_ratio", "allowed": list(allowed_ratios)}, 422)
+        quality = str(hints.get("quality") or "").strip()
+        if quality:
+            q_rule = params.get("quality", {})
+            allowed_q = q_rule.get("values") or []
+            selectable = q_rule.get("visible", True) and q_rule.get("editable", True)
+            if not allowed_q or (not selectable and quality.casefold() != "auto"):
+                raise AgentError("parameter_not_applicable", {"field": "quality", "allowed": []}, 422)
+            if not any(
+                isinstance(opt, str) and opt.casefold() == quality.casefold()
+                for opt in allowed_q
+            ):
+                raise AgentError("parameter_value", {"field": "quality", "allowed": list(allowed_q)}, 422)
+        if output_format:
+            fmt_rule = params.get("output_format")
+            if isinstance(fmt_rule, dict):
+                allowed_fmt = fmt_rule.get("values") or []
+                if allowed_fmt and output_format not in [str(v).lower() for v in allowed_fmt]:
+                    raise AgentError("parameter_value", {"field": "output_format", "allowed": list(allowed_fmt)}, 422)
+            elif output_format != "png":
+                raise AgentError("parameter_not_applicable", {"field": "output_format", "allowed": []}, 422)
+        image_count = hints.get("image_count")
+        if isinstance(image_count, int) and image_count > 0:
+            img_max = capability.get("inputs", {}).get("image", {}).get("maximum")
+            if isinstance(img_max, int) and image_count > img_max:
+                raise AgentError("input_maximum", {"field": "image", "maximum": img_max, "actual": image_count}, 422)
+
+    def auto_capability(self, model, operation, hints=None):
+        kind = "video" if operation == "video.generate" else "image"
+        candidates, skipped = self.route_candidates(model, kind)
+        if not candidates and not skipped:
+            raise AgentError("model_unavailable", status=409)
+        if not candidates:
+            raise AgentError("model_unavailable", {"skipped": skipped}, status=409)
+        matched = []
+        skipped_all = list(skipped)
+        for candidate in candidates:
+            try:
+                cap = self.capability(candidate["provider_id"], candidate["model"], operation, hints=hints)
+            except AgentError as error:
+                skipped_all.append({
+                    "provider_id": candidate["provider_id"],
+                    "model": candidate["model"],
+                    "reason": error.code,
+                    **({"details": error.details} if error.details else {}),
+                })
+                continue
+            matched.append((candidate, cap))
+        if not matched:
+            raise AgentError("no_capable_provider", {"model": model, "skipped": skipped_all}, status=422)
+        winner, winner_cap = matched[0]
+        winner_cap["routing"] = {
+            "mode": "auto",
+            "requested_model": model,
+            "selected_provider": winner["provider_id"],
+            "selected_model": winner["model"],
+            "candidate_providers": [cand["provider_id"] for cand, _ in matched],
+            "candidates": [
+                {"provider_id": cand["provider_id"], "model": cand["model"]}
+                for cand, _ in matched
+            ],
+            "skipped": skipped_all,
+        }
+        return winner_cap
+
+    def capability(self, provider, model, operation, *, hints=None):
         capability = copy.deepcopy(self.resolve_model(provider, model, operation))
         media_contract = capability.get("media_contract", {})
         if (capability.get("provider_id") == "jimeng" and operation.startswith("image.")
@@ -589,6 +702,10 @@ class AgentAPI:
             ],
             "prompt_maximum_characters": 100000,
         }
+        if operation in ("image.generate", "image.edit"):
+            capability["direct_run"] = self.direct_images.controls(capability)
+        if hints:
+            self._validate_capability_hints(capability, operation, hints)
         return capability
 
     def current_task_refs(self, canvas, node):
@@ -2100,21 +2217,98 @@ class AgentAPI:
         install_direct_runs(self.direct_images)
         install_direct_runs(self.direct_videos)
 
+        models_response_cache: dict[tuple, bytes] = {}
+
         @app.get(prefix + "/models")
-        async def models():
-            return {
-                "models": await asyncio.to_thread(self.models),
-                "image_prompt_maximum": self.image_prompt_maximum,
-                "video_prompt_maximum": self.video_prompt_maximum,
-                "media_upload": {"maximum_bytes": self.max_upload_bytes, "extensions": sorted(self.upload_extensions)},
-            }
+        async def models(kind: str = "all", include_capabilities: bool = False):
+            def _load_models_bytes():
+                rows = list(self.models())
+                if kind in ("image", "video"):
+                    rows = [item for item in rows if item.get("kind") == kind]
+                revision = getattr(self.catalog, "revision", "")
+                sig = (
+                    kind,
+                    bool(include_capabilities),
+                    revision,
+                    tuple(
+                        (
+                            item.get("provider_id", ""),
+                            item.get("model", ""),
+                            item.get("kind", ""),
+                            item.get("name", ""),
+                            item.get("id", ""),
+                        )
+                        for item in rows
+                    ),
+                )
+                cached = models_response_cache.get(sig)
+                if cached is not None:
+                    return cached
+                if include_capabilities:
+                    enriched = []
+                    for item in rows:
+                        item_kind = item.get("kind")
+                        if item_kind not in ("image", "video"):
+                            enriched.append(item)
+                            continue
+                        ops = ("image.generate", "image.edit") if item_kind == "image" else ("video.generate",)
+                        operations = {}
+                        for operation in ops:
+                            try:
+                                operations[operation] = self.capability(item["provider_id"], item["model"], operation)
+                            except AgentError as error:
+                                if error.code not in (
+                                    "model_unavailable",
+                                    "unsupported_operation",
+                                    "model_operation_unavailable",
+                                    "image_operation_unsupported",
+                                ):
+                                    raise
+                        enriched.append({**item, "operations": operations})
+                    rows = enriched
+                payload = {
+                    "models": rows,
+                    "image_prompt_maximum": self.image_prompt_maximum,
+                    "video_prompt_maximum": self.video_prompt_maximum,
+                    "media_upload": {"maximum_bytes": self.max_upload_bytes, "extensions": sorted(self.upload_extensions)},
+                }
+                encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                if len(models_response_cache) >= 32:
+                    models_response_cache.clear()
+                models_response_cache[sig] = encoded
+                return encoded
+
+            return Response(content=await asyncio.to_thread(_load_models_bytes), media_type="application/json")
 
         @app.get(prefix + "/models/{provider}/{model:path}")
         async def capability(
-            provider: str, model: str, operation: str = "image.generate"
+            provider: str,
+            model: str,
+            operation: str = "image.generate",
+            resolution: str = "",
+            ratio: str = "",
+            background: str = "",
+            quality: str = "",
+            output_format: str = "",
+            image_count: int = 0,
         ):
             if operation not in ("image.generate", "image.edit", "video.generate"):
                 raise AgentError("invalid_operation")
+            from .agent_model_routing import is_auto_provider
+            if is_auto_provider(provider):
+                hints = {
+                    k: v
+                    for k, v in {
+                        "resolution": resolution,
+                        "ratio": ratio,
+                        "background": background,
+                        "quality": quality,
+                        "output_format": output_format,
+                        "image_count": image_count if image_count > 0 else None,
+                    }.items()
+                    if v not in ("", None)
+                }
+                return await asyncio.to_thread(self.auto_capability, model, operation, hints)
             return await asyncio.to_thread(self.capability, provider, model, operation)
 
         @app.get(prefix + "/media/search")

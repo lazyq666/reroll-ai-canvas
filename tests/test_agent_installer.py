@@ -129,6 +129,15 @@ class CliInstallerTests(unittest.TestCase):
                                     capture_output=True, text=True, check=True, timeout=15)
             self.assertIn('Search accessible Canvas history', result.stdout)
             self.assertIn('--succeeded-only', result.stdout)
+            for language, sample in (('zh', '透明 PNG'), ('en', 'transparent PNG')):
+                help_text = subprocess.run(
+                    [sys.executable, '-I', '-S', str(archive_path), 'generate', '--help'],
+                    env={**os.environ, 'REROLL_LANGUAGE': language, 'PYTHONUTF8': '1'},
+                    capture_output=True, text=True, check=True, timeout=15,
+                ).stdout
+                self.assertIn(sample, ' '.join(help_text.split()))
+                for flag in ('--dry-run', '--background', '--transparent-png', '--thinking-level'):
+                    self.assertIn(flag, help_text)
 
     def test_script_rejects_shell_metacharacters_in_host(self):
         for host in ('localhost$(echo)', "localhost';echo", 'localhost%VAR%', 'fake@localhost', 'localhost:65536'):

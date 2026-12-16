@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "logical_models": [
+    {
+      "id": "gemini-nano-banana-3",
+      "kind": "image",
+      "aliases": [
+        "gemini-nano-banana-3",
+        "nano-banana-3",
+        "nanobanana-3",
+        "nanobanana3"
+      ],
+      "providers": ["gemini", "apimart", "openai", "gemini-cli"]
+    },
+    {
+      "id": "gemini-3.1-flash-image",
+      "kind": "image",
+      "aliases": [
+        "gemini-3.1-flash-image",
+        "gemini-3.1-flash-image-preview",
+        "gemini-nano-banana-2.1",
+        "nano-banana-2.1"
+      ],
+      "providers": ["gemini", "apimart", "openai"]
+    },
+    {
+      "id": "gpt-image-2.6-sunburst",
+      "kind": "image",
+      "aliases": ["gpt-image-2.6-sunburst"],
+      "providers": ["openai", "apimart"]
+    },
+    {
+      "id": "gpt-image-2.6-flare",
+      "kind": "image",
+      "aliases": ["gpt-image-2.6-flare"],
+      "providers": ["openai", "apimart"]
+    },
+    {
+      "id": "gpt-image-2.5-sunburst",
+      "kind": "image",
+      "aliases": ["gpt-image-2.5-sunburst"],
+      "providers": ["openai", "apimart"]
+    },
+    {
+      "id": "gpt-image-2.5-flare",
+      "kind": "image",
+      "aliases": ["gpt-image-2.5-flare"],
+      "providers": ["openai", "apimart"]
+    },
+    {
+      "id": "gpt-image-2",
+      "kind": "image",
+      "aliases": ["gpt-image-2", "gpt-image-2-official", "gpt-image-2.0"],
+      "providers": ["openai", "apimart", "codex"]
+    },
+    {
+      "id": "gpt-image-1.5",
+      "kind": "image",
+      "aliases": ["gpt-image-1.5"],
+      "providers": ["openai", "apimart"]
+    },
+    {
+      "id": "gpt-image-1",
+      "kind": "image",
+      "aliases": ["gpt-image-1"],
+      "providers": ["openai", "apimart"]
+    },
+    {
+      "id": "seedream-5-0",
+      "kind": "image",
+      "aliases": ["seedream-5-0", "doubao-seedream-5-0", "seedream-5.0", "5.0", "5.0Pro"],
+      "providers": ["volcengine", "apimart", "jimeng"]
+    },
+    {
+      "id": "seedream-4-5",
+      "kind": "image",
+      "aliases": ["seedream-4-5", "doubao-seedream-4-5", "doubao-seedream-4-5-251128", "seedream-4.5", "4.5"],
+      "providers": ["volcengine", "apimart", "jimeng"]
+    },
+    {
+      "id": "seedance-2.0",
+      "kind": "video",
+      "aliases": [
+        "seedance-2.0",
+        "seedance2.0",
+        "Seedance2.0",
+        "seedance2.0_vip",
+        "doubao-seedance-2.0",
+        "doubao-seedance-2-0-260128"
+      ],
+      "providers": ["jimeng", "volcengine", "apimart"]
+    },
+    {
+      "id": "seedance-2.0-fast",
+      "kind": "video",
+      "aliases": [
+        "seedance-2.0-fast",
+        "seedance2.0fast",
+        "seedance2.0fast_vip",
+        "doubao-seedance-2.0-fast",
+        "doubao-seedance-2-0-fast-260128"
+      ],
+      "providers": ["jimeng", "volcengine", "apimart"]
+    },
+    {
+      "id": "seedance-2.5",
+      "kind": "video",
+      "aliases": ["seedance-2.5", "seedance2.5", "Seedance2.5"],
+      "providers": ["jimeng", "volcengine", "apimart"]
+    },
+    {
+      "id": "veo3.1",
+      "kind": "video",
+      "aliases": ["veo3.1", "veo3.1-fast", "veo3.1-quality", "veo3.1-pro"],
+      "providers": ["apimart", "openai"]
+    }
+  ]
+}

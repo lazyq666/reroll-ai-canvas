@@ -954,6 +954,8 @@ class ModelCapabilityMatrix:
                 media_contract["supports_transparent_png"] = (
                     "transparent_png" in selected_options
                 )
+            if operation in {"image.generate", "image.edit"} and isinstance(output, dict):
+                output["transparent_alpha"] = "transparent_png" in selected_options
             if operation == "video.generate":
                 composer_options = media_contract.get("composer_options")
                 composer_options = (

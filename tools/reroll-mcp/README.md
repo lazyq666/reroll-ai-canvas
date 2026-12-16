@@ -267,11 +267,12 @@ to read directly, usually at `~/.config/reroll/skills/reroll/SKILL.md`.
 ### Connect and generate / 连接和生成
 
 Use `reroll doctor --json` to check the default connection. Use `reroll search`
-to find reusable history before a creation request. Choose an exact provider and
-model from `reroll models` before submitting a run.
+to find reusable history before a creation request. Check `reroll models` before
+submitting a run. Omit `--provider` to route a logical model automatically or
+specify a provider ID to use only that channel.
 
 用 `reroll doctor --json` 核对默认连接。创作前用 `reroll search` 搜索可复用的历史，
-再用 `reroll models` 核对供应商与模型 ID。
+再用 `reroll models` 核对模型。省略 `--provider` 可按逻辑模型名自动选择渠道，指定渠道 ID 则只用该渠道。
 
 ```sh
 reroll models --json
@@ -279,6 +280,9 @@ reroll models --kind video
 reroll generate 'A quiet mountain landscape' \
   --provider '<provider_id>' --model '<model_id>' \
   --ratio 3:4 --resolution 2K --output ./results --json
+reroll generate 'An isolated potion bottle' --kind image \
+  --provider '<provider_id>' --model '<model_id>' --ratio 1:1 \
+  --resolution 2K --background transparent --n 1 --dry-run --json
 reroll generate 'Keep image 1’s character and use image 2’s palette' \
   --provider '<provider_id>' --model '<model_id>' \
   --image ./character.png --image ./palette.png \
@@ -290,12 +294,34 @@ reroll generate 'Clouds in motion' \
 reroll result '<run_id>' --output ./results --json
 ```
 
-Use the exact Provider and model IDs returned by `models`. With `--json`,
+When pinning a provider, use the exact provider and model IDs returned by `models`. With `--json`,
 `models` includes the parameters and input limits for each operation. Use
 `--kind image` or `--kind video` on `generate` if a Provider configures the same
 model ID for both. Image generation uses declared defaults for ratio and resolution.
 `--ratio auto` requires one reference. Multiple image references require an explicit
 ratio and retain their order, including repeated files.
+
+For images, `--dry-run` checks advertised settings and local inputs without
+uploading, creating an output directory or starting a generation. It cannot
+confirm provider availability or cost. Omit it to generate. Use `--request-id`
+and `--async` only on a real submission. Check the selected operation's
+`parameters` for `--quality`, `--thinking-level` and the `count` limit for `--n`.
+
+Use a specific quality only when the control is visible and editable. If no
+channel supports the combination, `no_capable_provider` lists the reasons in
+`error.details.skipped` before submission. Compare `routing.candidate_providers`
+with `routing.attempted_providers` to see which channels actually ran. On a
+switch, `routing.fallbacks` records the reason and available HTTP status.
+For `generation_failed`, inspect `error.details` for the HTTP status and any
+recognized provider code, type, parameter or message. Raw responses stay private.
+
+Use `--background transparent` (or `--transparent-png`) for a transparent PNG.
+Check `direct_run.background` for the supported modes. On older servers only
+`parameters.background.values` applies to direct generation. A Canvas-only
+`transparent_png` option may require a server update. Leave `--background` out
+for the default. Use `auto` only when listed. Check `outputs[].has_transparency`
+for both visible and non-opaque pixels in a still image. A missing field means
+the result was not checked. Inspect the edges before delivery.
 
 Video accepts repeatable `--image`, `--video`, and `--audio` references, or
 `--first-frame` and `--last-frame`. Use `--reference-mode multimodal_all_around`
@@ -311,9 +337,26 @@ the returned `media_id` in `images`, `videos`, `audios`, `first_frame`, or
 find the receipt, then poll `GET /api/agent/v1/video-runs/{run_id}` and download
 using the returned `download_url`.
 
-请使用 `models` 返回的 Provider 和模型 ID。`models --json` 会列出各操作的参数与输入限制。
+固定渠道时请使用 `models` 返回的渠道和模型 ID。`models --json` 会列出各操作的参数与输入限制。
 同一 Provider 把同一个模型 ID 配置为两种用途时，可在 `generate` 中用 `--kind image` 或
 `--kind video` 明确指定。生图的 `--ratio auto` 要求恰好一张参考图，多张参考图要指定比例。
+生图时用 `--dry-run` 预检参数和本地参考图，不上传、不创建输出目录、不生成，也不预估费用。
+真正提交时去掉该选项，再按需指定 `--async` 或 `--request-id`。按当前操作支持的选项设置
+`--quality`、`--thinking-level` 和张数 `--n`。
+
+仅在画质可见且可编辑时指定画质档位。没有渠道满足参数组合时，提交前会返回
+`no_capable_provider`，各渠道的跳过原因见 `error.details.skipped`。候选顺序见
+`routing.candidate_providers`，实际尝试顺序见 `routing.attempted_providers`。
+发生切换时，`routing.fallbacks` 记录原因和可用的 HTTP 状态码。若返回
+`generation_failed`，可在 `error.details` 查看 HTTP 状态码和能安全识别的上游错误码、类型、
+参数及消息。原始响应保留在本地。
+
+透明 PNG 使用 `--background transparent` 或 `--transparent-png`。请查看当前操作的
+`direct_run.background`。旧版服务只支持 `parameters.background.values` 列出的直出模式，
+若只有画布的 `transparent_png` 开关，需升级服务才能直接生成。省略背景选项会保留模型默认值。
+静态图片的 `outputs[].has_transparency` 为真时，表示同时存在可见像素和非完全不透明的像素。
+缺少此字段表示尚未验证，交付前请复核背景和边缘。
+
 视频支持重复传入 `--image`、`--video` 和 `--audio`，也可用 `--first-frame` 和
 `--last-frame` 指定首尾帧。按模型能力选择比例、分辨率、时长、帧率、音频和镜头设置。
 

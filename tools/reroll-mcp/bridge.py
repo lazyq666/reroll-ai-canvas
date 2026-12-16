@@ -1,24 +1,22 @@
 """Local filesystem boundary and versioned API client. Never logs credentials."""
 
 import copy
-import difflib
-from email.message import EmailMessage
 import hashlib
-import fnmatch
 import json
-import mimetypes
 import os
-import re
 from pathlib import Path
+import re
 import time
 from typing import TypedDict
 from urllib.parse import quote, urlsplit
 import uuid
 
-try:
-    import httpx
-except ImportError:
-    httpx = None
+httpx = None
+if os.environ.get('REROLL_USE_STDLIB_HTTP') != '1':
+    try:
+        import httpx
+    except ImportError:
+        httpx = None
 
 from cli_http import Client, TransportError
 from credentials import Credentials
@@ -207,6 +205,9 @@ class Bridge:
         return path
 
     def find(self, pattern="*", kind="", query=""):
+        import difflib
+        import fnmatch
+        import mimetypes
         found = []
         visited = set()
         for root in self.roots:
@@ -283,6 +284,7 @@ class Bridge:
         return {"canvas": self.target}
 
     def import_media(self, path):
+        import mimetypes
         source = self.local_path(path)
         # The path is confined locally. Only basename and bytes cross the wire.
         with source.open("rb") as stream:
@@ -300,6 +302,7 @@ class Bridge:
             )
 
     def recipes(self, tasks, dry_run=False):
+        import mimetypes
         result = copy.deepcopy(tasks)
         uploaded = {}
         for task in result:
@@ -357,6 +360,7 @@ class Bridge:
                         raise BridgeError("download_failed")
                     name = output.get("name")
                     if not name:
+                        from email.message import EmailMessage
                         headers = EmailMessage()
                         disposition = response.headers.get('content-disposition')
                         if disposition:

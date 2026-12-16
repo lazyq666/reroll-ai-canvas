@@ -135,6 +135,7 @@ class ModelCapabilityCatalog:
         self._revision = ""
         self._last_success_at: str | None = None
         self._last_error: str | None = None
+        self._resolve_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
         result = self.refresh()
         if not result["ok"]:
             raise ValueError(result["error"])
@@ -251,6 +252,7 @@ class ModelCapabilityCatalog:
             self._revision = revision
             self._last_success_at = timestamp
             self._last_error = None
+            self._resolve_cache.clear()
         return {
             "ok": True,
             "catalog_revision": revision,
@@ -286,6 +288,27 @@ class ModelCapabilityCatalog:
             model = _clean(model_id)
             normalized_operation = _clean(operation).lower()
             active_context = context or ModelCapabilityContext()
+            cacheable = active_context.discovered_image is None
+            cache_key = None
+            if cacheable:
+                cache_key = (
+                    provider,
+                    model,
+                    normalized_operation,
+                    self._revision,
+                    active_context.protocol,
+                    active_context.base_url,
+                    active_context.image_request_mode,
+                    active_context.default_image_resolution,
+                    active_context.image_reference_maximum,
+                    active_context.video_reference_maximum,
+                    active_context.text_image_maximum,
+                    active_context.text_video_maximum,
+                    active_context.text_history_maximum,
+                )
+                cached = self._resolve_cache.get(cache_key)
+                if cached is not None:
+                    return copy.deepcopy(cached)
             if normalized_operation.startswith("image."):
                 capability = self._resolve_image(
                     provider, model, normalized_operation, active_context
@@ -309,6 +332,10 @@ class ModelCapabilityCatalog:
             resolved = self._apply_published_capability(capability, active_context)
             if normalized_operation == "video.generate":
                 self._normalize_video_audio(resolved)
+            if cache_key is not None:
+                if len(self._resolve_cache) >= 512:
+                    self._resolve_cache.clear()
+                self._resolve_cache[cache_key] = copy.deepcopy(resolved)
             return resolved
 
     @staticmethod
@@ -383,13 +410,33 @@ class ModelCapabilityCatalog:
                 resolved_media["generation_parameter_names"] = list(parameter_names)
             else:
                 resolved_media.pop("generation_parameter_names", None)
+            format_parameter_keys = {
+                "output_format",
+                "output_compression",
+                "frame_size",
+                "frame_count",
+                "frame_duration_ms",
+                "svg_model",
+            }
+            patch_parameters = (
+                patch.get("parameters")
+                if isinstance(patch.get("parameters"), Mapping)
+                else {}
+            )
             for key in parameter_names:
                 maintained = capability.get("parameters", {}).get(key)
                 if not isinstance(maintained, Mapping):
                     continue
+                if key in format_parameter_keys and key not in patch_parameters:
+                    merged["parameters"].pop(key, None)
+                    continue
                 parameter = merged["parameters"].get(key) or {}
-                values = [value for value in maintained.get("values", ()) if value in parameter.get("values", ())]
-                values = values or list(maintained.get("values", ()))
+                maintained_values = list(maintained.get("values", ()))
+                if not maintained_values:
+                    merged["parameters"][key] = {**maintained, **parameter}
+                    continue
+                values = [value for value in maintained_values if value in parameter.get("values", ())]
+                values = values or maintained_values
                 default = parameter.get("default", maintained.get("default"))
                 merged["parameters"][key] = {
                     **maintained, "values": values,
@@ -883,7 +930,21 @@ class ModelCapabilityCatalog:
                 "invalidation_behavior": "clear",
             },
         }
-        parameters.update(media.generation_parameters)
+        parameters.update(copy.deepcopy(media.generation_parameters))
+        output_format_param = parameters.get("output_format")
+        if (
+            is_edit
+            and isinstance(output_format_param, dict)
+            and isinstance(output_format_param.get("values"), list)
+        ):
+            output_format_param["values"] = [
+                value for value in output_format_param["values"] if value != "svg"
+            ]
+        output_formats = (
+            list(output_format_param.get("values") or [])
+            if isinstance(output_format_param, dict) and output_format_param.get("values")
+            else (["png"] if media.supports_transparent_png else [])
+        )
         return self._base(
             provider_id,
             model_id,
@@ -897,7 +958,7 @@ class ModelCapabilityCatalog:
                 "count": {"minimum": 1, "maximum": output_maximum, "default": 1},
                 "aspect_ratios": list(media.aspect_ratios),
                 "resolution_tiers": list(media.resolution_tiers),
-                "formats": ["png"] if media.supports_transparent_png else [],
+                "formats": output_formats,
                 "transparent_alpha": media.supports_transparent_png,
             },
             parameters=parameters,

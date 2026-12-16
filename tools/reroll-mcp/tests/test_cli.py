@@ -165,7 +165,86 @@ class CliTests(unittest.TestCase):
     def generate_args(self, *extra):
         return ['generate','preserve me','--provider','fixture','--model','native','--output',str(self.directory),'--json',*extra]
 
+    def test_transparent_background_and_thinking_level_follow_the_operation(self):
+        self.capability['parameters'].update(
+            background={'values': ['auto', 'transparent']},
+            thinking_level={'values': ['minimal', 'medium', 'high']},
+            count={'minimum': 1, 'maximum': 4},
+        )
+        code, result, _ = self.run_cli(self.generate_args(
+            '--image', str(self.image), '--ratio', 'auto', '--background', 'transparent',
+            '--resolution', '2K', '--thinking-level', 'high', '--n', '2'))
+        self.assertEqual(0, code, result)
+        self.assertEqual('image.edit', result['operation'])
+        self.assertEqual('image.edit', next(r.url.params['operation'] for r in self.calls if 'operation' in r.url.params))
+        body, = self.submissions
+        self.assertEqual(('transparent', 'high', 2), (body['background'], body['thinking_level'], body['n']))
+
+    def test_transparency_preflight_does_not_upload_submit_or_create_output(self):
+        self.capability['parameters']['transparent_png'] = {'values': [False, True]}
+        self.capability['direct_run'] = {'background': ['transparent'], 'auto_ratio_tolerance': 0.07}
+        output = self.directory / 'not-created'
+        code, result, _ = self.run_cli(self.generate_args(
+            '--dry-run', '--transparent-png', '--ratio', 'auto', '--image', str(self.image),
+            '--output', str(output)))
+        self.assertEqual(0, code, result)
+        self.assertEqual('validated', result['status'])
+        self.assertEqual('transparent', result['settings']['background'])
+        self.assertEqual('3:4', result['settings']['ratio'])
+        self.assertEqual('2K', result['settings']['resolution'])
+        self.assertEqual('auto', result['settings']['requested_ratio'])
+        self.assertEqual('image.edit', result['operation'])
+        self.assertIsNone(result['run_id'])
+        self.assertFalse(output.exists())
+        self.assertTrue(all(r.method == 'GET' for r in self.calls))
+        self.assertFalse(self.submissions)
+
+    def test_legacy_canvas_switch_is_not_a_direct_run_control(self):
+        self.capability['parameters']['transparent_png'] = {'values': [False, True]}
+        code, result, _ = self.run_cli(self.generate_args('--background', 'transparent', '--image', str(self.image)))
+        self.assertEqual(1, code)
+        self.assertEqual('transparency_requires_update', result['error']['code'])
+        self.assertFalse(any(r.method == 'POST' for r in self.calls))
+
+    def test_auto_ratio_rejects_incompatible_input_before_upload(self):
+        self.capability['direct_run'] = {'background': [], 'auto_ratio_tolerance': 0.07}
+        self.capability['parameters']['aspect_ratio']['values'] = ['1:1']
+        code, result, _ = self.run_cli(self.generate_args('--ratio', 'auto', '--image', str(self.image)))
+        self.assertEqual(1, code)
+        self.assertEqual('auto_ratio_unavailable', result['error']['code'])
+        self.assertFalse(any(r.method == 'POST' for r in self.calls))
+
+    def test_image_settings_rejected_before_reference_upload(self):
+        self.capability['parameters'].update(
+            transparent_png={'values': [False], 'editable': False},
+            count={'minimum': 1, 'maximum': 2},
+            thinking_level={'values': ['medium']},
+            quality={'values': ['auto', 'high']},
+        )
+        for flags, expected in [
+            (['--background', 'transparent'], 'transparency_unsupported'),
+            (['--transparent-png'], 'transparency_unsupported'),
+            (['--transparent-png', '--output-format', 'jpeg'], 'image_format_conflict'),
+            (['--background', 'auto', '--transparent-png'], 'usage_error'),
+            (['--thinking-level', 'high'], 'parameter_value'),
+            (['--quality', 'max'], 'parameter_value'),
+            (['--output-format', 'jpeg'], 'parameter_not_applicable'),
+            (['--frame-size', '512x512'], 'image_format_conflict'),
+            (['--n', '3'], 'parameter_value'),
+            (['--n', '0'], 'parameter_value'),
+            (['--kind', 'video', '--background', 'auto'], 'usage_error'),
+            (['--kind', 'video', '--thinking-level', 'high'], 'usage_error'),
+            (['--dry-run', '--async'], 'usage_error'),
+        ]:
+            with self.subTest(flags=flags):
+                self.calls.clear()
+                code, result, _ = self.run_cli(self.generate_args('--image', str(self.image), *flags))
+                self.assertNotEqual(0, code)
+                self.assertEqual(expected, result['error']['code'])
+                self.assertFalse(any(r.method == 'POST' for r in self.calls))
+
     def test_gif_quality_flags_and_original_download(self):
+        self.capability['parameters'].update(quality={'values': ['max']}, output_format={'values': ['gif']})
         content = io.BytesIO()
         Image.new('RGB',(32,32),'red').save(content,format='GIF',save_all=True,
             append_images=[Image.new('RGB',(32,32),'blue')],duration=[100,200],loop=0)
@@ -185,6 +264,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.png,downloaded.read_bytes())
 
     def test_svg_original_download(self):
+        self.capability['parameters'].update(quality={'values': ['low']}, output_format={'values': ['svg']})
         self.png = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 48"><path d="M0 0L20 30"/></svg>'
         code,result,_ = self.run_cli(self.generate_args('--output-format','svg','--svg-model','text-model','--quality','low'))
         self.assertEqual(0,code,result)
