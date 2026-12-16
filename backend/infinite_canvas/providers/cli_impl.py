@@ -40,6 +40,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps
 
 from ..agy_accounts import quota_rejection
+from ..cli_runtime import find_cli, start_cli
 from ..outbound_security import OutboundUrlError, httpx_get_public
 
 VOLCENGINE_ARK_ASSET_HOST = "open.volcengineapi.com"
@@ -950,13 +951,12 @@ def gemini_cli_executable():
         configured = str(gemini_cli_env_value(key) or "").strip().strip('"')
         if configured:
             return configured
-    for name in ("agy", "agy.exe"):
-        found = shutil.which(name)
-        if found:
-            return found
+    found = find_cli("agy", "agy.exe")
+    if found:
+        return found
     for candidate in antigravity_cli_winget_candidates():
         return candidate
-    return shutil.which("gemini") or shutil.which("gemini.exe") or shutil.which("gemini.cmd") or ""
+    return find_cli("gemini", "gemini.exe", "gemini.cmd")
 
 async def jimeng_prepare_local_media(ref_url, kind="image"):
     text = str(ref_url or "").strip()
@@ -1410,7 +1410,7 @@ async def generate_codex_provider_image_via_gpt_image_2_skill(
         retry_with_next_provider = False
         try:
             for stage, args in commands:
-                proc = await asyncio.create_subprocess_exec(
+                proc = await start_cli(
                     *args,
                     cwd=_ports.BASE_DIR,
                     stdout=asyncio.subprocess.PIPE,
@@ -1844,7 +1844,7 @@ def codex_cli_executable():
     configured = str(codex_env_value("CODEX_BIN") or "").strip()
     if configured:
         return configured
-    return shutil.which("codex") or shutil.which("codex.exe") or shutil.which("codex.cmd") or ""
+    return find_cli("codex", "codex.exe", "codex.cmd")
 
 async def generate_gemini_cli_provider_image(prompt, size, model, reference_images=None, provider=None, *, preserve_geometry=False, aspect_ratio="", resolution_tier=""):
     ref_paths, temp_paths = await gemini_cli_reference_paths(reference_images)
@@ -1921,7 +1921,7 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
                 )
             return raw, files, preserve
 
-        accounts = getattr(_ports, "AGY_ACCOUNTS", None) if antigravity else None
+        accounts = getattr(_ports, "AGY_ACCOUNTS", None)
         if accounts:
             raw, files, preserve_sources = await accounts.run("image", model, generate)
         else:
@@ -2307,12 +2307,7 @@ def gpt_image_2_skill_executable():
     configured = str(codex_env_value("GPT_IMAGE_2_SKILL_BIN") or "").strip()
     if configured:
         return configured
-    return (
-        shutil.which("gpt-image-2-skill")
-        or shutil.which("gpt-image-2-skill.exe")
-        or shutil.which("gpt-image-2-skill.cmd")
-        or ""
-    )
+    return find_cli("gpt-image-2-skill", "gpt-image-2-skill.exe", "gpt-image-2-skill.cmd")
 
 def jimeng_pending_payload(exc: "JimengPendingError"):
     qi = exc.queue_info or {}
@@ -2540,7 +2535,7 @@ def jimeng_native_cli_executable():
     ).strip()
     if configured:
         return configured
-    return shutil.which("dreamina") or shutil.which("dreamina.exe") or shutil.which("dreamina.cmd") or ""
+    return find_cli("dreamina", "dreamina.exe", "dreamina.cmd")
 
 async def jimeng_login_status():
     proc = _ports.JIMENG_LOGIN_SESSION.get("proc")
@@ -2577,7 +2572,7 @@ async def jimeng_login_start():
     args = ["login", "--headless"]
     command = jimeng_command(args, exe)
     try:
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_cli(
             *command,
             cwd=_ports.BASE_DIR,
             stdout=asyncio.subprocess.PIPE,
@@ -2592,7 +2587,7 @@ async def jimeng_login_start():
     if proc.returncode not in (None, 0) and ("unknown" in text.lower() or "no such option" in text.lower()):
         # 旧版 CLI 可能没有 --headless，退回 debug 输出。
         _ports.JIMENG_LOGIN_SESSION.update({"proc": None, "stdout": "", "stderr": "", "started_at": time.time()})
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_cli(
             *jimeng_command(["login", "--debug"], exe),
             cwd=_ports.BASE_DIR,
             stdout=asyncio.subprocess.PIPE,
@@ -2630,7 +2625,7 @@ async def codex_help(payload: CodexHelpRequest):
     if command:
         args.append(command)
     args.append("--help")
-    proc = await asyncio.create_subprocess_exec(
+    proc = await start_cli(
         *args,
         cwd=_ports.BASE_DIR,
         stdout=asyncio.subprocess.PIPE,
@@ -2644,16 +2639,16 @@ async def codex_help(payload: CodexHelpRequest):
 
 async def gemini_cli_status():
     exe = gemini_cli_executable()
-    display_name = gemini_cli_display_name(exe)
     if not exe:
         return {
             "installed": False,
-            "logged_in": False,
+            "logged_in": None,
             "provider": "antigravity",
             "message": "未找到 Antigravity CLI，请先安装。",
         }
+    display_name = gemini_cli_display_name(exe)
     try:
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_cli(
             exe,
             "--version",
             cwd=_ports.BASE_DIR,
@@ -2665,14 +2660,16 @@ async def gemini_cli_status():
         ok = proc.returncode == 0
         is_agy = is_antigravity_cli(exe)
         logged_in = None
+        account_state = None
         accounts = getattr(_ports, "AGY_ACCOUNTS", None)
-        if ok and is_agy and accounts and accounts.settings.exists():
-            logged_in = await accounts.signed_in()
+        if ok and is_agy and accounts:
+            account_state = await accounts.sign_in_state()
+            logged_in = {"ready": True, "signed_out": False}.get(account_state)
         elif ok and is_agy:
             # /usage is answered by the CLI, without a model turn or generation.
             status_proc = None
             try:
-                status_proc = await asyncio.create_subprocess_exec(
+                status_proc = await start_cli(
                     exe, "--print", "/usage", cwd=_ports.BASE_DIR,
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -2691,22 +2688,32 @@ async def gemini_cli_status():
                     raise
             except OSError:
                 pass
+        if not ok:
+            message = f"{display_name} 检测失败"
+        elif not is_agy:
+            message = "Gemini CLI 已安装。"
+        elif account_state == "disabled":
+            message = "Antigravity CLI 账号已全部停用。"
+        elif logged_in is None:
+            message = "Antigravity CLI 已安装，无法确认登录状态。"
+        else:
+            message = "Antigravity CLI 已登录。" if logged_in else "Antigravity CLI 已安装，尚未登录。"
         return {
             "installed": ok,
             "logged_in": logged_in,
             "version": out_text or err_text,
             "path": exe,
             "provider": "antigravity" if is_agy else "gemini",
-            "message": f"{display_name} 已安装。登录状态会在首次执行 {'agy' if is_agy else 'gemini'} 时由 CLI 校验。" if ok else (err_text or out_text or f"{display_name} 检测失败"),
+            "message": message,
             "raw": {"stdout": out_text, "stderr": err_text, "returncode": proc.returncode},
         }
-    except Exception as exc:
+    except Exception:
         return {
             "installed": False,
-            "logged_in": False,
+            "logged_in": None,
             "path": exe,
             "provider": "antigravity" if is_antigravity_cli(exe) else "gemini",
-            "message": f"{display_name} 检测失败：{exc}",
+            "message": f"{display_name} 检测失败",
         }
 
 async def jimeng_help(payload: JimengHelpRequest):
@@ -2734,7 +2741,7 @@ async def gemini_cli_help(payload: GeminiCliHelpRequest):
     if command:
         args.append(command)
     args.append("--help")
-    proc = await asyncio.create_subprocess_exec(
+    proc = await start_cli(
         *args,
         cwd=_ports.BASE_DIR,
         stdout=asyncio.subprocess.PIPE,
@@ -2880,7 +2887,7 @@ async def codex_status():
             "message": "未找到 OpenAI Codex CLI，请先安装。",
         }
     try:
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_cli(
             exe,
             "--version",
             cwd=_ports.BASE_DIR,
@@ -2894,7 +2901,7 @@ async def codex_status():
         if ok:
             login_proc = None
             try:
-                login_proc = await asyncio.create_subprocess_exec(
+                login_proc = await start_cli(
                     exe, "login", "status", cwd=_ports.BASE_DIR,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 )
@@ -2919,7 +2926,7 @@ async def codex_status():
             "path": exe,
             "image2_helper_installed": bool(image2_exe),
             "image2_helper_path": image2_exe,
-            "message": f"OpenAI Codex CLI 已安装。{helper_message} 登录状态会在首次执行 codex exec 时由 CLI 校验。" if ok else (err_text or out_text or "Codex CLI 检测失败"),
+            "message": f"OpenAI Codex CLI 已安装。{helper_message}" if ok else (err_text or out_text or "Codex CLI 检测失败"),
             "raw": {"stdout": out_text, "stderr": err_text, "returncode": proc.returncode},
         }
     except Exception as exc:

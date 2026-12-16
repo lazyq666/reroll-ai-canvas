@@ -1,7 +1,11 @@
 {
-  "version": "2026.12.16.4",
-  "updated_at": "2026-12-16T20:54:47+08:00",
+  "version": "2026.12.16.5",
+  "updated_at": "2026-12-16T23:11:39+08:00",
   "items": [
+    {
+      "type": "fix",
+      "text": "修复 macOS 桌面版找不到已安装的 Codex CLI、即梦 CLI、Antigravity CLI 和 GPT Image 2 生图助手的问题。Antigravity CLI 现在可单独停用账号，生图、聊天和额度用尽时的自动切换都会跳过停用的账号。"
+    },
     {
       "type": "feature",
       "text": "Antigravity CLI 支持在本机分别登录多个 Google 账号。可在「模型供应商」中设置首选账号，开启「额度用尽时自动切换」。生图和聊天分别判断额度，所有可用账号的额度都用尽时会提示。"

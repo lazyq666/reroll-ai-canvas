@@ -48,6 +48,102 @@ class AgyAccountTests(unittest.IsolatedAsyncioTestCase):
         await self.accounts._pending
         return await self.accounts.manage("owner")
 
+    async def test_account_switch_excludes_disabled_accounts_from_both_routes_and_fallback(self):
+        original = await self.add()
+        backup = original["accounts"][1]["id"]
+        state = await self.accounts.manage("owner", "enable", "local", False)
+        self.assertFalse(state["accounts"][0]["enabled"])
+        self.assertTrue(state["accounts"][1]["enabled"])
+        with self.assertRaises(HTTPException):
+            await self.accounts.manage("owner", "primary", "local")
+        send = AsyncMock(return_value="ok")
+        await self.accounts.manage("owner", "auto", enabled=False)
+        await self.accounts.run("chat", "auto", send)
+        send.assert_awaited_once_with(self.root / backup)
+        await self.accounts.manage("owner", "auto", enabled=True)
+        send = AsyncMock(side_effect=AgyQuotaExhausted())
+        with self.assertRaises(AgyQuotaExhausted):
+            await self.accounts.run("image", "auto", send)
+        send.assert_awaited_once_with(self.root / backup)
+        await self.accounts.manage("owner", "enable", "local", True)
+        send = AsyncMock(return_value="local")
+        await self.accounts.run("image", "auto", send)
+        send.assert_awaited_once_with(None)
+
+    async def test_disabled_local_login_survives_restart_and_last_backup_removal(self):
+        state = await self.accounts.manage("owner", "enable", "local", False)
+        self.assertFalse(state["accounts"][0]["enabled"])
+        self.assertNotIn("@", self.accounts.settings.read_text())
+        self.accounts = AgyAccounts(self.root, lambda: "/bin/agy")
+        self.accounts._command = self.command
+        send = AsyncMock(return_value="ok")
+        with self.assertRaises(HTTPException) as paused:
+            await self.accounts.run("chat", "auto", send)
+        self.assertEqual(409, paused.exception.status_code)
+        self.assertIn("全部停用", paused.exception.detail)
+        self.assertEqual("disabled", await self.accounts.sign_in_state())
+        send.assert_not_awaited()
+        backup = (await self.add())["accounts"][1]["id"]
+        self.assertEqual("ready", await self.accounts.sign_in_state())
+        await self.accounts.run("image", "auto", send)
+        send.assert_awaited_once_with(self.root / backup)
+        await self.accounts.manage("owner", "remove", backup)
+        send.reset_mock()
+        with self.assertRaises(HTTPException):
+            await self.accounts.run("image", "auto", send)
+        send.assert_not_awaited()
+        await self.accounts.manage("owner", "enable", "local", True)
+        await self.accounts.run("chat", "auto", send)
+        send.assert_awaited_once_with(None)
+
+    async def test_switching_off_a_backup_blocks_an_already_running_jobs_retry(self):
+        backup = (await self.add())["accounts"][1]["id"]
+        calls = []
+
+        async def send(home):
+            calls.append(home)
+            if home is None:
+                await self.accounts.manage("owner", "enable", backup, False)
+                raise AgyQuotaExhausted()
+            return "unexpected retry"
+
+        with self.assertRaises(AgyQuotaExhausted):
+            await self.accounts.run("image", "auto", send)
+        self.assertEqual([None], calls)
+
+    async def test_reenable_cannot_unpin_an_unexpected_local_sign_in(self):
+        await self.accounts.manage("owner", "enable", "local", False)
+        self.identities[None] = "unexpected@example.test"
+        with self.assertRaises(HTTPException):
+            await self.accounts.manage("owner", "enable", "local", True)
+        send = AsyncMock()
+        with self.assertRaises(HTTPException):
+            await self.accounts.run("image", "auto", send)
+        send.assert_not_awaited()
+
+    async def test_switching_off_during_sign_in_check_stops_dispatch(self):
+        await self.add()
+        await self.accounts.manage("owner", "auto", enabled=False)
+        checking = asyncio.Event()
+        release = asyncio.Event()
+
+        async def check(home, *, login=False):
+            if not checking.is_set():
+                checking.set()
+                await release.wait()
+            return await self.command(home, login=login)
+
+        self.accounts._command = check
+        send = AsyncMock()
+        task = asyncio.create_task(self.accounts.run("chat", "auto", send))
+        await checking.wait()
+        await self.accounts.manage("owner", "enable", "local", False)
+        release.set()
+        with self.assertRaises(HTTPException) as paused:
+            await task
+        self.assertEqual(409, paused.exception.status_code)
+        send.assert_not_awaited()
+
     async def test_duplicates_isolation_preference_restart_and_remove(self):
         await self.add()
         duplicate = await self.add("PRIMARY@example.test")
@@ -243,12 +339,68 @@ class AgyAccountTests(unittest.IsolatedAsyncioTestCase):
               patch.object(http_impl.asyncio, "create_subprocess_exec", AsyncMock(side_effect=responses)) as create):
             text, _ = await cli_impl.gemini_cli_chat_text(SimpleNamespace())
         self.assertEqual("answer", text)
-        self.assertIsNone(create.await_args_list[0].kwargs["env"])
+        local_env = create.await_args_list[0].kwargs["env"]
+        if local_env is not None:  # Finder launches may need extra CLI directories.
+            self.assertEqual(original, local_env.get("HOME"))
+            self.assertEqual("fixture", local_env.get("GEMINI_API_KEY"))
+            self.assertEqual("true", local_env.get("AGY_ADC_AUTH"))
         env = create.await_args_list[1].kwargs["env"]
         self.assertNotIn("GEMINI_API_KEY", env)
         self.assertNotIn("AGY_ADC_AUTH", env)
         self.assertEqual(str(second), env["HOME"])
         self.assertEqual(original, os.environ.get("HOME"))
+
+
+@unittest.skipIf(os.name == "nt", "macOS executable lookup")
+class AgyDesktopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_cli_is_distinct_from_signed_out_and_failed_login_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            exe = root / "agy"
+            accounts = AgyAccounts(root / "sessions", lambda: str(exe) if exe.exists() else "")
+
+            async def state():
+                return (await accounts.manage("owner"))["accounts"][0]["state"]
+
+            self.assertEqual("not_installed", await state())
+            exe.write_text('#!/bin/sh\necho "Not signed in" >&2\nexit 1\n')
+            exe.chmod(0o700)
+            self.assertEqual("signed_out", await state())
+            exe.write_text('#!/bin/sh\necho "unknown option" >&2\nexit 2\n')
+            self.assertEqual("unavailable", await state())
+
+    async def test_desktop_finds_signed_in_local_account_without_shell_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            agy = home / ".local/bin/agy"
+            agy.parent.mkdir(parents=True)
+            agy.write_text(
+                '#!/bin/sh\n[ "$*" != "--version" ] || { echo 1.5.32; exit 0; }\n'
+                '[ "$*" = "login --status" ] || exit 2\n'
+                'echo "Signed in as local@example.test"\n'
+            )
+            agy.chmod(0o700)
+            ports = SimpleNamespace(BASE_DIR=directory, read_api_env_value=lambda key: "")
+            with (patch("sys.platform", "darwin"),
+                  patch.dict(os.environ, HOME=directory, PATH="/usr/bin:/bin:/usr/sbin:/sbin",
+                             AGY_BIN="", ANTIGRAVITY_BIN="", GEMINI_BIN=""),
+                  cli_impl.bind_ports(ports)):
+                accounts = AgyAccounts(home / "sessions", cli_impl.gemini_cli_executable)
+                ports.AGY_ACCOUNTS = accounts
+                state = await accounts.manage("owner")
+                self.assertEqual("ready", state["accounts"][0]["state"])
+                self.assertEqual("local@example.test", state["accounts"][0]["email"])
+                status = await cli_impl.gemini_cli_status()
+                self.assertEqual(str(agy), status["path"])
+                self.assertTrue(status["installed"])
+                self.assertIs(status["logged_in"], True)
+                self.assertNotIn("local@example.test", str(status))
+                with background_actor(ADMIN):
+                    await accounts.manage("owner", "enable", "local", False)
+                    paused = await cli_impl.gemini_cli_status()
+                self.assertTrue(paused["installed"])
+                self.assertIsNone(paused["logged_in"])
+                self.assertIn("全部停用", paused["message"])
 
 
 class AgyAccountHttpTests(unittest.TestCase):
@@ -268,8 +420,14 @@ class AgyAccountHttpTests(unittest.TestCase):
                     self.assertEqual("no-store", response.headers["cache-control"])
                     self.assertEqual("me@example.test", response.json()["accounts"][0]["email"])
                     self.assertEqual(422, client.post(path, json={"action":"shell"}).status_code)
+                    switch = {"action": "enable", "account": "local", "enabled": False}
+                    self.assertEqual(200, client.post(path, json=switch).status_code)
+                    self.assertFalse(client.get(path).json()["accounts"][0]["enabled"])
+                    self.assertEqual(422, client.post(path, json={**switch, "enabled": "yes"}).status_code)
                     with patch.object(app, "local_client", return_value=False):
                         self.assertEqual(403, client.get(path).status_code)
                         self.assertEqual(403, client.post(path, json={"action":"add"}).status_code)
+                        self.assertEqual(403, client.post(path, json={**switch, "enabled": True}).status_code)
+                    self.assertFalse(client.get(path).json()["accounts"][0]["enabled"])
             finally:
                 unload_main()

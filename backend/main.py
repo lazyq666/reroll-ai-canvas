@@ -6666,9 +6666,9 @@ async def gemini_cli_status():
     return await _PROVIDER_INSPECTORS.status("gemini-cli")
 
 class AgyAccountCommand(BaseModel):
-    action: Literal["add", "cancel", "primary", "remove", "auto"]
+    action: Literal["add", "cancel", "primary", "remove", "auto", "enable"]
     account: str = Field(default="", max_length=32)
-    enabled: bool | None = None
+    enabled: bool | None = Field(default=None, strict=True)
 
 
 @app.get("/api/gemini-cli/accounts")

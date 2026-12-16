@@ -267,7 +267,9 @@ class AgentMediaRuns:
                 # Older receipts have only the stored text and a generic 500 for internal errors.
                 details = public_failure_details(run.status_code if run.status_code != 500 else 0, run.error)
             reason = details.get("reason")
-            message_key = reason if reason in ("transparency_unsupported", "monthly_spending_cap", "agy_quota_exhausted") else "generation_failed"
+            message_key = reason if reason in (
+                "transparency_unsupported", "monthly_spending_cap", "agy_quota_exhausted", "agy_accounts_disabled",
+            ) else "generation_failed"
             result["error"] = {
                 "code": "generation_failed",
                 "message": await asyncio.to_thread(self.message, message_key, language),

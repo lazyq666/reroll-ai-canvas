@@ -11,6 +11,7 @@
         {category:'reference_upload_rejected', retryability:'modify_then_retry', statuses:[], signals:['reference_upload_rejected','apimart 上传失败(413)']},
         {category:'reference_upload_failed', retryability:'retry_later', statuses:[], signals:['reference_upload_failed']},
         {category:'provider_account_restricted', retryability:'retry_later', statuses:[], signals:['provider account is temporarily restricted','account temporarily restricted']},
+        {category:'agy_accounts_disabled', retryability:'modify_then_retry', statuses:[], signals:['antigravity cli 账号已全部停用']},
         {category:'provider_permission_denied', retryability:'modify_then_retry', statuses:[], signals:['dreamina_cli_permission_denied','current account is not allowed to use dreamina_cli','当前账号没有 dreamina_cli 使用权限']},
         {category:'credential_missing', retryability:'modify_then_retry', statuses:[], signals:['api key is not configured','api key not configured','missing api key','未配置 api key']},
         {category:'credential_invalid', retryability:'modify_then_retry', statuses:[401], signals:['invalid api key','incorrect api key','unauthorized api key','authentication failed']},
@@ -154,7 +155,7 @@
         const classified = classify(error);
         const correctedClassification = classified.errorCode === 'duplicate_parameter'
             || classified.titleKey.endsWith('.agy.title')
-            || ['monthly_spending_cap','network_timeout'].includes(classified.category)
+            || ['monthly_spending_cap','network_timeout','agy_accounts_disabled'].includes(classified.category)
             || (error?.category === 'provider_internal_error'
                 && ['network_timeout','connection_interrupted','application_internal_error','unknown'].includes(classified.category));
         const value = error?.category && error.category !== 'unknown' && !correctedClassification
@@ -220,7 +221,7 @@
             const useDescription = task.error.technicalError.startsWith('Gemini HTTP ')
                 || task.error.titleKey?.endsWith('.agy.title')
                 || task.error.errorCode === 'duplicate_parameter'
-                || ['rate_limited','monthly_spending_cap','network_timeout'].includes(category);
+                || ['rate_limited','monthly_spending_cap','network_timeout','agy_accounts_disabled'].includes(category);
             const detail = useDescription && category !== 'unknown'
                 ? tr(task.error.descriptionKey)
                 : task.error.technicalError.trim() || tr(task.error.titleKey);

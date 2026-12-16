@@ -152,6 +152,7 @@
         "agent.cli.invalid_download_url": {"zh": "服务返回的下载地址无效。请升级或检查 Reroll 服务。", "en": "The service returned an invalid download URL. Check or update the Reroll service."},
         "agent.cli.invalid_response": {"zh": "服务响应格式无效。请检查客户端与服务版本。", "en": "The service response is invalid. Check the client and service versions."},
         "agent.cli.generation_failed": {"zh": "生成失败。检查模型连接或运行信息后重试。", "en": "Generation failed. Check the model connection or run information before retrying."},
+        "agent.cli.agy_accounts_disabled": {"zh": "Antigravity CLI 账号已全部停用。请在「模型供应商」中启用一个账号后重试。", "en": "All Antigravity CLI accounts are off. Turn on an account in Model providers and try again."},
         "agent.cli.agy_quota_exhausted": {"zh": "Antigravity CLI 可用额度已用尽。请等待额度恢复，或在模型供应商中检查账号设置。", "en": "Antigravity CLI quota used up. Wait for a reset or check the accounts in Model providers."},
         "agent.cli.monthly_spending_cap": {"zh": "Gemini 项目已达到本月支出上限。请在 Google AI Studio 查看项目预算。", "en": "The Gemini project has reached its monthly spending cap. Check the project budget in Google AI Studio."},
         "agent.cli.api_error": {"zh": "Reroll 拒绝了请求。检查错误代码与参数后重试。", "en": "Reroll rejected the request. Check the error code and parameters before retrying."},

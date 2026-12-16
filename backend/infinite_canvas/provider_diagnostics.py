@@ -33,6 +33,8 @@ def public_failure_details(status_code, detail):
         return {}
     details = {"http_status": status_code}
     if isinstance(detail, str):
+        if status_code == 409 and detail.startswith("Antigravity CLI 账号已全部停用"):
+            return {**details, "reason": "agy_accounts_disabled"}
         if status_code == 429 and detail.startswith("Antigravity CLI 额度已用尽"):
             return {**details, "reason": "agy_quota_exhausted"}
         if status_code == 429 and detail.startswith(

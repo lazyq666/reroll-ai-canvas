@@ -16,6 +16,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from .auth_system import current_user
+from .cli_runtime import start_cli
 
 LOCAL = "local"
 _PROFILE = re.compile("[0-9a-f]{32}")
@@ -78,6 +79,11 @@ def _identity(email):
     return hashlib.sha256(email.casefold().encode()).hexdigest()
 
 
+def _enabled_accounts(config):
+    # Account order is the saved preference, even while a login is switched off.
+    return [row for row in config["accounts"] if row.get("enabled", True)]
+
+
 def _error(code, status=409):
     return HTTPException(status, detail={"code": code})
 
@@ -115,7 +121,8 @@ class AgyAccounts:
                 raise _error("agy_owner_only", 403)
             keys, subjects = set(), set()
             for row in data["accounts"]:
-                if (not re.fullmatch("[0-9a-f]{64}", row["subject"]) or row["id"] in keys
+                if (not isinstance(row, dict) or not isinstance(row.get("enabled", True), bool)
+                        or not re.fullmatch("[0-9a-f]{64}", row["subject"]) or row["id"] in keys
                         or row["subject"] in subjects):
                     raise ValueError
                 self._home(row["id"])
@@ -125,10 +132,17 @@ class AgyAccounts:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise _error("agy_invalid_profile") from exc
 
+    def _ensure_root(self):
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.root.is_symlink():
+            raise _error("agy_invalid_profile")
+
     def _save(self, config):
-        if not any(row["id"] != LOCAL for row in config["accounts"]):
+        # No settings means the ordinary local login may be used. Preserve an explicit opt-out.
+        if all(row["id"] == LOCAL and row.get("enabled", True) for row in config["accounts"]):
             self.settings.unlink(missing_ok=True)
             return
+        self._ensure_root()
         temporary = self.root / f".{uuid.uuid4().hex}.tmp"
         try:
             with temporary.open("x", encoding="utf-8") as stream:
@@ -146,7 +160,7 @@ class AgyAccounts:
         if home is not None and not home.is_dir():
             raise _error("agy_invalid_profile")
         try:
-            proc = await asyncio.create_subprocess_exec(
+            proc = await start_cli(
                 exe, "login", *([] if login else ["--status"]),
                 env=profile_environment(home) if home else None, cwd=home or Path.home(),
                 stdin=asyncio.subprocess.DEVNULL,
@@ -204,9 +218,7 @@ class AgyAccounts:
             await asyncio.gather(self._pending, return_exceptions=True)
 
     async def _add(self, owner, config):
-        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if self.root.is_symlink():
-            raise _error("agy_invalid_profile")
+        self._ensure_root()
         key = uuid.uuid4().hex
         home = self._home(key)
         home.mkdir(mode=0o700)
@@ -231,13 +243,15 @@ class AgyAccounts:
             email = await self._command(self._home(key))
             matches = email and (not row.get("subject") or _identity(email) == row["subject"])
             state = "ready" if matches else ("changed" if email else "signed_out")
-        except HTTPException:
-            email, state = "", "unavailable"
+        except HTTPException as exc:
+            email = ""
+            state = "not_installed" if exc.detail == {"code": "agy_not_installed"} else "unavailable"
         blocked = {}
         for (subject, kind, _), expiry in self._cooldowns.items():
             if subject == row.get("subject") and expiry > time.time():
                 blocked[kind] = min(blocked.get(kind, expiry), expiry)
         return {"id": key, "email": email if state == "ready" else "", "state": state,
+                "enabled": row.get("enabled", True),
                 "until": blocked, "busy": bool(self._active[key])}
 
     async def manage(self, owner, action="list", account="", enabled=None):
@@ -253,6 +267,12 @@ class AgyAccounts:
                 if pending:
                     raise _error("agy_busy")
                 self._error = ""
+                if action == "enable" and not config and account == LOCAL and isinstance(enabled, bool):
+                    local = await self._command(None)
+                    if not local:
+                        raise _error("agy_status_failed")
+                    config = {"owner": owner, "auto": True,
+                              "accounts": [{"id": LOCAL, "subject": _identity(local)}]}
                 if action == "add":
                     await self._add(owner, config)
                 elif not config:
@@ -265,7 +285,14 @@ class AgyAccounts:
                     row = next((r for r in rows if r["id"] == account), None)
                     if not row:
                         raise _error("agy_invalid_profile")
-                    if action == "primary":
+                    if action == "enable" and isinstance(enabled, bool):
+                        if enabled and (await self._describe(row))["state"] != "ready":
+                            raise _error("agy_status_failed")
+                        row["enabled"] = enabled
+                        self._save(config)
+                    elif action == "primary":
+                        if not row.get("enabled", True):
+                            raise _error("agy_disabled")
                         if (await self._describe(row))["state"] != "ready":
                             raise _error("agy_status_failed")
                         rows.remove(row)
@@ -290,17 +317,32 @@ class AgyAccounts:
                         self._cooldowns = {k: v for k, v in self._cooldowns.items() if k[0] != row["subject"]}
                     else:
                         raise _error("agy_invalid_profile")
-            rows = config["accounts"] if config else [{"id": LOCAL}]
+            rows = config["accounts"] if config and config["accounts"] else [{"id": LOCAL}]
             checking_login = bool(self._pending and not self._pending.done())
             states = await asyncio.gather(*(self._describe(row) for row in rows))
             return {"accounts": states, "auto": bool(config and config.get("auto")),
                     "pending": checking_login,
                     "error": self._error if self._pending_owner == owner else ""}
 
-    async def signed_in(self):
-        config = self._load((current_user() or {}).get("id"))
-        return bool(config and config["accounts"] and
-                    (await self._describe(config["accounts"][0]))["state"] == "ready")
+    async def sign_in_state(self):
+        try:
+            config = self._load((current_user() or {}).get("id"))
+        except HTTPException:
+            return "unavailable"
+        rows = _enabled_accounts(config) if config else [{"id": LOCAL}]
+        if not rows:
+            return "disabled"
+        return (await self._describe(rows[0]))["state"]
+
+    def _candidates(self, owner):
+        config = self._load(owner)
+        if not config:
+            # A managed request must not fall back to an unverified local login.
+            raise _error("agy_invalid_profile")
+        rows = _enabled_accounts(config)
+        if not rows:
+            raise HTTPException(409, "Antigravity CLI 账号已全部停用，请在模型供应商中启用一个账号。")
+        return rows if config["auto"] else rows[:1]
 
     async def run(self, kind, model, send):
         if not self.settings.exists():
@@ -308,18 +350,25 @@ class AgyAccounts:
         actor = current_user() or {}
         if actor.get("role") != "admin":
             raise _error("agy_owner_only", 403)
-        config = self._load(actor.get("id"))
-        rows = config["accounts"]
+        owner = actor.get("id")
+        rows = self._candidates(owner)
         failure = None
-        for row in rows if config.get("auto") else rows[:1]:
+        for row in rows:
             key = row["id"]
             bucket = (row["subject"], kind, model or "auto")
             if self._cooldowns.get(bucket, 0) > time.time():
+                continue
+            if failure and row not in self._candidates(owner):
                 continue
             home = self._home(key)
             self._active[key] += 1
             try:
                 checked = await self._describe(row)
+                # The user can disable an account while agy checks its identity.
+                if row not in self._candidates(owner):
+                    if row == rows[0]:
+                        raise _error("agy_disabled")
+                    continue
                 if checked["state"] != "ready":
                     if row == rows[0]:
                         raise _error("agy_status_failed")

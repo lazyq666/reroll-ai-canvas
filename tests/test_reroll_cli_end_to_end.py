@@ -29,6 +29,34 @@ import main
 
 
 class CliHttpAcceptanceTests(unittest.TestCase):
+    def test_disabled_antigravity_accounts_send_no_job_and_explain_the_switch(self):
+        from infinite_canvas.agy_accounts import AgyAccounts
+        from infinite_canvas.auth_system import background_actor
+        from unittest.mock import AsyncMock
+
+        fixture = fixtures.AgentImageRunApiTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        accounts = AgyAccounts(fixture.root / 'sessions', lambda: None)
+        accounts._command = AsyncMock(return_value='private@example.test')
+        asyncio.run(accounts.manage('owner', 'enable', 'local', False))
+        send = AsyncMock()
+
+        async def execute(request):
+            with background_actor({'id': 'owner', 'role': 'admin'}):
+                return await accounts.run('image', 'auto', send)
+
+        fixture.adapter.execute = execute
+        with self.serve_cli(fixture) as run:
+            result = run('generate', 'Example', '--model', 'image', '--provider', 'fixture',
+                         '--kind', 'image', '--ratio', '1:1', expected_exit=1)
+            send.assert_not_awaited()
+            self.assertEqual({'http_status': 409, 'reason': 'agy_accounts_disabled'}, result['error']['details'])
+            self.assertIn('All Antigravity CLI accounts are off', result['error']['message'])
+            self.assertNotIn('private@example.test', json.dumps(result))
+            text = run('result', result['run_id'], json_output=False, expected_exit=1)
+            self.assertIn('All Antigravity CLI accounts are off', text)
+
     def test_gemini_monthly_cap_reaches_cli_without_the_raw_response(self):
         from fastapi import HTTPException
 

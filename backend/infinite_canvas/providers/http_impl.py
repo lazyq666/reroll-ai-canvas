@@ -66,6 +66,7 @@ from .ports import DynamicPorts, HttpPorts
 from .core import Pending
 from ..layer_decomposition import parse_aligned_layer_decomposition, parse_apimart_layer_decomposition
 from ..agy_accounts import profile_environment, quota_rejection
+from ..cli_runtime import start_cli
 from ..image_capabilities import image_request_size
 from ..media import finish_media_io
 from ..image_repair import ImageRepairError, binary_repair_prompt, prepare_binary_mask_inputs
@@ -3875,7 +3876,7 @@ async def run_jimeng_cli(args, timeout=120, raw_text=False):
     clean_args = [str(arg) for arg in args if str(arg) != ""]
     command = jimeng_command(clean_args, exe)
     try:
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_cli(
             *command,
             cwd=_ports.BASE_DIR,
             stdout=asyncio.subprocess.PIPE,
@@ -3964,7 +3965,7 @@ async def run_gemini_cli(
         args.extend(["--prompt", str(prompt or "")])
     proc = None
     try:
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_cli(
             *args,
             cwd=profile_home / "work" if profile_home else _ports.BASE_DIR,
             env=profile_environment(profile_home) if profile_home else None,
@@ -4085,7 +4086,7 @@ async def run_codex_cli(prompt, model="", image_paths=None, timeout=None, output
     args.append("-")
     prompt_bytes = str(prompt or "").encode("utf-8")
     try:
-        proc = await asyncio.create_subprocess_exec(
+        proc = await start_cli(
             *args,
             cwd=_ports.BASE_DIR,
             stdin=asyncio.subprocess.PIPE,
