@@ -650,7 +650,7 @@ class CanvasSync:
 
         with self._file_lock:
             _path, canvas = self._read_locked(canvas_id)
-            self._require_actor(canvas, actor)
+            self._require_actor(canvas, actor, write=False)
             logs = [
                 copy.deepcopy(item)
                 for item in list(canvas.get("logs") or [])
@@ -705,7 +705,7 @@ class CanvasSync:
 
         with self._file_lock:
             _path, canvas = self._read_locked(canvas_id)
-            self._require_actor(canvas, actor)
+            self._require_actor(canvas, actor, write=False)
             for item in list(canvas.get("logs") or []):
                 if (
                     isinstance(item, Mapping)

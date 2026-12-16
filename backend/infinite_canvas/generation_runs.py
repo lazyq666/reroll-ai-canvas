@@ -326,6 +326,8 @@ class GenerationTargetGuard(Protocol):
         owner: str,
         target: RunTarget,
         result: Any,
+        *,
+        log: Mapping[str, Any] | None = None,
     ) -> bool: ...
 
 
@@ -1084,6 +1086,14 @@ def _generation_terminal_effect_intent(
             if run.kind in {"text", "text-stream"}
             else {"images": [], "pending": 0, "running": False}
         )
+    return GenerationRunEffectIntent(
+        terminal_status=run.status,
+        node_changes=node_changes,
+        final_log=_generation_final_log(run, canvas_result),
+    )
+
+
+def _generation_final_log(run: "_Run", canvas_result: Mapping[str, Any]) -> dict[str, Any]:
     outputs = _generation_log_outputs(canvas_result)
     log_status = {
         "succeeded": "success",
@@ -1142,11 +1152,10 @@ def _generation_terminal_effect_intent(
     }
     if run.error:
         final_log["error"] = run.error
-    return GenerationRunEffectIntent(
-        terminal_status=run.status,
-        node_changes=node_changes,
-        final_log=final_log,
-    )
+        code = public_failure_details(run.status_code, run.error).get("provider_code")
+        if code:
+            final_log["diagnostics"]["upstream_error_code"] = code
+    return final_log
 
 
 def _target_from_value(value: Any) -> RunTarget | None:
@@ -2813,11 +2822,21 @@ class GenerationRuns:
             already_published = run.effects_done
         if target is not None and self._target_guard is not None:
             if self._lifecycle_store is None:
+                # On a JSON canvas the output can arrive before the next browser
+                # poll. Save its receipt in the same write as the image.
+                completed = dataclasses.replace(
+                    run, status="succeeded", error="", status_code=0, updated_at=float(self._now())
+                )
                 current = await self._target_guard.apply_if_current(
                     run_id,
                     owner,
                     target,
                     copy.deepcopy(dict(prepared.canvas)),
+                    log={
+                        "id": run_id,
+                        "generationOperationId": target.operation_id,
+                        **_generation_final_log(completed, prepared.canvas),
+                    },
                 )
             else:
                 # SQLite lifecycle/outbox owns the eventual canvas write.  The
@@ -4772,6 +4791,8 @@ class CanvasGenerationTargetGuard:
         owner: str,
         target: RunTarget,
         result: Any,
+        *,
+        log: Mapping[str, Any] | None = None,
     ) -> bool:
         actor = self._actor(owner)
         applied = await self._canvas_sync.apply_generation_result_if_current(
@@ -4782,6 +4803,7 @@ class CanvasGenerationTargetGuard:
             request_index=target.request_index,
             run_id=run_id,
             node_changes=_generation_node_changes(result),
+            log=log,
         )
         return bool(applied.applied)
 

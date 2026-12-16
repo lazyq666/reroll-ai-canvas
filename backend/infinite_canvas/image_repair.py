@@ -110,7 +110,7 @@ def open_media(media: dict, resolve_media: Callable, *, max_pixels: int = MAX_PI
         raise ImageRepairError("repair_media_missing") from exc
 
 
-def binary_mask_request_size(size: tuple[int, int]) -> tuple[int, int]:
+def _pixel_limited_mask_size(size: tuple[int, int]) -> tuple[int, int]:
     width, height = size
     if max(width, height) > 8 * min(width, height):
         raise ImageRepairError("repair_aspect_mismatch")
@@ -123,6 +123,19 @@ def binary_mask_request_size(size: tuple[int, int]) -> tuple[int, int]:
         width, height = math.floor(width * scale), math.floor(height * scale)
         return min(width, 8 * height), min(height, 8 * width)
     return size
+
+
+def binary_mask_request_size(size: tuple[int, int]) -> tuple[int, int]:
+    width, height = _pixel_limited_mask_size(size)
+    # Area alone is too permissive near 2K. Gemini rejected 1533x2735
+    # and suggested 1504x2683. Budget partial 32px blocks conservatively,
+    # then fit the original aspect inside the smaller box without cropping.
+    step = 32
+    if math.ceil(width / step) * math.ceil(height / step) * step**2 <= BINARY_MASK_MAX_PIXELS:
+        return width, height
+    bound_w, bound_h = width // step * step, height // step * step
+    source_w, source_h = size
+    return min(bound_w, bound_h * source_w // source_h), min(bound_h, bound_w * source_h // source_w)
 
 
 def open_binary_mask(media: dict, resolve_media: Callable, size: tuple[int, int]) -> Image.Image:
@@ -215,7 +228,8 @@ def repair_layers(value: Any, resolve_media: Callable) -> tuple[dict, Image.Imag
         if source.size != (recipe["width"], recipe["height"]):
             raise ImageRepairError("repair_source_changed")
         patch = open_media(recipe["patch"], resolve_media, single_frame=True)
-        if patch.size != binary_mask_request_size(source.size):
+        # Saved v3 repairs may still contain a patch from the old area-only fit.
+        if patch.size not in (binary_mask_request_size(source.size), _pixel_limited_mask_size(source.size)):
             raise ImageRepairError("repair_result_dimensions")
         if patch.size != source.size:
             patch = patch.resize(source.size, Image.Resampling.LANCZOS)

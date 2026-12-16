@@ -281,6 +281,47 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
             expected.paste((1, 2, 3, 255), (30, 20, 60, 37))
             self.assertEqual(expected.tobytes(), output.convert("RGBA").tobytes())
 
+    async def test_gemini_mask_rejection_keeps_safe_reason_without_echoing_input(self):
+        base = self.image_ref("opaque.png", Image.new("RGB", (640, 512)))
+        mask = self.image_ref("selection.png", Image.new("L", (640, 512), 255))
+        provider_id, requests = self.connect(
+            "gemini", "https://generativelanguage.googleapis.com",
+            lambda request: httpx.Response(400, json={"error": {
+                "status": "INVALID_ARGUMENT",
+                "message": "Mask dimensions must match the base image. private prompt fixture-token https://private.invalid/image?key=secret",
+                "details": [{"debugInfo": "private prompt", "api_key": "never-record-this"}],
+            }}),
+        )
+        with patch.object(main, "require_current_user", return_value={"id": "tester", "role": "designer"}):
+            with self.assertRaises(HTTPException) as raised:
+                await main.online_image(main.OnlineImageRequest(
+                    provider_id=provider_id, model="nano-banana-3", prompt="private prompt",
+                    reference_images=[base], mask_url=mask["url"],
+                    catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+                ))
+        self.assertEqual(1, len(requests))
+        self.assertEqual(400, raised.exception.status_code)
+        detail = str(raised.exception.detail)
+        self.assertIn("INVALID_ARGUMENT", detail)
+        self.assertIn("Mask dimensions", detail)
+        for token in ("private", "secret", "never-record-this", "https://", "fixture-token"):
+            self.assertNotIn(token, detail)
+
+    def test_gemini_error_keeps_dimensions_with_short_prompt_and_omits_unstructured_data(self):
+        from infinite_canvas.providers.http_impl import _gemini_image_error_detail
+
+        reason = "Mask image (1533x2735) exceeds the maximum 2K size for masked editing."
+        response = httpx.Response(400, json={"error": {
+            "status": "INVALID_ARGUMENT",
+            "message": f"{reason} a data:image/png;base64,abcdef key-with-a",
+        }})
+        detail = _gemini_image_error_detail(response, "a", {"Authorization": "Bearer key-with-a"})
+        self.assertIn(reason, detail)
+        self.assertNotIn("abcdef", detail)
+        self.assertNotIn("key-with", detail)
+        html = httpx.Response(503, text="<html>private gateway error</html>")
+        self.assertEqual("Gemini HTTP 503", _gemini_image_error_detail(html, "", {}))
+
     async def test_json_relay_mask_has_two_roles_and_no_geometry_overrides(self):
         source = self.image_ref("native-relay-source.png", Image.new("RGB", (640, 400)))
         mask = Image.new("1", (640, 400))
@@ -357,7 +398,7 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], requests)
 
     def test_binary_mask_inclusive_bounds_and_extreme_ratios(self):
-        for size in [(500, 500), (2048, 2048), (480, 3840), (3840, 480)]:
+        for size in [(500, 500), (2048, 2048), (2720, 1530), (1504, 2683), (480, 3840), (3840, 480)]:
             self.assertEqual(size, binary_mask_request_size(size))
         for size in [(1, 8), (8, 1), (2000, 16000), (16000, 2000), (4096, 4096)]:
             width, height = binary_mask_request_size(size)
@@ -366,3 +407,45 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
             self.assertLessEqual(max(width, height), 8 * min(width, height))
         with self.assertRaisesRegex(ValueError, "repair_aspect_mismatch"):
             binary_mask_request_size((501, 4009))
+
+    def test_mask_size_respects_gemini_portrait_limit_in_both_orientations(self):
+        # Google rejected 1533x2735 even though its area is below 2048 squared.
+        for width, height in [(3264, 5824), (1533, 2735)]:
+            with self.subTest(size=(width, height)):
+                self.assertEqual((1504, 2683), binary_mask_request_size((width, height)))
+                self.assertEqual((2683, 1504), binary_mask_request_size((height, width)))
+        self.assertEqual((2720, 1530), binary_mask_request_size((3840, 2160)))
+        self.assertEqual((2048, 2048), binary_mask_request_size((4096, 4096)))
+
+    async def test_large_mask_edit_preserves_the_canvas_and_limits_both_inputs(self):
+        size = (1533, 2735)
+        source = self.image_ref("portrait.png", Image.new("RGB", size, (19, 23, 42)))
+        selection = Image.new("L", size)
+        selection.paste(255, (400, 800, 625, 1000))
+        mask = self.image_ref("portrait-mask.png", selection)
+
+        def edit(request):
+            parts = json.loads(request.content)["contents"][0]["parts"]
+            refs = [part for part in parts if "inlineData" in part]
+            self.assertEqual(["BASE_IMAGE", "MASK"], [p["imageMetadata"]["referenceType"] for p in refs])
+            for part in refs:
+                with Image.open(BytesIO(base64.b64decode(part["inlineData"]["data"]))) as image:
+                    self.assertEqual((1504, 2683), image.size)
+                    if part["imageMetadata"]["referenceType"] == "MASK":
+                        self.assertEqual({0, 255}, set(image.tobytes()))
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [
+                {"inlineData": {"mimeType": "image/png", "data": png_data(size=(1504, 2683))}},
+            ]}}]})
+
+        provider_id, requests = self.connect("gemini", "https://generativelanguage.googleapis.com", edit)
+        with patch.object(main, "require_current_user", return_value={"id": "tester", "role": "designer"}):
+            result = await main.online_image(main.OnlineImageRequest(
+                provider_id=provider_id, model="nano-banana-3", prompt="Change the fabric",
+                reference_images=[source], mask_url=mask["url"],
+                catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+            ))
+        self.assertEqual(1, len(requests))
+        with Image.open(main.output_file_from_url(result["images"][0])) as output:
+            self.assertEqual(size, output.size)
+            self.assertEqual((19, 23, 42), output.getpixel((399, 800))[:3])
+            self.assertEqual((20, 30, 40), output.getpixel((400, 800))[:3])

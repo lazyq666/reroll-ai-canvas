@@ -25,7 +25,7 @@ function harness(){
     root.show = async () => { opened = true; shows++; };
     root.hide = async () => { opened = false; };
     const state = {
-        canvas:{logs:[]}, canvasId:'fixture', smartCanvasLogsHydrated:false,
+        canvas:{logs:[],revision:1}, canvasId:'fixture', smartCanvasLogsHydrated:false, smartCanvasLogsRevision:null,
         smartCanvasLogLoadPromise:null, smartCanvasLogOpenSequence:0,
         console:{warn(){}}, document:{activeElement:null, addEventListener(){}},
         requestAnimationFrame(){ focusCalls++; },
@@ -72,6 +72,24 @@ const log = (id, runId=id) => ({id,runId,status:'success',createdAt:Date.now(),p
     assert.equal(h.index.attrs['aria-busy'], 'false');
     await h.state.openSmartCanvasLog();
     assert.equal(h.requests.length, 0, 'Loaded history is reused');
+    h.state.canvas.revision++;
+    const refresh = h.state.openSmartCanvasLog('', 'new-failure');
+    assert.equal(h.requests.length, 1, 'The server can publish a failure after the first history load');
+    h.complete([{...log('latest','new-failure'),status:'failed',diagnostics:{status_code:429},error:'Too Many Requests'}]);
+    await refresh;
+    assert.match(h.detail.innerHTML, /data-log-id="latest"/);
+    assert.match(h.detail.innerHTML, /Too many requests/);
+
+    const stale = harness();
+    const staleOpening = stale.state.openSmartCanvasLog();
+    stale.state.canvas.revision++;
+    const updated = stale.state.openSmartCanvasLog('newest');
+    stale.complete([log('first')]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(stale.requests.length, 1, 'A failure published during the request needs current history');
+    stale.complete([log('newest')]);
+    await Promise.all([staleOpening, updated]);
+    assert.match(stale.detail.innerHTML,/data-log-id="newest"/);
 
     const closed = harness();
     const closingLoad = closed.state.openSmartCanvasLog();

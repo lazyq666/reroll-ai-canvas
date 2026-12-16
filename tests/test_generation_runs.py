@@ -123,6 +123,7 @@ class FakeTargetGuard:
     def __init__(self, current=True):
         self.current = current
         self.applied = []
+        self.logs = []
 
     def validate(self, owner, target):
         del owner, target
@@ -131,10 +132,11 @@ class FakeTargetGuard:
         del owner, target
         return self.current
 
-    async def apply_if_current(self, run_id, owner, target, result):
+    async def apply_if_current(self, run_id, owner, target, result, *, log=None):
         if not self.current:
             return False
         self.applied.append((run_id, owner, target, result))
+        self.logs.append(log)
         return True
 
 
@@ -1981,7 +1983,7 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
                 self.interrupted = False
 
             async def apply_if_current(
-                self, run_id, owner, target, result
+                self, run_id, owner, target, result, *, log=None
             ):
                 order.append("canvas")
                 self.applied.append((run_id, owner, target, result))
@@ -2068,6 +2070,11 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
             },
             guard.applied[0][3],
         )
+        self.assertEqual(guard.applied[0][0], guard.logs[0]["runId"])
+        self.assertEqual(guard.applied[0][0], guard.logs[0]["id"])
+        self.assertEqual(target.operation_id, guard.logs[0]["generationOperationId"])
+        self.assertEqual("success", guard.logs[0]["status"])
+        self.assertEqual("generated.png", guard.logs[0]["outputs"][0]["url"])
 
     async def test_owned_run_rejects_missing_or_wrong_owner(self):
         runs = self.runs(FakeGenerationAdapter())

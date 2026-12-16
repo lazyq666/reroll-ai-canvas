@@ -96,6 +96,106 @@ test('a recovered generation failure reports the model from the task diagnostics
     assert.doesNotMatch(JSON.stringify(report), /private restored prompt/);
 });
 
+test('a single failed server run with no child tasks keeps its count and HTTP status', () => {
+    const {StudioFeedbackDiagnostics:diagnostics} = loadFeedback(['feedback-diagnostics.js']);
+    const failure = diagnostics.describeFailure({
+        runId:'run-image', status:'failed', request:{count:1}, tasks:[],
+        diagnostics:{provider_id:'gemini',status_code:400},
+        error:'Gemini HTTP 400 INVALID_ARGUMENT · Unable to process an image.',
+    });
+    assert.equal(failure.failedCount,1);
+    assert.equal(failure.outputCount,1);
+    assert.equal(failure.httpStatus,400);
+    assert.equal(failure.errorCode,'INVALID_ARGUMENT');
+    assert.equal(failure.category,'invalid_parameter');
+    assert.doesNotMatch(JSON.stringify(failure),/Unable to process/);
+    assert.equal(failure.tasks.length,0);
+    const maskFailure = diagnostics.describeFailure({
+        status:'failed', failedCount:0, tasks:[],
+        error:'Gemini HTTP 400 INVALID_ARGUMENT · Mask image (1533x2735) exceeds the maximum 2K size for masked editing.',
+    });
+    assert.equal(maskFailure.failedCount,1);
+    assert.equal(maskFailure.category,'repair_mask_too_large');
+    assert.equal(maskFailure.httpStatus,400);
+    assert.doesNotMatch(JSON.stringify(maskFailure), /1533x2735/);
+});
+
+test('upload timeouts use a readable notification and keep the original error in the report', () => {
+    const feedback = loadFeedback().SmartCanvasModules.generationFailureFeedback;
+    const technicalError = 'provider_network_timeout: WriteTimeout';
+    const alert = feedback.aggregate([{status:'failed',technicalError}]);
+    assert.equal(alert.reasons[0].category,'network_timeout');
+    assert.match(alert.message,/network_timeout\.upload\.description/);
+    assert.doesNotMatch(alert.message,/WriteTimeout/);
+    assert.match(feedback.diagnosticReport({status:'failed',error:technicalError}),/WriteTimeout/);
+    assert.equal(feedback.classify({technicalError:'ReadTimeout'}).titleKey,'smart.error.network_timeout.title');
+});
+
+test('a Gemini project spending cap is distinct from temporary rate limits in saved and live errors', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
+    const feedback = page.SmartCanvasModules.generationFailureFeedback;
+    const technicalError = 'Gemini HTTP 429 RESOURCE_EXHAUSTED · Your project has exceeded its monthly spending cap. Please go to AI Studio.';
+    const log = {status:'failed',tasks:[],error:technicalError,diagnostics:{status_code:429},
+        errorDetail:{technicalError,httpStatus:429,category:'rate_limited'}};
+    assert.equal(feedback.classify({technicalError}).category,'monthly_spending_cap');
+    assert.equal(feedback.classify({technicalError:'Gemini HTTP 429 RESOURCE_EXHAUSTED · Too many requests'}).category,'rate_limited');
+    assert.equal(page.StudioFeedbackDiagnostics.describeFailure(log).category,'monthly_spending_cap');
+    assert.match(feedback.diagnosticReport(log),/smart.diagnosticCategory: monthly_spending_cap/);
+    const alert = feedback.aggregate([{status:'failed',technicalError}]);
+    assert.match(alert.message,/monthly_spending_cap\.description/);
+    assert.doesNotMatch(alert.message,/RESOURCE_EXHAUSTED/);
+});
+
+test('a single OpenAI edit rejection with two references has one failure, a status and an error code', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
+    const feedback = page.SmartCanvasModules.generationFailureFeedback;
+    const error = 'OpenAI 图片接口错误（HTTP 400）：' + JSON.stringify({error:{
+        type:'invalid_request_error',param:'image',code:'duplicate_parameter',
+        message:"Duplicate parameter: 'image'. Use the array syntax instead.",
+    }});
+    const log = {runId:'run-edit',status:'failed',platform:'openai',model:'gpt-image-2.5-sunburst',
+        request:{count:1},refs:[{},{}],tasks:[],error,diagnostics:{status_code:400,request_fingerprint:'a1b2c3'}};
+    const result = feedback.classify({technicalError:error});
+    assert.equal(result.category,'invalid_parameter');
+    assert.equal(result.httpStatus,400);
+    assert.equal(result.errorCode,'duplicate_parameter');
+    const alert = feedback.aggregate([{status:'failed',technicalError:error}]);
+    assert.match(alert.message,/invalid_parameter\.duplicateImage\.description/);
+    assert.doesNotMatch(alert.message,/invalid_request_error|Duplicate parameter/);
+    const report = feedback.diagnosticReport(log);
+    assert.match(report,/smart.diagnosticCounts: 0\/1\/1/);
+    assert.match(report,/smart.diagnosticHttpStatus: 400/);
+    assert.match(report,/smart.diagnosticErrorCode: duplicate_parameter/);
+    assert.match(report,/smart.diagnosticRequestFingerprint: a1b2c3/);
+    assert.match(report,/smart.diagnosticReferenceCount: 2/);
+    assert.doesNotMatch(report,/smart.diagnosticTasks\s*$/);
+    assert.equal(page.StudioFeedbackDiagnostics.describeFailure(log).errorCode,'duplicate_parameter');
+    const previous = feedback.classify({httpStatus:502,technicalError:`GPT-Image-2 编辑接口 /images/edits 调用失败：Duplicate parameter: 'image'.`});
+    assert.equal(previous.category,'invalid_parameter');
+    assert.equal(previous.errorCode,'duplicate_parameter');
+    assert.equal(previous.httpStatus,502);
+    assert.equal(feedback.localize({...previous,category:'provider_internal_error'}).category,'invalid_parameter');
+});
+
+test('diagnostics use stored provider metadata and count child tasks only when present', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
+    const feedback = page.SmartCanvasModules.generationFailureFeedback;
+    const log = {status:'failed',tasks:[],error:'Request failed',failedCount:0,totalCount:0,
+        diagnostics:{status_code:400,upstream_error_code:'duplicate_parameter'}};
+    const report = feedback.diagnosticReport(log);
+    assert.match(report,/smart.diagnosticErrorCode: duplicate_parameter/);
+    assert.match(report,/smart.diagnosticHttpStatus: 400/);
+    assert.match(report,/smart.diagnosticCounts: 0\/1\/1/);
+    assert.doesNotMatch(report,/duplicateImage/);
+    assert.equal(page.StudioFeedbackDiagnostics.describeFailure(log).errorCode,'duplicate_parameter');
+    const success = feedback.diagnosticReport({status:'success',tasks:[],outputs:[{},{}]});
+    assert.match(success,/smart.diagnosticCounts: 2\/0\/2/);
+    const batch = feedback.diagnosticReport({status:'partial',failedCount:5,
+        tasks:[{status:'succeeded'},{status:'failed',technicalError:'ReadTimeout'}]});
+    assert.match(batch,/smart.diagnosticCounts: 1\/1\/2/);
+    assert.match(batch,/smart.diagnosticTasks\n#1/);
+});
+
 test('console-only errors share the bounded history and forward untouched console arguments', () => {
     const listeners = new Map();
     const printed = [];

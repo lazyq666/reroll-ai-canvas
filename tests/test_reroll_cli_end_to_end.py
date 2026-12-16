@@ -29,6 +29,30 @@ import main
 
 
 class CliHttpAcceptanceTests(unittest.TestCase):
+    def test_gemini_monthly_cap_reaches_cli_without_the_raw_response(self):
+        from fastapi import HTTPException
+
+        fixture = fixtures.AgentImageRunApiTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+
+        async def reject(request):
+            fixture.adapter.calls.append(request)
+            raise HTTPException(429, 'Gemini HTTP 429 RESOURCE_EXHAUSTED · '
+                                'Your project has exceeded its monthly spending cap. private-fixture')
+
+        fixture.adapter.execute = reject
+        with self.serve_cli(fixture) as run:
+            result = run('generate', 'Example', '--model', 'image', '--provider', 'fixture',
+                         '--kind', 'image', '--ratio', '1:1', expected_exit=1)
+            self.assertEqual({'http_status': 429, 'reason': 'monthly_spending_cap'}, result['error']['details'])
+            self.assertIn('monthly spending cap', result['error']['message'])
+            self.assertNotIn('private-fixture', json.dumps(result))
+            text = run('result', result['run_id'], json_output=False, expected_exit=1)
+            self.assertIn('monthly spending cap', text)
+            self.assertIn('HTTP 429', text)
+            self.assertEqual(1, len(fixture.adapter.calls))
+
     def test_transparent_image_options_reach_both_provider_contracts_and_report_actual_alpha(self):
         from tests.test_model_capabilities import catalog
 

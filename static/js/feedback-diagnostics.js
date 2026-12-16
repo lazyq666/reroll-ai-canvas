@@ -188,10 +188,11 @@
             createdAt:number(log.createdAt), durationMs:number(log.runMs || log.durationMs),
             providerId:identifier(log.request?.provider_id || diagnostics.provider_id || summary.providerId || primary?.providerId),
             model:text(diagnostics.parameters?.model) || text(log.request?.model) || text(log.model),
-            outputCount:number(log.request?.n || log.totalCount),
-            failedCount:number(log.failedCount ?? failedTasks.length),
+            outputCount:number(log.request?.n || log.request?.count || log.totalCount),
+            // Single server runs can fail without spawning any child tasks.
+            failedCount:number(log.failedCount || failedTasks.length || (log.status === 'failed' ? 1 : 0)),
             requestFingerprint:identifier(log.requestHash || diagnostics.request_fingerprint),
-            ...describeError(summary, log, diagnostics.http_status || primary?.httpStatus),
+            ...describeError(summary, log, diagnostics.http_status || diagnostics.status_code || primary?.httpStatus),
             tasks:failedTasks.slice(0, 8).map(task => ({
                 index:number(task.index),
                 localTaskId:identifier(task.localTaskId || task.local_task_id || task.taskId),
@@ -207,11 +208,12 @@
             .find(value => typeof value === 'string' && value) || '';
         const observedStatus = /\b(?:HTTP(?: error)?|(?:Client|Server) error ['"])\s*([45]\d\d)\b/i.exec(technical)?.[1];
         const httpStatus = number(error.httpStatus || error.http_status || error.status_code || status || observedStatus);
-        const errorCode = identifier(error.errorCode || error.error_code || fallback.errorCode);
-        const category = failureFeedback.rules.some(rule => rule.category === error.category)
-            ? error.category
-            : failureFeedback.classify({technicalError:technical, httpStatus, errorCode}).category;
-        return {category, httpStatus, errorCode};
+        const errorCode = identifier(error.errorCode || error.error_code || fallback.errorCode || fallback.diagnostics?.upstream_error_code);
+        const classified = failureFeedback.classify({technicalError:technical, httpStatus, errorCode});
+        const category = classified.category !== 'monthly_spending_cap' && classified.errorCode !== 'duplicate_parameter'
+            && failureFeedback.rules.some(rule => rule.category === error.category)
+            ? error.category : classified.category;
+        return {category, httpStatus, errorCode:errorCode || identifier(classified.errorCode)};
     }
 
     function environment(page){

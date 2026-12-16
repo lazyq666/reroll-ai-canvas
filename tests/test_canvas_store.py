@@ -777,6 +777,18 @@ class SqliteCanvasStoreContractTests(unittest.TestCase):
         self.assertEqual(report["logs"], 1)
         self.assertEqual(report["events"], 1)
 
+    def test_failure_history_identifies_the_exact_operation_without_changing_the_snapshot(self):
+        self.import_generation_canvas()
+        self.generation(
+            "effect:failed-request", run_id="failed-run",
+            node_changes={"images": [], "pending": 0, "running": False},
+            final_log={"id": "failed-log", "status": "failed", "diagnostics": {"status_code": 429}},
+        )
+        detail = self.store.read("canvas-1", ADMIN, CanvasProjection.log_page(include_details=True)).logs[0]
+        self.assertEqual("generation-operation-1", detail.get("generationOperationId"))
+        self.assertEqual(429, detail["diagnostics"]["status_code"])
+        self.assertNotIn("logs", self.store.read("canvas-1", ADMIN, CanvasProjection.public_snapshot()).canvas)
+
     def test_split_generation_effect_can_complete_its_missing_final_log(self):
         self.import_generation_canvas()
         base = dict(

@@ -214,8 +214,8 @@ function generationRunFailureDetail(error=null){
     const diagnostics = error?.generationTask?.diagnostics || null;
     return window.SmartCanvasModules.generationFailureFeedback.classify({
         technicalError:error?.message || String(error || ''),
-        httpStatus:error?.status || diagnostics?.http_status || 0,
-        errorCode:error?.code || diagnostics?.error_code || '',
+        httpStatus:error?.status || diagnostics?.http_status || diagnostics?.status_code || 0,
+        errorCode:error?.code || diagnostics?.upstream_error_code || diagnostics?.error_code || '',
         providerId:diagnostics?.provider_id || '',
         billingEvidence:diagnostics?.billing_evidence || {},
     });
@@ -380,6 +380,14 @@ async function settleGenerationProviderResult(node, submission, options={}){
     }
     const recovery = activeGenerationRecoveryModule();
     if(!recovery) throw new Error('Generation Recovery Module failed to load');
+    // An immediate result and a canvas update may both log the same run.
+    // Match the server receipt once we have a single accepted task.
+    const logRun = options.logContext?.run;
+    const taskId = submission.tasks?.length === 1 && submission.tasks[0]?.taskId;
+    if(logRun && taskId){
+        logRun.generationRunId = taskId;
+        logRun.nodeId = node.id;
+    }
     return recovery.settle({
         node,
         submission,
@@ -1610,6 +1618,7 @@ window.SmartCanvasModules.generationRun = Object.freeze({
     resume(){
         window.SmartCanvasModules?.localGenerationSubmissions?.resume?.();
         const recovery = activeGenerationRecoveryModule()?.resume();
+        if(typeof restoreSmartCanvasFailureHistory === 'function') void restoreSmartCanvasFailureHistory();
         generationRunResumeQueued();
         return recovery;
     },

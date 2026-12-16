@@ -10,15 +10,17 @@ const png = Uint8Array.from(Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAYAAACtBE5DAAAAIUlEQVR4nJTJMREAAAgDsR6HVPxbeAy0Q7NmgZMxCvp4AAAA///CRp5xAAAABklEQVQDAE2JA2xe0bUxAAAAAElFTkSuQmCC',
   'base64')).buffer;
 const channel = 'reroll-canvas:write-png';
+const referenceChannel = 'reroll-canvas:write-node-reference';
+const reference = 'Reroll workspace=desktop canvas=canvas-1 nodes=one,%E8%8A%82%E7%82%B9';
 
 function canvas() {
   const origin = 'http://192.168.1.2:18420';
   const mainFrame = {url: origin + '/', origin, frameToken: 'main', isDestroyed: () => false};
   const focusedFrame = {...mainFrame, parent: mainFrame, url: origin + '/static/smart-canvas.html', frameToken: 'frame'};
-  let handler;
+  const handlers = new Map();
   const contents = Object.assign(new EventEmitter(), {
     mainFrame, focusedFrame, isFocused: () => true, isDestroyed: () => false,
-    ipc: {handle(name, fn) { assert.equal(name, channel); handler = fn; }},
+    ipc: {handle(name, fn) { handlers.set(name, fn); }},
   });
   const state = {time: 0, current: true, decoded: 0, writes: []};
   const nativeImage = {createFromBuffer(bytes) {
@@ -27,6 +29,10 @@ function canvas() {
   }};
   installCanvasClipboard(contents, origin, {
     isCurrent: () => state.current, nativeImage, now: () => state.time,
+    writeReference: async text => {
+      if (state.writeError) throw state.writeError;
+      state.writes.push(text);
+    },
     writePng: async bytes => {
       if (state.writeError) throw state.writeError;
       state.writes.push(bytes);
@@ -36,9 +42,45 @@ function canvas() {
     contents, state, nativeImage,
     key: (patch = {}) => contents.emit('before-input-event', {}, {type: 'keyDown', key: 'C', meta: true, shift: true, ...patch}),
     click: () => contents.emit('before-mouse-event', {}, {type: 'mouseUp', button: 'left'}),
-    send: (bytes = png, ...extra) => handler({sender: contents, senderFrame: mainFrame}, 'frame', bytes, ...extra),
+    send: (bytes = png, ...extra) => handlers.get(channel)({sender: contents, senderFrame: mainFrame}, 'frame', bytes, ...extra),
+    sendReference: (value = reference, ...extra) => handlers.get(referenceChannel)({sender: contents, senderFrame: mainFrame}, 'frame', value, ...extra),
   };
 }
+
+test('native reference writes require a fresh canvas gesture and only accept bounded node references', async () => {
+  const {contents, key, click, send, sendReference, state} = canvas();
+  const shortcut = () => key({key: 'l', shift: false});
+  assert.equal(await sendReference(), 'denied');
+  key();
+  assert.equal(await sendReference(), 'denied');
+  shortcut();
+  assert.equal(await send(), 'denied');
+  shortcut();
+  assert.equal(await sendReference(), 'ok');
+  assert.equal(await sendReference(), 'denied');
+  click();
+  assert.equal(await sendReference(), 'ok');
+  for (const text of ['arbitrary text', null, reference+'\n', reference+'%0A', reference+'%FF', reference+',',
+    reference+' '.repeat(131072), reference+',a'.repeat(999)]) {
+    click();
+    assert.equal(await sendReference(text), 'invalid-reference');
+  }
+  shortcut();
+  state.time += 15_001;
+  assert.equal(await sendReference(), 'denied');
+  shortcut();
+  contents.emit('blur');
+  assert.equal(await sendReference(), 'denied');
+  click();
+  assert.equal(await sendReference(reference, 'extra'), 'denied');
+  click();
+  state.writeError = new Error('private');
+  assert.equal(await sendReference(), 'write-failed');
+  contents.focusedFrame.url = contents.focusedFrame.origin + '/static/online.html';
+  click();
+  assert.equal(await sendReference(), 'denied');
+  assert.deepEqual(state.writes, [reference, reference]);
+});
 
 test('one native write per focused copy gesture, revoked on blur, navigation, frame or canvas replacement', async () => {
   const {contents, state, send, key, click} = canvas();
@@ -165,6 +207,33 @@ test('isolated preload accepts a real shortcut or copy button once, without shel
     assert.equal(await copy(), expected);
   }
   assert.deepEqual(calls, [[channel, '#frame-canvas', png], [channel, '#frame-online', png]]);
+});
+
+test('reference preload binds the menu and shortcut to the original frame through async validation', async () => {
+  const {window, calls, child, frame} = preload();
+  const write = value => window.rerollNodeReferenceClipboard.write(value);
+  const key = (patch = {}) => child.emit('keydown', {type:'keydown', eventPhase:3, isTrusted:true,
+    key:'l', metaKey:true, ...patch});
+  assert.deepEqual(Object.keys(window.rerollNodeReferenceClipboard), ['write']);
+  for (const patch of [{isTrusted:false}, {eventPhase:0}, {shiftKey:true}, {key:'c'}, {repeat:true}]) {
+    key(patch);
+    assert.equal(await write(reference), 'denied');
+  }
+  const delayed = Promise.withResolvers();
+  key();
+  const pending = write(delayed.promise);
+  assert.equal(calls.length, 0);
+  delayed.resolve(reference);
+  assert.equal(await pending, 'ok');
+  assert.equal(await write(reference), 'denied');
+  child.emit('click', {type:'click', eventPhase:2, isTrusted:true,
+    composedPath:() => [{matches:selector => selector.includes('value="copy-node-reference"')}]});
+  assert.equal(await write(reference), 'ok');
+  key();
+  const stale = write(reference);
+  frame.contentDocument = {};
+  assert.equal(await stale, 'denied');
+  assert.deepEqual(calls, Array(2).fill([referenceChannel, '#frame-canvas', reference]));
 });
 
 test('a slow fetch cannot reuse a later user action after losing focus or being superseded', async () => {
