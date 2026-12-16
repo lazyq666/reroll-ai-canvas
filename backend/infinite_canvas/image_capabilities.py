@@ -252,6 +252,8 @@ class ImageCapabilityRegistry:
         )
         self._lock = RLock()
         self._maintained_payload: Mapping[str, Any] | None = None
+        self._cache_key: tuple[Any, ...] | None = None
+        self._cache_value: tuple[dict[tuple[str, str], Mapping[str, Any]], dict[str, list[Mapping[str, Any]]]] | None = None
 
     @property
     def source_path(self) -> Path | None:
@@ -261,31 +263,54 @@ class ImageCapabilityRegistry:
         """Publish a validated catalog snapshot for subsequent resolutions."""
         with self._lock:
             self._maintained_payload = copy.deepcopy(dict(payload))
+            self._cache_key = None
+            self._cache_value = None
 
-    def _maintained(self) -> dict[tuple[str, str], Mapping[str, Any]]:
+    def _maintained(self) -> tuple[dict[tuple[str, str], Mapping[str, Any]], dict[str, list[Mapping[str, Any]]]]:
         path = self._maintained_path
         with self._lock:
-            payload = copy.deepcopy(self._maintained_payload)
-        if payload is None:
-            if path is None or not path.exists():
-                return {}
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, TypeError, ValueError):
-                return {}
-        items = payload.get("capabilities") if isinstance(payload, dict) else []
-        result: dict[tuple[str, str], Mapping[str, Any]] = {}
-        for item in items if isinstance(items, list) else []:
-            if not isinstance(item, Mapping):
-                continue
-            provider_id = _clean_text(item.get("provider_id"))
-            model_id = _clean_text(item.get("model_id"))
-            if provider_id and model_id:
-                result[(provider_id, model_id)] = item
+            if self._maintained_payload is not None:
+                if self._cache_key == ("memory",) and self._cache_value is not None:
+                    return self._cache_value
+                payload = self._maintained_payload
+                cache_key: tuple[Any, ...] = ("memory",)
+            else:
+                if path is None:
+                    return {}, {}
+                try:
+                    stat = path.stat()
+                except OSError:
+                    self._cache_key = None
+                    self._cache_value = None
+                    return {}, {}
+                cache_key = (str(path), stat.st_mtime_ns, stat.st_size)
+                if self._cache_key == cache_key and self._cache_value is not None:
+                    return self._cache_value
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, TypeError, ValueError):
+                    return {}, {}
+            items = payload.get("capabilities") if isinstance(payload, dict) else []
+            exact: dict[tuple[str, str], Mapping[str, Any]] = {}
+            wildcards: dict[str, list[Mapping[str, Any]]] = {}
+            for item in items if isinstance(items, list) else []:
+                if not isinstance(item, Mapping):
+                    continue
+                provider_id = _clean_text(item.get("provider_id"))
+                model_id = _clean_text(item.get("model_id"))
+                if not provider_id or not model_id:
+                    continue
                 if provider_id == "*":
-                    for alias in _ordered_unique(item.get("aliases") or ()):
-                        result[(provider_id, alias)] = item
-        return result
+                    keys = _ordered_unique((model_id, *(item.get("aliases") or ())))
+                    for alias in keys:
+                        norm = alias.rsplit("/", 1)[-1].lower().replace("_", "-")
+                        wildcards.setdefault(norm, []).append(item)
+                else:
+                    exact[(provider_id, model_id)] = item
+            result = (exact, wildcards)
+            self._cache_key = cache_key
+            self._cache_value = result
+            return result
 
     def resolve(
         self,
@@ -299,15 +324,29 @@ class ImageCapabilityRegistry:
     ) -> ImageModelCapability:
         provider_id = _clean_text(provider_id)
         model_id = _clean_text(model_id)
-        catalog = self._maintained()
-        maintained = catalog.get((provider_id, model_id))
+        protocol_lower = _clean_text(protocol).lower()
+        exact_catalog, wildcard_catalog = self._maintained()
+        maintained = exact_catalog.get((provider_id, model_id))
         if maintained is None:
             alias = model_id.rsplit("/", 1)[-1].lower().replace("_", "-")
-            shared = catalog.get(("*", alias))
-            if shared and (not protocol or protocol in shared.get("protocols", ())) and (
-                protocol == "gemini" or image_request_mode not in {"openai-responses", "openai-video-proxy"}
-            ):
+            for shared in wildcard_catalog.get(alias, ()):
+                allowed_protocols = {
+                    _clean_text(p).lower() for p in (shared.get("protocols") or ()) if _clean_text(p)
+                }
+                require_protocol = shared.get("require_protocol") is True
+                if require_protocol:
+                    protocol_ok = bool(
+                        (protocol_lower and protocol_lower in allowed_protocols)
+                        or (provider_id.lower() in allowed_protocols)
+                    )
+                else:
+                    protocol_ok = not protocol_lower or protocol_lower in allowed_protocols
+                if not protocol_ok:
+                    continue
+                if protocol_lower != "gemini" and image_request_mode in {"openai-responses", "openai-video-proxy"} and shared.get("request_profile") == "nano_banana_3":
+                    continue
                 maintained = shared
+                break
         if maintained is not None:
             return _capability_from_mapping(
                 provider_id,

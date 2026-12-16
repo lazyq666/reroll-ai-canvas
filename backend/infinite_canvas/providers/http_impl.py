@@ -2669,6 +2669,9 @@ async def generate_http_provider_image(
             data["n"] = requested_count
             if quality:
                 data["quality"] = quality
+            if transparent_png:
+                data["background"] = "transparent"
+                data["output_format"] = "png"
             return await client.post(
                 edit_url,
                 headers=api_headers(json_body=False, provider=provider, model=model),
@@ -2763,6 +2766,9 @@ async def generate_http_provider_image(
                 tool["size"] = size if custom_size else responses_proxy_tool_size(size)
             if quality:
                 tool["quality"] = quality
+            if transparent_png:
+                tool["background"] = "transparent"
+                tool["output_format"] = "png"
             size_instruction = responses_image_size_instruction(size)
             input_text = f"{size_instruction}\n\n{prompt}" if size_instruction else prompt
             content = [{"type": "input_text", "text": input_text}]
@@ -2925,6 +2931,9 @@ async def generate_http_provider_image(
             body = {"model": model, "prompt": prompt, "size": size}
             if quality:
                 body["quality"] = quality
+            if transparent_png:
+                body["background"] = "transparent"
+                body["output_format"] = "png"
             response = await client.post(gen_url, headers=api_headers(provider=provider, model=model), json=body)
             if response.status_code >= 400 and images_api_unsupported(response):
                 response = await post_openai_edits()
@@ -2951,11 +2960,15 @@ async def generate_http_provider_image(
                         files.append(("mask", (os.path.basename(mask_path), fh, _ports.content_type_for_path(mask_path))))
                 try:
                     response = await post_openai_edits(files)
-                    if response.status_code >= 400:
+                    # GPT Image 2 edits have no alternate endpoint. Keep the actual
+                    # response for raise_for_status() below, including 400 and 429.
+                    if response.status_code >= 400 and not is_gpt2:
                         edit_failed_status = response.status_code
                         edit_failed_text = response.text[:500]
                         response = None
                 except httpx.HTTPError as e:
+                    if is_gpt2:
+                        raise
                     edit_failed_status = -1
                     edit_failed_text = str(e)
                     response = None
@@ -2964,11 +2977,6 @@ async def generate_http_provider_image(
                     fh.close()
             # 2) edits 失败 → 非 GPT-Image-2 可回退到 /images/generations + JSON image:[urls/base64]（grsai 风格）
             if response is None:
-                if is_gpt2:
-                    raise HTTPException(
-                        status_code=502,
-                        detail=f"GPT-Image-2 编辑接口 /images/edits 调用失败：{edit_failed_text[:300] or edit_failed_status}。已停止自动重试，避免上游可能已扣费后再次请求。"
-                    )
                 print(f"/images/edits failed ({edit_failed_status}): {edit_failed_text[:200]} → 回退到 /images/generations + image:[] JSON")
                 image_payload = [_ports.reference_to_data_url(ref, max_size=1536) for ref in image_refs[:_ports.ONLINE_IMAGE_REFERENCE_MAX]]
                 body = {
@@ -2978,6 +2986,9 @@ async def generate_http_provider_image(
                 }
                 if quality:
                     body["quality"] = quality
+                if transparent_png:
+                    body["background"] = "transparent"
+                    body["output_format"] = "png"
                 response = await client.post(gen_url, headers=api_headers(provider=provider, model=model), json=body)
                 if response.status_code >= 400 and images_api_unsupported(response):
                     raise HTTPException(
@@ -2988,6 +2999,9 @@ async def generate_http_provider_image(
             body = {"model": model, "prompt": prompt, "size": size, "response_format": "url", "n": requested_count}
             if quality:
                 body["quality"] = quality
+            if transparent_png:
+                body["background"] = "transparent"
+                body["output_format"] = "png"
             response = await client.post(
                 gen_url,
                 headers=api_headers(provider=provider, model=model),

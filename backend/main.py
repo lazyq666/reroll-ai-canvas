@@ -93,6 +93,17 @@ from infinite_canvas.api_settings_transfer import (
     MAX_PACKAGE_BYTES,
     _ApiSettingsStorageAdapter,
 )
+from infinite_canvas.provider_key_pool import (
+    DEFAULT_KEY_STRATEGY,
+    PROVIDER_KEY_POOL,
+    active_provider_key,
+    decode_extra_api_keys,
+    deduplicate_api_keys,
+    encode_extra_api_keys,
+    key_fingerprint,
+    normalize_key_strategy,
+    public_key_entries,
+)
 from infinite_canvas.workspace_storage import (
     WorkspaceStorage,
     WorkspaceStorageError,
@@ -1762,6 +1773,10 @@ def provider_key_env(provider_id):
         return "ARK_API_KEY"
     return f"API_PROVIDER_{re.sub(r'[^A-Za-z0-9]', '_', provider_id).upper()}_KEY"
 
+
+def provider_extra_keys_env(provider_id):
+    return f"{provider_key_env(provider_id)}S"
+
 def volcengine_access_key_env():
     return "VOLCENGINE_ACCESS_KEY_ID"
 
@@ -1804,8 +1819,22 @@ def _stored_provider_key(provider_id: str) -> str:
     legacy_env = LEGACY_PROVIDER_KEY_ENVS.get(provider_id, "")
     return os.getenv(legacy_env, "") or read_api_env_value(legacy_env)
 
+def _stored_provider_extra_keys(provider_id: str) -> list[str]:
+    extra_env = provider_extra_keys_env(provider_id)
+    raw = os.getenv(extra_env)
+    if raw:
+        return decode_extra_api_keys(raw)
+    stored = read_api_env_value(extra_env, default=None)
+    if stored is not None:
+        return decode_extra_api_keys(stored)
+    return []
+
+
 def provider_env_key_value(provider_id: str) -> str:
     provider_id = str(provider_id or "").strip().lower()
+    active = active_provider_key(provider_id)
+    if active is not None:
+        return active
     with GLOBAL_CONFIG_LOCK:
         key = _stored_provider_key(provider_id)
         if key and provider_id in HTTP_PROVIDER_PRESETS:
@@ -1814,6 +1843,25 @@ def provider_env_key_value(provider_id: str) -> str:
             if not provider_origin(saved_url):
                 return ""
         return key
+
+
+def provider_env_key_values(provider_id: str) -> list[str]:
+    provider_id = str(provider_id or "").strip().lower()
+    with GLOBAL_CONFIG_LOCK:
+        if active_provider_key(provider_id) is None:
+            primary = provider_env_key_value(provider_id)
+        else:
+            primary = _stored_provider_key(provider_id)
+            if primary and provider_id in HTTP_PROVIDER_PRESETS:
+                saved_url = _generation_settings().device_base_urls().get(provider_id)
+                if not provider_origin(saved_url):
+                    primary = ""
+        if provider_id in HTTP_PROVIDER_PRESETS:
+            saved_url = _generation_settings().device_base_urls().get(provider_id)
+            if not provider_origin(saved_url):
+                return [primary] if primary else []
+        extras = _stored_provider_extra_keys(provider_id)
+        return deduplicate_api_keys([primary, *extras])
 
 def volcengine_access_key_value() -> str:
     env_key = volcengine_access_key_env()
@@ -2091,6 +2139,7 @@ def normalize_provider(item):
         "model_protocols": normalize_model_protocols(item.get("model_protocols")),
         "volcengine_project_name": volc_project,
         "volcengine_region": volc_region,
+        "key_strategy": normalize_key_strategy(item.get("key_strategy")),
     }
 
 LEGACY_SHARED_GENERATION_ENV_KEYS = frozenset(
@@ -2151,16 +2200,44 @@ def _generation_settings():
     return GenerationSettingsService(api_providers_file(), PROVIDER_CONNECTIONS_FILE)
 
 
+_API_PROVIDERS_CACHE_KEY = None
+_API_PROVIDERS_CACHE_VALUE = None
+
+
+def _file_stat_token(path):
+    try:
+        st = os.stat(path)
+        return (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (str(path), None, None)
+
+
+def _invalidate_api_providers_cache():
+    global _API_PROVIDERS_CACHE_KEY, _API_PROVIDERS_CACHE_VALUE
+    _API_PROVIDERS_CACHE_KEY = None
+    _API_PROVIDERS_CACHE_VALUE = None
+
+
 def _load_api_providers_unlocked():
+    global _API_PROVIDERS_CACHE_KEY, _API_PROVIDERS_CACHE_VALUE
     settings = _generation_settings()
     if not settings.shared_settings_path.exists():
+        _invalidate_api_providers_cache()
         providers = default_api_providers()
         if WORKSPACE_CONFIGURED:
             save_api_providers(providers)
         return providers
+    cache_key = (
+        _file_stat_token(settings.shared_settings_path),
+        _file_stat_token(settings.local_connections_path),
+    )
+    if _API_PROVIDERS_CACHE_KEY == cache_key and _API_PROVIDERS_CACHE_VALUE is not None:
+        return copy.deepcopy(_API_PROVIDERS_CACHE_VALUE)
     try:
         merged = merge_default_api_providers(settings.load(legacy_fields=("rh_apps", "rh_workflows")))
         retire_legacy_shared_generation_env()
+        _API_PROVIDERS_CACHE_KEY = cache_key
+        _API_PROVIDERS_CACHE_VALUE = copy.deepcopy(merged)
         return merged
     except Exception as e:
         print(f"加载 API 平台配置失败: {e}")
@@ -2174,6 +2251,7 @@ def load_api_providers():
 
 def save_api_providers(providers):
     with GLOBAL_CONFIG_LOCK:
+        _invalidate_api_providers_cache()
         settings = _generation_settings()
         saved_urls = settings.device_base_urls()
         detached_keys = {}
@@ -2187,8 +2265,9 @@ def save_api_providers(providers):
             previous = provider_origin(saved_urls.get(provider_id))
             if previous and previous == provider_origin(provider["base_url"]):
                 continue
-            if _stored_provider_key(provider_id):
+            if _stored_provider_key(provider_id) or _stored_provider_extra_keys(provider_id):
                 detached_keys[provider_key_env(provider_id)] = ""
+                detached_keys[provider_extra_keys_env(provider_id)] = ""
         # Clear before changing the device address, including on a model-only save
         # that persists a preset for the first time.
         if detached_keys:
@@ -2242,15 +2321,20 @@ _PROVIDER_MODEL_CACHE_SECRET = os.urandom(32)
 
 
 def public_provider(provider):
-    key = provider_env_key_value(provider["id"])
+    keys = provider_env_key_values(provider["id"])
+    key = keys[0] if keys else ""
+    token_material = "\0".join([CURRENT_WORKSPACE_ID, provider["id"], *keys])
     item = {
         **provider,
-        "has_key": bool(key),
+        "key_strategy": normalize_key_strategy(provider.get("key_strategy")),
+        "has_key": bool(keys),
         "key_preview": mask_secret(key),
+        "key_count": len(keys),
+        "key_previews": public_key_entries(keys),
         "key_env": provider_key_env(provider["id"]),
         "model_cache_token": hmac.new(
             _PROVIDER_MODEL_CACHE_SECRET,
-            f"{CURRENT_WORKSPACE_ID}\0{provider['id']}\0{key}".encode(),
+            token_material.encode(),
             hashlib.sha256,
         ).hexdigest(),
     }
@@ -2515,7 +2599,7 @@ def get_api_provider_exact(provider_id: str):
     return provider
 
 
-def provider_inspection_api_key(provider_id, base_url):
+def provider_inspection_api_key(provider_id, base_url, key_id: str = ""):
     """A draft may borrow a saved key from the same provider and origin."""
     origin = provider_origin(base_url)
     if not provider_id or not origin:
@@ -2523,7 +2607,14 @@ def provider_inspection_api_key(provider_id, base_url):
     with GLOBAL_CONFIG_LOCK:
         current = next((p for p in load_api_providers() if p["id"] == provider_id), None)
         if current and provider_origin(current.get("base_url")) == origin:
-            return provider_env_key_value(provider_id)
+            keys = provider_env_key_values(provider_id)
+            target_id = str(key_id or "").strip()
+            if target_id:
+                for candidate in keys:
+                    if key_fingerprint(candidate) == target_id:
+                        return candidate
+                return ""
+            return keys[0] if keys else ""
     return ""
 
 def env_quote(value):
@@ -3750,6 +3841,10 @@ class ApiProviderPayload(BaseModel):
     volcengine_access_key_id: Optional[str] = None
     volcengine_secret_access_key: Optional[str] = None
     api_key: Optional[str] = None
+    api_keys: Optional[List[str]] = None
+    add_api_keys: List[str] = Field(default_factory=list)
+    remove_key_ids: List[str] = Field(default_factory=list)
+    key_strategy: str = DEFAULT_KEY_STRATEGY
     clear_key: bool = False
     clear_volcengine_access_key_id: bool = False
     clear_volcengine_secret_access_key: bool = False
@@ -6762,7 +6857,9 @@ async def save_providers(payload: List[ApiProviderPayload]):
         # 收集每个 item 的 primary 字段
         raw_primary_flags = [bool(getattr(item, "primary", False)) for item in payload]
         for item in payload:
-            provider = normalize_provider(item.model_dump(exclude={"api_key"}))
+            provider = normalize_provider(
+                item.model_dump(exclude={"api_key", "api_keys", "add_api_keys", "remove_key_ids"})
+            )
             previous = current_providers.get(provider["id"], {})
             provider["explicitly_added"] = (
                 provider["explicitly_added"] or previous.get("explicitly_added", False) or not previous
@@ -6775,13 +6872,49 @@ async def save_providers(payload: List[ApiProviderPayload]):
                 raise HTTPException(status_code=400, detail=f"API 平台 ID 重复：{provider['id']}")
             providers.append(provider)
             key_env = provider_key_env(provider["id"])
+            extra_env = provider_extra_keys_env(provider["id"])
+            stored_keys = deduplicate_api_keys(
+                [_stored_provider_key(provider["id"]), *_stored_provider_extra_keys(provider["id"])]
+            )
             # A new or previously unaddressed entry must not adopt a leftover key.
-            if not provider_origin(previous.get("base_url")) and _stored_provider_key(provider["id"]):
+            origin_detached = False
+            if not provider_origin(previous.get("base_url")) and stored_keys:
                 detached_keys[key_env] = ""
+                detached_keys[extra_env] = ""
+                origin_detached = True
+            has_valid_origin = bool(item.base_url.strip() and provider_origin(provider["base_url"]))
+            origin_changed = (
+                bool(provider_origin(previous.get("base_url")))
+                and provider_origin(previous.get("base_url")) != provider_origin(provider["base_url"])
+            )
+            incoming_primary = (item.api_key or "").strip()
+            incoming_adds = deduplicate_api_keys(item.add_api_keys or [])
+            remove_ids = {str(value or "").strip() for value in (item.remove_key_ids or []) if str(value or "").strip()}
             if item.clear_key:
                 env_updates[key_env] = ""
-            elif (item.api_key or "").strip() and item.base_url.strip() and provider_origin(provider["base_url"]):
-                env_updates[key_env] = item.api_key.strip()
+                env_updates[extra_env] = ""
+            elif item.api_keys is not None:
+                if has_valid_origin:
+                    next_keys = deduplicate_api_keys(item.api_keys)
+                    env_updates[key_env] = next_keys[0] if next_keys else ""
+                    env_updates[extra_env] = encode_extra_api_keys(next_keys[1:])
+            elif incoming_primary or incoming_adds or remove_ids:
+                base_keys = [] if (origin_detached or origin_changed) else list(stored_keys)
+                if remove_ids:
+                    base_keys = [k for k in base_keys if key_fingerprint(k) not in remove_ids]
+                if has_valid_origin:
+                    if incoming_primary:
+                        if base_keys:
+                            base_keys = deduplicate_api_keys([incoming_primary, *base_keys[1:]])
+                        else:
+                            base_keys = [incoming_primary]
+                    if incoming_adds:
+                        base_keys = deduplicate_api_keys([*base_keys, *incoming_adds])
+                    env_updates[key_env] = base_keys[0] if base_keys else ""
+                    env_updates[extra_env] = encode_extra_api_keys(base_keys[1:])
+                elif remove_ids:
+                    env_updates[key_env] = base_keys[0] if base_keys else ""
+                    env_updates[extra_env] = encode_extra_api_keys(base_keys[1:])
             if provider["id"] == "volcengine":
                 ak_env = volcengine_access_key_env()
                 sk_env = volcengine_secret_key_env()
@@ -6846,6 +6979,7 @@ def _configured_api_settings_package():
             load_providers=load_api_providers,
             available_models=available_models,
             provider_api_key=provider_env_key_value,
+            provider_api_keys=provider_env_key_values,
             volcengine_access_key=volcengine_access_key_value,
             volcengine_secret_key=volcengine_secret_key_value,
             current_app_version=current_app_version,
@@ -6933,6 +7067,7 @@ async def import_encrypted_api_settings(
 class TestConnectionPayload(BaseModel):
     base_url: str = ""
     api_key: str = ""
+    key_id: str = ""
     provider_id: str = ""
     protocol: str = "openai"
     image_request_mode: str = "openai"
@@ -7495,7 +7630,7 @@ def _compile_agent_image_run(intent):
         resolution_tier=intent.get("resolution") or "",
         reference_images=intent.get("references") or [],
         catalog_revision=intent.get("catalog_revision") or "",
-        **{key: intent[key] for key in ("quality", "thinking_level", "background", "output_format", "output_compression", "frame_count", "frame_duration_ms", "svg", "n") if key in intent},
+        **{key: intent[key] for key in ("quality", "thinking_level", "background", "transparent_png", "output_format", "output_compression", "frame_count", "frame_duration_ms", "svg", "n") if key in intent},
     )
     return _compile_flat_image_run(
         payload, provider=get_api_provider_exact(payload.provider_id), infer_aspect_ratio=False,
@@ -11268,6 +11403,7 @@ _PROVIDER_RUNTIME = ProviderRuntime(
     # A Run already froze a concrete Provider identity during compilation.
     # Removal must fail rather than rerouting that intent to another Provider.
     provider_lookup=_generation_provider_config,
+    provider_keys_lookup=provider_env_key_values,
     image_registry=build_image_registry(
         ImageExecutors(
             http=_provider_implementation.generate_http_provider_image,
@@ -11768,6 +11904,28 @@ def agent_media_path(url):
     return candidate if candidate.is_relative_to(root) else None
 
 
+def agent_provider_order():
+    return [
+        str(provider.get("id") or "").strip().lower()
+        for provider in load_api_providers()
+        if provider.get("enabled", True) is not False and str(provider.get("id") or "").strip()
+    ]
+
+
+def agent_provider_ready(provider_id: str) -> bool:
+    target = str(provider_id or "").strip().lower()
+    if not target:
+        return False
+    providers = load_api_providers()
+    provider = next((p for p in providers if str(p.get("id") or "").strip().lower() == target), None)
+    if not provider or provider.get("enabled", True) is False:
+        return False
+    protocol = str(provider.get("protocol") or "").strip().lower()
+    if protocol in CLI_PROTOCOLS:
+        return True
+    return bool(provider_env_key_values(target))
+
+
 AGENT_API = AgentAPI(
     auth=AUTH_SYSTEM, sync=CANVAS_SYNC, catalog=MODEL_CAPABILITY_CATALOG,
     resolve_model=resolved_model_capability, list_models=agent_available_models,
@@ -11782,5 +11940,7 @@ AGENT_API = AgentAPI(
     workspace_name=lambda: Path(WORKSPACE_SERVICE.current().directory).name,
     image_prompt_maximum=ONLINE_IMAGE_PROMPT_MAX_LENGTH,
     video_prompt_maximum=VIDEO_PROMPT_MAX_LENGTH,
+    provider_order=agent_provider_order,
+    provider_ready=agent_provider_ready,
 )
 AGENT_API.install(app)

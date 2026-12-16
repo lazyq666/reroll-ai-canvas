@@ -12,6 +12,12 @@ const baseUrlSuggestions = document.getElementById('baseUrlSuggestions');
 const keyFormField = document.getElementById('keyFormField');
 const keyInput = document.getElementById('keyInput');
 const clearSavedKeyBtn = document.getElementById('clearSavedKeyBtn');
+const multiKeyPanel = document.getElementById('multiKeyPanel');
+const multiKeyCountText = document.getElementById('multiKeyCountText');
+const keyStrategyField = document.getElementById('keyStrategyField');
+const keyStrategyInput = document.getElementById('keyStrategyInput');
+const savedKeysList = document.getElementById('savedKeysList');
+const backupKeyInput = document.getElementById('backupKeyInput');
 const volcArkKeyHint = document.getElementById('volcArkKeyHint');
 const volcAkInput = document.getElementById('volcAkInput');
 const volcSkInput = document.getElementById('volcSkInput');
@@ -397,6 +403,9 @@ function syncEditor(){
             ? 'general'
             : (imageEditRouteInput?.value || item.image_edit_route)
     );
+    if(keyStrategyInput){
+        item.key_strategy = keyStrategyInput.value === 'failover' ? 'failover' : 'round_robin';
+    }
     const key = currentProviderApiKey(item);
     const origin = connectionOrigin(item.base_url);
     if(key){
@@ -588,6 +597,7 @@ function renderEditor(){
     if(keyLinkUrl) keyLink.href = keyLinkUrl;
     if(keyFormField) keyFormField.removeAttribute('hint');
     if(clearSavedKeyBtn) clearSavedKeyBtn.hidden = !item.has_key;
+    renderMultiKeyPanel(item, localConnection);
     const isVolcengine = item.id === 'volcengine' || String(protocolInput?.value || item.protocol || '').toLowerCase() === 'volcengine';
     const isStandaloneVolcengine = item.id === 'volcengine';
     const editorProtocol = String(protocolInput?.value || item.protocol || '').toLowerCase();
@@ -1000,11 +1010,84 @@ function applyDetectedProtocol(protocol){
     return true;
 }
 
-async function testConnection(){
+function renderMultiKeyPanel(item, localConnection){
+    if(!multiKeyPanel) return;
+    const keys = Array.isArray(item.key_previews) ? item.key_previews : [];
+    const show = !localConnection && (item.has_key || keys.length > 0);
+    multiKeyPanel.hidden = !show;
+    if(!show) return;
+    if(multiKeyCountText){
+        multiKeyCountText.textContent = trf('api.multiKeyCount', {count: keys.length});
+    }
+    if(keyStrategyField){
+        keyStrategyField.hidden = keys.length < 2;
+    }
+    if(keyStrategyInput){
+        keyStrategyInput.value = item.key_strategy === 'failover' ? 'failover' : 'round_robin';
+    }
+    if(savedKeysList){
+        savedKeysList.replaceChildren();
+        keys.forEach((entry, index) => {
+            const row = document.createElement('div');
+            row.className = 'saved-key-row';
+            const badge = document.createElement('span');
+            badge.className = 'saved-key-badge';
+            badge.textContent = index === 0 ? tr('api.primaryKeyBadge') : trf('api.backupKeyBadge', {index});
+            const preview = document.createElement('span');
+            preview.className = 'saved-key-preview';
+            preview.textContent = entry.preview || '••••••••';
+            const actions = document.createElement('div');
+            actions.className = 'saved-key-actions';
+            const testBtn = document.createElement('ic-button');
+            testBtn.setAttribute('size', 'small');
+            testBtn.setAttribute('type', 'button');
+            testBtn.setAttribute('hierarchy', 'quiet');
+            testBtn.textContent = tr('api.testThisKey');
+            testBtn.addEventListener('click', () => testConnection(entry.id));
+            const removeBtn = document.createElement('ic-icon-button');
+            removeBtn.setAttribute('size', 'small');
+            removeBtn.setAttribute('type', 'button');
+            removeBtn.setAttribute('hierarchy', 'quiet');
+            removeBtn.setAttribute('tone', 'danger');
+            removeBtn.setAttribute('icon', 'delete');
+            removeBtn.setAttribute('label', tr('api.removeKeyTitle'));
+            removeBtn.addEventListener('click', () => removeSavedKey(entry.id));
+            actions.append(testBtn, removeBtn);
+            row.append(badge, preview, actions);
+            savedKeysList.append(row);
+        });
+    }
+    if(backupKeyInput) backupKeyInput.value = '';
+}
+function addBackupKey(){
+    const item = provider();
+    if(!item || !backupKeyInput) return;
+    const raw = String(backupKeyInput.value || '').trim();
+    if(!raw){
+        setStatus(tr('api.enterBackupKey'), 'danger');
+        return;
+    }
+    if(!baseInput.value.trim()){
+        showError(tr('api.baseUrlRequired'));
+        return;
+    }
+    item._addApiKeys = [...(Array.isArray(item._addApiKeys) ? item._addApiKeys : []), raw];
+    backupKeyInput.value = '';
+    setStatus(tr('api.keyAdded'), 'success');
+    requestAutoSave({immediate:true, reason:'connection'});
+}
+function removeSavedKey(keyId){
+    const item = provider();
+    if(!item || !keyId) return;
+    item._removeKeyIds = [...(Array.isArray(item._removeKeyIds) ? item._removeKeyIds : []), keyId];
+    setStatus(tr('api.keyRemoved'));
+    requestAutoSave({immediate:true, reason:'connection'});
+}
+async function testConnection(keyId = ''){
     if(connectionVerificationPending) return;
     const item = provider();
     if(!item) return;
-    const request = providerInspectionRequest(item);
+    const request = providerInspectionRequest(item, typeof keyId === 'string' ? keyId : '');
     if(!request.base_url && !CLI_PROTOCOLS.has(request.protocol)){ showError(tr('api.baseUrlRequired')); return; }
     if(!validAutoSaveInputs() || !checkProviderKey(item)) return;
     clearConnectionVerification();
@@ -1054,10 +1137,11 @@ async function testConnection(){
         }
     }
 }
-function providerInspectionRequest(item){
+function providerInspectionRequest(item, keyId = ''){
     return {
         base_url: baseInput.value.trim(),
-        api_key: currentProviderApiKey(item),
+        api_key: keyId ? '' : currentProviderApiKey(item),
+        key_id: keyId || '',
         provider_id: item.id,
         protocol: protocolInput?.value || item.protocol || 'openai',
         image_request_mode: imageRequestModeInput?.value || item.image_request_mode || 'openai',
@@ -1427,6 +1511,9 @@ async function applyModelPicker(){
 async function saveKeyOnly(){
     const item = provider();
     if(!item) return;
+    if(keyStrategyInput){
+        item.key_strategy = keyStrategyInput.value === 'failover' ? 'failover' : 'round_robin';
+    }
     const key = currentProviderApiKey(item);
     if(!key){ showError(tr('api.enterKeyAlert')); return; }
     const ok = await saveProviders();
@@ -1735,6 +1822,9 @@ async function saveProviders({silent=false, expectedRevision=null}={}){
                 volcengine_access_key_id:item.volcengine_access_key_id || undefined,
                 volcengine_secret_access_key:item.volcengine_secret_access_key || undefined,
                 api_key:item.api_key || undefined,
+                add_api_keys:Array.isArray(item._addApiKeys) && item._addApiKeys.length ? item._addApiKeys : undefined,
+                remove_key_ids:Array.isArray(item._removeKeyIds) && item._removeKeyIds.length ? item._removeKeyIds : undefined,
+                key_strategy:item.key_strategy === 'failover' ? 'failover' : 'round_robin',
                 clear_key:item._clearKey === true || Boolean(!item.api_key && providerChangesKeyOrigin(item, item.base_url)),
                 clear_volcengine_access_key_id:item._clearVolcengineAccessKey === true,
                 clear_volcengine_secret_access_key:item._clearVolcengineSecretKey === true
@@ -1748,6 +1838,8 @@ async function saveProviders({silent=false, expectedRevision=null}={}){
             providers = data.providers || providers;
             providers.forEach(item => {
                 delete item.api_key;
+                delete item._addApiKeys;
+                delete item._removeKeyIds;
                 delete item._draftKeyOrigin;
                 delete item.volcengine_access_key_id;
                 delete item.volcengine_secret_access_key;
@@ -2126,6 +2218,24 @@ window.onload = () => {
         if(!item) return;
         item.image_edit_route = normalizeImageEditRoute(imageEditRouteInput.value);
         requestAutoSave({affectsVerification:true});
+    });
+    if(keyStrategyInput){
+        const handleKeyStrategyChange = () => {
+            const item = provider();
+            if(!item) return;
+            const next = keyStrategyInput.value === 'failover' ? 'failover' : 'round_robin';
+            if(item.key_strategy === next) return;
+            item.key_strategy = next;
+            requestAutoSave({immediate:true, reason:'setting'});
+        };
+        keyStrategyInput.addEventListener('change', handleKeyStrategyChange);
+        keyStrategyInput.addEventListener('ic-change', handleKeyStrategyChange);
+    }
+    if(backupKeyInput) backupKeyInput.addEventListener('keydown', event => {
+        if(event.key === 'Enter'){
+            event.preventDefault();
+            addBackupKey();
+        }
     });
     [keyInput].forEach(input => {
         if(input) input.addEventListener('input', () => {

@@ -73,7 +73,7 @@ def inspect_svg(content):
             "width": dimensions[0], "height": dimensions[1], "view_box": viewport}
 
 
-def inspect_image(content):
+def inspect_image(content, *, inspect_alpha=False):
     if not content or len(content) > 128 * 1024 * 1024:
         raise ValueError("invalid_image")
     if content.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<"):
@@ -96,6 +96,15 @@ def inspect_image(content):
             result = {"format": image_format, "mime": Image.MIME.get(image.format, "image/" + image_format),
                       "extension": ".jpg" if image_format == "jpeg" else "." + image_format,
                       "width": width, "height": height, "frame_count": frames}
+            if inspect_alpha and frames == 1:
+                # An RGBA file can still be fully opaque. Palette PNGs may use tRNS.
+                if "A" in image.getbands():
+                    alpha = image.getchannel("A").getextrema()
+                elif "transparency" in image.info:
+                    alpha = image.convert("RGBA").getchannel("A").getextrema()
+                else:
+                    alpha = (255, 255)
+                result["has_transparency"] = alpha[0] < 255 and alpha[1] > 0
             if image_format == "gif":
                 result.update(frame_count=frames, frame_durations_ms=durations, loop=loop)
             return result

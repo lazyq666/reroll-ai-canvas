@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import threading
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any
@@ -11,6 +11,11 @@ from typing import Any
 from fastapi import HTTPException
 
 from ..layer_decomposition import layer_output_image
+from ..provider_key_pool import (
+    PROVIDER_KEY_POOL,
+    ProviderKeyPool,
+    normalize_key_strategy,
+)
 from .core import (
     Capability,
     Completed,
@@ -831,6 +836,9 @@ def build_recovery_registry(
     return registry
 
 
+_NON_KEY_POOL_PROTOCOLS = frozenset({"jimeng", "codex", "gemini-cli", "local"})
+
+
 @dataclass
 class ProviderRuntime:
     provider_lookup: ProviderLookup
@@ -839,6 +847,81 @@ class ProviderRuntime:
     text_registry: ProviderRegistry | None = None
     recovery_registry: ProviderRegistry | None = None
     workflow_registry: ProviderRegistry | None = None
+    provider_keys_lookup: Callable[[str], Sequence[str]] | None = None
+    key_pool: ProviderKeyPool = field(default_factory=lambda: PROVIDER_KEY_POOL)
+    _remote_key_fingerprints: dict[tuple[str, str], str] = field(
+        default_factory=dict, repr=False
+    )
+
+    async def _run_with_key_pool(
+        self,
+        provider: Mapping[str, Any],
+        operation: Callable[[RemoteCheckpoint | None], Awaitable[ExecutionResult]],
+        *,
+        checkpoint: RemoteCheckpoint | None = None,
+        preferred_fingerprint: str = "",
+    ) -> ExecutionResult:
+        protocol = str(provider.get("protocol") or "").strip().lower()
+        provider_id = str(provider.get("id") or "").strip().lower()
+        if (
+            self.provider_keys_lookup is None
+            or not provider_id
+            or protocol in _NON_KEY_POOL_PROTOCOLS
+        ):
+            return await operation(checkpoint)
+        keys = list(self.provider_keys_lookup(provider_id) or ())
+        if not keys:
+            return await operation(checkpoint)
+        strategy = normalize_key_strategy(provider.get("key_strategy"))
+        state = {"remote_submitted": False, "fingerprint": ""}
+
+        def on_key_selected(fp: str) -> None:
+            state["fingerprint"] = fp
+
+        def wrapped_checkpoint(remote_ref: Any) -> Any:
+            state["remote_submitted"] = True
+            if isinstance(remote_ref, Pending):
+                ref_text = str(remote_ref.remote_ref or "").strip()
+            elif isinstance(remote_ref, Queued):
+                ref_text = str(remote_ref.queue_ref or "").strip()
+            else:
+                ref_text = str(remote_ref or "").strip()
+            if ref_text and state["fingerprint"]:
+                self._remote_key_fingerprints[(provider_id, ref_text)] = state[
+                    "fingerprint"
+                ]
+            if checkpoint is not None:
+                return checkpoint(remote_ref)
+            return None
+
+        effective_checkpoint = wrapped_checkpoint if checkpoint is not None else None
+        result = await self.key_pool.execute(
+            provider_id,
+            keys,
+            lambda _key, _fp: operation(effective_checkpoint),
+            strategy=strategy,
+            preferred_fingerprint=preferred_fingerprint,
+            on_key_selected=on_key_selected,
+            is_remote_submitted=lambda: state["remote_submitted"],
+        )
+        if state["fingerprint"]:
+            if isinstance(result, Pending) and result.remote_ref:
+                self._remote_key_fingerprints[(provider_id, str(result.remote_ref))] = (
+                    state["fingerprint"]
+                )
+            elif isinstance(result, Queued) and result.queue_ref:
+                self._remote_key_fingerprints[(provider_id, str(result.queue_ref))] = (
+                    state["fingerprint"]
+                )
+            elif isinstance(result, Completed) and isinstance(
+                result.output, ProviderOutput
+            ):
+                for ref in result.output.remote_refs:
+                    if ref:
+                        self._remote_key_fingerprints[(provider_id, str(ref))] = state[
+                            "fingerprint"
+                        ]
+        return result
 
     def image_native_count(
         self,
@@ -878,25 +961,29 @@ class ProviderRuntime:
         image_options: dict[str, Any] | None = None,
     ) -> ExecutionResult:
         provider = self.provider_lookup(provider_id)
-        return await self.image_registry.execute(
+        return await self._run_with_key_pool(
             provider,
-            Capability.IMAGE,
-            prompt=prompt,
-            size=size,
-            quality=quality,
-            model=model,
-            reference_images=reference_images,
-            wait_for_task=wait_for_task,
-            count=count,
+            lambda active_checkpoint: self.image_registry.execute(
+                provider,
+                Capability.IMAGE,
+                prompt=prompt,
+                size=size,
+                quality=quality,
+                model=model,
+                reference_images=reference_images,
+                wait_for_task=wait_for_task,
+                count=count,
+                checkpoint=active_checkpoint,
+                preserve_geometry=preserve_geometry,
+                transparent_png=transparent_png,
+                custom_size=custom_size,
+                operation=operation,
+                resolution_tier=resolution_tier,
+                aspect_ratio=aspect_ratio,
+                **({"image_format": image_format} if image_format else {}),
+                **({"image_options": image_options} if image_options else {}),
+            ),
             checkpoint=checkpoint,
-            preserve_geometry=preserve_geometry,
-            transparent_png=transparent_png,
-            custom_size=custom_size,
-            operation=operation,
-            resolution_tier=resolution_tier,
-            aspect_ratio=aspect_ratio,
-            **({"image_format": image_format} if image_format else {}),
-            **({"image_options": image_options} if image_options else {}),
         )
 
     async def generate_image(
@@ -937,10 +1024,14 @@ class ProviderRuntime:
         if self.video_registry is None:
             raise RuntimeError("video provider registry is not configured")
         provider = self.provider_lookup(payload.provider_id)
-        return await self.video_registry.execute(
+        return await self._run_with_key_pool(
             provider,
-            Capability.VIDEO,
-            payload=payload,
+            lambda active_checkpoint: self.video_registry.execute(
+                provider,
+                Capability.VIDEO,
+                payload=payload,
+                checkpoint=active_checkpoint,
+            ),
             checkpoint=checkpoint,
         )
 
@@ -962,11 +1053,17 @@ class ProviderRuntime:
         if self.recovery_registry is None:
             raise RuntimeError("image recovery registry is not configured")
         provider = self.provider_lookup(provider_id)
-        return await self.recovery_registry.execute(
+        pid = str(provider.get("id") or provider_id).strip().lower()
+        preferred = self._remote_key_fingerprints.get((pid, str(task_id or "").strip()), "")
+        return await self._run_with_key_pool(
             provider,
-            Capability.IMAGE_RECOVERY,
-            task_id=task_id,
-            kind=kind,
+            lambda _cp: self.recovery_registry.execute(
+                provider,
+                Capability.IMAGE_RECOVERY,
+                task_id=task_id,
+                kind=kind,
+            ),
+            preferred_fingerprint=preferred,
         )
 
     async def recover_image_task(
@@ -990,12 +1087,15 @@ class ProviderRuntime:
         if self.text_registry is None:
             raise RuntimeError("text provider registry is not configured")
         provider = self.provider_lookup(payload.provider)
-        return await self.text_registry.execute(
+        return await self._run_with_key_pool(
             provider,
-            Capability.TEXT,
-            payload=payload,
-            history=history,
-            messages=messages,
+            lambda _cp: self.text_registry.execute(
+                provider,
+                Capability.TEXT,
+                payload=payload,
+                history=history,
+                messages=messages,
+            ),
         )
 
     async def generate_text(
@@ -1023,12 +1123,15 @@ class ProviderRuntime:
         if self.text_registry is None:
             raise RuntimeError("text provider registry is not configured")
         provider = self.provider_lookup(payload.provider)
-        return await self.text_registry.execute(
+        return await self._run_with_key_pool(
             provider,
-            Capability.TEXT_STREAM,
-            payload=payload,
-            history=history,
-            messages=messages,
+            lambda _cp: self.text_registry.execute(
+                provider,
+                Capability.TEXT_STREAM,
+                payload=payload,
+                history=history,
+                messages=messages,
+            ),
         )
 
     async def stream_text(

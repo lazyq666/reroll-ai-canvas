@@ -1,7 +1,11 @@
 {
-  "version": "2026.12.15.5",
-  "updated_at": "2026-12-15T17:15:40+08:00",
+  "version": "2026.12.16.1",
+  "updated_at": "2026-12-16T10:50:23+08:00",
   "items": [
+    {
+      "type": "feature",
+      "text": "同一渠道可配置多把 API 密钥，支持轮流使用和主备切换。CLI 与 MCP 可按模型和所需能力自动选择渠道，遇到限流或服务故障时尝试备用渠道。CLI 新增生图参数预检和透明 PNG 检查。"
+    },
     {
       "type": "feature",
       "text": "「Agent 接入」支持一次粘贴完成 CLI 授权、Skill 注册和 MCP 配置，兼容 Claude Code、Codex、OpenCode 和 Magpie。识别到本机系统后只提供对应的安装命令，局域网跨设备接入仍保留两套命令。"

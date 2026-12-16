@@ -25,6 +25,243 @@
     },
     {
       "provider_id": "*",
+      "model_id": "gemini-3.1-flash-image-preview",
+      "protocols": ["gemini"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 14,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gemini-2.5-flash-image",
+      "protocols": ["gemini"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 14,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["1K", "2K"],
+      "default_resolution_tier": "1K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gemini-3-pro-image-preview",
+      "protocols": ["gemini"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 14,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gpt-image-1",
+      "protocols": ["openai"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2"],
+      "resolution_tiers": ["1K", "2K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gpt-image-1.5",
+      "protocols": ["openai"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2"],
+      "resolution_tiers": ["1K", "2K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "openai",
+      "model_id": "gpt-image-2",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 20,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": false,
+      "confirmed_at": "2026-12-16",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gpt-image-2",
+      "protocols": ["openai"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 20,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gpt-image-2.5-flare",
+      "protocols": ["openai"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gpt-image-2.5-sunburst",
+      "protocols": ["openai"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gpt-image-2.6-flare",
+      "protocols": ["openai"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "*",
+      "model_id": "gpt-image-2.6-sunburst",
+      "protocols": ["openai"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "*",
       "model_id": "gemini-nano-banana-3",
       "aliases": ["nano-banana-3", "nanobanana-3", "nanobanana3"],
       "protocols": ["gemini", "apimart", "openai"],
@@ -321,6 +558,293 @@
       "resolution_tiers": ["2K", "4K"],
       "default_resolution_tier": "2K",
       "confirmed_at": "2026-08-15"
+    },
+    {
+      "provider_id": "jimeng",
+      "model_id": "4.0",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "jimeng",
+      "model_id": "4.1",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "jimeng",
+      "model_id": "4.5",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "jimeng",
+      "model_id": "4.6",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "jimeng",
+      "model_id": "4.7",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "apimart",
+      "model_id": "gpt-image-2.5-flare",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "supports_custom_resolution": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high", "xhigh", "max"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "apimart",
+      "model_id": "gpt-image-2.5-sunburst",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "supports_custom_resolution": true,
+      "confirmed_at": "2026-12-15",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high", "xhigh", "max"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        }
+      }
+    },
+    {
+      "provider_id": "apimart",
+      "model_id": "gpt-image-2.6-flare",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "supports_custom_resolution": true,
+      "confirmed_at": "2026-11-08",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high", "xhigh", "max"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        },
+        "output_format": {
+          "type": "enum",
+          "values": ["png", "jpeg", "webp", "gif", "svg"],
+          "default": "png",
+          "visible": true,
+          "editable": true
+        },
+        "output_compression": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "frame_size": {
+          "type": "string",
+          "default": "512x512"
+        },
+        "frame_count": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 16,
+          "default": 9
+        },
+        "frame_duration_ms": {
+          "type": "integer",
+          "minimum": 20,
+          "default": 200
+        },
+        "svg_model": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    {
+      "provider_id": "apimart",
+      "model_id": "gpt-image-2.6-sunburst",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 16,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9", "9:21"],
+      "resolution_tiers": ["1K", "2K", "4K"],
+      "default_resolution_tier": "1K",
+      "supports_transparent_png": true,
+      "supports_custom_resolution": true,
+      "confirmed_at": "2026-11-08",
+      "generation_parameters": {
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high", "xhigh", "max"],
+          "default": "auto",
+          "required": false,
+          "visible": true,
+          "editable": true,
+          "invalidation_behavior": "clear"
+        },
+        "output_format": {
+          "type": "enum",
+          "values": ["png", "jpeg", "webp", "gif", "svg"],
+          "default": "png",
+          "visible": true,
+          "editable": true
+        },
+        "output_compression": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "frame_size": {
+          "type": "string",
+          "default": "512x512"
+        },
+        "frame_count": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 16,
+          "default": 9
+        },
+        "frame_duration_ms": {
+          "type": "integer",
+          "minimum": 20,
+          "default": 200
+        },
+        "svg_model": {
+          "type": "string",
+          "default": ""
+        }
+      }
+    },
+    {
+      "provider_id": "*",
+      "model_id": "doubao-seedream-5-0",
+      "protocols": ["volcengine"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "*",
+      "model_id": "doubao-seedream-4-5-251128",
+      "protocols": ["volcengine"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "*",
+      "model_id": "doubao-seedream-4-5",
+      "protocols": ["volcengine"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "*",
+      "model_id": "doubao-seedream-4-0-250828",
+      "protocols": ["volcengine"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "apimart",
+      "model_id": "doubao-seedream-4-5",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
+    },
+    {
+      "provider_id": "apimart",
+      "model_id": "doubao-seedream-5-0",
+      "operations": ["image.generate", "image.edit"],
+      "image_input_maximum": 10,
+      "output_count_maximum": 4,
+      "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
+      "resolution_tiers": ["2K", "4K"],
+      "default_resolution_tier": "2K",
+      "confirmed_at": "2026-12-15"
     }
   ]
 }

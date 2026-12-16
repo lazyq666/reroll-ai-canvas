@@ -12,10 +12,22 @@ from .image_originals import SVG_HEADERS, inspect_image
 
 class AgentImageRuns(AgentMediaRuns):
     kind = "image"
+    options = ("quality", "thinking_level", "background", "output_format", "output_compression",
+               "frame_size", "frame_count", "frame_duration_ms", "svg", "n")
+
+    @staticmethod
+    def controls(capability):
+        """Expose the direct Run controls separately from Canvas authoring fields."""
+        rules = capability.get("parameters", {})
+        modes = list(rules.get("background", {}).get("values", []))
+        toggle = rules.get("transparent_png", {})
+        if True in toggle.get("values", []) and "transparent" not in modes:
+            modes.append("transparent")
+        return {"background": modes, "auto_ratio_tolerance": AUTOMATIC_ASPECT_RATIO_TOLERANCE}
 
     def request(self, body):
         if set(body) - {"request_id", "prompt", "provider_id", "model", "images", "ratio", "resolution",
-                        "quality", "thinking_level", "background", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg", "n"}:
+                        "transparent_png", *self.options}:
             self.fail("invalid_request")
         self.validate_identity(body)
         images = body.get("images", [])
@@ -23,6 +35,11 @@ class AgentImageRuns(AgentMediaRuns):
             self.fail("invalid_refs")
         inputs = [self.input_reference(image, index) for index, image in enumerate(images, 1)]
         value = {**body, "images": inputs}
+        if "transparent_png" in value:
+            if not isinstance(value["transparent_png"], bool) or "background" in value:
+                self.fail("invalid_request", {"field": "transparent_png"})
+            if value.pop("transparent_png"):
+                value["background"] = "transparent"
         for key in ("ratio", "resolution"):
             if key in value and value[key] is not None and (not isinstance(value[key], str) or not value[key].strip()):
                 self.fail("invalid_request", {"field": key})
@@ -32,7 +49,10 @@ class AgentImageRuns(AgentMediaRuns):
     def capability(self, value):
         self.require_model(value)
         operation = "image.edit" if value["images"] else "image.generate"
-        capability = self.api.capability(value["provider_id"], value["model"], operation)
+        capability = self.api.capability(
+            value["provider_id"], value["model"], operation,
+            hints={**value, "image_count": len(value["images"])},
+        )
         return operation, capability
 
     def references(self, actor, inputs):
@@ -81,7 +101,29 @@ class AgentImageRuns(AgentMediaRuns):
             self.fail("parameter_value", {"field": field, "allowed": options})
         return requested
 
-    def compile(self, actor, value):
+    def image_options(self, capability, value):
+        # Resolve the provider-specific control only after the idempotency lookup.
+        # Retries must keep the same request identity even if the catalog changes.
+        options = {key: value[key] for key in self.options if key in value}
+        rules = capability.get("parameters", {})
+        for field in ("background", "thinking_level", "output_format"):
+            if field not in options:
+                continue
+            if not isinstance(options[field], str) or not options[field].strip():
+                self.fail("invalid_request", {"field": field})
+            options[field] = options[field].strip().lower()
+        if options.get("background") == "transparent":
+            if "transparent" not in rules.get("background", {}).get("values", []):
+                del options["background"]
+                options["transparent_png"] = True
+            # Models with a fixed PNG output do not accept a format selector.
+            if "output_format" in rules:
+                options["output_format"] = "png"
+            else:
+                options.pop("output_format", None)
+        return options
+
+    def _compile_single(self, actor, value):
         if len(value["prompt"]) > self.api.image_prompt_maximum:
             self.fail("prompt_too_long", {"maximum": self.api.image_prompt_maximum})
         operation, capability = self.capability(value)
@@ -120,9 +162,7 @@ class AgentImageRuns(AgentMediaRuns):
         command = {"prompt": value["prompt"], "provider_id": value["provider_id"], "model": value["model"],
             "ratio": ratio, "resolution": resolution, "reference_aspect_ratio": reference_aspect_ratio,
             "references": refs, "catalog_revision": capability["catalog_revision"]}
-        command.update({key: value[key] for key in (
-            "quality", "thinking_level", "background", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg", "n"
-        ) if key in value})
+        command.update(self.image_options(capability, value))
         try:
             request = self.api.compile_image(command)
         except ValidationError:
@@ -136,7 +176,8 @@ class AgentImageRuns(AgentMediaRuns):
                 "requested_resolution": value["resolution"], "resolution": resolution,
                 **{key: request.settings[key] for key in (
                     "quality", "thinking_level", "background", "output_format", "output_compression", "frame_size", "frame_count", "frame_duration_ms", "svg_model"
-                ) if key in request.settings}},
+                ) if key in request.settings},
+                **({"background": "transparent"} if request.settings.get("transparent_png") else {})},
             "inputs": [{**item, "name": item["name"] or ref.get("name", "")} for item, ref in zip(value["images"], refs)]}
 
     @staticmethod
@@ -147,7 +188,7 @@ class AgentImageRuns(AgentMediaRuns):
 
     def inspect_output(self, path):
         try:
-            metadata = inspect_image(path.read_bytes())
+            metadata = inspect_image(path.read_bytes(), inspect_alpha=True)
         except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
             self.fail("output_unavailable", status=404)
         return metadata, SVG_HEADERS if metadata["format"] == "svg" else None

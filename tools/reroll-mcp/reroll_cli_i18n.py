@@ -71,6 +71,7 @@ MESSAGES = {
     'invalid_prompt': {'zh':'提示词不能为空。','en':'The prompt must contain text.'},
     'invalid_request_id': {'zh':'请求身份应为 1–160 个可打印字符。','en':'Use a request ID containing 1–160 printable characters.'},
     'model_unavailable': {'zh':'模型不可用。运行 reroll models 查看准确的 Provider ID 和 Model ID。','en':'The model is unavailable. Run reroll models for its exact Provider ID and Model ID.'},
+    'no_capable_provider': {'zh':'该逻辑模型在所有已配置渠道中均不满足本次请求的能力要求。请检查分辨率、透明底或画质参数。','en':'No configured provider for this model supports the requested capabilities. Check resolution, transparency, or quality settings.'},
     'invalid_image': {'zh':'参考图无法读取或不是有效图片。检查指定文件。','en':'A reference image is unreadable or invalid. Check the specified file.'},
     'image_too_large': {'zh':'参考图超过上传大小限制。请缩小图片后重试。','en':'A reference image exceeds the upload limit. Reduce its size and retry.'},
     'unsupported_image_type': {'zh':'参考图类型不受支持。请使用允许的图片格式。','en':'The reference image type is unsupported. Use an allowed image format.'},
@@ -107,6 +108,13 @@ MESSAGES = {
 
 MESSAGES.update({
     'quality_help': {'zh': '已发布的质量选项，例如 high 或 max。', 'en': 'Published quality setting, such as high or max.'},
+    'background_help': {"zh": "图片背景模式。仅在当前模型支持时使用 auto 或 transparent。", "en": "Image background mode. Use auto or transparent if supported by the model."},
+    'transparent_png_help': {"zh": "请求透明 PNG，等同于 --background transparent。", "en": "Request a transparent PNG. Equivalent to --background transparent."},
+    'thinking_level_help': {"zh": "模型思考强度。请使用当前操作支持的选项。", "en": "Thinking level supported by the selected image model and operation."},
+    'dry_run_help': {"zh": "只检查生图参数和本地参考图，不上传、不提交。", "en": "Check image settings and local references without uploading or submitting a run."},
+    'dry_run_ok': {"zh": "生图参数与本地参考图已通过预检，未上传或提交。", "en": "Image settings and local references passed preflight. No uploads or runs were submitted."},
+    'transparency_unsupported': {"zh": "此模型在当前操作下不支持透明背景。请更换支持透明输出的模型。", "en": "This model does not support a transparent background for this operation. Choose a model that does."},
+    'transparency_requires_update': {"zh": "当前服务只能在画布任务中为此模型设置透明 PNG。请更新 Reroll，或改用支持透明背景直出的模型。", "en": "This server exposes transparent PNGs for this model only on the Canvas. Update Reroll or choose a model with direct transparency support."},
     'output_format_help': {'zh': '输出格式：png、jpeg、webp、gif 或 svg，按模型能力选择。', 'en': 'Output format: png, jpeg, webp, gif or svg, as supported by the model.'},
     'frame_size_help': {'zh': '像素尺寸；GIF 默认为 512x512。', 'en': 'Pixel dimensions; GIF defaults to 512x512.'},
     'svg_model_help': {'zh': '已配置的 APIMart SVG 文本模型 ID。', 'en': 'Configured APIMart text model ID for SVG.'},

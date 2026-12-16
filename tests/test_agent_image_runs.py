@@ -119,6 +119,36 @@ class AgentImageRunApiTests(unittest.TestCase):
         self.assertEqual("image_operation_unsupported", response.json()["code"])
         self.assertFalse(self.adapter.calls)
 
+    def test_transparency_checks_the_selected_operation_before_submission(self):
+        self.capabilities['image.generate']['parameters']['transparent_png'] = {
+            'type': 'boolean', 'values': [False, True]}
+        self.capabilities['image.edit']['parameters']['transparent_png'] = {
+            'type': 'boolean', 'values': [False]}
+        for body, code in [
+            ({'transparent_png': 'false'}, 'invalid_request'),
+            ({'transparent_png': True, 'background': 'auto'}, 'invalid_request'),
+            ({'background': 'transparent', 'output_format': 'jpeg'}, 'image_format_conflict'),
+            ({'background': 'transparent', 'images': [self.upload()]}, 'transparency_unsupported'),
+        ]:
+            with self.subTest(body=body):
+                resp = self.submit(**body)
+                self.assertEqual(422, resp.status_code)
+                self.assertEqual(code, resp.json()['code'])
+        self.assertFalse(self.adapter.calls)
+
+    def test_alpha_check_distinguishes_an_opaque_rgba_file_from_palette_transparency(self):
+        for mode, expected in [('RGBA', False), ('P', True)]:
+            with self.subTest(mode=mode):
+                image = Image.new(mode, (2, 2), 1 if mode == 'P' else (15, 30, 45, 255))
+                if mode == 'P':
+                    image.putpalette([0, 0, 0, 255, 255, 255])
+                    image.info['transparency'] = 0
+                    image.putpixel((0, 0), 0)
+                path = self.root / f'{mode}.png'
+                image.save(path)
+                metadata, _ = self.api.direct_images.inspect_output(path)
+                self.assertIs(metadata['has_transparency'], expected)
+
     def upload(self, name="reference.png", data=None):
         response = self.client.post("/api/agent/v1/media", files={"file": (name, data or self.png, "image/png")},
                                     headers={"Idempotency-Key": "upload-" + name})

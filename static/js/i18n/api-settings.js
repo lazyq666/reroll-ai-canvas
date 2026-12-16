@@ -479,6 +479,20 @@
         "cliUpdates.notesMissing": { zh: "官方未提供可读取的更新说明。", en: "No machine-readable release notes were provided." },
         "cliUpdates.source": { zh: "官方版本页 ↗", en: "Official release ↗" },
         "cliUpdates.sourceAria": { zh: "查看 {name} 官方版本页", en: "View the official release page for {name}" },
-        "cliUpdates.error.action_failed": { zh: "操作失败，请稍后重试。", en: "The action failed. Try again later." }
+        "cliUpdates.error.action_failed": { zh: "操作失败，请稍后重试。", en: "The action failed. Try again later." },
+        "api.multiKeyTitle": { zh: "多密钥池", en: "API key pool" },
+        "api.multiKeyCount": { zh: "已配置 {count} 把密钥", en: "{count} keys configured" },
+        "api.primaryKeyBadge": { zh: "主 Key", en: "Primary" },
+        "api.backupKeyBadge": { zh: "备用 Key #{index}", en: "Backup #{index}" },
+        "api.addBackupKeyPlaceholder": { zh: "粘贴备用 API Key，限流或失效时自动切换", en: "Paste a backup API key for automatic rotation or failover" },
+        "api.addBackupKey": { zh: "添加密钥", en: "Add key" },
+        "api.removeKeyTitle": { zh: "删除此密钥", en: "Remove this key" },
+        "api.testThisKey": { zh: "测试", en: "Test" },
+        "api.keyStrategy": { zh: "多密钥调度", en: "Key routing" },
+        "api.keyStrategyRoundRobin": { zh: "轮询分摊（默认）", en: "Round-robin (default)" },
+        "api.keyStrategyFailover": { zh: "主备顺延", en: "Failover" },
+        "api.keyRemoved": { zh: "已移除该 API 密钥", en: "API key removed" },
+        "api.keyAdded": { zh: "已添加备用 API 密钥", en: "Backup API key added" },
+        "api.enterBackupKey": { zh: "请先输入备用 API 密钥", en: "Enter a backup API key first" }
     });
 })();

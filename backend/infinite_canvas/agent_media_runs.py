@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 from collections import defaultdict
 
 from fastapi.responses import FileResponse
 
 from .agent_generation_runtime import agent_request_key
+from .agent_model_routing import is_auto_provider
 from .generation_effect_dispatcher import GenerationRunStoreExecutorClosed
 from .generation_runs import (
     ACTIVE_STATUSES, Background, GenerationRunError, GenerationRunLifecycleProjectionError,
 )
 from .media import finish_media_io
+from .provider_diagnostics import public_failure_details
 
 
 class AgentMediaRuns:
@@ -52,10 +55,32 @@ class AgentMediaRuns:
         if actor.get("role") not in ("admin", "designer"):
             self.fail("forbidden", status=403)
 
+    NON_ROUTABLE_INPUT_ERRORS = frozenset({
+        "prompt_too_long",
+        "prompt_required",
+        "invalid_request",
+        "invalid_request_id",
+        "invalid_refs",
+        "invalid_reference_role",
+        "media_unavailable",
+        "media_size_limit",
+        "invalid_image",
+        "unsupported_media",
+        "explicit_ratio_required",
+        "auto_ratio_requires_one_image",
+    })
+
     def validate_identity(self, body):
-        for key in ("request_id", "provider_id", "model"):
+        for key in ("request_id", "model"):
             if not isinstance(body.get(key), str) or not body[key].strip() or len(body[key]) > 160:
                 self.fail("invalid_request", {"field": key})
+        provider_id = body.get("provider_id")
+        if provider_id is None or (isinstance(provider_id, str) and not provider_id.strip()):
+            body["provider_id"] = "auto"
+        elif not isinstance(provider_id, str) or len(provider_id) > 160:
+            self.fail("invalid_request", {"field": "provider_id"})
+        elif provider_id.strip().lower() == "auto":
+            body["provider_id"] = "auto"
         if not body["request_id"].isprintable():
             self.fail("invalid_request_id")
         if not isinstance(body.get("prompt"), str) or not body["prompt"].strip():
@@ -76,6 +101,64 @@ class AgentMediaRuns:
         if not any(row.get("provider_id") == value["provider_id"] and row.get("model") == value["model"]
                    and row.get("kind") == self.kind for row in self.api.models()):
             self.fail("model_unavailable", status=409)
+
+    def compile(self, actor, value):
+        from .agent_api import AgentError
+
+        if not is_auto_provider(value.get("provider_id")):
+            return self._compile_single(actor, value)
+        candidates, skipped_unready = self.api.route_candidates(value["model"], self.kind)
+        if not candidates and not skipped_unready:
+            self.fail("model_unavailable", status=409)
+        if not candidates:
+            self.fail("model_unavailable", {"skipped": skipped_unready}, status=409)
+        compiled = []
+        skipped = list(skipped_unready)
+        for candidate in candidates:
+            candidate_value = {
+                **value,
+                "provider_id": candidate["provider_id"],
+                "model": candidate["model"],
+            }
+            try:
+                req, meta = self._compile_single(actor, candidate_value)
+            except AgentError as error:
+                if error.code in self.NON_ROUTABLE_INPUT_ERRORS:
+                    raise
+                skipped.append({
+                    "provider_id": candidate["provider_id"],
+                    "model": candidate["model"],
+                    "reason": error.code,
+                    **({"details": error.details} if error.details else {}),
+                })
+                continue
+            compiled.append((req, meta))
+        if not compiled:
+            self.fail(
+                "no_capable_provider",
+                {"model": value["model"], "skipped": skipped},
+                status=422,
+            )
+        primary_request, primary_metadata = compiled[0]
+        routing = {
+            "mode": "auto",
+            "requested_model": value["model"],
+            "selected_provider": primary_metadata["provider_id"],
+            "selected_model": primary_metadata["model"],
+            "candidate_providers": [meta["provider_id"] for _, meta in compiled],
+            "attempted_providers": [primary_metadata["provider_id"]],
+            "skipped": skipped,
+        }
+        primary_metadata = {**primary_metadata, "routing": routing}
+        if len(compiled) > 1 and dataclasses.is_dataclass(primary_request):
+            field_names = {f.name for f in dataclasses.fields(primary_request)}
+            if "fallback_requests" in field_names:
+                primary_request = dataclasses.replace(
+                    primary_request,
+                    fallback_requests=tuple(req for req, _ in compiled[1:]),
+                    fallback_metadata=tuple(meta for _, meta in compiled[1:]),
+                )
+        return primary_request, primary_metadata
 
     async def submit(self, actor, token, body, language="en"):
         from .agent_api import digest
@@ -174,8 +257,16 @@ class AgentMediaRuns:
                 error = await asyncio.to_thread(self.public_error, "output_unavailable", language)
                 result.update(status="failed", error=error)
         elif status == "failed":
-            # Provider errors can include credentials. Preserve diagnostics in the private Run.
-            result["error"] = await asyncio.to_thread(self.public_error, "generation_failed", language)
+            details = run.public_metadata.get("provider_failure")
+            if details is None:
+                # Older receipts have only the stored text and a generic 500 for internal errors.
+                details = public_failure_details(run.status_code if run.status_code != 500 else 0, run.error)
+            message_key = "transparency_unsupported" if details.get("reason") == "transparency_unsupported" else "generation_failed"
+            result["error"] = {
+                "code": "generation_failed",
+                "message": await asyncio.to_thread(self.message, message_key, language),
+                "details": details,
+            }
         return result
 
     def public_error(self, code, language):

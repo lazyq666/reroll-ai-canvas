@@ -15,9 +15,9 @@
         })();
     </script>
     <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-    <script src="/static/js/i18n.js?v=asset-c249520f1709"></script>
+    <script src="/static/js/i18n.js?v=asset-819c202a89c8"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
-    <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-8e604a43cc15">
+    <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-e6e778306fa4">
     <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-5ac9e99246a0">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-d5b901d1a592">
     <link rel="stylesheet" href="/static/css/available-model-management.css?v=asset-7e92bb7cb490">
@@ -83,6 +83,25 @@
                                     </ic-form-field>
                                 </div>
                                 <p id="providerKeyHelp" class="provider-key-help"><span data-i18n="providers.keyHelp">在供应商网站创建 API 密钥，然后粘贴到这里。</span> <a id="providerKeyLink" target="_blank" rel="noopener noreferrer" data-i18n="providers.getKey" hidden>获取密钥 ↗</a></p>
+                                <div id="multiKeyPanel" class="multi-key-panel" hidden>
+                                    <div class="multi-key-head">
+                                        <div class="multi-key-meta">
+                                            <strong data-i18n="api.multiKeyTitle">多密钥池</strong>
+                                            <span id="multiKeyCountText"></span>
+                                        </div>
+                                        <div id="keyStrategyField" class="multi-key-strategy" hidden>
+                                            <ic-select id="keyStrategyInput" name="key_strategy" size="small" label="多密钥调度" data-i18n-label="api.keyStrategy" data-auto-save="setting">
+                                                <option value="round_robin" data-i18n="api.keyStrategyRoundRobin">轮询分摊（默认）</option>
+                                                <option value="failover" data-i18n="api.keyStrategyFailover">主备顺延</option>
+                                            </ic-select>
+                                        </div>
+                                    </div>
+                                    <div id="savedKeysList" class="saved-keys-list"></div>
+                                    <div class="backup-key-add-row">
+                                        <ic-input id="backupKeyInput" name="backup_api_key" type="password" size="small" placeholder="粘贴备用 API Key，限流或失效时自动切换" data-i18n-placeholder="api.addBackupKeyPlaceholder"></ic-input>
+                                        <ic-button id="addBackupKeyBtn" size="small" type="button" hierarchy="secondary" onclick="addBackupKey()"><span data-i18n="api.addBackupKey">添加密钥</span></ic-button>
+                                    </div>
+                                </div>
                                 <div class="volcengine-key-stack" hidden>
                                     <ic-card class="provider-key-card" size="small" tone="subtle" label="方舟 API Key · 生成视频" data-i18n-label="api.volcengineArkKey">
                                         <div class="provider-key-head">
@@ -383,6 +402,6 @@
     <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-0c26112b22a1"></script>
     <script src="/static/js/available-model-management.js?v=asset-01996ccd5100" defer></script>
     <script type="module" src="/static/js/model-capability-workbench.js?v=asset-f2881350ccdf"></script>
-    <script src="/static/js/api-settings.js?v=asset-486052ceff07" defer></script>
+    <script src="/static/js/api-settings.js?v=asset-66424891b502" defer></script>
 </body>
 </html>

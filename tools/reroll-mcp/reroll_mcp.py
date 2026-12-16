@@ -1,7 +1,9 @@
 """Reroll's local stdio MCP entry point (official MCP Python SDK)."""
 
+import copy
 import json
 import os
+import time
 from urllib.parse import quote
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent
@@ -10,6 +12,26 @@ from targets import DEFAULT_URL, Profiles, TargetError, canonical_url, probe
 
 mcp = FastMCP("Reroll Canvas")
 bridge = None
+_READ_CACHE: dict[tuple, tuple[float, object]] = {}
+_READ_CACHE_TTL_SECONDS = 15.0
+
+
+def _cached_read(key: tuple, loader, *, fresh: bool = False):
+    now = time.monotonic()
+    if not fresh:
+        entry = _READ_CACHE.get(key)
+        if entry is not None and entry[0] > now:
+            return entry[1]
+    result = loader()
+    if isinstance(result, dict) and "code" not in result:
+        if len(_READ_CACHE) >= 256:
+            _READ_CACHE.clear()
+        _READ_CACHE[key] = (now + _READ_CACHE_TTL_SECONDS, result)
+    return result
+
+
+def _invalidate_read_cache():
+    _READ_CACHE.clear()
 
 
 def client():
@@ -135,43 +157,103 @@ def get_selection(canvas: str = "") -> dict:
 
 
 @mcp.tool()
-def list_models() -> dict:
-    """List configured generation Models without exposing Provider secrets."""
-    return call(lambda: client().request("GET", "models"))
-
-
-@mcp.tool()
-def get_model_capability(
-    provider: str, model: str, operation: str = "image.generate"
+def list_models(
+    kind: str = "all",
+    include_capabilities: bool = False,
+    fresh: bool = False,
 ) -> dict:
-    """Read authoritative input limits and parameter names before authoring a recipe.
+    """List configured generation Models without exposing Provider secrets.
 
-    For video use operation="video.generate". output.audio.default describes
-    default audio generation (null means unconfirmed); output.audio.configurable
-    describes whether it can be controlled. An unavailable generate_audio toggle
-    does not imply silent output. Only author fields in authoring.parameters.
+    Pass include_capabilities=True to return all model operation contracts in one
+    single round-trip instead of calling get_model_capability per model.
     """
-    return call(
-        lambda: client().request(
-            "GET",
-            f'models/{quote(provider,safe="")}/{quote(model,safe="")}',
-            params={"operation": operation},
-        )
+    params = {}
+    if kind in ("image", "video"):
+        params["kind"] = kind
+    if include_capabilities:
+        params["include_capabilities"] = "true"
+    return _cached_read(
+        ("models", kind, bool(include_capabilities)),
+        lambda: call(lambda: client().request("GET", "models", params=params or None)),
+        fresh=fresh,
     )
 
 
 @mcp.tool()
-def generate_image(prompt: str, provider_id: str, model: str, request_id: str,
-                   images: list[dict] | None = None, params: dict | None = None) -> dict:
+def get_model_capability(
+    provider: str = "auto",
+    model: str = "",
+    operation: str = "image.generate",
+    resolution: str = "",
+    ratio: str = "",
+    background: str = "",
+    quality: str = "",
+    output_format: str = "",
+    image_count: int = 0,
+    fresh: bool = False,
+) -> dict:
+    """Read authoritative input limits and parameter names before authoring a recipe.
+
+    Pass provider="auto" (or omit provider) to resolve a logical model name by
+    priority order and optional capability hints (resolution, ratio, background,
+    quality, output_format, image_count).
+    For video use operation="video.generate". output.audio.default describes
+    default audio generation (null means unconfirmed); output.audio.configurable
+    describes whether it can be controlled. An unavailable generate_audio toggle
+    does not imply silent output. For Canvas tasks use authoring.parameters and
+    check each parameter's allowed values. For generate_image use direct_run.background
+    (older servers expose only parameters.background.values on direct Runs).
+    """
+    params = {"operation": operation}
+    for key, value in (
+        ("resolution", resolution),
+        ("ratio", ratio),
+        ("background", background),
+        ("quality", quality),
+        ("output_format", output_format),
+        ("image_count", image_count if image_count > 0 else ""),
+    ):
+        if value not in ("", None):
+            params[key] = value
+    target_provider = (provider or "auto").strip() or "auto"
+    cache_key = ("capability", target_provider, model, tuple(sorted(params.items())))
+    return _cached_read(
+        cache_key,
+        lambda: call(
+            lambda: client().request(
+                "GET",
+                f'models/{quote(target_provider,safe="")}/{quote(model,safe="")}',
+                params=params,
+            )
+        ),
+        fresh=fresh,
+    )
+
+
+@mcp.tool()
+def generate_image(
+    prompt: str,
+    model: str,
+    request_id: str,
+    provider_id: str = "auto",
+    images: list[dict] | None = None,
+    params: dict | None = None,
+) -> dict:
     """Start one persistent image Run without an editor. Read get_model_capability first.
 
-    Images are imported media_id/name pairs. Params accepts quality, output_format,
-    frame_size, ratio, resolution, n, frame_count, frame_duration_ms, output_compression,
-    and svg: {model}. GIF size is per frame. Reuse request_id to reconcile submission.
+    Omit provider_id or pass "auto" to route by logical model priority, filter out
+    providers lacking requested capabilities (e.g. 4K or transparent background),
+    and automatically fall back on rate limits or provider failures. Pass an explicit
+    provider_id to lock execution to that provider.
+    Images are imported media_id/name pairs. Params accepts quality, thinking_level,
+    background, output_format, frame_size, ratio, resolution, n, frame_count,
+    frame_duration_ms, output_compression and svg: {model}. Request background="transparent"
+    only when supported for this operation. Check outputs[].has_transparency when
+    available. GIF size is per frame. Reuse request_id to reconcile submission.
     """
     return call(lambda: client().request("POST", "image-runs", body={
-        **(params or {}), "prompt": prompt, "provider_id": provider_id, "model": model,
-        "request_id": request_id, "images": images or [],
+        **(params or {}), "prompt": prompt, "provider_id": (provider_id or "auto").strip() or "auto",
+        "model": model, "request_id": request_id, "images": images or [],
     }, key=request_id))
 
 

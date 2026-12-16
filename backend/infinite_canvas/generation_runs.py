@@ -48,6 +48,7 @@ from .layer_decomposition import (
     layer_output_image,
     prepare_aligned_layer,
 )
+from .provider_diagnostics import public_failure_details
 from .providers.core import Completed, ExecutionResult, Failed, Pending, Queued
 from .providers.runtime import (
     ProviderOutput,
@@ -164,6 +165,12 @@ class ImageRun:
     effect_context: Mapping[str, Any] = field(
         default_factory=dict, compare=False, repr=False
     )
+    fallback_requests: tuple[Any, ...] = field(
+        default=(), compare=False, repr=False
+    )
+    fallback_metadata: tuple[Mapping[str, Any], ...] = field(
+        default=(), compare=False, repr=False
+    )
 
 
 @dataclass(frozen=True)
@@ -172,6 +179,12 @@ class VideoRun:
     publication: str = ""
     effect_context: Mapping[str, Any] = field(
         default_factory=dict, compare=False, repr=False
+    )
+    fallback_requests: tuple[Any, ...] = field(
+        default=(), compare=False, repr=False
+    )
+    fallback_metadata: tuple[Mapping[str, Any], ...] = field(
+        default=(), compare=False, repr=False
     )
 
 
@@ -1796,6 +1809,157 @@ class GenerationRuns:
                     replay_prepared,
                     provider_output=None,
                 )
+            fallbacks = (
+                tuple(getattr(request, "fallback_requests", ()) or ())
+                if replay_output is None
+                and isinstance(request, (ImageRun, VideoRun))
+                else ()
+            )
+            fallback_meta = (
+                tuple(getattr(request, "fallback_metadata", ()) or ())
+                if fallbacks
+                else ()
+            )
+            if fallbacks:
+                from .provider_key_pool import (
+                    classify_key_failure,
+                    extract_error_status_code,
+                    is_fallback_worthy_failure,
+                )
+
+                candidates = [(request, None)] + [
+                    (
+                        item,
+                        fallback_meta[idx] if idx < len(fallback_meta) else None,
+                    )
+                    for idx, item in enumerate(fallbacks)
+                ]
+                for index, (candidate, candidate_meta) in enumerate(candidates):
+                    if index > 0:
+                        with self._lock:
+                            run = self._runs[run_id]
+                            kind_key = (
+                                "image_request"
+                                if isinstance(candidate, ImageRun)
+                                else "video_request"
+                            )
+                            req_meta = dict(run.public_metadata.get(kind_key) or {})
+                            if isinstance(candidate_meta, Mapping):
+                                for field_name in ("provider_id", "model", "settings"):
+                                    if field_name in candidate_meta:
+                                        req_meta[field_name] = copy.deepcopy(
+                                            candidate_meta[field_name]
+                                        )
+                            routing = dict(req_meta.get("routing") or {})
+                            attempted = list(routing.get("attempted_providers") or [])
+                            next_pid = str(
+                                (candidate_meta or {}).get("provider_id")
+                                or (
+                                    candidate.settings.get("provider_id")
+                                    if isinstance(candidate, ImageRun)
+                                    else getattr(candidate.payload, "provider_id", "")
+                                )
+                                or ""
+                            )
+                            next_model = str(
+                                (candidate_meta or {}).get("model")
+                                or (
+                                    candidate.settings.get("model")
+                                    if isinstance(candidate, ImageRun)
+                                    else getattr(candidate.payload, "model", "")
+                                )
+                                or ""
+                            )
+                            if next_pid and next_pid not in attempted:
+                                attempted.append(next_pid)
+                            routing["selected_provider"] = next_pid
+                            routing["selected_model"] = next_model
+                            routing["attempted_providers"] = attempted
+                            req_meta["routing"] = routing
+                            run.public_metadata[kind_key] = req_meta
+                            run.request_data = _canonical_request(candidate)
+                            run.provider_id = _request_provider_id(candidate)
+                            run.error = ""
+                            run.status_code = 0
+                            run.updated_at = float(self._now())
+                            self._persist_locked(run)
+                    try:
+                        if (
+                            isinstance(candidate, ImageRun)
+                            and self._requires_child_attempts(candidate)
+                        ):
+                            return await self._execute_image_children(
+                                run_id, candidate
+                            )
+                        result = await self._execute_provider(run_id, candidate)
+                        return await self._accept_execution(
+                            run_id, candidate, result
+                        )
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        with self._lock:
+                            run = self._runs[run_id]
+                            remote_started = bool(
+                                run.remote_refs
+                                or run.recoverable
+                                or run.phase
+                                in {"provider_completed", "output_prepared"}
+                            )
+                        if (
+                            remote_started
+                            or index + 1 >= len(candidates)
+                            or not is_fallback_worthy_failure(exc)
+                        ):
+                            raise
+                        reason, _ = classify_key_failure(exc)
+                        status_code = extract_error_status_code(exc)
+                        with self._lock:
+                            run = self._runs[run_id]
+                            kind_key = (
+                                "image_request"
+                                if isinstance(candidate, ImageRun)
+                                else "video_request"
+                            )
+                            req_meta = dict(run.public_metadata.get(kind_key) or {})
+                            routing = dict(req_meta.get("routing") or {})
+                            history = list(routing.get("fallbacks") or [])
+                            failed_pid = str(
+                                req_meta.get("provider_id")
+                                or (
+                                    candidate.settings.get("provider_id")
+                                    if isinstance(candidate, ImageRun)
+                                    else getattr(candidate.payload, "provider_id", "")
+                                )
+                                or ""
+                            )
+                            failed_model = str(
+                                req_meta.get("model")
+                                or (
+                                    candidate.settings.get("model")
+                                    if isinstance(candidate, ImageRun)
+                                    else getattr(candidate.payload, "model", "")
+                                )
+                                or ""
+                            )
+                            history.append(
+                                {
+                                    "provider_id": failed_pid,
+                                    "model": failed_model,
+                                    **public_failure_details(status_code, getattr(exc, "detail", None)),
+                                    "reason": reason
+                                    or (
+                                        f"http_{status_code}"
+                                        if status_code
+                                        else "provider_error"
+                                    ),
+                                }
+                            )
+                            routing["fallbacks"] = history
+                            req_meta["routing"] = routing
+                            run.public_metadata[kind_key] = req_meta
+                            self._persist_locked(run)
+                        continue
             if (
                 replay_output is None
                 and isinstance(request, ImageRun)
@@ -1895,6 +2059,11 @@ class GenerationRuns:
                     else detail
                 )
                 run.status_code = status_code
+                if run.status == "failed" and run.public_metadata.get("surface") in {"agent-image", "agent-video"}:
+                    # Preserve structured HTTP diagnostics before persistence stringifies the error.
+                    run.public_metadata["provider_failure"] = public_failure_details(
+                        _exception_status_code(exc), getattr(exc, "detail", detail)
+                    )
                 run.recoverable = (
                     False
                     if (

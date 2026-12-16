@@ -1,10 +1,9 @@
-"""Standard-library transport for the offline CLI bundle."""
+"""Standard-library HTTP/1.1 keep-alive transport for the offline CLI bundle."""
 from contextlib import contextmanager
 import http.client
 import json as json_module
-from urllib.error import HTTPError, URLError
+import threading
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 import uuid
 
 
@@ -12,26 +11,23 @@ class TransportError(OSError):
     pass
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *_args, **_kwargs):
-        return None
-
-
 class Response:
     def __init__(self, raw, *, method):
         self.raw = raw
         self.headers = raw.headers
-        self.status_code = raw.code
+        self.status_code = raw.status
         self.is_success = 200 <= self.status_code < 300
         length = self.headers.get('Content-Length', '')
         self.length = int(length) if length.isdigit() and method != 'HEAD' else None
         self.content = None
+        self._consumed = False
 
     def iter_bytes(self):
         total = 0
         while chunk := self.raw.read(65536):
             total += len(chunk)
             yield chunk
+        self._consumed = True
         if self.length is not None and total != self.length:
             raise TransportError('incomplete response')
 
@@ -75,39 +71,124 @@ def multipart(file):
                       'Content-Length': str(len(start) + length + len(end))}
 
 
+_THREAD_CONNS = threading.local()
+
+
+def _conn_pool():
+    pool = getattr(_THREAD_CONNS, 'pool', None)
+    if pool is None:
+        pool = {}
+        _THREAD_CONNS.pool = pool
+    return pool
+
+
 class Client:
     def __init__(self, base_url, *, headers=None, timeout=60):
         self.base_url = base_url.rstrip('/')
+        parsed = urlsplit(self.base_url)
+        self._scheme = parsed.scheme.lower()
+        self._host = parsed.hostname or ''
+        self._port = parsed.port or (443 if self._scheme == 'https' else 80)
+        self._base_path = parsed.path.rstrip('/')
+        self._pool_key = (self._scheme, self._host, self._port)
         self.headers = dict(headers or {})
         self.timeout = timeout
-        self.opener = build_opener(ProxyHandler({}), NoRedirect())
+
+    def _acquire(self, effective_timeout):
+        pool = _conn_pool()
+        conn = pool.get(self._pool_key)
+        if conn is not None:
+            conn.timeout = effective_timeout
+            if conn.sock is not None:
+                try:
+                    conn.sock.settimeout(effective_timeout)
+                except OSError:
+                    self._discard(conn)
+                    conn = None
+        if conn is None:
+            if self._scheme == 'https':
+                conn = http.client.HTTPSConnection(self._host, self._port, timeout=effective_timeout)
+            else:
+                conn = http.client.HTTPConnection(self._host, self._port, timeout=effective_timeout)
+            pool[self._pool_key] = conn
+        return conn
+
+    def _discard(self, conn=None):
+        pool = _conn_pool()
+        existing = pool.pop(self._pool_key, None)
+        target = conn or existing
+        if target is not None:
+            try:
+                target.close()
+            except OSError:
+                pass
+
+    def close(self):
+        self._discard()
 
     @contextmanager
     def stream(self, method, path, *, json=None, params=None, files=None, headers=None, timeout=None):
         parsed = urlsplit(path)
         if parsed.scheme or parsed.netloc or parsed.fragment or '\\' in path or path.startswith('//'):
             raise ValueError('invalid request path')
-        url = self.base_url + '/' + quote(path.lstrip('/'), safe="/%:@?&=+;,[]!$'()*~-._")
+        target = self._base_path + '/' + quote(path.lstrip('/'), safe="/%:@?&=+;,[]!$'()*~-._")
         if params:
-            url += ('&' if parsed.query else '?') + urlencode(params)
-        fields = {**self.headers, **(headers or {})}
-        data = None
+            target += ('&' if parsed.query else '?') + urlencode(params)
+        fields = {'Connection': 'keep-alive', **self.headers, **(headers or {})}
+        body = None
         if files:
-            data, upload_headers = multipart(files['file'])
+            body, upload_headers = multipart(files['file'])
             fields.update(upload_headers)
         elif json is not None:
-            data = json_module.dumps(json).encode('utf-8')
+            body = json_module.dumps(json).encode('utf-8')
             fields['Content-Type'] = 'application/json'
-        request = Request(url, method=method, headers=fields, data=data)
-        try:
+            fields['Content-Length'] = str(len(body))
+        effective_timeout = self.timeout if timeout is None else timeout
+
+        raw = None
+        conn = None
+        for attempt in range(2):
+            reused = self._pool_key in _conn_pool()
+            conn = self._acquire(effective_timeout)
             try:
-                raw = self.opener.open(request, timeout=self.timeout if timeout is None else timeout)
-            except HTTPError as response:
-                raw = response
-            with raw:
-                yield Response(raw, method=method)
-        except (URLError, http.client.HTTPException, ConnectionError, TimeoutError) as error:
-            raise TransportError('request failed') from error
+                if files and attempt > 0:
+                    files['file'][1].seek(0)
+                    body, upload_headers = multipart(files['file'])
+                    fields.update(upload_headers)
+                if files:
+                    conn.putrequest(method, target)
+                    for header_name, header_val in fields.items():
+                        conn.putheader(header_name, header_val)
+                    conn.endheaders()
+                    for chunk in body:
+                        conn.send(chunk)
+                else:
+                    conn.request(method, target, body=body, headers=fields)
+                raw = conn.getresponse()
+                break
+            except (http.client.RemoteDisconnected, http.client.CannotSendRequest,
+                    http.client.ResponseNotReady, BrokenPipeError, ConnectionResetError) as error:
+                self._discard(conn)
+                if attempt == 0 and reused:
+                    continue
+                raise TransportError('request failed') from error
+            except (http.client.HTTPException, OSError, TimeoutError) as error:
+                self._discard(conn)
+                raise TransportError('request failed') from error
+
+        response = Response(raw, method=method)
+        try:
+            yield response
+        finally:
+            try:
+                if not response._consumed or raw.will_close:
+                    self._discard(conn)
+                else:
+                    # Drain any unread trailing bytes so the keep-alive socket stays clean.
+                    if not raw.isclosed():
+                        raw.read()
+            except Exception:
+                self._discard(conn)
 
     def request(self, method, path, **options):
         with self.stream(method, path, **options) as response:

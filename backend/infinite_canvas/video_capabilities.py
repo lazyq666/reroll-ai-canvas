@@ -47,6 +47,8 @@ class VideoCapabilityRegistry:
         )
         self._lock = RLock()
         self._maintained_payload: Mapping[str, Any] | None = None
+        self._cache_key: tuple[Any, ...] | None = None
+        self._cache_payload: dict[str, Any] | None = None
 
     @property
     def source_path(self) -> Path | None:
@@ -56,19 +58,33 @@ class VideoCapabilityRegistry:
         """Publish a validated catalog snapshot for subsequent resolutions."""
         with self._lock:
             self._maintained_payload = copy.deepcopy(dict(payload))
+            self._cache_key = None
+            self._cache_payload = None
 
     def _payload(self) -> dict[str, Any]:
         path = self._maintained_path
         with self._lock:
-            value = copy.deepcopy(self._maintained_payload)
-        if value is None:
-            if path is None or not path.exists():
+            if self._maintained_payload is not None:
+                return dict(self._maintained_payload)
+            if path is None:
                 return {}
+            try:
+                stat = path.stat()
+            except OSError:
+                self._cache_key = None
+                self._cache_payload = None
+                return {}
+            cache_key = (str(path), stat.st_mtime_ns, stat.st_size)
+            if self._cache_key == cache_key and self._cache_payload is not None:
+                return self._cache_payload
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, TypeError, ValueError):
                 return {}
-        return value if isinstance(value, dict) else {}
+            parsed = value if isinstance(value, dict) else {}
+            self._cache_key = cache_key
+            self._cache_payload = parsed
+            return parsed
 
     def canonical_model_id(self, provider_id: str, model_id: str) -> str:
         """Resolve maintained case aliases only within their Provider boundary."""
@@ -202,6 +218,23 @@ class VideoCapabilityRegistry:
             for item in model_items
             if isinstance(item, Mapping) and _clean_text(item.get("model_id"))
         ]
+        provider_models_map = payload.get("provider_models")
+        provider_model_items = (
+            (
+                provider_models_map.get(requested_provider)
+                or (provider_models_map.get(requested_protocol) if requested_protocol else None)
+            )
+            if isinstance(provider_models_map, Mapping)
+            else None
+        )
+        provider_model_list = (
+            provider_model_items if isinstance(provider_model_items, list) else []
+        )
+        provider_supported_models = [
+            _clean_text(item.get("model_id"))
+            for item in provider_model_list
+            if isinstance(item, Mapping) and _clean_text(item.get("model_id"))
+        ]
         base = {
             "provider_id": requested_provider,
             "model_id": requested_model,
@@ -209,7 +242,9 @@ class VideoCapabilityRegistry:
             "source": "fallback",
             "confirmed_at": None,
             "supported_model_ids": (
-                supported_models if requested_provider == maintained_provider else []
+                supported_models
+                if requested_provider == maintained_provider
+                else provider_supported_models
             ),
             "backend_path": backend_path,
             "composer_options": copy.deepcopy(
@@ -230,15 +265,26 @@ class VideoCapabilityRegistry:
             ),
             "commands": {},
         }
-        if requested_provider != maintained_provider or not requested_model:
+        if not requested_model:
             return base
+        candidate_items = (
+            model_items if requested_provider == maintained_provider else provider_model_list
+        )
+        if not candidate_items:
+            return base
+        requested_lower = requested_model.lower()
         model = next(
             (
                 item
-                for item in model_items
+                for item in candidate_items
                 if isinstance(item, Mapping)
-                and _clean_text(item.get("model_id")).lower()
-                == requested_model.lower()
+                and (
+                    _clean_text(item.get("model_id")).lower() == requested_lower
+                    or any(
+                        _clean_text(alias).lower() == requested_lower
+                        for alias in (item.get("aliases") or [])
+                    )
+                )
             ),
             None,
         )
@@ -251,15 +297,20 @@ class VideoCapabilityRegistry:
         source = payload.get("source")
         audio_output = profile.get("audio_output")
         audio_default = audio_output.get("default") if isinstance(audio_output, Mapping) else None
+        confirmed_at = (
+            _clean_text(model.get("confirmed_at"))
+            or (
+                _clean_text(source.get("confirmed_at"))
+                if isinstance(source, Mapping)
+                else ""
+            )
+            or None
+        )
         return {
             **base,
             "known": True,
             "source": "maintained",
-            "confirmed_at": (
-                _clean_text(source.get("confirmed_at")) or None
-                if isinstance(source, Mapping)
-                else None
-            ),
+            "confirmed_at": confirmed_at,
             "access_requirement": _clean_text(
                 model.get("access_requirement")
             ) or None,

@@ -1,6 +1,7 @@
 """Real CLI processes against the Agent HTTP boundary with no browser editor."""
 import asyncio
 from contextlib import contextmanager
+import io
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,55 @@ import main
 
 
 class CliHttpAcceptanceTests(unittest.TestCase):
+    def test_transparent_image_options_reach_both_provider_contracts_and_report_actual_alpha(self):
+        from tests.test_model_capabilities import catalog
+
+        fixture = fixtures.AgentImageRunApiTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        registry = catalog()
+        provider = {'id': 'apimart', 'name': 'APIMart', 'protocol': 'openai',
+                    'image_models': ['gpt-image-2-official', 'gemini-nano-banana-3']}
+        fixture.api.models = lambda: [{'provider_id': provider['id'], 'model': model, 'kind': 'image'}
+                                      for model in provider['image_models']]
+        fixture.api.resolve_model = registry.resolve
+        fixture.api.compile_image = main._compile_agent_image_run
+        reference = fixture.root / 'icon.png'
+        reference.write_bytes(fixture.png)
+        with (
+            patch.object(main, 'get_api_provider_exact', return_value=provider),
+            patch.object(main, 'resolved_model_capability', side_effect=registry.resolve),
+            self.serve_cli(fixture) as run,
+        ):
+            args = ('generate', 'A lantern', '--provider', 'apimart', '--model', 'gpt-image-2-official',
+                    '--transparent-png', '--ratio', '1:1', '--resolution', '2K')
+            preflight = run(*args, '--dry-run')
+            self.assertEqual('validated', preflight['status'])
+            self.assertFalse(fixture.adapter.calls)
+            # The fixture returns an opaque PNG despite the transparency request.
+            result = run(*args, '--request-id', 'icon')
+            self.assertTrue(fixture.adapter.calls[0].settings['transparent_png'])
+            self.assertEqual('transparent', result['settings']['background'])
+            self.assertFalse(result['outputs'][0]['has_transparency'])
+            self.assertEqual(result['run_id'], run(*args, '--request-id', 'icon')['run_id'])
+            self.assertEqual(1, len(fixture.adapter.calls))
+
+            stream = io.BytesIO()
+            image = Image.new('RGBA', (32, 40), (255, 0, 0, 255))
+            image.putpixel((0, 0), (0, 0, 0, 0))
+            image.save(stream, 'PNG')
+            fixture.adapter.url = fixture.fixture.media.import_bytes(stream.getvalue(), name='alpha.png').public()['url']
+            edit = run('generate', 'Keep the silhouette', '--provider', 'apimart', '--model', 'gemini-nano-banana-3',
+                       '--image', str(reference), '--background', 'transparent', '--thinking-level', 'high',
+                       '--ratio', '4:5', '--resolution', '2K', '--output-format', 'png')
+            self.assertEqual('image.edit', edit['operation'])
+            settings = fixture.adapter.calls[-1].settings
+            self.assertEqual('transparent', settings['background'])
+            self.assertEqual('high', settings['thinking_level'])
+            self.assertEqual('4:5', settings['target_aspect_ratio'])
+            self.assertTrue(edit['outputs'][0]['has_transparency'])
+            self.assertTrue(run('result', edit['run_id'])['outputs'][0]['has_transparency'])
+
     @unittest.skipUnless(os.name == 'posix' and shutil.which('bash') and shutil.which('curl'), 'needs Bash and curl')
     def test_access_prompt_starts_the_bundled_mcp_with_the_same_device(self):
         try:
@@ -176,13 +226,15 @@ class CliHttpAcceptanceTests(unittest.TestCase):
                                REROLL_URL=address, REROLL_LANGUAGE='en', REROLL_AGENT_TOKEN=fixture.fixture.token['token'])
             command = [sys.executable, '-S', str(Path(__file__).resolve().parents[1] / 'tools/reroll-mcp/reroll_cli.py')]
 
-            def run(*arguments, json_output=True):
+            def run(*arguments, json_output=True, expected_exit=0):
                 flags = ['--json'] if json_output else []
                 completed = subprocess.run([*command, *arguments, *flags], env=environment,
                     text=True, capture_output=True, timeout=20, cwd=fixture.root)
-                self.assertEqual(0, completed.returncode, completed.stdout + completed.stderr)
+                self.assertEqual(expected_exit, completed.returncode, completed.stdout + completed.stderr)
                 self.assertNotIn(fixture.fixture.token['token'], completed.stdout + completed.stderr)
-                return json.loads(completed.stdout) if json_output else completed.stdout.strip()
+                if json_output:
+                    return json.loads(completed.stdout)
+                return (completed.stderr if expected_exit else completed.stdout).strip()
 
             yield run
 

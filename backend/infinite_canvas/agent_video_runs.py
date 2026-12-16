@@ -68,7 +68,7 @@ class AgentVideoRuns(AgentMediaRuns):
             value["reference_mode"] = "multimodal_all_around"
         return {**value, "inputs": [{**item, "index": index} for index, item in enumerate(inputs, 1)]}
 
-    def compile(self, actor, value):
+    def _compile_single(self, actor, value):
         if len(value["prompt"]) > self.api.video_prompt_maximum:
             self.fail("prompt_too_long", {"maximum": self.api.video_prompt_maximum})
         self.require_model(value)

@@ -391,6 +391,14 @@ class GeminiApiCapabilitySource:
 class ApiMartModelsCapabilitySource:
     """Translate APIMART expanded model metadata into review candidates."""
 
+    _VISIBLE_ENUM_PARAMETERS = frozenset({
+        "aspect_ratio",
+        "resolution",
+        "quality",
+        "background",
+        "thinking_level",
+        "output_format",
+    })
     _TAG_OPERATIONS = {
         "text to image": "image.generate",
         "image to image": "image.edit",
@@ -520,9 +528,25 @@ class ApiMartModelsCapabilitySource:
                     inputs[input_type] = {"minimum": minimum, "maximum": maximum, "required": minimum > 0}
                 if operation.startswith("image."):
                     if "resolutions" in output:
-                        output["resolution_tiers"] = output.pop("resolutions")
-                        operation_parameters["resolution_tier"] = operation_parameters.pop("resolution")
-                        media_contract["resolution_tiers"] = copy.deepcopy(output["resolution_tiers"])
+                        raw_res = output.pop("resolutions")
+                        normalized_res = [
+                            str(item).strip().upper()
+                            if str(item).strip().lower() != "auto"
+                            else "auto"
+                            for item in raw_res
+                            if str(item).strip()
+                        ]
+                        res_param = operation_parameters.pop("resolution")
+                        res_param["values"] = normalized_res
+                        if isinstance(res_param.get("default"), str) and res_param["default"].strip():
+                            res_param["default"] = (
+                                "auto"
+                                if res_param["default"].strip().lower() == "auto"
+                                else res_param["default"].strip().upper()
+                            )
+                        output["resolution_tiers"] = copy.deepcopy(normalized_res)
+                        operation_parameters["resolution_tier"] = res_param
+                        media_contract["resolution_tiers"] = copy.deepcopy(normalized_res)
                     if "aspect_ratios" in output:
                         media_contract["aspect_ratios"] = copy.deepcopy(output["aspect_ratios"])
                     if "maximum" in output.get("count", {}):
@@ -531,14 +555,23 @@ class ApiMartModelsCapabilitySource:
                         media_contract["image_input_maximum"] = inputs["image"]["maximum"]
                     if "enhance_prompt" in operation_parameters:
                         operation_parameters["prompt_enhancement"] = operation_parameters.pop("enhance_prompt")
+                    output_fmt = operation_parameters.get("output_format")
+                    if isinstance(output_fmt, dict) and isinstance(output_fmt.get("values"), list):
+                        if operation == "image.edit":
+                            output_fmt["values"] = [
+                                value for value in output_fmt["values"] if str(value).lower() != "svg"
+                            ]
+                        if output_fmt["values"]:
+                            output["formats"] = list(output_fmt["values"])
                     background = operation_parameters.get("background", {}).get("values", [])
                     if background:
-                        transparent = "transparent" in background
+                        transparent = "transparent" in [str(v).lower() for v in background]
                         operation_parameters["transparent_png"] = {
                             "type": "boolean", "values": [False, True] if transparent else [False],
                             "default": False, "visible": transparent, "editable": transparent,
                         }
                         media_contract["supports_transparent_png"] = transparent
+                        output["transparent_alpha"] = transparent
                 records.append(
                     {
                         "provider_id": self.provider_id,
@@ -611,6 +644,9 @@ class ApiMartModelsCapabilitySource:
             }
             if parameter_type == "enum":
                 contract["values"] = [value for value in values[:100] if name != "aspect_ratio" or value != "auto"]
+                if name in cls._VISIBLE_ENUM_PARAMETERS and contract["values"]:
+                    contract["visible"] = True
+                    contract["editable"] = True
             if parameter_type == "boolean":
                 contract["values"] = [False, True]
                 contract["visible"] = True
