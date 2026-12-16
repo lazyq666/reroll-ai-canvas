@@ -131,6 +131,16 @@ test('upload timeouts use a readable notification and keep the original error in
     assert.equal(feedback.classify({technicalError:'ReadTimeout'}).titleKey,'smart.error.network_timeout.title');
 });
 
+test('Antigravity accounts switched off are distinct from cancelled jobs and quota errors', () => {
+    const feedback = loadFeedback().SmartCanvasModules.generationFailureFeedback;
+    const technicalError = 'Antigravity CLI 账号已全部停用，请在模型供应商中启用一个账号。';
+    const result = feedback.classify({httpStatus:409, technicalError});
+    assert.equal(result.titleKey, 'smart.error.agy_accounts_disabled.title');
+    assert.equal(result.retryability, 'modify_then_retry');
+    const alert = feedback.aggregate([{status:'failed',technicalError}]);
+    assert.match(alert.message,/agy_accounts_disabled\.description/);
+});
+
 test('Antigravity account exhaustion points to CLI settings and keeps raw details in diagnostics', () => {
     const feedback = loadFeedback(['feedback-diagnostics.js']).SmartCanvasModules.generationFailureFeedback;
     const technicalError = 'Antigravity CLI 额度已用尽（RESOURCE_EXHAUSTED · insufficient quota）';

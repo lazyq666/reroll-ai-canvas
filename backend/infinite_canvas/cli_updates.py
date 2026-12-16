@@ -16,13 +16,14 @@ import json
 import os
 import platform
 import re
-import shutil
 import subprocess
 import threading
 import time
 import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
+
+from .cli_runtime import cli_environment, find_cli
 
 
 DREAMINA_RELEASE_URL = (
@@ -143,6 +144,7 @@ def _run_version_command(argv: Sequence[str], timeout: float = 8.0) -> tuple[boo
     try:
         completed = subprocess.run(
             list(argv),
+            env=cli_environment(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -166,7 +168,7 @@ def _resolved_executable(value: object) -> str:
     raw = str(value or "").strip().strip('"')
     if not raw:
         return ""
-    found = shutil.which(raw) if not os.path.isabs(raw) else raw
+    found = find_cli(raw) if not os.path.isabs(raw) else raw
     return os.path.realpath(found) if found and os.path.isfile(found) else ""
 
 

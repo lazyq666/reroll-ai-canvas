@@ -377,6 +377,132 @@ test('Volcengine can be added on demand and removed as the last provider', async
   assert.equal(await page.locator('.provider-summary').count(), 0);
 });
 
+test('Codex and Dreamina distinguish failed checks from missing tools', async t => {
+  const { page } = await openSettings(t, {
+    width: 390,
+    initial: ['codex', 'jimeng'].map(id => ({ id, name: id === 'codex' ? 'OpenAI CLI' : 'Dreamina CLI',
+      protocol: id, enabled: true, image_models: ['auto'], chat_models: [], video_models: [] })),
+  });
+  let result = { status: 503, json: { detail: 'unavailable' } };
+  await page.route('**/api/codex/status', route => route.fulfill(result));
+  await page.route('**/api/jimeng/status', route => route.fulfill(result));
+  await page.locator('.provider-open').filter({ hasText: 'Dreamina CLI' }).click();
+  await page.locator('#jimengCliStatus').filter({ hasText: '检测失败' }).waitFor();
+  await page.locator('ic-button[onclick="closeProviderEditor()"]').click();
+  await page.locator('.provider-open').filter({ hasText: 'OpenAI CLI' }).click();
+  const badge = page.locator('#codexCliStatus');
+  const check = page.locator('#codexCliPanel ic-button').filter({ hasText: '检测 CLI' });
+  await badge.filter({ hasText: '检测失败' }).waitFor();
+  for (const [json, label] of [
+    [{ installed: false, message: '请先安装' }, '未安装'],
+    [{ installed: false, path: '/bin/codex', message: '无法启动' }, '检测失败'],
+    [{ installed: true, logged_in: false }, '未登录'],
+    [{ installed: true, logged_in: true, version: 'codex-cli 1.2.3' }, '已登录'],
+  ]) {
+    result = { json };
+    await check.click();
+    await badge.filter({ hasText: label }).waitFor();
+  }
+  await page.locator('#codexCliInfo').filter({ hasText: 'codex-cli 1.2.3' }).waitFor();
+  assert.doesNotMatch(await page.locator('#codexCliPanel').innerText(), /请先安装|无法启动/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});
+
+test('Antigravity distinguishes a missing CLI, sign-out and check failures and clears stale hints', async t => {
+  const { page } = await openSettings(t, {
+    width: 390,
+    initial: [{ id: 'gemini-cli', name: 'Antigravity CLI', protocol: 'gemini-cli', enabled: true,
+      image_models: ['auto'], chat_models: ['auto'], video_models: [] }],
+  });
+  let state = 'not_installed';
+  await page.route('**/api/gemini-cli/accounts', route => route.fulfill({ json: {
+    accounts: [{ id: 'local', state, email: state === 'ready' ? 'local@example.test' : '' }],
+    auto: false, pending: false,
+  } }));
+  await page.route('**/api/gemini-cli/status', route => route.fulfill({ json: {
+    installed: state !== 'not_installed', logged_in: state === 'ready' ? true : state === 'signed_out' ? false : null,
+    provider: 'antigravity', version: '1.5.32', path: '/usr/local/bin/agy',
+  } }));
+  await page.locator('.provider-open').filter({ hasText: 'Antigravity CLI' }).click();
+  const badge = page.locator('#geminiCliStatus');
+  const panel = page.locator('#geminiCliPanel');
+  const check = panel.locator('ic-button').filter({ hasText: '检测 CLI' });
+  await badge.filter({ hasText: '未安装' }).waitFor();
+  assert.doesNotMatch(await panel.innerText(), /无法确认登录/);
+  assert.equal(await page.locator('#agyAdd').isVisible(), false);
+  for (const [next, label] of [['signed_out', '未登录'], ['unavailable', '检测失败'], ['ready', '已登录']]) {
+    state = next;
+    await check.click();
+    await badge.filter({ hasText: label }).waitFor();
+    assert.doesNotMatch(await panel.innerText(), /请先安装|未安装/);
+  }
+  await page.locator('#agyAccountList').filter({ hasText: 'local@example.test' }).waitFor();
+  await page.locator('#geminiCliInfo').filter({ hasText: '1.5.32' }).waitFor();
+  assert.equal(await page.locator('#agyAdd').isVisible(), true);
+  assert.doesNotMatch(await panel.innerText(), /无法确认登录|检测失败/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // A CLI removed after the panel opened must invalidate both the account and version.
+  await page.route('**/api/gemini-cli/accounts', route => route.fulfill({
+    status: 409, json: { detail: { code: 'agy_not_installed' } },
+  }));
+  await page.locator('#agyAdd').click();
+  await page.locator('#agyMessage').filter({ hasText: '请先安装' }).waitFor();
+  assert.equal(await badge.innerText(), '未安装');
+  assert.doesNotMatch(await panel.innerText(), /local@example|1\.5\.32|已登录/);
+});
+
+test('Antigravity account switches persist, move the primary badge and roll back failed saves', async t => {
+  const { page, saves } = await openSettings(t, {
+    width: 390,
+    initial: [{ id: 'gemini-cli', name: 'Antigravity CLI', protocol: 'gemini-cli', enabled: true,
+      image_models: ['auto'], chat_models: ['auto'], video_models: [] }],
+  });
+  const accounts = [
+    { id: 'local', email: 'local@example.test', state: 'ready' },
+    { id: '1'.repeat(32), email: 'second.subscription@example.test', state: 'ready', enabled: true },
+  ];
+  const changes = [];
+  let reject = false;
+  await page.route('**/api/gemini-cli/accounts', async route => {
+    if (route.request().method() === 'POST') {
+      const change = route.request().postDataJSON();
+      changes.push(change);
+      if (reject) return route.fulfill({ status: 409, json: { detail: { code: 'agy_busy' } } });
+      accounts.find(a => a.id === change.account).enabled = change.enabled;
+    }
+    await route.fulfill({ json: { accounts, auto: true, pending: false } });
+  });
+  const open = page.locator('.provider-open').filter({ hasText: 'Antigravity CLI' });
+  const rows = page.locator('.agy-account');
+  const switches = rows.locator('ic-switch');
+  const readSwitches = () => switches.evaluateAll(items => items.map(el => el.checked));
+  await open.click();
+  await rows.last().filter({ hasText: accounts[1].email }).waitFor();
+  assert.deepEqual(await readSwitches(), [true, true]);
+  assert.match(await switches.first().getAttribute('label'), /local@example\.test/);
+  await switches.first().click();
+  await rows.last().locator('ic-badge').waitFor();
+  assert.deepEqual(changes[0], { action: 'enable', account: 'local', enabled: false });
+  assert.equal(await rows.first().locator('ic-badge,ic-button').count(), 0);
+  assert.equal(await page.locator('#agyAuto').evaluate(el => el.disabled), true);
+  await switches.last().click();
+  await page.locator('#geminiCliStatus').filter({ hasText: '全部停用' }).waitFor();
+  assert.equal(await rows.locator('ic-badge').count(), 0);
+  await page.reload();
+  await open.click();
+  await page.locator('#geminiCliStatus').filter({ hasText: '全部停用' }).waitFor();
+  assert.deepEqual(await readSwitches(), [false, false]);
+  await switches.first().click();
+  await rows.first().locator('ic-badge').waitFor();
+  reject = true;
+  await switches.first().click();
+  await page.locator('#agyMessage').filter({ hasText: '正在使用' }).waitFor();
+  assert.deepEqual(await readSwitches(), [true, false]);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.deepEqual(saves, []);
+});
+
 test('Antigravity accounts use the local sign-in panel and switch independently of provider keys', async t => {
   const { page, saves } = await openSettings(t, {
     width: 390,
