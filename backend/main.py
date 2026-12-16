@@ -260,6 +260,7 @@ from infinite_canvas.asset_library import (
     AssetPublicationCandidate,
     WorkspaceAssetLibrary,
 )
+from infinite_canvas.agy_accounts import AgyAccounts
 from infinite_canvas.providers import implementation as _provider_implementation
 from infinite_canvas.providers.inspector import (
     InspectorFunctions,
@@ -488,6 +489,7 @@ async def startup_event():
 async def shutdown_event():
     global MATTING_WORKER_TASKS, _CLI_UPDATE_TASK, _WORKSPACE_BACKGROUND_STOPPED
     try:
+        await AGY_ACCOUNTS.cancel_login()
         try:
             await _stop_agent_generation_runs()
         except GenerationRunLifecycleProjectionError:
@@ -2308,6 +2310,8 @@ def antigravity_cli_update_executable():
         else ""
     )
 
+
+AGY_ACCOUNTS = AgyAccounts(Path(DEVICE_STATE_DIR) / "agy-accounts", antigravity_cli_update_executable)
 
 CLI_UPDATE_MANAGER = build_cli_update_manager(
     dreamina_executable=_provider_implementation.jimeng_cli_executable,
@@ -6660,6 +6664,25 @@ async def codex_help(payload: CodexHelpRequest):
 @app.get("/api/gemini-cli/status")
 async def gemini_cli_status():
     return await _PROVIDER_INSPECTORS.status("gemini-cli")
+
+class AgyAccountCommand(BaseModel):
+    action: Literal["add", "cancel", "primary", "remove", "auto"]
+    account: str = Field(default="", max_length=32)
+    enabled: bool | None = None
+
+
+@app.get("/api/gemini-cli/accounts")
+@app.post("/api/gemini-cli/accounts")
+async def agy_accounts(request: Request, command: AgyAccountCommand | None = None):
+    actor = require_current_user("admin")
+    if not local_client(request):
+        raise HTTPException(403, detail={"code": "agy_local_only"})
+    if request.method == "GET" and command is not None:
+        raise HTTPException(400, detail={"code": "agy_invalid_profile"})
+    options = command.model_dump() if command else {}
+    result = await AGY_ACCOUNTS.manage(str(actor["id"]), **options)
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
 
 @app.post("/api/gemini-cli/help")
 async def gemini_cli_help(payload: GeminiCliHelpRequest):

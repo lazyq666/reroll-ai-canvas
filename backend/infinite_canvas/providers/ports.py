@@ -138,6 +138,7 @@ class HttpPorts:
 
 @dataclass(frozen=True)
 class CliPorts:
+    AGY_ACCOUNTS: Any
     BASE_DIR: Any
     CHAT_RATIO_SIZE_OPTIONS: Any
     CODEX_DEFAULT_CHAT_MODELS: Any

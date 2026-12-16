@@ -126,6 +126,7 @@
         const providerId = safeText(input.providerId || input.provider_id || '');
         let providerKey = '';
         if(category === 'provider_account_restricted' && providerId.toLowerCase() === 'apimart') providerKey = '.apimart';
+        if(category === 'quota_insufficient' && technicalError.startsWith('Antigravity CLI ')) providerKey = '.agy';
         if(category === 'network_timeout' && /\bWriteTimeout\b/i.test(technicalError)) providerKey = '.upload';
         if(errorCode === 'duplicate_parameter' && (duplicateImage || /"param"\s*:\s*"image"/.test(technicalError))){
             providerKey = '.duplicateImage';
@@ -152,6 +153,7 @@
         // Revisit generic errors when the stored provider response is more specific.
         const classified = classify(error);
         const correctedClassification = classified.errorCode === 'duplicate_parameter'
+            || classified.titleKey.endsWith('.agy.title')
             || ['monthly_spending_cap','network_timeout'].includes(classified.category)
             || (error?.category === 'provider_internal_error'
                 && ['network_timeout','connection_interrupted','application_internal_error','unknown'].includes(classified.category));
@@ -216,6 +218,7 @@
             group.count += 1;
             groups.set(category, group);
             const useDescription = task.error.technicalError.startsWith('Gemini HTTP ')
+                || task.error.titleKey?.endsWith('.agy.title')
                 || task.error.errorCode === 'duplicate_parameter'
                 || ['rate_limited','monthly_spending_cap','network_timeout'].includes(category);
             const detail = useDescription && category !== 'unknown'

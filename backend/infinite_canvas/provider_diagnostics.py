@@ -33,6 +33,8 @@ def public_failure_details(status_code, detail):
         return {}
     details = {"http_status": status_code}
     if isinstance(detail, str):
+        if status_code == 429 and detail.startswith("Antigravity CLI 额度已用尽"):
+            return {**details, "reason": "agy_quota_exhausted"}
         if status_code == 429 and detail.startswith(
             "Gemini HTTP 429 RESOURCE_EXHAUSTED · Your project has exceeded its monthly spending cap"
         ):

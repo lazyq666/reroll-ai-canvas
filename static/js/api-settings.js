@@ -880,9 +880,137 @@ async function loadCodexHelp(){
 function setGeminiCliStatus(text, ok=null){
     setCliStatusBadge(geminiCliStatus, text, ok);
 }
+const agyList = document.getElementById('agyAccountList');
+const agyAuto = document.getElementById('agyAuto');
+const agyAdd = document.getElementById('agyAdd');
+const agyMessage = document.getElementById('agyMessage');
+let agyState = null;
+let agyRequest = 0;
+let agyPoll;
+let agySaving = false;
+
+function agyProblem(code){
+    const keys = {
+        agy_duplicate:'api.agyDuplicate', agy_login_failed:'api.agyLoginFailed',
+        agy_local_only:'api.agyLocalOnly', agy_owner_only:'api.agyOwnerOnly',
+        agy_shared_login:'api.agyShared', agy_busy:'api.agyBusy', agy_remove_failed:'api.agyRemoveFailed',
+        agy_not_installed:'api.antigravityCliInstallHint'
+    };
+    return tr(keys[code] || 'api.agyStatusFailed');
+}
+function renderAgyAccounts(data){
+    agyState = data;
+    agyList.replaceChildren();
+    agyAdd.hidden = !data;
+    agyAuto.hidden = !data || data.accounts.length < 2;
+    if(!data) return;
+    agyAuto.checked = data.auto;
+    agyAuto.disabled = data.pending;
+    agyAdd.textContent = tr(data.pending ? 'common.cancel' : 'api.agyAdd');
+    data.accounts.forEach((account, index) => {
+        const row = document.createElement('div');
+        row.className = 'agy-account';
+        const title = document.createElement('div');
+        title.className = 'agy-identity';
+        const fallback = {changed:'api.agyChanged', signed_out:'api.agySignedOut'};
+        title.textContent = account.email || tr(fallback[account.state] || 'api.agyStatusFailed');
+        row.append(title);
+        for(const kind of ['image','chat']){
+            const until = account.until?.[kind] * 1000;
+            if(!(until > Date.now())) continue;
+            const note = document.createElement('span');
+            note.className = 'agy-state';
+            const time = new Date(until).toLocaleString(document.documentElement.lang || 'zh-CN',
+                {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+            note.textContent = trf(kind === 'image' ? 'api.agyImageUntil' : 'api.agyChatUntil', {time});
+            title.append(note);
+        }
+        if(account.id === 'local'){
+            const local = document.createElement('span');
+            local.className = 'saved-key-badge';
+            local.textContent = tr('api.agyLocal');
+            row.append(local);
+        }
+        const actions = document.createElement('div');
+        actions.className = 'saved-key-actions';
+        if(index === 0 && account.state === 'ready'){
+            const primary = document.createElement('ic-badge');
+            primary.setAttribute('kind', 'status');
+            primary.setAttribute('tone', 'success');
+            primary.textContent = tr('api.agyPrimary');
+            actions.append(primary);
+        } else if(index && account.state === 'ready'){
+            const select = document.createElement('ic-button');
+            select.setAttribute('size', 'small');
+            select.setAttribute('hierarchy', 'quiet');
+            select.setAttribute('type', 'button');
+            select.textContent = tr('api.agySetPrimary');
+            select.disabled = data.pending;
+            select.onclick = () => updateAgyAccounts({action:'primary',account:account.id});
+            actions.append(select);
+        }
+        if(account.id !== 'local'){
+            const remove = document.createElement('ic-icon-button');
+            remove.setAttribute('label',tr('api.agyRemove'));
+            remove.setAttribute('icon','delete');
+            remove.setAttribute('hierarchy','quiet');
+            remove.setAttribute('tone','danger');
+            remove.setAttribute('size','small');
+            remove.setAttribute('type','button');
+            remove.disabled = Boolean(data.pending || account.busy);
+            remove.onclick = async () => {
+                if(await requestApiActionConfirmation({label:tr('api.agyRemove'),confirmLabel:tr('api.agyRemove'),
+                    description:trf('api.agyConfirm',{email:account.email || tr('api.agySignedOut')})})){
+                    await updateAgyAccounts({action:'remove',account:account.id});
+                }
+            };
+            actions.append(remove);
+        }
+        row.append(actions);
+        agyList.append(row);
+    });
+    setCliInfo(agyMessage, data.pending ? tr('api.agyWaiting') : (data.error ? agyProblem(data.error) : ''),
+        data.error ? 'danger' : 'neutral');
+}
+async function updateAgyAccounts(command){
+    if(!agyList || geminiCliPanel.hidden || agySaving) return;
+    clearTimeout(agyPoll);
+    const sequence = ++agyRequest;
+    if(command){
+        agySaving = true;
+        agyAdd.disabled = true;
+        agyAuto.disabled = true;
+        agyList.inert = true;
+    }
+    try {
+        const res = await fetch('/api/gemini-cli/accounts', command ? {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(command)
+        } : {cache:'no-store'});
+        const data = await res.json();
+        if(sequence !== agyRequest) return;
+        if(!res.ok || !Array.isArray(data.accounts)) throw new Error(agyProblem(data.detail?.code));
+        renderAgyAccounts(data);
+        if(data.pending) agyPoll = setTimeout(() => updateAgyAccounts(), 1500);
+    } catch(error){
+        if(sequence !== agyRequest) return;
+        renderAgyAccounts(command ? agyState : null);
+        setCliInfo(agyMessage, error instanceof SyntaxError ? tr('api.agyStatusFailed') : error.message, 'danger');
+    } finally {
+        if(command){
+            agySaving = false;
+            agyAdd.disabled = false;
+            agyAuto.disabled = Boolean(agyState?.pending);
+            agyList.inert = false;
+        }
+    }
+}
+agyAdd?.addEventListener('click', () => updateAgyAccounts({action:agyState?.pending ? 'cancel' : 'add'}));
+agyAuto?.addEventListener('change', () => updateAgyAccounts({action:'auto', enabled:agyAuto.checked}));
+
 async function refreshGeminiCliStatus(showInfo=true){
     if(!geminiCliPanel || geminiCliPanel.hidden) return;
     setGeminiCliStatus(tr('api.checking'));
+    void updateAgyAccounts();
     try {
         const data = await fetch('/api/gemini-cli/status').then(r => r.json());
         setGeminiCliStatus(data.installed ? tr('api.installed') : tr('api.notInstalled'), data.installed === true);

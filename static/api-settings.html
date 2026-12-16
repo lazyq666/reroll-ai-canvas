@@ -15,9 +15,9 @@
         })();
     </script>
     <link rel="stylesheet" href="/static/css/design-tokens.css?v=asset-1b7308e2a89d">
-    <script src="/static/js/i18n.js?v=asset-68a1cf225a0d"></script>
+    <script src="/static/js/i18n.js?v=asset-93a39cdafa99"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
-    <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-e6e778306fa4">
+    <link rel="stylesheet" href="/static/css/api-settings.css?v=asset-bb8de4833136">
     <link rel="stylesheet" href="/static/css/cli-updates.css?v=asset-5ac9e99246a0">
     <link rel="stylesheet" href="/static/css/model-vendor-icons.css?v=asset-d5b901d1a592">
     <link rel="stylesheet" href="/static/css/available-model-management.css?v=asset-7e92bb7cb490">
@@ -186,14 +186,20 @@
                                 <div class="jimeng-cli-content ui-stack">
                                 <div class="jimeng-cli-head">
                                     <div>
-                                        <ic-heading class="card-heading" level="3" subtitle="使用本机 agy 登录态，无需在本项目保存 API Key。" data-i18n="api.antigravityAccount" data-i18n-subtitle="api.antigravityAccountDesc" data-legal-combination="h3-with-subtitle">Antigravity CLI 账户</ic-heading>
+                                        <ic-heading class="card-heading" level="3" data-i18n="api.antigravityAccount">Antigravity CLI 账户</ic-heading>
                                     </div>
                                     <ic-badge id="geminiCliStatus" kind="status" tone="neutral" data-i18n="api.notChecked">未检测</ic-badge>
                                 </div>
-                                <ic-button-group class="jimeng-actions" label="Antigravity CLI 账户操作" data-i18n-label="api.antigravityAccountActions">
-                                    <ic-button size="medium" hierarchy="primary" type="button" onclick="refreshGeminiCliStatus()"><span data-i18n="api.checkCli">检测 CLI</span></ic-button>
-                                    <ic-button size="medium" hierarchy="secondary" type="button" onclick="openGeminiCliHelp()"><span data-i18n="api.help">帮助</span></ic-button>
-                                </ic-button-group>
+                                <div id="agyAccountList" class="saved-keys-list" aria-live="polite"></div>
+                                <div class="agy-controls">
+                                    <ic-switch id="agyAuto" label="额度用尽时自动切换" data-i18n-label="api.agyAuto" hidden></ic-switch>
+                                    <ic-button-group class="jimeng-actions" label="Antigravity CLI 账户操作" data-i18n-label="api.antigravityAccountActions">
+                                        <ic-button size="medium" hierarchy="quiet" type="button" onclick="openGeminiCliHelp()"><span data-i18n="api.help">帮助</span></ic-button>
+                                        <ic-button size="medium" hierarchy="secondary" type="button" onclick="refreshGeminiCliStatus()"><span data-i18n="api.checkCli">检测 CLI</span></ic-button>
+                                        <ic-button id="agyAdd" size="medium" hierarchy="primary" type="button" hidden></ic-button>
+                                    </ic-button-group>
+                                </div>
+                                <ic-alert id="agyMessage" tone="neutral" hidden></ic-alert>
                                 <ic-alert id="geminiCliInfo" class="jimeng-credit" tone="neutral" hidden></ic-alert>
                                 </div>
                             </ic-card>
@@ -402,6 +408,6 @@
     <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/switch.js?v=asset-0c26112b22a1"></script>
     <script src="/static/js/available-model-management.js?v=asset-01996ccd5100" defer></script>
     <script type="module" src="/static/js/model-capability-workbench.js?v=asset-f2881350ccdf"></script>
-    <script src="/static/js/api-settings.js?v=asset-66424891b502" defer></script>
+    <script src="/static/js/api-settings.js?v=asset-affbbca46fe2" defer></script>
 </body>
 </html>
