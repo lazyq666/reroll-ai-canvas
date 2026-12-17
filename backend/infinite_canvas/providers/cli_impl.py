@@ -18,6 +18,7 @@ import random
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -37,7 +38,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 import requests
 from fastapi import HTTPException
-from PIL import Image, ImageOps
+from PIL import Image, ImageChops, ImageOps
 
 from ..agy_accounts import quota_rejection
 from ..cli_runtime import find_cli, start_cli
@@ -1850,27 +1851,80 @@ def codex_cli_executable():
         return configured
     return find_cli("codex", "codex.exe", "codex.cmd")
 
-def _antigravity_layers(files, image_name, source_size):
+def _antigravity_layers(files, image_name, source_alpha):
+    pattern = re.compile(rf"{re.escape(image_name)}_(\d{{1,2}})(?:_\d{{10,}})?\.png", re.I)
+    numbered = []
+    try:
+        for path in map(Path, files):
+            match = pattern.fullmatch(path.name)
+            info = path.lstat()
+            if match and stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                numbered.append((int(match[1]), path))
+        if len(numbered) != len(files):
+            raise HTTPException(502, detail="Antigravity CLI 分层结果必须是按序编号的 PNG。")
+        return _ordered_antigravity_layers(numbered, source_alpha)
+    except (HTTPException, OSError, ValueError) as exc:
+        # The working directory is deleted on return. Keep only this job's PNGs.
+        detail = getattr(exc, "detail", "Antigravity CLI 返回了损坏或重复的图层。")
+        saved = None
+        try:
+            for _, path in numbered:
+                if saved is None:
+                    saved = Path(tempfile.mkdtemp(prefix="reroll-layers-"))
+                target = saved / path.name
+                with target.open("xb") as out, path.open("rb") as src:
+                    target.chmod(0o600)
+                    shutil.copyfileobj(src, out)
+        except OSError:
+            detail += "未能保留全部图层。"
+        if saved:
+            detail += f"请先检查主机临时目录 {saved.name} 中的 PNG，避免重复生成。"
+        raise HTTPException(502, detail=f"图层校验失败：{detail}") from exc
+
+
+def _ordered_antigravity_layers(numbered, source_alpha):
     # AGY can append a timestamp to a generated image. Only the requested
     # layer number determines z-order, never mtime or a path from stdout.
-    numbered = []
-    for path in files:
-        match = re.fullmatch(rf"{image_name}_(\d{{1,2}})(?:_\d{{10,}})?\.png", Path(path).name, re.I)
-        if not match:
-            raise HTTPException(502, detail="Antigravity CLI 分层结果必须是按序编号的 PNG。")
-        numbered.append((int(match[1]), path))
     numbered.sort()
     if not 2 <= len(numbered) <= MAX_LAYERS + 1 or any(i != n for i, (n, _) in enumerate(numbered)):
         raise HTTPException(502, detail=f"Antigravity CLI 需要一张底图和 1–{MAX_LAYERS} 张连续编号的透明图层。")
-    try:
-        with Image.open(numbered[0][1]) as base:
-            if base.size != source_size:
-                raise HTTPException(502, detail="Antigravity CLI 底图尺寸与原图不一致（layer_dimensions）。")
-        return parse_aligned_layer_decomposition({"images": [
-            {"b64_json": base64.b64encode(Path(path).read_bytes()).decode("ascii")} for _, path in numbered
-        ]})
-    except (OSError, ValueError) as exc:
-        raise HTTPException(502, detail="Antigravity CLI 返回了损坏或重复的图层。") from exc
+    masks = []
+    for _, path in numbered:
+        with Image.open(path) as layer:
+            if layer.format != "PNG" or getattr(layer, "is_animated", False):
+                raise HTTPException(502, detail="Antigravity CLI 图层必须是单张 PNG（layer_mime）。")
+            if layer.size != source_alpha.size:
+                raise HTTPException(502, detail="Antigravity CLI 图层尺寸与原图不一致（layer_dimensions）。")
+            masks.append(layer.convert("RGBA").getchannel("A"))
+
+    # Only a unique match can override numbering. Keep all foreground order intact.
+    matches = [i for i, mask in enumerate(masks) if not ImageChops.difference(mask, source_alpha).getbbox()]
+    # Allow one rounding level only if covered completely in the final composite.
+    minor = not matches and source_alpha.getextrema()[0] == 255
+    if minor:
+        matches = [i for i, mask in enumerate(masks) if mask.getextrema()[0] == 254]
+    if not matches:
+        raise HTTPException(502, detail="底图缺失或透明范围与原图不符（base_transparency）。")
+    if len(matches) != 1:
+        raise HTTPException(502, detail="无法唯一确定底图，请检查前景透明度（alpha_transparency_required）。")
+    index = matches[0]
+    numbered.insert(0, numbered.pop(index))
+    base = masks.pop(index)
+    combined = base
+    white = Image.new("L", base.size, 255)
+    for mask in masks:
+        if mask.getextrema()[0] == 255 or mask.getextrema()[1] == 0:
+            raise HTTPException(502, detail="前景需要同时有内容和透明区域（alpha_transparency_required）。")
+        combined = Image.composite(white, combined, mask)
+    if ImageChops.difference(combined, source_alpha).getbbox():
+        reason = "底图仍有轻微透明（base_transparency_minor）" if minor else "合成图透明范围与原图不符（base_transparency）"
+        raise HTTPException(502, detail=reason + "。")
+    result = parse_aligned_layer_decomposition({"images": [
+        {"b64_json": base64.b64encode(Path(path).read_bytes()).decode("ascii")} for _, path in numbered
+    ]})
+    if base.getextrema()[0] != 255:
+        result["verified_base_alpha"] = hashlib.sha256(base.tobytes()).hexdigest()
+    return result
 
 
 async def generate_gemini_cli_provider_image(prompt, size, model, reference_images=None, provider=None, *, preserve_geometry=False, aspect_ratio="", resolution_tier="", operation="image.generate", image_options=None):
@@ -1898,15 +1952,19 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
                 raise HTTPException(422, detail={"code": "input_invalid", "field": "image"})
             with Image.open(ref_paths[0]) as source:
                 source_size = source.size
+                source_alpha = source.convert("RGBA").getchannel("A")
+            transparent = source_alpha.getextrema()[0] != 255
+            base_rule = "精确保留原图透明轮廓" if transparent else "所有像素完全不透明"
             image_prompt = (
                 "为 Reroll 执行智能分层。只读取指定的参考图，只在本次输出目录内工作。"
                 "请直接完成分层，保留原图像素尺寸和真实透明通道，不要输出预览图或棋盘格。\n"
                 f"ImageName: {image_name}\nImagePaths: {json.dumps(ref_paths, ensure_ascii=False)}\n"
                 f"输出目录：{run_output_directory}\n"
-                f"按从后到前的顺序保存 {image_name}_00.png（不透明底图）、{image_name}_01.png（透明前景）、"
+                f"按从后到前的顺序保存 {image_name}_00.png（底图，{base_rule}）、{image_name}_01.png（透明前景）、"
                 f"{image_name}_02.png 等，编号连续，最多 {MAX_LAYERS} 张前景。\n"
+                "底图应移除已分离的文字和对象并补全其后方内容，不要把原图直接当底图。保存前核对合成透明度与原图一致。\n"
                 f"分层精度：{resolution_tier or '2K'}，所有图层保持 {source_size[0]}×{source_size[1]} 像素。\n"
-                f"Prompt: {nano_banana_layer_prompt(prompt)}\n"
+                f"Prompt: {nano_banana_layer_prompt(prompt, transparent_source=transparent)}\n"
                 "完成后仅返回已保存的 PNG 文件名，失败时返回原始错误。"
             )
         elif antigravity:
@@ -1981,7 +2039,7 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
         else:
             raw, files, preserve_sources = await generate(None)
         if layering:
-            return await asyncio.to_thread(_antigravity_layers, files, image_name, source_size)
+            return await asyncio.to_thread(_antigravity_layers, files, image_name, source_alpha)
         urls = []
         for path in files:
             if not gemini_cli_valid_image_file(path):

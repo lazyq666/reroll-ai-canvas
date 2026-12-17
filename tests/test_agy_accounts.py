@@ -277,7 +277,7 @@ class AgyAccountTests(unittest.IsolatedAsyncioTestCase):
         key = (await self.add())["accounts"][1]["id"]
         await self.accounts.manage("owner", "primary", key)
         home = self.root / key
-        session = home / ".gemini/antigravity-cli/antigravity-oauth-token"
+        session = home / ".gemini/antigravity-cli/antigravity-oauth-token-unified"
         session.parent.mkdir(parents=True)
         session.write_bytes(b"fixture")
         session.chmod(0o600)
@@ -419,6 +419,14 @@ class AgyDesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("fixture@example.test", await accounts._command(home))
         self.assertEqual("inherited", os.environ[flag])
         self.assertEqual(b"fixture", session.read_bytes())
+        unified = session.with_name("antigravity-oauth-token-unified")
+        session.rename(unified)
+        self.assertEqual("fixture@example.test", await accounts._command(home))
+        session.symlink_to(unified)
+        with self.assertRaises(HTTPException):
+            profile_environment(home)
+        session.unlink()
+        session = unified
         other = root / ("b" * 32)
         other.mkdir(mode=0o700)
         self.assertNotIn(flag, profile_environment(other))

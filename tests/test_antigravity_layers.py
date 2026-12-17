@@ -1,5 +1,6 @@
 """Canvas choices and layer exports across the real provider boundary."""
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -57,9 +58,9 @@ class AntigravityLayerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             matrix.apply(provider_id="relay", model_id=RELAY, actor_id="admin", operations=[choice])
 
-    async def run_layers(self, generate):
+    async def run_layers(self, generate, reference=None):
         source = "cli-shapes.png"
-        Image.new("RGB", (29, 17), "white").save(main.output_path_for(source, "output"))
+        (reference or Image.new("RGB", (29, 17), "white")).save(main.output_path_for(source, "output"))
         payload = main.LayerDecompositionRequest(
             provider_id="gemini-cli", model="auto", prompt="Separate the shapes", resolution_tier="1K",
             image={"url": main.output_url_for(source, "output"), "kind": "image"},
@@ -100,6 +101,64 @@ class AntigravityLayerTests(unittest.IsolatedAsyncioTestCase):
         with Image.open(BytesIO(psd.content)) as preview:
             self.assertEqual([(0, 0, 128), (255, 0, 0), (0, 255, 0)],
                              [preview.convert("RGB").getpixel((i, i)) for i in range(3)])
+
+    async def test_transparent_source_keeps_its_exact_mask_and_layer_order_in_psd(self):
+        base = Image.new("RGBA", (29, 17))
+        base.paste("navy", (1, 1, 24, 15))
+        base.putpixel((0, 2), (0, 0, 128, 127))
+        text = Image.new("RGBA", base.size)
+        text.paste("red", (2, 3, 8, 7))
+        source = Image.alpha_composite(base, text).convert("P", palette=Image.Palette.ADAPTIVE)
+
+        async def generate(prompt, **kwargs):
+            self.assertNotIn("opaque background", prompt)
+            self.assertIn("透明", prompt)
+            folder = Path(kwargs["workspace_paths"][-1])
+            name = re.search(r"ImageName: (\w+)", prompt)[1]
+            for index, image in enumerate(order):
+                image.save(folder / f"{name}_{index:02d}.png")
+            return {"raw": {"status": "SUCCESS"}}
+
+        for order in ((base, text), (text, base)):
+            result = await self.run_layers(generate, source)
+            psd = build_layer_run_psd(result, resolve_media=main.output_file_from_url)
+            with Image.open(BytesIO(psd.content)) as preview:
+                self.assertEqual(source.convert("RGBA").tobytes(), preview.convert("RGBA").tobytes())
+            self.assertEqual(2, len(_parse_layer_records(psd.content)[1]))
+        text.putpixel((0, 0), (255, 0, 0, 1))
+        with self.assertRaisesRegex(HTTPException, "合成图透明范围与原图不符"):
+            await self.run_layers(generate, source)
+
+    async def test_only_fully_covered_rounding_is_safe_and_unusable_layers_are_kept(self):
+        async def generate(prompt, **kwargs):
+            folder = Path(kwargs["workspace_paths"][-1])
+            name = re.search(r"ImageName: (\w+)", prompt)[1]
+            base = Image.new("RGBA", (29, 17), "navy")
+            base.putpixel((3, 3), (0, 0, 128, alpha))
+            layer = Image.new("RGBA", base.size)
+            layer.putpixel(position, (255, 0, 0, 255))
+            base.save(folder / f"{name}_01.png")
+            layer.save(folder / f"{name}_00.png")
+            layer.save(folder / "unrelated.png")
+            return {"raw": {"status": "SUCCESS"}}
+
+        for alpha, position in [(255, (1, 1)), (254, (3, 3))]:
+            result = await self.run_layers(generate)
+            with Image.open(main.output_file_from_url(result["images"][0])) as material:
+                self.assertEqual(alpha, material.getpixel((3, 3))[3])
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch.object(tempfile, "tempdir", str(root)):
+            for alpha, position, reason in [(254, (1, 1), "base_transparency_minor"), (0, (3, 3), "base_transparency")]:
+                with self.assertRaises(HTTPException) as error:
+                    await self.run_layers(generate)
+                self.assertEqual(502, error.exception.status_code)
+                self.assertIn(reason, error.exception.detail)
+                folder = root / re.search(r"reroll-layers-[\w-]+", error.exception.detail)[0]
+                self.assertEqual(2, len(list(folder.glob("*.png"))))
+                self.assertFalse((folder / "unrelated.png").exists())
+                if os.name == "posix":
+                    self.assertEqual(0o700, folder.stat().st_mode & 0o777)
+                    self.assertTrue(all(f.stat().st_mode & 0o777 == 0o600 for f in folder.iterdir()))
 
     async def test_partial_or_invalid_outputs_fail_instead_of_publishing_an_ordinary_image(self):
         async def generate(prompt, **kwargs):

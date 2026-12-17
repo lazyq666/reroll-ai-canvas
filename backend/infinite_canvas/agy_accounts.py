@@ -75,15 +75,21 @@ def _private_file_session(home: Path) -> bool:
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_mode & (0o077 if path == home else 0o022)):
                 raise _error("agy_invalid_profile")
-        info = (directory / "antigravity-oauth-token").lstat()
+        found = False
+        for name in ("antigravity-oauth-token-unified", "antigravity-oauth-token"):
+            try:
+                info = (directory / name).lstat()
+            except FileNotFoundError:
+                continue
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                    or stat.S_IMODE(info.st_mode) != 0o600 or not info.st_size):
+                raise _error("agy_invalid_profile")
+            found = True
+        return found
     except FileNotFoundError:
         return False
     except OSError:
         raise _error("agy_invalid_profile") from None
-    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-            or stat.S_IMODE(info.st_mode) != 0o600 or not info.st_size):
-        raise _error("agy_invalid_profile")
-    return True
 
 
 def profile_environment(home: Path):

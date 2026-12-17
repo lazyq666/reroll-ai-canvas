@@ -8,6 +8,7 @@ from PIL import Image
 from infinite_canvas.generation_runs import (
     GenerationEffectPorts,
     GenerationOutputPorts,
+    GenerationOutputSaveError,
     GenerationRunConflict,
     ImageRun,
     WorkspaceGenerationEffects,
@@ -179,6 +180,14 @@ class LayerDecompositionPublicationTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual("image_layer_decomposition", prepared.result["kind"])
+
+    async def test_unverified_transparent_base_is_an_output_error_not_a_cancellation(self):
+        self.make_image("base.png", (10, 10), (0, 0, 0, 0))
+        output = self.output([])
+        output.legacy["layout"] = "full_canvas"
+        with self.assertRaisesRegex(GenerationOutputSaveError, "base_transparency") as raised:
+            await self.effects().prepare("invalid-base", self.request(), output)
+        self.assertEqual(502, raised.exception.status_code)
 
     async def test_partial_layer_failure_keeps_successful_materials_but_never_succeeds(self):
         self.make_image("base.png", (1000, 800), (255, 255, 255, 255))

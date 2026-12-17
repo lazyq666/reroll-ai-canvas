@@ -177,6 +177,7 @@
 
     function describeFailure(log){
         if(!log) return undefined;
+        log = failureFeedback.withRunDetails(log);
         const diagnostics = log.diagnostics || {};
         const failedTasks = Array.isArray(log.tasks) ? log.tasks.filter(task => task?.status === 'failed') : [];
         const primary = failedTasks[0];
@@ -210,7 +211,7 @@
         const httpStatus = number(error.httpStatus || error.http_status || error.status_code || status || observedStatus);
         const errorCode = identifier(error.errorCode || error.error_code || fallback.errorCode || fallback.diagnostics?.upstream_error_code);
         const classified = failureFeedback.classify({technicalError:technical, httpStatus, errorCode});
-        const category = !['monthly_spending_cap','local_cli_timeout'].includes(classified.category)
+        const category = !['monthly_spending_cap','local_cli_timeout','layer_output_invalid'].includes(classified.category)
             && classified.errorCode !== 'duplicate_parameter'
             && failureFeedback.rules.some(rule => rule.category === error.category)
             ? error.category : classified.category;

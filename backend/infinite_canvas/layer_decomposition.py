@@ -267,10 +267,15 @@ def parse_apimart_layer_decomposition(
     }
 
 
-def nano_banana_layer_prompt(prompt):
+def nano_banana_layer_prompt(prompt, *, transparent_source=False):
+    background = (
+        "Layer 0 must preserve the source alpha mask exactly. Reconstruct obscured colors inside it. "
+        "The final composite must retain the same alpha mask. "
+        if transparent_source else "Layer 0 is the opaque background with occluded areas reconstructed. "
+    )
     return (
         "Split the source into separate full-canvas PNGs in back-to-front order. "
-        "Layer 0 is the opaque background with occluded areas reconstructed. "
+        f"{background}"
         "Return each foreground layer with transparency elsewhere. Keep all layers at identical "
         "dimensions, with objects at their original positions and scale.\n\n"
         f"{prompt.strip()}"
@@ -340,7 +345,9 @@ def layer_output_image(layer: Mapping[str, Any]) -> dict[str, Any]:
     return dict(image) if isinstance(image, Mapping) else {"type": "url", "value": str(layer.get("url") or "")}
 
 
-def prepare_aligned_layer(path: str | Path, *, canvas_size: tuple[int, int] | None = None) -> LayerImageInspection:
+def prepare_aligned_layer(
+    path: str | Path, *, canvas_size: tuple[int, int] | None = None, verified_base_alpha: str = "",
+) -> LayerImageInspection:
     """Validate full-canvas geometry and normalize losslessly to RGBA PNG."""
     path = Path(path)
     try:
@@ -351,8 +358,9 @@ def prepare_aligned_layer(path: str | Path, *, canvas_size: tuple[int, int] | No
                 raise LayerDecompositionError("layer_dimensions", "Layer must match the full canvas dimensions")
             rgba = source.convert("RGBA")
             needs_conversion = source.mode != "RGBA"
-        minimum, maximum = rgba.getchannel("A").getextrema()
-        if canvas_size is None and minimum != 255:
+        alpha = rgba.getchannel("A")
+        minimum, maximum = alpha.getextrema()
+        if canvas_size is None and minimum != 255 and hashlib.sha256(alpha.tobytes()).hexdigest() != verified_base_alpha:
             raise LayerDecompositionError("base_transparency", "Background layer must be opaque")
         if canvas_size is not None and (minimum == 255 or maximum == 0):
             raise LayerDecompositionError("alpha_transparency_required", "Foreground must contain visible and transparent pixels")
