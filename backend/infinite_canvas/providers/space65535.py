@@ -7,14 +7,17 @@ import ipaddress
 import re
 import socket
 import urllib.request
+from io import BytesIO
 from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
+from PIL import Image, ImageOps
 
 from .core import Pending
 from ..image_capabilities import normalize_image_aspect
 from ..image_originals import inspect_image
+from ..image_repair import ImageRepairError, require_matching_aspect
 from ..layer_decomposition import LayerDecompositionError, parse_aligned_layer_decomposition
 from ..outbound_security import OutboundUrlError, httpx_get_public
 
@@ -36,6 +39,41 @@ def tasks_url(provider):
 
 def is_image_task_id(value):
     return isinstance(value, str) and bool(re.fullmatch(r"img_[a-zA-Z0-9_-]{1,128}", value))
+
+
+def uses_image_urls(provider):
+    return not provider.get("image_edit_endpoint") and bool(tasks_url(provider))
+
+
+def adapt_edit(body, *, mask_size=None):
+    """The Gemini relay reads ordered images and ignores role-labelled references."""
+    body["image_urls"] = [ref["url"] for ref in body.pop("image_references")]
+    if mask_size:
+        # This relay does not guarantee a native mask. Keep it visible to the
+        # model and enforce the exact selection in the local compositor.
+        body["size"] = f"{mask_size[0]}x{mask_size[1]}"
+        body["prompt"] += (
+            "\n\nEdit the first image. The last image is a black-and-white mask. "
+            "Change only white areas. Use any images in between as references. "
+            "Return the full edited first image with its original framing, without the mask."
+        )
+
+
+def repair_png(content, metadata, size):
+    """Normalize only a verified, aligned 65535 patch before applying the local mask."""
+    if metadata["format"] not in {"jpeg", "png"} or metadata["frame_count"] != 1:
+        raise ImageRepairError("repair_result_invalid")
+    with Image.open(BytesIO(content)) as source, BytesIO() as stream:
+        image = ImageOps.exif_transpose(source)
+        try:
+            require_matching_aspect(image.size, size)
+        except ImageRepairError as exc:
+            raise ImageRepairError("repair_result_dimensions") from exc
+        image = image.convert("RGBA")
+        if image.size != size:
+            image = image.resize(size, Image.Resampling.LANCZOS)
+        image.save(stream, "PNG")
+        return stream.getvalue()
 
 
 async def layer_request(client, capability, prompt, source, resolution, thinking):
@@ -129,11 +167,25 @@ def _loopback_proxy(host):
     return None
 
 
-async def download_layer(client, url, task_id):
+def result_task_id(url):
+    if not isinstance(url, str):
+        return None
+    match = re.fullmatch(
+        r"https://result(?:-\d+)?\.65535\.space/jobs/(img_[a-zA-Z0-9_-]{1,128})/\d+\.(?:png|jpe?g)", url,
+    )
+    return match[1] if match else None
+
+
+def is_legacy_repair(model, replay):
+    # Old receipts lack space_repair_size. Only classify an existing job
+    # from this relay. Never enable a proxy or a resize on that basis.
+    return (replay is not None and model in {"gemini-nano-banana-3", "nano-banana-3"}
+            and any(isinstance(item, dict) and result_task_id(item.get("value")) for item in replay.media))
+
+
+async def download_result(client, url, task_id):
     """Never dial fake IPs. Only tunnel a known HTTPS job file via a configured local proxy."""
-    if not is_image_task_id(task_id) or not re.fullmatch(
-        rf"https://result(?:-\d+)?\.65535\.space/jobs/{re.escape(task_id)}/\d+\.(?:png|jpe?g)", url,
-    ):
+    if not task_id or result_task_id(url) != task_id:
         return await httpx_get_public(client, url)
 
     host = urlsplit(url).hostname

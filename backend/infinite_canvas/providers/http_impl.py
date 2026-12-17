@@ -1107,6 +1107,7 @@ async def save_ai_image_to_output(
     expected_aspect="",
     public_url_only=False,
     layer_role: Literal["base", "foreground", ""] = "",
+    space_repair_size=None,
 ):
     from ..image_originals import inspect_image
     clean_stable_id = re.sub(
@@ -1140,9 +1141,14 @@ async def save_ai_image_to_output(
         except ValueError as exc:
             if layer_role:
                 raise LayerDecompositionError("corrupt_image", "Layer image cannot be decoded") from exc
+            if space_repair_size:
+                raise ImageRepairError("repair_result_invalid") from exc
             raise
         extension = metadata["extension"]
-        if (layer_role == "base" and image_data.get("space_task_id")
+        if space_repair_size:
+            content = space65535.repair_png(content, metadata, space_repair_size)
+            extension = ".png"
+        elif (layer_role == "base" and image_data.get("space_task_id")
                 and metadata["format"] == "jpeg" and metadata["frame_count"] == 1):
             with Image.open(BytesIO(content)) as image, BytesIO() as stream:
                 image.convert("RGBA").save(stream, "PNG")
@@ -1193,14 +1199,22 @@ async def save_ai_image_to_output(
     try:
         timeout = httpx.Timeout(connect=20.0, read=300.0, write=60.0, pool=20.0)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            if public_url_only and layer_role and image_data.get("space_task_id"):
-                response = await space65535.download_layer(client, value, image_data["space_task_id"])
+            task_id = image_data.get("space_task_id") if layer_role else None
+            if space_repair_size:
+                # Synchronous edits carry the job ID in the result URL only.
+                task_id = space65535.result_task_id(value)
+            if public_url_only and task_id:
+                response = await space65535.download_result(client, value, task_id)
             else:
                 response = await httpx_get_public(client, value) if public_url_only else await client.get(value)
             response.raise_for_status()
-            if not layer_role:
+            if not layer_role and not space_repair_size:
                 return store(response.content)
     except Exception as e:
+        if space_repair_size:
+            if isinstance(e, OutboundUrlError) and not isinstance(e.__cause__, OSError):
+                raise ImageRepairError("repair_download_blocked") from e
+            raise ImageRepairError("repair_download_failed") from e
         if layer_role:
             if isinstance(e, OutboundUrlError) and not isinstance(e.__cause__, OSError):
                 raise LayerDecompositionError("layer_download_blocked", "Layer URL blocked by network policy") from e
@@ -2589,7 +2603,7 @@ async def nano_banana_mask_references(refs):
                 with BytesIO() as stream:
                     image.save(stream, "PNG")
                     url = "data:image/png;base64," + base64.b64encode(stream.getvalue()).decode("ascii")
-                result.append({"url": url, "role": role})
+                result.append({"url": url, "role": role, "size": image.size})
             return result
         except ImageRepairError as exc:
             raise HTTPException(status_code=422, detail={"code": str(exc)}) from exc
@@ -2753,10 +2767,8 @@ async def generate_http_provider_image(
                 official_apimart=official_apimart, layering=layering, masked=masked,
             )
             request_url = edit_url if not official_apimart and not layering and refs and provider.get("image_edit_endpoint") else gen_url
-            # The default 65535 relay silently ignores role-labelled references on ordinary edits.
-            if (not layering and not masked and "image_references" in body
-                    and not provider.get("image_edit_endpoint") and space65535.tasks_url(provider)):
-                body["image_urls"] = [ref["url"] for ref in body.pop("image_references")]
+            if not layering and "image_references" in body and space65535.uses_image_urls(provider):
+                space65535.adapt_edit(body, mask_size=request_refs[0]["size"] if masked else None)
             try:
                 response = await client.post(request_url, headers=api_headers(provider=provider, model=model), json=body)
             except httpx.TransportError as exc:

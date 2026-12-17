@@ -191,6 +191,7 @@ from infinite_canvas.image_materialization import materialize_image_cover
 from infinite_canvas.image_repair import (
     BINARY_MASK_VERSION,
     ImageRepairError,
+    binary_mask_request_size,
     validate_recipe as validate_repair_recipe,
     open_binary_repair_inputs,
     compose_repair,
@@ -262,6 +263,7 @@ from infinite_canvas.asset_library import (
 )
 from infinite_canvas.agy_accounts import AgyAccounts
 from infinite_canvas.providers import implementation as _provider_implementation
+from infinite_canvas.providers import space65535
 from infinite_canvas.providers.inspector import (
     InspectorFunctions,
     build_inspector_runtime,
@@ -7423,11 +7425,18 @@ def _compile_binary_mask_run(payload, provider, model, capability, publication):
     )
     raise_model_capability_validation(validation)
     payload.catalog_revision = contract["catalog_revision"]
+    # Freeze the response contract at submission. Older receipts may contain
+    # an unrelated image from a request that never delivered the source.
+    repair_options = {}
+    if (capability.request_profile == "nano_banana_3" and effective_protocol(provider, model) == "openai"
+            and space65535.uses_image_urls(provider)):
+        repair_options["space_repair_size"] = list(binary_mask_request_size(source.size))
     return ImageRun(
         prompt=payload.prompt.strip(),
         settings={
             "provider_id": provider["id"], "provider_name": provider.get("name") or provider["id"],
             "model": model, "operation": operation, "local_repair": repair,
+            **repair_options,
             "quality": "auto", "output_format": "png",
             "catalog_revision": payload.catalog_revision,
             "capability_schema_version": contract["capability_schema_version"],

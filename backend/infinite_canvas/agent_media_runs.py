@@ -15,7 +15,7 @@ from .generation_runs import (
     ACTIVE_STATUSES, Background, GenerationRunError, GenerationRunLifecycleProjectionError,
 )
 from .media import finish_media_io
-from .provider_diagnostics import public_failure_details
+from .provider_diagnostics import MEDIA_FAILURE_REASONS, public_failure_details
 
 
 class AgentMediaRuns:
@@ -263,11 +263,11 @@ class AgentMediaRuns:
                 result.update(status="failed", error=error)
         elif status == "failed":
             details = run.public_metadata.get("provider_failure")
-            if details is None or details == {"http_status": 429}:
+            if details is None or details in ({"http_status": 429}, {"http_status": 409}, {"http_status": 502}):
                 # Older receipts have only the stored text and a generic 500 for internal errors.
                 details = public_failure_details(run.status_code if run.status_code != 500 else 0, run.error)
             reason = details.get("reason")
-            message_key = reason if reason in (
+            message_key = reason if reason in MEDIA_FAILURE_REASONS or reason in (
                 "transparency_unsupported", "monthly_spending_cap", "agy_quota_exhausted", "agy_accounts_disabled",
             ) else "generation_failed"
             result["error"] = {

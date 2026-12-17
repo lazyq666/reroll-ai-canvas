@@ -24,6 +24,60 @@ class Provider:
 
 
 class AgentGenerationRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_paid_mask_download_recovery_finishes_without_another_submission(self):
+        from infinite_canvas.agent_generation_runtime import AgentGenerationRuntime
+        from infinite_canvas.image_repair import BINARY_MASK_VERSION
+        from infinite_canvas.outbound_security import OutboundUrlError
+
+        calls = []
+
+        class Offline:
+            async def execute(self, request):
+                calls.append("POST")
+                return Completed(ProviderOutput(media=({
+                    "type": "url", "value": "https://result-2.65535.space/jobs/img_old/0.jpg",
+                },)))
+
+            async def prepare(self, run_id, request, output):
+                calls.append("GET")
+                if calls.count("GET") == 1:
+                    raise ValueError("image_download_failed")
+                raise ValueError("image_download_failed") from OutboundUrlError("private.invalid")
+
+        queue = Offline()
+        with tempfile.TemporaryDirectory() as directory:
+            async def start():
+                return await AgentGenerationRuntime.open(Path(directory) / "agent.sqlite3", workspace_id="snapshot",
+                                                         executor=queue, effects=queue)
+            runtime = await start()
+            try:
+                request = ImageRun(prompt="Repair", publication="agent-image", settings={
+                    "model": "gemini-nano-banana-3", "output_format": "png",
+                    "local_repair": {"version": BINARY_MASK_VERSION},
+                })
+                with self.assertRaisesRegex(ValueError, "image_download_failed"):
+                    await runtime.runs.start(request, owner="owner", key="repair",
+                                             public_metadata={"surface": "agent-repair"})
+                self.assertEqual(1, runtime.runs.active_count())
+            finally:
+                await runtime.close()
+            runtime = await start()
+            try:
+                for _ in range(50):
+                    if runtime.runs.active_count() == 0:
+                        break
+                    await asyncio.sleep(.01)
+                self.assertEqual(0, runtime.runs.active_count())
+                record = await runtime.runs.start(request, owner="owner", key="repair")
+                self.assertEqual("failed", record.status)
+                self.assertFalse(record.recoverable)
+                self.assertEqual({"http_status": 502, "reason": "repair_download_blocked"},
+                                 record.public_metadata["provider_failure"])
+                self.assertNotIn("private.invalid", record.error)
+                self.assertEqual(["POST", "GET", "GET"], calls)
+            finally:
+                await runtime.close()
+
     async def test_each_queue_completes_while_the_other_database_has_a_write_lock(self):
         from infinite_canvas.agent_generation_runtime import AgentGenerationRuntime
 

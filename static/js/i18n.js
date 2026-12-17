@@ -6,14 +6,14 @@
         '/static/js/i18n/onboarding.js?v=asset-e239958de25d',
         '/static/js/i18n/workspace.js?v=asset-7ec57eaf4188',
         '/static/js/i18n/model-management.js?v=asset-8d6f08239426',
-        '/static/js/i18n/preferences.js?v=asset-a5aa9d25b302',
+        '/static/js/i18n/preferences.js?v=asset-322400aded07',
         '/static/js/i18n/batch-generation.js?v=asset-b6f038c1cbd0',
         '/static/js/i18n/runtime.js?v=asset-481887aa9882',
         '/static/js/i18n/music.js?v=asset-c968cde59586',
         '/static/js/i18n/studio.js?v=asset-1b9c7049dc10',
         '/static/js/i18n/api-settings.js?v=asset-c4295c479c37',
         '/static/js/i18n/canvas.js?v=asset-197b01d4bae0',
-        '/static/js/i18n/smart-canvas.js?v=asset-d249dfa4a925',
+        '/static/js/i18n/smart-canvas.js?v=asset-e9436f23937d',
     ];
     const tags = scripts.map(src => '<script src="' + src + '"></script>').join('');
     if(document.readyState === 'loading' && document.currentScript){
