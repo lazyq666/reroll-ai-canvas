@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from infinite_canvas.agy_accounts import AgyAccounts, AgyQuotaExhausted, profile_environment, quota_rejection
+from infinite_canvas.agy_accounts import AgyAccounts, AgyQuotaExhausted, _identity, profile_environment, quota_rejection
 from infinite_canvas.auth_system import background_actor
 from infinite_canvas.providers import cli_impl, http_impl
 from tests.runtime_env import ensure_test_workspace, unload_main
@@ -396,6 +396,58 @@ class AgyAccountTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipIf(os.name == "nt", "macOS executable lookup")
 class AgyDesktopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unpaired_unified_backup_keeps_login_and_disabled_accounts_never_launch_agy(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        exe = root / "agy"
+        calls = root / "calls"
+        exe.write_text(
+            '#!/bin/sh\n[ "$*" = "login --status" ] || exit 2\n'
+            'if [ "$HOME" = "$TEST_LOCAL" ]; then account=local; else account=extra; fi\n'
+            'echo "$account:${AGY_CLI_FORCE_FILE_TOKEN_STORAGE:-native}" >> "$TEST_CALLS"\n'
+            'echo "Signed in as $account@example.test"\n'
+        )
+        exe.chmod(0o700)
+        self.enterContext(patch("sys.platform", "darwin"))
+        self.enterContext(patch.dict(os.environ, HOME=str(root), TEST_LOCAL=str(root), TEST_CALLS=str(calls)))
+        os.environ.pop("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", None)
+        self.enterContext(background_actor(ADMIN))
+        accounts = AgyAccounts(root / "profiles", lambda: str(exe))
+        extra = "a" * 32
+        profile = accounts.root / extra
+        profile.mkdir(mode=0o700, parents=True)
+        backup = profile / ".gemini/antigravity-cli/antigravity-oauth-token-unified"
+        backup.parent.mkdir(parents=True)
+        backup.write_bytes(b"dummy")
+        backup.chmod(0o600)
+        marker = backup.with_name(backup.name + "-session")
+        accounts._save({"owner": "owner", "auto": True, "accounts": [
+            {"id": extra, "subject": _identity("extra@example.test")},
+            {"id": "local", "subject": _identity("local@example.test"), "enabled": False},
+        ]})
+
+        state = await accounts.manage("owner")
+        self.assertEqual(["extra:native"], calls.read_text().splitlines())
+        self.assertTrue(state["accounts"][0]["keychain_notice"])
+        self.assertEqual("disabled", state["accounts"][1]["state"])
+        self.assertFalse(marker.exists())
+        send = AsyncMock(return_value="layers")
+        self.assertEqual("layers", await accounts.run("image", "auto", send))
+        send.assert_awaited_once_with(profile)
+        self.assertEqual(["extra:native", "extra:native"], calls.read_text().splitlines())
+        marker.touch(mode=0o600)
+        self.assertFalse((await accounts.manage("owner"))["accounts"][0].get("keychain_notice"))
+        self.assertEqual("extra:true", calls.read_text().splitlines()[-1])
+        marker.unlink()
+        await accounts.manage("owner", "enable", "local", True)
+        calls.write_text("")
+        await accounts.manage("owner", "enable", extra, False)
+        send.reset_mock()
+        self.assertEqual("layers", await accounts.run("image", "auto", send))
+        send.assert_awaited_once_with(None)
+        self.assertEqual(["local:native", "local:native"], calls.read_text().splitlines())
+        self.assertEqual(b"dummy", backup.read_bytes())
+        self.assertFalse(marker.exists())
+
     async def test_only_an_existing_private_macos_session_reuses_file_storage(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         home = root / ("a" * 32)
