@@ -10,6 +10,7 @@
         "nanobanana-3",
         "nanobanana3"
       ],
+      "protocol_aliases": {"gemini-cli": ["auto"]},
       "providers": ["gemini", "apimart", "openai", "gemini-cli"]
     },
     {

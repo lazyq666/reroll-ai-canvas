@@ -64,7 +64,7 @@ except Exception:
 
 from .ports import DynamicPorts, HttpPorts
 from .core import Pending
-from ..layer_decomposition import parse_aligned_layer_decomposition, parse_apimart_layer_decomposition
+from ..layer_decomposition import nano_banana_layer_prompt, parse_aligned_layer_decomposition, parse_apimart_layer_decomposition
 from ..agy_accounts import profile_environment, quota_rejection
 from ..cli_runtime import start_cli
 from ..image_capabilities import image_request_size
@@ -2513,11 +2513,14 @@ def gemini_endpoint_url(provider, model):
     return _ports.provider_endpoint_url(provider, "image_generation_endpoint", f"/v1beta/models/{model_name}:generateContent")
 
 
-def nano_banana_gemini_endpoint(provider, model):
+def nano_banana_gemini_endpoint(provider, capability):
+    model = capability.canonical_model_id
     endpoint = gemini_endpoint_url(provider, model)
     parsed = urllib.parse.urlsplit(endpoint)
     host = parsed.hostname or ""
     if host != "aiplatform.googleapis.com" and not host.endswith("-aiplatform.googleapis.com"):
+        if host != "generativelanguage.googleapis.com":
+            endpoint = gemini_endpoint_url(provider, capability.model_id)
         return endpoint, False
     project = re.match(r"^/(v1(?:beta1)?)/projects/([^/]+)(?:/|$)", parsed.path)
     if not project:
@@ -2562,16 +2565,6 @@ async def nano_banana_mask_references(refs):
     prepared_base, prepared_mask = await asyncio.to_thread(prepare)
     # Keep optional references numbered the same way as in the editor.
     return [prepared_base, *(ref for ref in refs if ref not in (*base, *mask)), prepared_mask]
-
-
-def nano_banana_layer_prompt(prompt):
-    return (
-        "Split the source into separate full-canvas PNGs in back-to-front order. "
-        "Layer 0 is the opaque background with occluded areas reconstructed. "
-        "Return each foreground layer with transparency elsewhere. Keep all layers at identical "
-        "dimensions, with objects at their original positions and scale.\n\n"
-        f"{prompt.strip()}"
-    )
 
 
 def nano_banana_http_body(capability, prompt, refs, *, size, aspect_ratio,
@@ -3800,7 +3793,7 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
     if layering and (capability.layer_decomposition_mode != "prompt" or len(reference_images or []) != 1 or not prompt.strip()):
         raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
     if nano_banana:
-        endpoint, cloud = nano_banana_gemini_endpoint(provider, capability.canonical_model_id)
+        endpoint, cloud = nano_banana_gemini_endpoint(provider, capability)
     else:
         endpoint, cloud = gemini_endpoint_url(provider, model_name), False
     parts = [{"text": nano_banana_layer_prompt(prompt) if layering else prompt.strip()}]
@@ -3931,6 +3924,8 @@ async def run_gemini_cli(
     workspace_paths=None,
     output_format="",
     profile_home=None,
+    layer_output_dir=None,
+    thinking_level=None,
 ):
     exe = gemini_cli_executable()
     if not exe:
@@ -3948,6 +3943,10 @@ async def run_gemini_cli(
             args.extend(["--add-dir", directory])
         if read_only_tools:
             args.extend(["--mode", "plan", "--sandbox"])
+        if layer_output_dir:
+            args.extend(["--sandbox", "--disable-slash-commands"])
+            if thinking_level:
+                args.extend(["--effort", "low" if thinking_level == "minimal" else thinking_level])
         if allow_tools or read_only_tools:
             args.append("--dangerously-skip-permissions")
         args.extend(["-p", str(prompt or "")])
@@ -3967,7 +3966,7 @@ async def run_gemini_cli(
     try:
         proc = await start_cli(
             *args,
-            cwd=profile_home / "work" if profile_home else _ports.BASE_DIR,
+            cwd=layer_output_dir or (profile_home / "work" if profile_home else _ports.BASE_DIR),
             env=profile_environment(profile_home) if profile_home else None,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,

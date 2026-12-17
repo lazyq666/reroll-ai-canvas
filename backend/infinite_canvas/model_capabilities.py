@@ -330,6 +330,17 @@ class ModelCapabilityCatalog:
                     source="fallback",
                 )
             resolved = self._apply_published_capability(capability, active_context)
+            if normalized_operation == "image.layer_decomposition":
+                # A saved switch cannot supply a missing provider implementation.
+                mode = resolved["media_contract"].get("layer_decomposition_mode")
+                aligned = mode == "prompt" and capability["media_contract"].get("layer_decomposition_mode") == mode
+                regions = (
+                    mode == "regions"
+                    and (active_context.protocol or provider).lower() == "apimart"
+                    and active_context.image_request_mode in {"", "openai"}
+                )
+                if not (aligned or regions):
+                    resolved = self._base(provider, model, normalized_operation, support_state="unknown", source="fallback")
             if normalized_operation == "video.generate":
                 self._normalize_video_audio(resolved)
             if cache_key is not None:
@@ -398,6 +409,10 @@ class ModelCapabilityCatalog:
         )
         patch = self._published_capability(identity)
         if not isinstance(patch, Mapping):
+            return copy.deepcopy(dict(capability))
+        # Older workbenches saved the ordinary image form for unsupported
+        # layer operations. Never let it replace a dedicated layer contract.
+        if identity[2] == "image.layer_decomposition" and patch.get("output", {}).get("kind") == "image":
             return copy.deepcopy(dict(capability))
         merged = self._merge_capability(capability, patch)
         media = capability.get("media_contract") or {}

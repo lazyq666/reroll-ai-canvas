@@ -41,6 +41,7 @@ from PIL import Image, ImageOps
 
 from ..agy_accounts import quota_rejection
 from ..cli_runtime import find_cli, start_cli
+from ..layer_decomposition import MAX_LAYERS, nano_banana_layer_prompt, parse_aligned_layer_decomposition
 from ..outbound_security import OutboundUrlError, httpx_get_public
 
 VOLCENGINE_ARK_ASSET_HOST = "open.volcengineapi.com"
@@ -1651,6 +1652,9 @@ def gemini_cli_parse_stdout(out_text):
         if not isinstance(event, dict):
             events = []
             break
+        # Recent agy builds wrap the final result under its event name.
+        if event.get("event") == "result" and isinstance(event.get("result"), dict):
+            event = {"type": "result", **event["result"]}
         events.append(event)
     if events and any(
         str(event.get("type") or "").strip().lower()
@@ -1846,7 +1850,31 @@ def codex_cli_executable():
         return configured
     return find_cli("codex", "codex.exe", "codex.cmd")
 
-async def generate_gemini_cli_provider_image(prompt, size, model, reference_images=None, provider=None, *, preserve_geometry=False, aspect_ratio="", resolution_tier=""):
+def _antigravity_layers(files, image_name, source_size):
+    # AGY can append a timestamp to a generated image. Only the requested
+    # layer number determines z-order, never mtime or a path from stdout.
+    numbered = []
+    for path in files:
+        match = re.fullmatch(rf"{image_name}_(\d{{1,2}})(?:_\d{{10,}})?\.png", Path(path).name, re.I)
+        if not match:
+            raise HTTPException(502, detail="Antigravity CLI 分层结果必须是按序编号的 PNG。")
+        numbered.append((int(match[1]), path))
+    numbered.sort()
+    if not 2 <= len(numbered) <= MAX_LAYERS + 1 or any(i != n for i, (n, _) in enumerate(numbered)):
+        raise HTTPException(502, detail=f"Antigravity CLI 需要一张底图和 1–{MAX_LAYERS} 张连续编号的透明图层。")
+    try:
+        with Image.open(numbered[0][1]) as base:
+            if base.size != source_size:
+                raise HTTPException(502, detail="Antigravity CLI 底图尺寸与原图不一致（layer_dimensions）。")
+        return parse_aligned_layer_decomposition({"images": [
+            {"b64_json": base64.b64encode(Path(path).read_bytes()).decode("ascii")} for _, path in numbered
+        ]})
+    except (OSError, ValueError) as exc:
+        raise HTTPException(502, detail="Antigravity CLI 返回了损坏或重复的图层。") from exc
+
+
+async def generate_gemini_cli_provider_image(prompt, size, model, reference_images=None, provider=None, *, preserve_geometry=False, aspect_ratio="", resolution_tier="", operation="image.generate", image_options=None):
+    layering = operation == "image.layer_decomposition"
     ref_paths, temp_paths = await gemini_cli_reference_paths(reference_images)
     try:
         executable = gemini_cli_executable()
@@ -1863,7 +1891,25 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
         native_dimensions = aspect_ratio != "" or resolution_tier != ""
         size_instruction = gemini_cli_image_size_instruction(size, size_context,
             **({"aspect_ratio": aspect_ratio, "resolution_tier": resolution_tier} if native_dimensions else {}))
-        if antigravity:
+        if layering:
+            if not antigravity:
+                raise HTTPException(400, detail="智能分层需要安装并登录 Antigravity CLI（agy）。")
+            if len(ref_paths) != 1 or not prompt.strip():
+                raise HTTPException(422, detail={"code": "input_invalid", "field": "image"})
+            with Image.open(ref_paths[0]) as source:
+                source_size = source.size
+            image_prompt = (
+                "为 Reroll 执行智能分层。只读取指定的参考图，只在本次输出目录内工作。"
+                "请直接完成分层，保留原图像素尺寸和真实透明通道，不要输出预览图或棋盘格。\n"
+                f"ImageName: {image_name}\nImagePaths: {json.dumps(ref_paths, ensure_ascii=False)}\n"
+                f"输出目录：{run_output_directory}\n"
+                f"按从后到前的顺序保存 {image_name}_00.png（不透明底图）、{image_name}_01.png（透明前景）、"
+                f"{image_name}_02.png 等，编号连续，最多 {MAX_LAYERS} 张前景。\n"
+                f"分层精度：{resolution_tier or '2K'}，所有图层保持 {source_size[0]}×{source_size[1]} 像素。\n"
+                f"Prompt: {nano_banana_layer_prompt(prompt)}\n"
+                "完成后仅返回已保存的 PNG 文件名，失败时返回原始错误。"
+            )
+        elif antigravity:
             image_paths_instruction = (
                 f"ImagePaths: {json.dumps(ref_paths, ensure_ascii=False)}\n"
                 if ref_paths
@@ -1898,6 +1944,8 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
                 workspace_paths=[*ref_paths, run_output_directory],
                 output_format="stream-json" if antigravity else "",
                 profile_home=home,
+                **({"layer_output_dir": run_output_directory,
+                    "thinking_level": (image_options or {}).get("thinking_level")} if layering else {}),
             )
             payload = raw.get("raw") or {}
             files = []
@@ -1906,7 +1954,12 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
                     payload.get("conversation_id"), image_name, home=home,
                 )
             preserve = bool(files)
-            files = files or gemini_cli_output_image_files(run_output_directory)
+            if layering:
+                local = [p for p in gemini_cli_output_image_files(run_output_directory)
+                         if Path(p).name.startswith(f"{image_name}_")]
+                files = local or files
+            else:
+                files = files or gemini_cli_output_image_files(run_output_directory)
             rejection = raw.get("_quota") or quota_rejection(payload, raw.get("text"))
             if rejection and not files:
                 raise rejection
@@ -1926,6 +1979,8 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
             raw, files, preserve_sources = await accounts.run("image", model, generate)
         else:
             raw, files, preserve_sources = await generate(None)
+        if layering:
+            return await asyncio.to_thread(_antigravity_layers, files, image_name, source_size)
         urls = []
         for path in files:
             if not gemini_cli_valid_image_file(path):

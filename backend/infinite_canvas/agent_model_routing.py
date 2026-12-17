@@ -58,7 +58,7 @@ class LogicalModelRouter:
         self._cache_groups = groups
         return groups
 
-    def match_group(self, requested_model: str, kind: str) -> dict[str, Any] | None:
+    def match_group(self, requested_model: str, kind: str, *, protocol: str = "") -> dict[str, Any] | None:
         target = normalize_model_key(requested_model)
         raw_lower = str(requested_model or "").strip().lower()
         if not target:
@@ -69,7 +69,8 @@ class LogicalModelRouter:
             group_id = str(group.get("id") or "").strip()
             aliases = [str(alias).strip() for alias in (group.get("aliases") or ()) if str(alias).strip()]
             names = [group_id, *aliases]
-            if any(name.lower() == raw_lower or normalize_model_key(name) == target for name in names if name):
+            if (raw_lower in group.get("protocol_aliases", {}).get(protocol, ())
+                    or any(name.lower() == raw_lower or normalize_model_key(name) == target for name in names if name)):
                 return group
         return None
 
@@ -89,16 +90,10 @@ class LogicalModelRouter:
         requested_norm = normalize_model_key(requested)
         group = self.match_group(requested, kind)
         logical_id = str(group.get("id") or requested) if group else requested
-        group_aliases_raw: list[str] = []
-        group_aliases_norm: set[str] = set()
+        group_aliases: set[str] = set()
         group_providers: list[str] = []
         if group:
-            group_aliases_raw = [
-                str(value).strip()
-                for value in (group.get("id"), *(group.get("aliases") or ()))
-                if str(value or "").strip()
-            ]
-            group_aliases_norm = {normalize_model_key(value) for value in group_aliases_raw}
+            group_aliases = {normalize_model_key(name) for name in (logical_id, *(group.get("aliases") or ()))}
             group_providers = [
                 str(pid).strip().lower()
                 for pid in (group.get("providers") or ())
@@ -122,6 +117,7 @@ class LogicalModelRouter:
                 continue
             model_lower = model.lower()
             model_norm = normalize_model_key(model)
+            protocol = str(row.get("protocol") or pid).strip().lower()
             match_rank: int | None = None
             if model == requested:
                 match_rank = 0
@@ -129,7 +125,7 @@ class LogicalModelRouter:
                 match_rank = 1
             elif model_norm == requested_norm:
                 match_rank = 2
-            elif group and model_norm in group_aliases_norm:
+            elif group and (model_norm in group_aliases or model_lower in group.get("protocol_aliases", {}).get(protocol, ())):
                 match_rank = 3
             if match_rank is None:
                 continue

@@ -55,7 +55,8 @@ class StudioRunsTests(unittest.TestCase):
         self.api.compile_layer = main._compile_agent_layer_run
         self.api.media_path = lambda url: self.root / "media" / Path(url).name if url.startswith("/") else None
         self.enterContext(patch.object(main, "get_api_provider_exact", side_effect=self.providers.__getitem__))
-        self.enterContext(patch.object(main, "resolved_model_capability", side_effect=self.registry.resolve))
+        self.enterContext(patch.object(main, "MODEL_CAPABILITY_CATALOG", self.registry))
+        self.enterContext(patch.object(main, "load_api_providers", side_effect=lambda: list(self.providers.values())))
         self.enterContext(patch.object(main, "output_file_from_url", self.api.media_path))
         self.enterContext(patch.object(main, "output_path_for", lambda name, _: str(self.root / "media" / name)))
         self.enterContext(patch.object(main, "output_url_for", lambda name, _: "/assets/output/" + name))
@@ -259,6 +260,20 @@ class StudioRunsTests(unittest.TestCase):
             self.assertFalse(self.calls)
             self.assertEqual(200, self.client.post(API + "repair-runs/preview", json={**body, "psd": False}).status_code)
 
+    def test_cli_layers_defaults_to_the_antigravity_request_name(self):
+        self.providers.clear()
+        self.providers["gemini-cli"] = {"id": "gemini-cli", "protocol": "gemini-cli", "image_models": ["auto"]}
+        with self.serve_cli(self.fixture) as run:
+            for options in [(), ("--provider", "gemini-cli")]:
+                preview = run("layers", "Separate the hand", "--image", "photo.png", "--dry-run", *options)
+                self.assertEqual(("gemini-cli", "auto"), (preview["provider_id"], preview["model"]))
+                self.assertEqual("prompt", preview["settings"]["layer_decomposition_mode"])
+                self.assertEqual("2K", preview["settings"]["resolution"])
+            self.assertFalse(self.calls)
+            result = run("layers", "Separate the hand", "--image", "photo.png")
+            self.assertEqual(["psd"], [artifact["role"] for artifact in result["outputs"]])
+            self.assertEqual("auto", self.calls[0].settings["model"])
+
     def test_cli_layers_default_psd_optional_files_and_repeated_download(self):
         with self.serve_cli(self.fixture) as run:
             models = run("models", "--kind", "image")["models"]
@@ -309,6 +324,18 @@ class StudioRunsTests(unittest.TestCase):
                 response = self.client.post(API + path, json={**request, "request_id": "bad", **extra})
                 self.assertEqual(code, response.json()["code"], response.text)
         self.assertFalse(self.fixture.adapter.calls)
+
+    def test_model_list_drops_layers_when_the_same_relay_changes_protocol_or_mode(self):
+        relay = {"id": "relay", "protocol": "gemini", "image_models": [BANANA]}
+        self.providers = {"relay": relay}
+        self.api.models = main.agent_available_models
+        self.api.resolve_model = main.resolved_model_capability
+        for protocol, mode, expected in (("gemini", "openai-responses", True),
+                                         ("openai", "openai-responses", False),
+                                         ("openai", "openai", True)):
+            relay.update(protocol=protocol, image_request_mode=mode)
+            row = self.client.get(API + "models?include_capabilities=true").json()["models"][0]
+            self.assertEqual(expected, "image.layer_decomposition" in row["operations"])
 
     def test_models_expose_only_supported_operations_and_mask_capability(self):
         payload = self.client.get(API + "models?include_capabilities=true").json()

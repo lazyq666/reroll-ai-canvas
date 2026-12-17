@@ -1,7 +1,11 @@
 {
-  "version": "2026.12.16.5",
-  "updated_at": "2026-12-16T23:11:39+08:00",
+  "version": "2026.12.17.1",
+  "updated_at": "2026-12-17T12:18:47+08:00",
   "items": [
+    {
+      "type": "feature",
+      "text": "画布智能分层现可选择 Antigravity CLI 的 auto 模型，按提示词拆出原尺寸透明图层，预览并导出 PSD。修复部分中转模型在设置里能开启分层、提交时却报错的问题。"
+    },
     {
       "type": "fix",
       "text": "修复 macOS 桌面版找不到已安装的 Codex CLI、即梦 CLI、Antigravity CLI 和 GPT Image 2 生图助手的问题。Antigravity CLI 现在可单独停用账号，生图、聊天和额度用尽时的自动切换都会跳过停用的账号。"

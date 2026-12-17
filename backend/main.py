@@ -281,6 +281,7 @@ from infinite_canvas.providers.runtime import (
     build_recovery_registry,
     build_text_registry,
     build_video_registry,
+    image_model_protocol,
 )
 
 # Temporary import compatibility for internal call sites and third-party
@@ -659,6 +660,7 @@ MODEL_CAPABILITY_CATALOG = ModelCapabilityCatalog(
     text_path=os.path.join(BASE_DIR, "resources", "text-model-capabilities.json"),
     revision_paths=(
         os.path.join(BASE_DIR, "resources", "image-model-capabilities.json"),
+        os.path.join(BASE_DIR, "resources", "model-routing.json"),
         os.path.join(BASE_DIR, "resources", "video-model-capabilities.json"),
         os.path.join(BASE_DIR, "resources", "text-model-capabilities.json"),
     ),
@@ -2436,6 +2438,8 @@ def available_models(providers=None, *, include_hidden=True, include_disabled=Fa
                     "type": kind,
                     "provider_id": provider_id,
                     "provider_name": provider_name,
+                    "protocol": image_model_protocol(provider, model) if kind == "image" else provider.get("protocol", ""),
+                    "image_request_mode": effective_image_request_mode(provider, model) if kind == "image" else "",
                     "model": canonical,
                     "name": canonical,
                     "visible": True,
@@ -6988,7 +6992,7 @@ def _configured_api_settings_package():
     capabilities = ModelSettingsBackup(
         MODEL_CAPABILITY_CATALOG, MODEL_CAPABILITY_WORKBENCH,
         lambda provider, model: ModelCapabilityContext(
-            protocol=provider.get("protocol", ""), base_url=provider.get("base_url", ""),
+            protocol=image_model_protocol(provider, model), base_url=provider.get("base_url", ""),
             image_request_mode=effective_image_request_mode(provider, model),
             discovered_image=provider_image_capability_data(provider, model),
             default_image_resolution=provider.get("default_image_resolution", ""),
@@ -7695,13 +7699,12 @@ def _layer_decomposition_run(payload: LayerDecompositionRequest, *, provider=Non
             detail={"code": "input_invalid", "field": "image"},
         )
     image["role"] = "source"
-    capability = resolved_model_capability(provider_id, model, operation)
-    maintained_mode = resolved_image_capability(provider, model).layer_decomposition_mode
-    mode = maintained_mode or capability.get("media_contract", {}).get("layer_decomposition_mode")
+    capability = resolved_model_capability(provider_id, model, operation, provider=provider)
+    mode = capability.get("media_contract", {}).get("layer_decomposition_mode")
     if (
         provider_id != payload.provider_id.strip().lower() or model not in (provider.get("image_models") or [])
         or capability.get("support_state") != "supported"
-        or (maintained_mode != "prompt" and not is_apimart_provider(provider))
+        or mode not in {"prompt", "regions"}
     ):
         raise HTTPException(
             status_code=422,
@@ -8449,7 +8452,7 @@ def resolved_image_capability(provider: dict, model: str):
         provider_default_resolution=str(
             provider.get("default_image_resolution") or ""
         ),
-        protocol=effective_protocol(provider, model),
+        protocol=image_model_protocol(provider, model),
         image_request_mode=effective_image_request_mode(provider, model),
     )
 
@@ -8473,8 +8476,10 @@ def resolved_model_capability(
     *,
     protocol: str = "",
     base_url: str = "",
+    provider=None,
 ):
-    provider = model_capability_provider(provider_id)
+    if provider is None:
+        provider = model_capability_provider(provider_id)
     request_mode = (
         effective_image_request_mode(provider, model)
         if str(operation or "").startswith("image.")
@@ -8485,7 +8490,8 @@ def resolved_model_capability(
         str(model or ""),
         str(operation or ""),
         context=ModelCapabilityContext(
-            protocol=str(protocol or (effective_protocol(provider, model) if request_mode else provider.get("protocol")) or ""),
+            protocol=str(image_model_protocol(provider, model) if request_mode and provider.get("protocol")
+                         else protocol or provider.get("protocol") or ""),
             base_url=str(base_url or provider.get("base_url") or ""),
             image_request_mode=request_mode,
             discovered_image=provider_image_capability_data(provider, str(model or "")),
@@ -11925,7 +11931,8 @@ from infinite_canvas.agent_api import AgentAPI
 
 def agent_available_models():
     return [{"id": entry["id"], "provider_id": entry["provider_id"], "model": entry["model"],
-             "name": entry["name"], "kind": kind}
+             "name": entry["name"], "kind": kind, "protocol": entry["protocol"],
+             "image_request_mode": entry["image_request_mode"]}
             for kind, entries in available_models(include_hidden=False).items()
             if kind in ("image", "video") for entry in entries]
 

@@ -267,6 +267,16 @@ def parse_apimart_layer_decomposition(
     }
 
 
+def nano_banana_layer_prompt(prompt):
+    return (
+        "Split the source into separate full-canvas PNGs in back-to-front order. "
+        "Layer 0 is the opaque background with occluded areas reconstructed. "
+        "Return each foreground layer with transparency elsewhere. Keep all layers at identical "
+        "dimensions, with objects at their original positions and scale.\n\n"
+        f"{prompt.strip()}"
+    )
+
+
 def parse_aligned_layer_decomposition(raw: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize ordered full-canvas outputs before checking the actual PNGs."""
     if not isinstance(raw, Mapping):
@@ -490,6 +500,7 @@ __all__ = [
     "inspect_layer_image",
     "inspect_base_image",
     "layer_output_image",
+    "nano_banana_layer_prompt",
     "prepare_aligned_layer",
     "parse_aligned_layer_decomposition",
     "parse_apimart_layer_decomposition",

@@ -16,6 +16,8 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Iterable, Mapping, Sequence
 
+from .agent_model_routing import DEFAULT_LOGICAL_MODEL_ROUTER, normalize_model_key
+
 
 COMMON_ASPECT_RATIOS = (
     "1:1",
@@ -303,7 +305,7 @@ class ImageCapabilityRegistry:
                 if provider_id == "*":
                     keys = _ordered_unique((model_id, *(item.get("aliases") or ())))
                     for alias in keys:
-                        norm = alias.rsplit("/", 1)[-1].lower().replace("_", "-")
+                        norm = normalize_model_key(alias)
                         wildcards.setdefault(norm, []).append(item)
                 else:
                     exact[(provider_id, model_id)] = item
@@ -328,17 +330,17 @@ class ImageCapabilityRegistry:
         exact_catalog, wildcard_catalog = self._maintained()
         maintained = exact_catalog.get((provider_id, model_id))
         if maintained is None:
-            alias = model_id.rsplit("/", 1)[-1].lower().replace("_", "-")
-            for shared in wildcard_catalog.get(alias, ()):
+            route = protocol_lower or provider_id.lower()
+            group = DEFAULT_LOGICAL_MODEL_ROUTER.match_group(model_id, "image", protocol=route)
+            alias = normalize_model_key(model_id)
+            canonical = normalize_model_key(group["id"]) if group else alias
+            for shared in wildcard_catalog.get(alias) or wildcard_catalog.get(canonical, ()):
                 allowed_protocols = {
                     _clean_text(p).lower() for p in (shared.get("protocols") or ()) if _clean_text(p)
                 }
                 require_protocol = shared.get("require_protocol") is True
                 if require_protocol:
-                    protocol_ok = bool(
-                        (protocol_lower and protocol_lower in allowed_protocols)
-                        or (provider_id.lower() in allowed_protocols)
-                    )
+                    protocol_ok = route in allowed_protocols
                 else:
                     protocol_ok = not protocol_lower or protocol_lower in allowed_protocols
                 if not protocol_ok:
@@ -346,6 +348,15 @@ class ImageCapabilityRegistry:
                 if protocol_lower != "gemini" and image_request_mode in {"openai-responses", "openai-video-proxy"} and shared.get("request_profile") == "nano_banana_3":
                     continue
                 maintained = shared
+                # A channel alias shares the layer contract only. Its normal image
+                # limits, mask support and request format stay with the channel.
+                if group and model_id.lower() in group.get("protocol_aliases", {}).get(route, ()):
+                    operation = "image.layer_decomposition"
+                    source = next((item for item in wildcard_catalog.get(canonical, ())
+                                   if operation in item.get("operation_contracts", {})), None)
+                    if source:
+                        maintained = {**shared, "layer_decomposition_mode": source["layer_decomposition_mode"],
+                                      "operation_contracts": {operation: source["operation_contracts"][operation]}}
                 break
         if maintained is not None:
             return _capability_from_mapping(

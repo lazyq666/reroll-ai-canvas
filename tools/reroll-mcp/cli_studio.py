@@ -17,7 +17,7 @@ def add_arguments(command, name):
     if name in ('repair', 'layers'):
         command.add_argument('prompt', nargs='?', default='', help=tr('prompt_help'))
         command.add_argument('--provider', default='auto', help=tr('provider_help'))
-        command.add_argument('--model', default='gemini-nano-banana-3', help=tr('model_help'))
+        command.add_argument('--model', help=tr('model_help'))
         command.add_argument('--image', action='append', required=True, help=tr(name + '_image_help'))
         command.add_argument('--request-id', help=tr('request_help'))
         command.add_argument('--async', dest='async_mode', action='store_true', help=tr('async_help'))
