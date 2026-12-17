@@ -279,6 +279,7 @@ class AgyAccountTests(unittest.IsolatedAsyncioTestCase):
         home = self.root / key
         session = home / ".gemini/antigravity-cli/antigravity-oauth-token-unified"
         session.parent.mkdir(parents=True)
+        session.with_name("antigravity-oauth-token-unified-session").touch(mode=0o600)
         session.write_bytes(b"fixture")
         session.chmod(0o600)
         source = self.root / "source.png"
@@ -421,7 +422,20 @@ class AgyDesktopTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b"fixture", session.read_bytes())
         unified = session.with_name("antigravity-oauth-token-unified")
         session.rename(unified)
+        # A keyring write can fall back to a unified file without switching
+        # agy's session selector. Forcing files then selects a missing legacy login.
+        marker = session.with_name("antigravity-oauth-token-unified-session")
+        self.assertNotIn(flag, profile_environment(home))
+        self.assertFalse(marker.exists())
+        marker.symlink_to(unified)
+        with self.assertRaises(HTTPException):
+            profile_environment(home)
+        marker.unlink()
+        marker.touch(mode=0o600)
         self.assertEqual("fixture@example.test", await accounts._command(home))
+        unified.rename(session)
+        self.assertNotIn(flag, profile_environment(home))
+        session.rename(unified)
         session.symlink_to(unified)
         with self.assertRaises(HTTPException):
             profile_environment(home)

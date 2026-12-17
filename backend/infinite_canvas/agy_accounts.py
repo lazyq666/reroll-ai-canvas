@@ -75,17 +75,24 @@ def _private_file_session(home: Path) -> bool:
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
                     or info.st_mode & (0o077 if path == home else 0o022)):
                 raise _error("agy_invalid_profile")
-        found = False
-        for name in ("antigravity-oauth-token-unified", "antigravity-oauth-token"):
+        # agy selects the unified file only when its session marker exists.
+        # A keyring write can fall back to that file without switching sessions.
+        legacy = "antigravity-oauth-token"
+        unified = legacy + "-unified"
+        marker = unified + "-session"
+        found = set()
+        for name in (legacy, unified, marker):
             try:
                 info = (directory / name).lstat()
             except FileNotFoundError:
                 continue
             if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
-                    or stat.S_IMODE(info.st_mode) != 0o600 or not info.st_size):
+                    or info.st_mode & 0o022):
                 raise _error("agy_invalid_profile")
-            found = True
-        return found
+            if name != marker and (stat.S_IMODE(info.st_mode) != 0o600 or not info.st_size):
+                raise _error("agy_invalid_profile")
+            found.add(name)
+        return (unified if marker in found else legacy) in found
     except FileNotFoundError:
         return False
     except OSError:
