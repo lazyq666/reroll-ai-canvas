@@ -21,4 +21,5 @@ contextBridge.exposeInMainWorld('rerollDesktop', Object.freeze({
   cancel_update: updateAction('cancel_update'),
   install_update: updateAction('install_update'),
   repair_host: updateAction('repair_host'),
+  skip_startup_check: updateAction('skip_startup_check'),
 }));

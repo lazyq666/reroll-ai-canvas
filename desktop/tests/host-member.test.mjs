@@ -295,7 +295,8 @@ with HTTPServer(("127.0.0.1", port), Status) as server:
         data = json.loads(file.read_text())
         file.unlink()
         assert set(data) == {"request_id", "action", "timeout_ms", "cancel_active"}
-        assert data["action"] == "shutdown_for_update" and data["cancel_active"] is False
+        assert ((data["action"] == "shutdown_for_update" and data["cancel_active"] is False)
+                or (data["action"] == "force_shutdown_for_update" and data["cancel_active"] is True))
         assert uuid.UUID(data["request_id"]).version == 4 and data["timeout_ms"] == 500
         mode = (state / "scenario").read_text()
         def publish(status, reasons):
@@ -308,11 +309,18 @@ with HTTPServer(("127.0.0.1", port), Status) as server:
             temp.replace(control / "control-receipt.json")
         if mode == "silence":
             continue
+        if mode == "workspace-busy":
+            publish("rejected", ["workspace_move"])
+            continue
         if mode in ("rejected", "timeout"):
             publish("waiting", ["generation_runs", "matting_jobs"])
             time.sleep(0.26)
             publish(mode, ["generation_runs"])
             continue
+        if mode == "force-accepted":
+            assert data["action"] == "force_shutdown_for_update" and data["cancel_active"] is True
+            publish("accepted", [])
+            raise SystemExit(0)
         if mode != "exit-only":
             publish("accepted", [])
         if mode == "hang":
@@ -466,5 +474,116 @@ test('wrong request, wrong action, missing receipt and exit 75 all prevent insta
     } finally {
       await stop();
     }
+  }
+});
+
+test('force update cancels via control channel, falls back on wedged hosts, and refuses workspace moves', async t => {
+  const {manager, host, scenario, stop} = await managedFixture(t);
+  try {
+    scenario('workspace-busy');
+    await assert.rejects(manager.shutdownForUpdate({timeoutMs: 500, force: true}), {code: 'HOST_WORKSPACE_BUSY'});
+    assert.equal(manager.state.phase, 'running');
+    assert.equal(manager.state.host.pid, host.pid);
+    process.kill(host.pid, 0);
+
+    scenario('force-accepted');
+    const reports = [];
+    await manager.shutdownForUpdate({timeoutMs: 500, force: true, progress: entry => reports.push(entry.state)});
+    assert.equal(reports.at(-1), 'accepted');
+    assert.equal(manager.state.phase, 'stopped');
+    assert.throws(() => process.kill(host.pid, 0), {code: 'ESRCH'});
+  } finally {
+    await stop();
+  }
+
+  const wedged = await managedFixture(t);
+  try {
+    wedged.scenario('silence');
+    await wedged.manager.shutdownForUpdate({timeoutMs: 500, force: true});
+    assert.equal(wedged.manager.state.phase, 'stopped');
+    assert.throws(() => process.kill(wedged.host.pid, 0), {code: 'ESRCH'});
+  } finally {
+    await wedged.stop();
+  }
+});
+
+test('applyOverlay boots directly into the new version from stopped state without launching the old host', async t => {
+  const {directory, env} = sandbox(t);
+  const source = path.join(directory, 'fixture-base');
+  const candidate = path.join(directory, 'fixture-next');
+  for (const [dir, ver] of [[source, '2026.12.14.1'], [candidate, '2026.12.14.2']]) {
+    mkdirSync(path.join(dir, 'backend/infinite_canvas'), {recursive: true});
+    writeFileSync(path.join(dir, 'backend/infinite_canvas/__main__.py'), fixturePython);
+    writeFileSync(path.join(dir, 'VERSION'), ver);
+  }
+  const stateDir = path.join(directory, 'host-state');
+  mkdirSync(stateDir, {recursive: true});
+  writeFileSync(path.join(stateDir, 'workspace-storage.json'), '{}');
+  const manager = new HostManager({
+    stateDir, packaged: false,
+    env: {...env, REROLL_DESKTOP_PROJECT_DIR: source},
+  });
+  const config = {role: 'host', host: {team_id: randomUUID(), team_name: 'test', preferred_port: 39110}};
+  const active = {version: '2026.12.14.1', projectDir: source, release_sequence: 2026121401};
+  const events = [];
+  const overlayStore = {
+    getActiveRuntime: () => active,
+    beginTrial(target, seq) {
+      events.push(['trial', target, seq]);
+      return candidate;
+    },
+    commitTrial(target) {
+      events.push(['committed', target]);
+      Object.assign(active, {version: target, projectDir: candidate, release_sequence: 2026121402});
+    },
+    abortTrial(target) {
+      events.push(['quarantined', target]);
+      return active;
+    },
+  };
+  try {
+    assert.equal(manager.state.phase, 'stopped');
+    const result = await manager.applyOverlay({
+      config, overlayStore, version: '2026.12.14.2', release_sequence: 2026121402, timeoutMs: 500,
+    });
+    assert.equal(result.status, 'updated');
+    assert.deepEqual(events, [['trial', '2026.12.14.2', 2026121402], ['committed', '2026.12.14.2']]);
+    assert.equal(manager.state.phase, 'running');
+    assert.equal(manager.state.host.status.app_version, '2026.12.14.2');
+    assert.equal(readFileSync(manager.log, 'utf8').match(/Started Python PID/g).length, 1);
+  } finally {
+    await manager.stop();
+  }
+});
+
+test('force applyOverlay replaces a wedged running host with the new overlay version', async t => {
+  const {manager, host, config, scenario, stop, directory, source} = await trialFixture(t);
+  try {
+    scenario('silence');
+    const active = {version: host.status.app_version, projectDir: source, release_sequence: 2026121401};
+    const candidateDir = path.join(directory, 'candidate');
+    const events = [];
+    const overlayStore = {
+      getActiveRuntime: () => active,
+      beginTrial(target) {
+        assert.throws(() => process.kill(host.pid, 0), {code: 'ESRCH'});
+        events.push(['trial', target]);
+        return candidateDir;
+      },
+      commitTrial(target) {
+        events.push(['committed', target]);
+        Object.assign(active, {version: target, projectDir: candidateDir, release_sequence: 2026121402});
+      },
+      abortTrial() { return active; },
+    };
+    const outcome = await manager.applyOverlay({
+      config, overlayStore, version: '2026.12.14.2', release_sequence: 2026121402, timeoutMs: 500, force: true,
+    });
+    assert.equal(outcome.status, 'updated');
+    assert.deepEqual(events, [['trial', '2026.12.14.2'], ['committed', '2026.12.14.2']]);
+    assert.equal(manager.state.host.status.app_version, '2026.12.14.2');
+    assert.equal(manager.state.host.port, host.port);
+  } finally {
+    await stop();
   }
 });

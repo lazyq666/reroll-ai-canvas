@@ -150,6 +150,7 @@ class ApplicationRuntime:
         self._restart_preparer: Optional[Callable[[], object]] = None
         self._maintenance_drainers: list[Callable[[], object]] = []
         self._maintenance_blockers: list[Callable[[], dict[str, int]]] = []
+        self._maintenance_cancellers: list[Callable[[], object]] = []
         self._desktop_maintenance: Optional[RuntimeStatus] = None
         self._workspace_move_status_provider: Optional[
             Callable[[], dict[str, object]]
@@ -177,6 +178,19 @@ class ApplicationRuntime:
         """Return the public maintenance blocker count without changing Runs."""
 
         return max(0, int(self._generation_runs.active_count()))
+
+    def update_blocking_generation_runs(self) -> int:
+        """Count active runs that cannot be safely paused during a desktop update."""
+
+        blocker_count = getattr(
+            self._generation_runs, "update_blocking_count", None
+        )
+        value = (
+            blocker_count()
+            if callable(blocker_count)
+            else self._generation_runs.active_count()
+        )
+        return max(0, int(value))
 
     async def _probe_event_loop_lag(self) -> None:
         loop = asyncio.get_running_loop()
@@ -244,6 +258,15 @@ class ApplicationRuntime:
         if provider not in self._maintenance_blockers:
             self._maintenance_blockers.append(provider)
 
+    def install_maintenance_canceller(
+        self,
+        canceller: Optional[Callable[[], object]],
+    ) -> None:
+        """Register cleanup for stuck non-workspace work during forced updates."""
+
+        if canceller is not None and canceller not in self._maintenance_cancellers:
+            self._maintenance_cancellers.append(canceller)
+
     def _admitted_work(self) -> dict[str, int]:
         counts = {}
         for provider in self._maintenance_blockers:
@@ -262,14 +285,19 @@ class ApplicationRuntime:
                 None, "", "idle", "completed", "failed",
             }:
                 counts.setdefault("workspace_move", 1)
-        # GenerationRunControl sums ordinary, Agent and local submission queues.
-        runs = self.active_generation_runs()
+        # GenerationRunControl sums ordinary, Agent and local submission queues,
+        # excluding cloud-queued runs that can pause and resume safely across restart.
+        runs = self.update_blocking_generation_runs()
         if runs:
             counts["generation_runs"] = counts.get("generation_runs", 0) + runs
         return counts
 
     async def request_desktop_exit(
-        self, *, deadline: float, publish: Callable[[str, dict[str, int]], None],
+        self,
+        *,
+        deadline: float,
+        publish: Callable[[str, dict[str, int]], None],
+        cancel_active: bool = False,
     ) -> bool:
         """Reserve admission until the supervisor can commit a graceful exit.
 
@@ -316,6 +344,27 @@ class ApplicationRuntime:
                 await asyncio.sleep(min(0.05, deadline - loop.time()))
 
         try:
+            if cancel_active:
+                current = await _before_deadline(self._desktop_blockers, deadline)
+                check_deadline()
+                workspace_blockers = {
+                    key: value
+                    for key, value in current.items()
+                    if key in {"workspace_move", "workspace_switch"}
+                }
+                if workspace_blockers:
+                    publish("rejected", workspace_blockers)
+                    return False
+                if current:
+                    blockers = current
+                    publish("waiting", blockers)
+                cancel_runs = (
+                    getattr(self._generation_runs, "cancel_update_blockers", None)
+                    or self._generation_runs.cancel_active
+                )
+                await _before_deadline(cancel_runs, deadline)
+                for canceller in self._maintenance_cancellers:
+                    await _before_deadline(canceller, deadline)
             await drain()
             for callback in (*self._maintenance_drainers, self._restart_preparer):
                 if callback is None:

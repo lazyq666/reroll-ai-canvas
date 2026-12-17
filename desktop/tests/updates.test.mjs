@@ -12,7 +12,7 @@ import {AppOverlayStore, parseAndVerifyAppTree, scanDirectoryTree} from '../elec
 import {downloadAppBundle} from '../electron/update-downloader.mjs';
 import {TRUSTED_UPDATE_PUBLIC_KEYS, trustedUpdateKeys} from '../electron/update-keys.mjs';
 import {
-  DEFAULT_UPDATE_REPO, checkForDesktopUpdate, desktopTarget, installedRelease, installerChannel, installerCommand,
+  DEFAULT_UPDATE_REPO, blockerText, checkForDesktopUpdate, desktopTarget, installedRelease, installerChannel, installerCommand,
   publicUpdateState, reconcileVerifiedRuntime, resolveUpdateRepo, saveReleaseProof, summarizeReleaseNotes, verifyRelease, verifyRuntimeProof,
 } from '../electron/updates.mjs';
 
@@ -389,6 +389,9 @@ test('public update states distinguish restart, rollback, repair and native inst
   const busy = publicUpdateState({...source, status: 'install-failed', errorCode: 'HOST_TIMEOUT',
     blocking_count: 5, blocking_reasons: ['generation_runs', 'matting_jobs', 'workspace_move', 'websocket_writes']}, false);
   assert.match(busy.message, /5.*生成.*抠图.*工作区.*写入/);
+  assert.match(publicUpdateState({...source, status: 'install-failed', errorCode: 'HOST_WORKSPACE_BUSY'}, false).message, /工作区/);
+  assert.match(publicUpdateState({...source, status: 'install-failed', errorCode: 'HOST_WORKSPACE_BUSY'}, true).message, /workspace move/i);
+  assert.equal(blockerText(['generation_runs', 'matting_jobs'], (zh, en) => en), 'generation, matting');
 });
 
 test('app downloads never resume, reject damaged deltas, and only use the full fallback if missing', async t => {

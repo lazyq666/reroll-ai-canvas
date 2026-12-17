@@ -236,16 +236,24 @@ async def _consume_control(
         publish("rejected", {"duplicate_request": 0})
         return None
     seen.add(str(identity))
+    cancel_active = data.get("cancel_active")
+    valid_action = (
+        (action in {"restart", "shutdown_for_update"} and cancel_active is False)
+        or (action == "force_shutdown_for_update" and cancel_active is True)
+    )
     if (
         set(data) != {"request_id", "action", "cancel_active", "timeout_ms"}
-        or action not in {"restart", "shutdown_for_update"}
-        or data.get("cancel_active") is not False
+        or not valid_action
         or type(timeout) is not int
         or not 1 <= timeout <= 2**31 - 1
     ):
         publish("rejected", {"invalid_request": 0})
         return None
-    if await runtime.request_desktop_exit(deadline=received + timeout / 1000, publish=publish):
+    if await runtime.request_desktop_exit(
+        deadline=received + timeout / 1000,
+        publish=publish,
+        cancel_active=bool(cancel_active),
+    ):
         return RESTART_EXIT_CODE if action == "restart" else 0
     return None
 

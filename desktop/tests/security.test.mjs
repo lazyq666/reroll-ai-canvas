@@ -21,7 +21,7 @@ test('downloading and applying an update exclude role switches, ordinary restart
   const download = {transferring: true};
   const apply = {installing: true};
   for (const action of ['save_desktop_config', 'start_host', 'stop_host', 'restart_host', 'quit',
-    'install_update', 'download_update', 'repair_host', 'check_for_updates']) {
+    'install_update', 'download_update', 'repair_host', 'check_for_updates', 'skip_startup_check']) {
     assert.equal(updateAllowsAction(action, {}), true);
     assert.equal(updateAllowsAction(action, download), false);
     assert.equal(updateAllowsAction(action, apply), false);
@@ -41,7 +41,7 @@ test('the shell exposes only zero-argument update commands with no open-URL capa
     }),
   });
   assert.equal(bridge.open_release_page, undefined);
-  for (const action of ['check_for_updates', 'download_update', 'cancel_update', 'install_update', 'repair_host']) {
+  for (const action of ['check_for_updates', 'download_update', 'cancel_update', 'install_update', 'repair_host', 'skip_startup_check']) {
     await assert.rejects(bridge[action]('forged-url-or-path'), /denied/);
     await bridge[action]();
     assert.deepEqual(calls.pop(), ['reroll-desktop:' + action]);

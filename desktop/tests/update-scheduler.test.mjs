@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {DesktopConfigStore} from '../electron/config.mjs';
-import {DEFAULT_UPDATE_INTERVAL, nextCheck, updateInterval, updateScheduler} from '../electron/updates.mjs';
+import {DEFAULT_UPDATE_INTERVAL, nextCheck, shouldCheckOnStartup, updateInterval, updateScheduler} from '../electron/updates.mjs';
 
 const available = {status: 'available', latestVersion: '2026.12.14.2'};
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -392,4 +392,69 @@ test('a quarantined version never prompts or downloads, including during role ch
   await scheduler.run(true);
   await scheduler.roleChanged();
   assert.equal(calls.prompt, 0);
+});
+
+test('shouldCheckOnStartup prioritizes known unapplied updates while honoring skip, snooze, quarantine and backoff', () => {
+  const now = localTime(17, 10);
+  const base = {
+    last_check_date: '2026-12-17',
+    next_check_at: now + DEFAULT_UPDATE_INTERVAL,
+    failure_count: 0,
+    remind_after: null,
+    dismissed_version: null,
+    verified_release: {version: '2026.12.17.7', sha256: 'a'.repeat(64)},
+  };
+  assert.equal(shouldCheckOnStartup(base, {now, currentVersion: '2026.12.17.7'}), false);
+  assert.equal(shouldCheckOnStartup(base, {now, currentVersion: '2026.12.16.5'}), true);
+  assert.equal(shouldCheckOnStartup({...base, dismissed_version: '2026.12.17.7'}, {now, currentVersion: '2026.12.16.5'}), false);
+  assert.equal(shouldCheckOnStartup({...base, remind_after: now + 60000}, {now, currentVersion: '2026.12.16.5'}), false);
+  assert.equal(shouldCheckOnStartup({...base, remind_after: now - 1}, {now, currentVersion: '2026.12.16.5'}), true);
+  assert.equal(shouldCheckOnStartup({...base, failure_count: 1}, {now, currentVersion: '2026.12.16.5'}), false);
+  assert.equal(shouldCheckOnStartup(base, {now, currentVersion: '2026.12.16.5', isFailedVersion: v => v === '2026.12.17.7'}), false);
+});
+
+test('runStartup separates network check resolution from user prompt dismissal and supports immediate startup gating', async t => {
+  const network = Promise.withResolvers();
+  const dialog = Promise.withResolvers();
+  const directory = mkdtempSync(path.join(tmpdir(), 'reroll-startup-gate-'));
+  t.after(() => rmSync(directory, {recursive: true, force: true}));
+  const clock = {time: localTime(17, 9)};
+  t.mock.method(Date, 'now', () => clock.time);
+  const powerMonitor = new EventEmitter();
+  const timers = {
+    setTimeout: (run, ms) => (timers.startup = {run, ms}),
+    setInterval: (run, ms) => (timers.periodic = {run, ms}),
+    clearTimeout: () => { timers.startup = null; },
+    clearInterval: () => { timers.periodic = null; },
+  };
+  const store = new DesktopConfigStore(directory);
+  let prompted = false;
+  const scheduler = updateScheduler({
+    store, timers, powerMonitor, now: () => clock.time, env: {},
+    currentVersion: () => '2026.12.16.5',
+    check: () => network.promise,
+    prompt: () => { prompted = true; return dialog.promise; },
+    onError: error => { throw error; },
+  });
+  t.after(() => scheduler.stop());
+  scheduler.start({runStartup: false});
+  assert.equal(timers.startup, undefined);
+  assert.ok(timers.periodic);
+  assert.equal(scheduler.shouldCheckStartup(), true);
+
+  const startupCheck = scheduler.runStartup();
+  let finishedResolved = false;
+  startupCheck.finished.then(() => { finishedResolved = true; });
+  network.resolve({...available, latestVersion: '2026.12.17.7', verified: {version: '2026.12.17.7', sha256: 'b'.repeat(64)}});
+  const info = await startupCheck.checked;
+  assert.equal(info.willPrompt, true);
+  assert.equal(info.result.latestVersion, '2026.12.17.7');
+  await tick();
+  assert.equal(prompted, true);
+  assert.equal(finishedResolved, false, 'finished waits for the user to respond to the update dialog');
+
+  dialog.resolve('later');
+  await startupCheck.finished;
+  assert.equal(finishedResolved, true);
+  assert.equal(scheduler.shouldCheckStartup(), false, 'snoozed update does not re-gate immediate reopen');
 });

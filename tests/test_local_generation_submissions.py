@@ -242,6 +242,20 @@ class LocalWorkerTests(unittest.IsolatedAsyncioTestCase):
         later.set()
         await later_task
 
+    async def test_cancel_for_update_stops_uncertain_and_queued_submissions_without_resubmitting(self):
+        queued = self.journal.accept("workspace", "alice", command("op-q"))
+        uncertain = self.journal.accept("workspace", "alice", command("op-u"))
+        self.journal.update(uncertain, "uncertain", error="local_generation_uncertain")
+        service = self.service()
+        self.assertEqual(2, service.active_count())
+        await service.cancel_for_update()
+        self.assertEqual(0, service.active_count())
+        self.assertEqual("cancelled", self.journal.read(queued["id"], "workspace", "alice")["status"])
+        failed_uncertain = self.journal.read(uncertain["id"], "workspace", "alice")
+        self.assertEqual("failed", failed_uncertain["status"])
+        self.assertEqual("local_generation_uncertain", failed_uncertain["error"])
+        service.dispatch.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

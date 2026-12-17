@@ -429,32 +429,83 @@ export function nextCheck(result, updates, now, interval) {
   return {last_check_date, next_check_at: Math.min(now + MAX_UPDATE_DELAY, Math.max(now + backoff, limited)), failure_count};
 }
 
+export function shouldCheckOnStartup(updates, {now = Date.now(), currentVersion = null,
+  isFailedVersion = () => false} = {}) {
+  const today = localCheckDate(now);
+  if (!today) return false;
+  const {last_check_date, next_check_at, failure_count, remind_after, dismissed_version, verified_release} = updates || {};
+  // Only startup can advance a regular check. Retry deadlines survive midnight.
+  if (!failure_count && last_check_date !== today) return true;
+  if (!(next_check_at > now && next_check_at <= now + MAX_UPDATE_DELAY)) return true;
+  // Prioritize checking again before booting the canvas if an earlier check already
+  // discovered a newer release that was neither installed, skipped, nor snoozed.
+  const known = verified_release?.version;
+  const currentSeq = releaseSequence(currentVersion);
+  const knownSeq = releaseSequence(known);
+  if (!failure_count && knownSeq && currentSeq && knownSeq > currentSeq
+      && known !== dismissed_version && !(remind_after > now) && !isFailedVersion(known)) {
+    return true;
+  }
+  return false;
+}
+
 // All entry points share the same promise until the dialog is dismissed. A
 // manual check joining a silent check makes its result interactive exactly once.
 export function updateScheduler({store, check, prompt, powerMonitor, env = process.env, now = Date.now,
-  busy = () => false, timers = globalThis, onError = () => {}}) {
+  busy = () => false, timers = globalThis, onError = () => {}, currentVersion = () => null,
+  isFailedVersion = () => false}) {
   const interval = updateInterval(env);
   const disabled = env.REROLL_DESKTOP_DISABLE_UPDATE_CHECK === '1';
   let activeUpdateCheck = null;
   let stopped = false;
   let startup;
   let periodic;
-  const run = (interactive = false, trigger = 'scheduled') => {
-    if (stopped || disabled || busy()) return Promise.resolve();
+  const shouldCheckStartup = () => {
+    if (stopped || disabled || busy()) return false;
+    return shouldCheckOnStartup(store.value.updates, {
+      now: now(), currentVersion: currentVersion(), isFailedVersion,
+    });
+  };
+  const startCheck = (interactive = false, trigger = 'scheduled') => {
+    if (stopped || disabled || busy()) {
+      const done = Promise.resolve();
+      return {checked: Promise.resolve({result: null, willPrompt: false}), finished: done};
+    }
     if (activeUpdateCheck) {
       activeUpdateCheck.manual ||= interactive;
-      return activeUpdateCheck.promise;
+      return {checked: activeUpdateCheck.checked, finished: activeUpdateCheck.promise};
     }
     if (!interactive && trigger !== 'role') {
       const time = now();
       const today = localCheckDate(time);
-      if (!today) return Promise.resolve();
-      const {last_check_date, next_check_at, failure_count} = store.value.updates;
-      // Only startup can advance a regular check. Retry deadlines survive midnight.
-      const firstToday = trigger === 'startup' && !failure_count && last_check_date !== today;
-      if (!firstToday && next_check_at > time && next_check_at <= time + MAX_UPDATE_DELAY) return Promise.resolve();
+      if (!today) {
+        const done = Promise.resolve();
+        return {checked: Promise.resolve({result: null, willPrompt: false}), finished: done};
+      }
+      if (trigger === 'startup') {
+        if (!shouldCheckOnStartup(store.value.updates, {
+          now: time, currentVersion: currentVersion(), isFailedVersion,
+        })) {
+          const done = Promise.resolve();
+          return {checked: Promise.resolve({result: null, willPrompt: false}), finished: done};
+        }
+      } else {
+        const {next_check_at} = store.value.updates;
+        if (next_check_at > time && next_check_at <= time + MAX_UPDATE_DELAY) {
+          const done = Promise.resolve();
+          return {checked: Promise.resolve({result: null, willPrompt: false}), finished: done};
+        }
+      }
     }
-    const task = {manual: interactive, controller: new AbortController()};
+    const checkedDeferred = Promise.withResolvers();
+    let settledCheck = false;
+    const resolveChecked = info => {
+      if (!settledCheck) {
+        settledCheck = true;
+        checkedDeferred.resolve(info);
+      }
+    };
+    const task = {manual: interactive, controller: new AbortController(), checked: checkedDeferred.promise};
     const saveResult = (result, time) => {
       const previous = store.value.updates;
       const next = nextCheck(result, previous, time, interval);
@@ -467,21 +518,31 @@ export function updateScheduler({store, check, prompt, powerMonitor, env = proce
     activeUpdateCheck = task;
     task.promise = Promise.resolve().then(async () => {
       const {signal} = task.controller;
-      if (stopped || signal.aborted) return;
+      if (stopped || signal.aborted) {
+        resolveChecked({result: null, willPrompt: false});
+        return;
+      }
       let result;
       try {
         result = await check(signal);
       } catch (error) {
+        resolveChecked({result: null, willPrompt: false});
         if (stopped || signal.aborted) return;
         saveResult({status: 'error', errorCode: error?.code, retryAt: error?.retryAt}, now());
         throw error;
       }
-      if (stopped || signal.aborted) return;
+      if (stopped || signal.aborted) {
+        resolveChecked({result: null, willPrompt: false});
+        return;
+      }
       const time = now();
       const updates = saveResult(result, time);
-      if (result.status === 'quarantined') return;
-      if (task.manual || (result.status === 'available' && result.latestVersion !== updates.dismissed_version
-          && !(updates.remind_after > time))) {
+      const willPrompt = result.status !== 'quarantined' && (
+        task.manual || (result.status === 'available' && result.latestVersion !== updates.dismissed_version
+          && !(updates.remind_after > time))
+      );
+      resolveChecked({result, willPrompt});
+      if (willPrompt) {
         const choice = await prompt(result);
         if (stopped || signal.aborted) return;
         if (choice === 'later') {
@@ -491,26 +552,40 @@ export function updateScheduler({store, check, prompt, powerMonitor, env = proce
         if (choice === 'skip') store.update({updates: {dismissed_version: result.latestVersion, remind_after: null}});
       }
     }).catch(error => {
+      resolveChecked({result: null, willPrompt: false});
       if (!task.controller.signal.aborted) onError(error);
     }).finally(() => {
+      resolveChecked({result: null, willPrompt: false});
       if (activeUpdateCheck === task) activeUpdateCheck = null;
     });
-    return task.promise;
+    return {checked: task.checked, finished: task.promise};
   };
+  const run = (interactive = false, trigger = 'scheduled') => startCheck(interactive, trigger).finished;
   const automatic = () => run(false);
+  const startPeriodic = () => {
+    if (disabled || stopped || periodic) return;
+    periodic = timers.setInterval(automatic, Math.min(interval, 60000));
+    periodic.unref?.();
+  };
   return {
     run,
+    shouldCheckStartup,
+    runStartup: () => startCheck(false, 'startup'),
     roleChanged() {
       activeUpdateCheck?.controller.abort();
       activeUpdateCheck = null;
       return run(false, 'role');
     },
-    start() {
-      if (disabled || stopped || startup) return;
+    start({runStartup = true} = {}) {
+      if (disabled || stopped || startup || (!runStartup && periodic)) return;
+      if (!runStartup) {
+        startPeriodic();
+        powerMonitor.on('resume', automatic);
+        return;
+      }
       startup = timers.setTimeout(() => {
         if (stopped) return;
-        periodic = timers.setInterval(automatic, Math.min(interval, 60000));
-        periodic.unref?.();
+        startPeriodic();
         return run(false, 'startup');
       }, 4000);
       startup.unref?.();
@@ -536,7 +611,8 @@ function failureText(code, t) {
       return t('无法验证更新签名，已停止更新', 'Couldn’t verify the update signature. The update was stopped.');
     case 'HASH_MISMATCH': return t('更新包校验失败，请重新下载', 'Update verification failed. Download it again.');
     case 'HOST_TIMEOUT': return t('等待超时，本次更新已取消', 'The host is still busy. Update canceled.');
-    case 'HOST_OFFLINE': return t('请先启动主机，再重试', 'Start the host and try again.');
+    case 'HOST_WORKSPACE_BUSY': return t('工作区正在迁移或切换，请等待完成后重试', 'A workspace move or switch is in progress. Wait for it to finish and try again.');
+    case 'HOST_OFFLINE': return t('请先配置主机，再重试', 'Finish host setup and try again.');
     case 'SAVE_PENDING': return t('画布仍忙或尚未保存，请稍后重试', 'The canvas is busy or has unsaved edits. Try again later.');
     case 'HOST_EXIT': case 'HOST_REJECTED': case 'HOST_BUSY':
       return t('主机未确认安全停机，本次更新已取消', 'The host didn’t confirm shutdown. Update canceled.');
@@ -549,7 +625,7 @@ function failureText(code, t) {
   }
 }
 
-function blockerText(reasons = [], t) {
+export function blockerText(reasons = [], t) {
   return [...new Set(reasons.map(reason => {
     if (reason === 'generation_runs') return t('生成', 'generation');
     if (/matting/i.test(reason)) return t('抠图', 'matting');
