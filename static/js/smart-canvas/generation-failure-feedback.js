@@ -20,6 +20,7 @@
         {category:'monthly_spending_cap', retryability:'modify_then_retry', statuses:[], signals:['your project has exceeded its monthly spending cap','monthly_spending_cap']},
         {category:'rate_limited', retryability:'retry_later', statuses:[429], signals:['rate-limiting requests','rate limit','too many requests']},
         {category:'provider_busy', retryability:'retry_later', statuses:[503], signals:['service busy','provider busy','all channels failed','no available channel']},
+        {category:'local_cli_timeout', retryability:'unknown', statuses:[], signals:['antigravity cli 本地等待超时','antigravity cli 执行超时']},
         {category:'processing_timeout', retryability:'retry_later', statuses:[], signals:['maximum processing time','exceeded 15 minutes','processing timeout','task timed out']},
         {category:'network_timeout', retryability:'retry_later', statuses:[408,504], signals:['provider_network_timeout','connecttimeout','readtimeout','writetimeout','pooltimeout','gateway timeout','context deadline exceeded','network timeout','read timeout','connect timeout']},
         {category:'connection_interrupted', retryability:'retry_later', statuses:[], signals:['provider_connection_interrupted','disconnected','connection reset','connection aborted','tls error','broken pipe']},
@@ -155,7 +156,7 @@
         const classified = classify(error);
         const correctedClassification = classified.errorCode === 'duplicate_parameter'
             || classified.titleKey.endsWith('.agy.title')
-            || ['monthly_spending_cap','network_timeout','agy_accounts_disabled'].includes(classified.category)
+            || ['monthly_spending_cap','network_timeout','local_cli_timeout','agy_accounts_disabled'].includes(classified.category)
             || (error?.category === 'provider_internal_error'
                 && ['network_timeout','connection_interrupted','application_internal_error','unknown'].includes(classified.category));
         const value = error?.category && error.category !== 'unknown' && !correctedClassification
@@ -221,7 +222,7 @@
             const useDescription = task.error.technicalError.startsWith('Gemini HTTP ')
                 || task.error.titleKey?.endsWith('.agy.title')
                 || task.error.errorCode === 'duplicate_parameter'
-                || ['rate_limited','monthly_spending_cap','network_timeout','agy_accounts_disabled'].includes(category);
+                || ['rate_limited','monthly_spending_cap','network_timeout','local_cli_timeout','agy_accounts_disabled'].includes(category);
             const detail = useDescription && category !== 'unknown'
                 ? tr(task.error.descriptionKey)
                 : task.error.technicalError.trim() || tr(task.error.titleKey);

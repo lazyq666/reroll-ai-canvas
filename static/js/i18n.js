@@ -13,7 +13,7 @@
         '/static/js/i18n/studio.js?v=asset-1b9c7049dc10',
         '/static/js/i18n/api-settings.js?v=asset-c4295c479c37',
         '/static/js/i18n/canvas.js?v=asset-197b01d4bae0',
-        '/static/js/i18n/smart-canvas.js?v=asset-464892e51f0a',
+        '/static/js/i18n/smart-canvas.js?v=asset-52aab53fc8b8',
     ];
     const tags = scripts.map(src => '<script src="' + src + '"></script>').join('');
     if(document.readyState === 'loading' && document.currentScript){

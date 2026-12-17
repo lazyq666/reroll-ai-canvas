@@ -1939,7 +1939,8 @@ async def generate_gemini_cli_provider_image(prompt, size, model, reference_imag
             raw = await run_gemini_cli(
                 image_prompt,
                 model=model or _ports.GEMINI_CLI_DEFAULT_IMAGE_MODELS[0],
-                timeout=gemini_cli_image_timeout() if antigravity else gemini_cli_timeout(),
+                timeout=gemini_cli_image_timeout(layering=layering) if antigravity else gemini_cli_timeout(),
+                image_request=antigravity,
                 allow_tools=True,
                 workspace_paths=[*ref_paths, run_output_directory],
                 output_format="stream-json" if antigravity else "",
@@ -2380,12 +2381,14 @@ def jimeng_pending_payload(exc: "JimengPendingError"):
         "message": msg,
     }
 
-def gemini_cli_image_timeout():
-    raw = os.getenv("ANTIGRAVITY_IMAGE_TIMEOUT") or os.getenv("GEMINI_CLI_IMAGE_TIMEOUT") or "300"
+def gemini_cli_image_timeout(*, layering=False):
+    # Layer jobs reconstruct a background and multiple foreground PNGs in one CLI turn.
+    default = 900 if layering else 300
+    raw = os.getenv("ANTIGRAVITY_IMAGE_TIMEOUT") or os.getenv("GEMINI_CLI_IMAGE_TIMEOUT") or default
     try:
         return max(60, min(1800, int(raw)))
     except Exception:
-        return 300
+        return default
 
 def decode_wsl_output(data: bytes) -> str:
     data = data or b""

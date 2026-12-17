@@ -7,6 +7,8 @@ import json
 import os
 import re
 import shutil
+import stat
+import sys
 import time
 import uuid
 from collections import Counter
@@ -64,6 +66,26 @@ def quota_rejection(payload, text="", *, failed=False):
     return None
 
 
+def _private_file_session(home: Path) -> bool:
+    """Use agy's existing per-account fallback only. Never read or migrate a token."""
+    directory = home / ".gemini" / "antigravity-cli"
+    try:
+        for path in (home.parent, home, directory.parent, directory):
+            info = path.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & (0o077 if path == home else 0o022)):
+                raise _error("agy_invalid_profile")
+        info = (directory / "antigravity-oauth-token").lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        raise _error("agy_invalid_profile") from None
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o600 or not info.st_size):
+        raise _error("agy_invalid_profile")
+    return True
+
+
 def profile_environment(home: Path):
     # No global HOME changes. Never let a managed subscription inherit API/ADC routing.
     env = {k: v for k, v in os.environ.items()
@@ -72,6 +94,8 @@ def profile_environment(home: Path):
                XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"))
     if os.name == "nt":
         env.update(APPDATA=str(home / "AppData/Roaming"), LOCALAPPDATA=str(home / "AppData/Local"))
+    elif sys.platform == "darwin" and _private_file_session(home):
+        env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "true"
     return env
 
 

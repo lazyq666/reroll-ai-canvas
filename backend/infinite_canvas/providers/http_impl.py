@@ -3924,6 +3924,7 @@ async def run_gemini_cli(
     workspace_paths=None,
     output_format="",
     profile_home=None,
+    image_request=False,
     layer_output_dir=None,
     thinking_level=None,
 ):
@@ -3982,6 +3983,11 @@ async def run_gemini_cli(
                 pass
         if isinstance(exc, asyncio.CancelledError):
             raise
+        if image_request:
+            raise HTTPException(504, detail=(
+                f"Antigravity CLI 本地等待超时（{timeout_seconds} 秒）。任务结果未知，请先检查是否已生成。"
+                "可设置 ANTIGRAVITY_IMAGE_TIMEOUT 或 GEMINI_CLI_IMAGE_TIMEOUT 调整等待时间。"
+            )) from exc
         raise HTTPException(status_code=504, detail=f"{gemini_cli_display_name(exe)} 执行超时。可设置 GEMINI_CLI_TIMEOUT 增大等待时间。") from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=400, detail=f"未找到 {gemini_cli_display_name(exe)}：{exe}") from exc

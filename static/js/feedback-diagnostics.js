@@ -210,7 +210,8 @@
         const httpStatus = number(error.httpStatus || error.http_status || error.status_code || status || observedStatus);
         const errorCode = identifier(error.errorCode || error.error_code || fallback.errorCode || fallback.diagnostics?.upstream_error_code);
         const classified = failureFeedback.classify({technicalError:technical, httpStatus, errorCode});
-        const category = classified.category !== 'monthly_spending_cap' && classified.errorCode !== 'duplicate_parameter'
+        const category = !['monthly_spending_cap','local_cli_timeout'].includes(classified.category)
+            && classified.errorCode !== 'duplicate_parameter'
             && failureFeedback.rules.some(rule => rule.category === error.category)
             ? error.category : classified.category;
         return {category, httpStatus, errorCode:errorCode || identifier(classified.errorCode)};

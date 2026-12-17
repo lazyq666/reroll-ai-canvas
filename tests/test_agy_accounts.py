@@ -2,17 +2,18 @@
 import asyncio
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from infinite_canvas.agy_accounts import AgyAccounts, AgyQuotaExhausted, quota_rejection
+from infinite_canvas.agy_accounts import AgyAccounts, AgyQuotaExhausted, profile_environment, quota_rejection
 from infinite_canvas.auth_system import background_actor
 from infinite_canvas.providers import cli_impl, http_impl
 from tests.runtime_env import ensure_test_workspace, unload_main
@@ -272,6 +273,47 @@ class AgyAccountTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([None, backup, None], [home for home, _ in calls])
             output.assert_called_once()
 
+    async def test_layer_timeout_keeps_the_selected_account_and_explicit_image_limits(self):
+        key = (await self.add())["accounts"][1]["id"]
+        await self.accounts.manage("owner", "primary", key)
+        home = self.root / key
+        session = home / ".gemini/antigravity-cli/antigravity-oauth-token"
+        session.parent.mkdir(parents=True)
+        session.write_bytes(b"fixture")
+        session.chmod(0o600)
+        source = self.root / "source.png"
+        Image.new("RGB", (32, 24)).save(source)
+        ports = SimpleNamespace(AGY_ACCOUNTS=self.accounts, BASE_DIR=str(self.root))
+        with (cli_impl.bind_ports(ports), http_impl.bind_ports(ports),
+              patch.object(cli_impl, "gemini_cli_executable", return_value="/bin/agy"),
+              patch.object(http_impl, "gemini_cli_executable", return_value="/bin/agy"),
+              patch.object(cli_impl, "gemini_cli_reference_paths", AsyncMock(return_value=([str(source)], []))),
+              patch.dict(os.environ, ANTIGRAVITY_IMAGE_TIMEOUT="", GEMINI_CLI_IMAGE_TIMEOUT=""),
+              patch.object(http_impl, "start_cli", AsyncMock()) as start):
+            for layers, override, expected in [(False, {}, 300), (True, {}, 900),
+                    (True, {"GEMINI_CLI_IMAGE_TIMEOUT": "185"}, 185),
+                    (True, {"ANTIGRAVITY_IMAGE_TIMEOUT": "210", "GEMINI_CLI_IMAGE_TIMEOUT": "185"}, 210)]:
+                start.reset_mock()
+                proc = start.return_value = SimpleNamespace(
+                    returncode=None, communicate=AsyncMock(side_effect=asyncio.TimeoutError),
+                    kill=Mock(), wait=AsyncMock())
+                with patch.dict(os.environ, override), self.assertRaises(HTTPException) as error:
+                    await cli_impl.generate_gemini_cli_provider_image(
+                        "split", "2K", "auto", operation="image.layer_decomposition" if layers else "image.generate")
+                self.assertEqual(504, error.exception.status_code)
+                start.assert_awaited_once()
+                proc.kill.assert_called_once()
+                cmd, kwargs = start.await_args
+                self.assertEqual(f"{expected}s", cmd[cmd.index("--print-timeout") + 1])
+                self.assertEqual(layers, "--sandbox" in cmd)
+                self.assertEqual(str(home), kwargs["env"]["HOME"])
+                if sys.platform == "darwin":
+                    self.assertEqual("true", kwargs["env"]["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"])
+                self.assertIn(f"{expected} 秒", error.exception.detail)
+                self.assertIn("ANTIGRAVITY_IMAGE_TIMEOUT", error.exception.detail)
+                self.assertIn("GEMINI_CLI_IMAGE_TIMEOUT", error.exception.detail)
+                self.assertNotIn("GEMINI_CLI_TIMEOUT", error.exception.detail)
+
     async def test_login_is_cancelable_and_shared_home_is_rejected(self):
         async def waiting(home, *, login=False):
             if login:
@@ -353,6 +395,57 @@ class AgyAccountTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipIf(os.name == "nt", "macOS executable lookup")
 class AgyDesktopTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_an_existing_private_macos_session_reuses_file_storage(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        home = root / ("a" * 32)
+        home.mkdir(mode=0o700)
+        session = home / ".gemini/antigravity-cli/antigravity-oauth-token"
+        session.parent.mkdir(parents=True)
+        flag = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
+        self.enterContext(patch.dict(os.environ, {flag: "inherited", "GOOGLE_API_KEY": "fixture"}))
+        self.enterContext(patch("sys.platform", "darwin"))
+        self.assertNotIn(flag, profile_environment(home))
+        session.write_bytes(b"fixture")
+        session.chmod(0o600)
+        exe = root / "agy"
+        exe.write_text(
+            '#!/bin/sh\n[ "$*" = "login --status" ] || exit 2\n'
+            '[ "$HOME" -ef . ] && [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = true ] || exit 3\n'
+            '[ -z "$GOOGLE_API_KEY" ] && [ "$XDG_CONFIG_HOME" = "$HOME/.config" ] || exit 4\n'
+            'echo "Signed in as fixture@example.test"\n'
+        )
+        exe.chmod(0o700)
+        accounts = AgyAccounts(root, lambda: str(exe))
+        self.assertEqual("fixture@example.test", await accounts._command(home))
+        self.assertEqual("inherited", os.environ[flag])
+        self.assertEqual(b"fixture", session.read_bytes())
+        other = root / ("b" * 32)
+        other.mkdir(mode=0o700)
+        self.assertNotIn(flag, profile_environment(other))
+        self.assertEqual(str(other), profile_environment(other)["HOME"])
+        with patch("sys.platform", "linux"):
+            self.assertNotIn(flag, profile_environment(home))
+        root.chmod(0o720)
+        with self.assertRaises(HTTPException):
+            profile_environment(home)
+        root.chmod(0o700)
+        session.chmod(0o644)
+        with self.assertRaises(HTTPException):
+            profile_environment(home)
+        session.chmod(0o600)
+        home.chmod(0o755)
+        with self.assertRaises(HTTPException):
+            profile_environment(home)
+        home.chmod(0o700)
+        outside = session.replace(root / "unrelated")
+        session.hardlink_to(outside)
+        with self.assertRaises(HTTPException):
+            profile_environment(home)
+        session.unlink()
+        session.symlink_to(outside)
+        with self.assertRaises(HTTPException):
+            profile_environment(home)
+
     async def test_missing_cli_is_distinct_from_signed_out_and_failed_login_check(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
