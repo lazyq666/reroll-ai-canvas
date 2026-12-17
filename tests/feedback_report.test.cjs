@@ -131,6 +131,42 @@ test('upload timeouts use a readable notification and keep the original error in
     assert.equal(feedback.classify({technicalError:'ReadTimeout'}).titleKey,'smart.error.network_timeout.title');
 });
 
+test('Antigravity local waits stay distinct from gateway timeouts in alerts and saved failures', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
+    const feedback = page.SmartCanvasModules.generationFailureFeedback;
+    for (const technicalError of ['Antigravity CLI 执行超时。可设置 GEMINI_CLI_TIMEOUT 增大等待时间。',
+        'Antigravity CLI 本地等待超时（900 秒）。任务结果未知，请先检查是否已生成。']) {
+        const error = {httpStatus:504, technicalError, category:'network_timeout'};
+        assert.equal(feedback.classify(error).retryability, 'unknown');
+        assert.equal(feedback.localize(error).category, 'local_cli_timeout');
+        assert.match(feedback.aggregate([{status:'failed',...error}]).message,/local_cli_timeout\.description/);
+        const failure = page.StudioFeedbackDiagnostics.describeFailure({tasks:[{status:'failed',errorDetail:error}]});
+        assert.equal(failure.category,'local_cli_timeout');
+        assert.equal(failure.tasks[0].category,'local_cli_timeout');
+    }
+    assert.equal(feedback.classify({httpStatus:504,technicalError:'Gateway timeout'}).category,'network_timeout');
+});
+
+test('a recovered layer failure keeps the actual parameters and elapsed time without claiming cancellation', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
+    const feedback = page.SmartCanvasModules.generationFailureFeedback;
+    const technicalError = '图层拆分底图校验失败（base_transparency）：Background layer must be opaque';
+    const error = {technicalError, httpStatus:409, category:'cancelled_or_replaced'};
+    const task = {status:'failed', runMs:890573.96698, errorDetail:error};
+    const log = {status:'failed', runMs:0, durationMs:0, tasks:[task],
+        request:{provider_id:'', model:'', size:''},
+        diagnostics:{provider_id:'gemini-cli',parameters:{model:'auto', resolution_tier:'2K', prompt:'private prompt'}}};
+    const report = feedback.diagnosticReport(log);
+    assert.match(report,/smart.diagnosticDuration: 890574 ms/);
+    assert.match(report,/"provider_id":"gemini-cli".*"model":"auto".*"size":"2K"/);
+    assert.doesNotMatch(report,/cancelled_or_replaced|private prompt/);
+    assert.equal(feedback.classify({technicalError,httpStatus:502}).category,'layer_output_invalid');
+    const failure = page.StudioFeedbackDiagnostics.describeFailure(log);
+    assert.equal(failure.category,'layer_output_invalid');
+    assert.equal(failure.durationMs,890574);
+    assert.equal(feedback.classify({technicalError:'用户取消了生成任务以立即重启',httpStatus:409}).category,'cancelled_or_replaced');
+});
+
 test('Antigravity accounts switched off are distinct from cancelled jobs and quota errors', () => {
     const feedback = loadFeedback().SmartCanvasModules.generationFailureFeedback;
     const technicalError = 'Antigravity CLI 账号已全部停用，请在模型供应商中启用一个账号。';

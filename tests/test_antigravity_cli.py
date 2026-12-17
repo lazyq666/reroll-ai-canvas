@@ -162,6 +162,14 @@ class AntigravityCliTests(unittest.TestCase):
         self.assertIn("RESOURCE_EXHAUSTED", text)
         self.assertIn("Image failed to generate", raw["error"])
 
+    def test_agy_nested_stream_preserves_the_current_conversation_and_result(self):
+        cid = "cbf4e1c1-eceb-4e8e-81c3-fecbf6e58001"
+        raw, text = cli_impl.gemini_cli_parse_stdout("\n".join(map(json.dumps, [
+            {"event": "init", "conversation_id": cid, "init": {"tools": ["generate_image"]}},
+            {"event": "result", "result": {"conversation_id": cid, "status": "SUCCESS", "response": "done"}},
+        ])))
+        self.assertEqual((cid, "SUCCESS", "done"), (raw.get("conversation_id"), raw.get("status"), text))
+
     def test_image_chat_requests_read_only_tools_for_resolved_paths(self):
         payload = SimpleNamespace(
             system_prompt="",

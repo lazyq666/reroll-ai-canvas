@@ -4121,7 +4121,9 @@ class GenerationOutputMaterializer:
                     "download_failed", "Materialized base image is unavailable"
                 )
             if full_canvas:
-                inspected_base = await asyncio.to_thread(prepare_aligned_layer, base_path)
+                inspected_base = await asyncio.to_thread(
+                    prepare_aligned_layer, base_path, verified_base_alpha=source.get("verified_base_alpha", ""),
+                )
             else:
                 inspected_base = inspect_base_image(
                     base_path,
@@ -4131,7 +4133,7 @@ class GenerationOutputMaterializer:
         except (LayerDecompositionError, OSError, ValueError) as exc:
             code = getattr(exc, "code", "download_failed")
             detail = getattr(exc, "detail", str(exc))
-            raise GenerationRunConflict(
+            raise GenerationOutputSaveError(
                 f"图层拆分底图校验失败（{code}）：{detail}"
             ) from exc
         canvas_size = (inspected_base.width, inspected_base.height)

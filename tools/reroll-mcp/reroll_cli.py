@@ -766,6 +766,8 @@ def main(argv=None, *, bridge_factory=Bridge, clock=time.monotonic, sleep=time.s
         grid = args.command == 'repair' and args.grid_only
         if submitting_command:
             args.provider = (args.provider or 'auto').strip() or 'auto'
+            if args.command in ('repair', 'layers') and args.model is None:
+                args.model = 'auto' if args.command == 'layers' and args.provider == 'gemini-cli' else 'gemini-nano-banana-3'
             if args.prompt is None or not args.model:
                 raise UsageError()
             if args.dry_run and (args.async_mode or args.request_id):

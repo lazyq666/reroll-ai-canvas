@@ -476,11 +476,13 @@ Use `--dry-run` to check settings and local image headers without uploading or g
 | Model / 模型 | Prompt and layout / 提示词与图层 | Resolution / 分辨率 |
 | --- | --- | --- |
 | `gemini-nano-banana-3` (default) | Required prompt, full-size layers / 必填提示词，整图对齐。 `--thinking-level minimal\|medium\|high` (default `high`) | `1K`, `2K` (default) |
+| `gemini-cli` / `auto` (Antigravity CLI) | Required prompt, original-size PNGs / 必填提示词，保留原图尺寸 | `1K`, `2K` (default) |
 | `apimart` / `seedream-5-0-pro` | Optional prompt, positioned regions / 提示词可选，按区域定位 | `auto`, `1K`, `1.5K`, `2K` (default) |
 
 ```sh
 reroll layers 'Separate the person, cup and background' --image portrait.png --dry-run --json
 reroll layers 'Separate the person, cup and background' --image portrait.png --output ./results
+reroll layers 'Separate the shapes' --provider gemini-cli --image shapes.png --save-layers --dry-run --json
 reroll layers --provider apimart --model seedream-5-0-pro --image portrait.png --async --json
 reroll result '<run_id>' --save-layers --output ./results --json
 ```
