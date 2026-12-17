@@ -32,7 +32,7 @@ import zipfile
 from fractions import Fraction
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import httpx
 import requests
@@ -62,15 +62,16 @@ try:
 except Exception:
     JIMENG_DEFAULT_POLL_SECONDS = 900
 
+from . import space65535
 from .ports import DynamicPorts, HttpPorts
 from .core import Pending
-from ..layer_decomposition import parse_aligned_layer_decomposition, parse_apimart_layer_decomposition
+from ..layer_decomposition import LayerDecompositionError, parse_aligned_layer_decomposition, parse_apimart_layer_decomposition
 from ..agy_accounts import profile_environment, quota_rejection
 from ..cli_runtime import start_cli
 from ..image_capabilities import image_request_size
 from ..media import finish_media_io
 from ..image_repair import ImageRepairError, binary_repair_prompt, prepare_binary_mask_inputs
-from ..outbound_security import httpx_get_public
+from ..outbound_security import OutboundUrlError, httpx_get_public
 from .implementation import (
     codex_cli_executable,
     codex_decode_output,
@@ -1105,6 +1106,7 @@ async def save_ai_image_to_output(
     expected_size="",
     expected_aspect="",
     public_url_only=False,
+    layer_role: Literal["base", "foreground", ""] = "",
 ):
     from ..image_originals import inspect_image
     clean_stable_id = re.sub(
@@ -1133,8 +1135,22 @@ async def save_ai_image_to_output(
     filename = f"{relative_stem}.png"
     path = _ports.output_path_for(filename, category)
     def store(content):
-        metadata = inspect_image(content)
-        if expected_format and metadata["format"] != expected_format:
+        try:
+            metadata = inspect_image(content)
+        except ValueError as exc:
+            if layer_role:
+                raise LayerDecompositionError("corrupt_image", "Layer image cannot be decoded") from exc
+            raise
+        extension = metadata["extension"]
+        if (layer_role == "base" and image_data.get("space_task_id")
+                and metadata["format"] == "jpeg" and metadata["frame_count"] == 1):
+            with Image.open(BytesIO(content)) as image, BytesIO() as stream:
+                image.convert("RGBA").save(stream, "PNG")
+                content = stream.getvalue()
+            extension = ".png"
+        elif layer_role and (metadata["format"] != "png" or metadata["frame_count"] != 1):
+            raise LayerDecompositionError("layer_mime", "Expected a single PNG or an opaque JPEG base")
+        elif expected_format and metadata["format"] != expected_format:
             raise ValueError("image_format_mismatch")
         if expected_format in {"gif", "svg"} and re.fullmatch(r"[0-9]+x[0-9]+", expected_size):
             if tuple(map(int, expected_size.split("x"))) != (metadata["width"], metadata["height"]):
@@ -1143,7 +1159,7 @@ async def save_ai_image_to_output(
             width, height = map(int, expected_aspect.split(":"))
             if not height or abs(metadata["width"] / metadata["height"] / (width / height) - 1) > 0.07:
                 raise ValueError("image_dimensions_mismatch")
-        name = relative_stem + metadata["extension"]
+        name = relative_stem + extension
         _atomic_save_image(_ports.output_path_for(name, category), content)
         return _ports.output_url_for(name, category)
     if clean_stable_id:
@@ -1155,7 +1171,13 @@ async def save_ai_image_to_output(
                     return store(Path(existing_path).read_bytes())
                 return _ports.output_url_for(existing_name, category)
     if image_data["type"] == "b64":
-        return store(base64.b64decode(image_data["value"]))
+        try:
+            content = base64.b64decode(image_data["value"])
+        except ValueError as exc:
+            if layer_role:
+                raise LayerDecompositionError("corrupt_image", "Invalid base64 layer data") from exc
+            raise
+        return store(content)
     value = image_data["value"]
     if not public_url_only and (value.startswith(("/assets/", "/api/storage-files/")) or os.path.isfile(value)):
         source_path = (
@@ -1171,14 +1193,24 @@ async def save_ai_image_to_output(
     try:
         timeout = httpx.Timeout(connect=20.0, read=300.0, write=60.0, pool=20.0)
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            response = await httpx_get_public(client, value) if public_url_only else await client.get(value)
+            if public_url_only and layer_role and image_data.get("space_task_id"):
+                response = await space65535.download_layer(client, value, image_data["space_task_id"])
+            else:
+                response = await httpx_get_public(client, value) if public_url_only else await client.get(value)
             response.raise_for_status()
-            return store(response.content)
+            if not layer_role:
+                return store(response.content)
     except Exception as e:
+        if layer_role:
+            if isinstance(e, OutboundUrlError) and not isinstance(e.__cause__, OSError):
+                raise LayerDecompositionError("layer_download_blocked", "Layer URL blocked by network policy") from e
+            reason = f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
+            raise LayerDecompositionError("layer_download_failed", reason) from e
         if expected_format or isinstance(e, ValueError):
             raise ValueError("image_download_failed") from e
         print(f"保存上游图片失败: {e}; url={value}")
         return value
+    return store(response.content)
 
 async def save_remote_video_to_output(
     url,
@@ -1499,8 +1531,8 @@ def apimart_veo31_model(model: str) -> str:
     allowed = {"veo3.1-fast", "veo3.1-quality", "veo3.1-lite"}
     return value if value in allowed else "veo3.1-fast"
 
-async def fetch_image_task_payload(client, task_id, provider=None):
-    task_url = image_task_url_for_provider(provider, task_id)
+async def fetch_image_task_payload(client, task_id, provider=None, *, layer_tasks_url=""):
+    task_url = f"{layer_tasks_url}/{task_id}" if layer_tasks_url else image_task_url_for_provider(provider, task_id)
     response = await httpx_request_with_transient_retries(
         client,
         "GET",
@@ -1509,7 +1541,10 @@ async def fetch_image_task_payload(client, task_id, provider=None):
         headers=api_headers(provider=provider),
     )
     response.raise_for_status()
-    return response.json()
+    raw = response.json()
+    if layer_tasks_url:
+        space65535.check_task(raw, task_id)
+    return raw
 
 def responses_output_text_image(raw):
     """兜底解析：部分 RS 中转不返回标准 image_generation_call，而是把生图结果
@@ -1796,7 +1831,7 @@ def extract_image_flexible(value, depth=0):
 def image_task_fail_reason(payload):
     task_data = image_task_data(payload)
     error = task_data.get("error") if isinstance(task_data.get("error"), dict) else {}
-    return task_data.get("fail_reason") or task_data.get("message") or error.get("message") or (payload.get("message") if isinstance(payload, dict) else "") or "生图任务失败"
+    return task_data.get("fail_reason") or task_data.get("error_message") or task_data.get("message") or error.get("message") or (payload.get("message") if isinstance(payload, dict) else "") or "生图任务失败"
 
 def looks_like_html_response(text: str) -> bool:
     sample = str(text or "").lstrip()[:200].lower()
@@ -2661,6 +2696,7 @@ async def generate_http_provider_image(
     capability = _ports.resolved_image_capability(provider, model)
     nano_banana = capability.request_profile == "nano_banana_3"
     layering = operation == "image.layer_decomposition"
+    space_tasks = space65535.tasks_url(provider) if nano_banana and layering else ""
     if image_request_mode in {"openai-video-proxy", "openai-json"} and quality:
         raise HTTPException(status_code=422, detail={"code": "parameter_value", "field": "quality"})
     request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (nano_banana or is_gpt2 or is_apimart or image_request_mode in {"openai-json", "openai-video-proxy", "openai-responses"}) else _ports.AI_REQUEST_TIMEOUT
@@ -2693,10 +2729,27 @@ async def generate_http_provider_image(
                 raise HTTPException(status_code=422, detail={"code": "repair_invalid"})
             request_refs = await nano_banana_mask_references(refs) if masked else image_refs
             request_prompt = binary_repair_prompt(prompt) if masked else prompt
+            options = nano_banana_image_options(capability, image_options, transparent_png)
+            if space_tasks:
+                body = await space65535.layer_request(
+                    client, capability, nano_banana_layer_prompt(prompt), _ports.reference_to_data_url(image_refs[0]),
+                    resolution_tier, options["thinking_level"],
+                )
+                raw = await space65535.submit_layer(
+                    client, space_tasks, api_headers(provider=provider, model=model), body, on_remote,
+                )
+                task_id = raw["id"]
+                status = image_task_status(raw)
+                if status in _ports.IMAGE_TASK_FAILED_STATUSES:
+                    raise LayerDecompositionError("layer_task_failed", "65535 分层任务失败，请查看渠道任务记录")
+                if status not in _ports.IMAGE_TASK_SUCCESS_STATUSES:
+                    raw = await wait_for_image_task(
+                        client, task_id, provider, minimum_timeout=1800.0, layer_tasks_url=space_tasks,
+                    )
+                return space65535.layer_result(raw, task_id)
             body = nano_banana_http_body(
                 capability, request_prompt, request_refs, size=size, aspect_ratio=aspect_ratio,
-                resolution_tier=resolution_tier, count=requested_count,
-                options=nano_banana_image_options(capability, image_options, transparent_png),
+                resolution_tier=resolution_tier, count=requested_count, options=options,
                 official_apimart=official_apimart, layering=layering, masked=masked,
             )
             request_url = edit_url if not official_apimart and not layering and refs and provider.get("image_edit_endpoint") else gen_url
@@ -3362,7 +3415,7 @@ def video_output_urls(raw):
             deduped.append(url)
     return deduped
 
-async def wait_for_image_task(client, task_id, provider=None, *, minimum_timeout=0):
+async def wait_for_image_task(client, task_id, provider=None, *, minimum_timeout=0, layer_tasks_url=""):
     is_apimart = is_apimart_provider(provider)
     timeout = max(minimum_timeout, _ports.APIMART_IMAGE_TASK_TIMEOUT if is_apimart else _ports.IMAGE_TASK_TIMEOUT)
     interval = _ports.APIMART_IMAGE_POLL_INTERVAL if is_apimart else _ports.IMAGE_POLL_INTERVAL
@@ -3375,7 +3428,7 @@ async def wait_for_image_task(client, task_id, provider=None, *, minimum_timeout
             initial_delay = 0
             if time.monotonic() >= deadline:
                 break
-        last_payload = await fetch_image_task_payload(client, task_id, provider)
+        last_payload = await fetch_image_task_payload(client, task_id, provider, layer_tasks_url=layer_tasks_url)
         status = image_task_status(last_payload)
         if not status:
             try:
@@ -3386,8 +3439,12 @@ async def wait_for_image_task(client, task_id, provider=None, *, minimum_timeout
         if status in _ports.IMAGE_TASK_SUCCESS_STATUSES:
             return last_payload
         if status in _ports.IMAGE_TASK_FAILED_STATUSES:
+            if layer_tasks_url:
+                raise LayerDecompositionError("layer_task_failed", "65535 分层任务失败，请查看渠道任务记录")
             raise HTTPException(status_code=502, detail=f"生图任务失败：{image_task_fail_reason(last_payload)}")
         await asyncio.sleep(min(interval, max(0.0, deadline - time.monotonic())))
+    if layer_tasks_url:
+        raise HTTPException(504, f"65535 分层任务等待超时，请查询原任务 {task_id}")
     raw_text = json.dumps(last_payload, ensure_ascii=False)[:800] if last_payload else ""
     extra = f"，最后响应：{raw_text}" if raw_text else ""
     raise HTTPException(status_code=504, detail=f"生图任务超时（已等待 {int(timeout)} 秒），task_id={task_id}{extra}")
@@ -4999,6 +5056,10 @@ async def recover_http_image_task(provider, task_id, kind="image"):
         if not urls:
             raise HTTPException(status_code=502, detail="上游视频任务没有返回视频")
         return {"status": "succeeded", "videos": urls, "task_id": task_id, "raw": raw}
+    space_tasks = (
+        space65535.tasks_url(provider)
+        if kind == "image_layer_decomposition_full_canvas" and space65535.is_image_task_id(task_id) else ""
+    )
     timeout = httpx.Timeout(
         connect=20.0, read=300.0, write=60.0, pool=20.0
     )
@@ -5006,7 +5067,7 @@ async def recover_http_image_task(provider, task_id, kind="image"):
         async with httpx.AsyncClient(
             timeout=timeout, follow_redirects=True
         ) as client:
-            raw = await fetch_image_task_payload(client, task_id, provider)
+            raw = await fetch_image_task_payload(client, task_id, provider, layer_tasks_url=space_tasks)
     except httpx.HTTPStatusError as exc:
         log_net_error(
             "查询生图任务 HTTP状态错误 "
@@ -5033,6 +5094,8 @@ async def recover_http_image_task(provider, task_id, kind="image"):
         kind in {"image_layer_decomposition", "image_layer_decomposition_full_canvas"}
         and status in _ports.IMAGE_TASK_SUCCESS_STATUSES
     ):
+        if space_tasks:
+            return {"status": "succeeded", **space65535.layer_result(raw, task_id)}
         parse = parse_aligned_layer_decomposition if kind.endswith("full_canvas") else parse_apimart_layer_decomposition
         return {
             "status": "succeeded",

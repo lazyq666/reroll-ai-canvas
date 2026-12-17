@@ -20,6 +20,13 @@
         {category:'monthly_spending_cap', retryability:'modify_then_retry', statuses:[], signals:['your project has exceeded its monthly spending cap','monthly_spending_cap']},
         {category:'rate_limited', retryability:'retry_later', statuses:[429], signals:['rate-limiting requests','rate limit','too many requests']},
         {category:'provider_busy', retryability:'retry_later', statuses:[503], signals:['service busy','provider busy','all channels failed','no available channel']},
+        {category:'layer_source_invalid', retryability:'modify_then_retry', statuses:[], signals:['layer_source_invalid']},
+        {category:'layer_submission_unknown', retryability:'unknown', statuses:[], signals:['layer_submission_unknown']},
+        {category:'layer_task_failed', retryability:'unknown', statuses:[], signals:['layer_task_failed']},
+        {category:'layer_download_blocked', retryability:'unknown', statuses:[], signals:['layer_download_blocked']},
+        {category:'layer_download_failed', retryability:'unknown', statuses:[], signals:['layer_download_failed','（download_failed）：image_download_failed']},
+        {category:'layer_format_invalid', retryability:'unknown', statuses:[], signals:['layer_mime','layer_format_invalid']},
+        {category:'layer_output_invalid', retryability:'unknown', statuses:[], signals:['layer_output_invalid','base_transparency','background layer must be opaque','图层拆分底图校验失败','图层校验失败','alpha_transparency_required','layer_dimensions','个图层下载或校验失败']},
         {category:'processing_timeout', retryability:'retry_later', statuses:[], signals:['maximum processing time','exceeded 15 minutes','processing timeout','task timed out']},
         {category:'network_timeout', retryability:'retry_later', statuses:[408,504], signals:['provider_network_timeout','connecttimeout','readtimeout','writetimeout','pooltimeout','gateway timeout','context deadline exceeded','network timeout','read timeout','connect timeout']},
         {category:'connection_interrupted', retryability:'retry_later', statuses:[], signals:['provider_connection_interrupted','disconnected','connection reset','connection aborted','tls error','broken pipe']},
@@ -149,12 +156,16 @@
             providerId,
         };
     }
+    function isLayerFailure(category){
+        return category.startsWith('layer_');
+    }
     function localize(error, translate){
         const tr = typeof translate === 'function' ? translate : key => key;
         // Revisit generic errors when the stored provider response is more specific.
         const classified = classify(error);
         const correctedClassification = classified.errorCode === 'duplicate_parameter'
             || classified.titleKey.endsWith('.agy.title')
+            || isLayerFailure(classified.category)
             || ['monthly_spending_cap','network_timeout','agy_accounts_disabled'].includes(classified.category)
             || (error?.category === 'provider_internal_error'
                 && ['network_timeout','connection_interrupted','application_internal_error','unknown'].includes(classified.category));
@@ -221,6 +232,7 @@
             const useDescription = task.error.technicalError.startsWith('Gemini HTTP ')
                 || task.error.titleKey?.endsWith('.agy.title')
                 || task.error.errorCode === 'duplicate_parameter'
+                || isLayerFailure(category)
                 || ['rate_limited','monthly_spending_cap','network_timeout','agy_accounts_disabled'].includes(category);
             const detail = useDescription && category !== 'unknown'
                 ? tr(task.error.descriptionKey)
@@ -392,6 +404,7 @@
     window.SmartCanvasModules.generationFailureFeedback = Object.freeze({
         rules:RULES,
         classify,
+        isLayerFailure,
         localize,
         recoveryAction,
         actionName,

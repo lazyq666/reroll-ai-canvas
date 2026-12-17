@@ -429,6 +429,11 @@ def _exception_status_code(exc: BaseException) -> int:
 def generation_failure_details(exc: BaseException) -> tuple[str, int]:
     """Keep transport timeouts distinct from an actual HTTP error response."""
     chain = tuple(_exception_chain(exc))
+    # Keep the failing step, even when the underlying error is a transport timeout.
+    if isinstance(exc, LayerDecompositionError):
+        return f"{exc.code}: {exc.detail}", 422 if exc.code == "layer_source_invalid" else 502
+    if isinstance(exc, GenerationRunError) and any(isinstance(e, LayerDecompositionError) for e in chain):
+        return exc.detail, exc.status_code
     has_response = any(
         getattr(getattr(current, "response", None), "status_code", 0)
         for current in chain
@@ -2056,9 +2061,18 @@ class GenerationRuns:
                 projection_failure = isinstance(
                     exc, GenerationRunLifecycleProjectionError
                 )
+                # A completed layer job cannot repair invalid files by polling.
+                # Allow one GET-only recovery for a failed transfer, never a new POST.
+                layer_error = next(
+                    (e for e in _exception_chain(exc) if isinstance(e, LayerDecompositionError)), None
+                )
+                final_layer_failure = layer_error is not None and not (
+                    layer_error.code == "layer_download_failed" and run.remote_refs
+                    and not recovery_execution and not provider_completed
+                )
                 run.status = (
                     "failed"
-                    if projection_failure
+                    if projection_failure or final_layer_failure
                     else "running"
                     if (
                         not missing_recovery_credential
@@ -2087,6 +2101,7 @@ class GenerationRuns:
                     False
                     if (
                         projection_failure
+                        or final_layer_failure
                         or missing_recovery_credential
                         or permanent_recovery_failure
                     )
@@ -4089,12 +4104,13 @@ class GenerationOutputMaterializer:
             raise GenerationRunConflict("图层拆分缺少 Managed Media 文件检查能力")
         full_canvas = source.get("layout") == "full_canvas"
 
-        async def save(value: Mapping[str, Any], stable_id: str) -> str:
+        async def save(value: Mapping[str, Any], stable_id: str, *, is_base: bool = False) -> str:
             image = layer_output_image(value)
             if full_canvas:
                 return await self._ports.save_image(
                     image, prefix="layer_decomposition_", stable_id=stable_id,
                     expected_format="png", public_url_only=True,
+                    layer_role="base" if is_base else "foreground",
                 )
             try:
                 local_url = await self._ports.save_image(
@@ -4114,7 +4130,7 @@ class GenerationOutputMaterializer:
             return str(local_url)
 
         try:
-            base_url = await save(base, f"{run_id}_base")
+            base_url = await save(base, f"{run_id}_base", is_base=True)
             base_path = output_file(base_url)
             if not base_path:
                 raise LayerDecompositionError(
@@ -4131,7 +4147,7 @@ class GenerationOutputMaterializer:
         except (LayerDecompositionError, OSError, ValueError) as exc:
             code = getattr(exc, "code", "download_failed")
             detail = getattr(exc, "detail", str(exc))
-            raise GenerationRunConflict(
+            raise GenerationOutputSaveError(
                 f"图层拆分底图校验失败（{code}）：{detail}"
             ) from exc
         canvas_size = (inspected_base.width, inspected_base.height)
