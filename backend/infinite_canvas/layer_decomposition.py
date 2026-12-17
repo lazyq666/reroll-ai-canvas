@@ -303,7 +303,7 @@ def parse_aligned_layer_decomposition(raw: Mapping[str, Any]) -> dict[str, Any]:
             continue
         urls = record.get("url") if isinstance(record, Mapping) else record
         for url in urls if isinstance(urls, list) else [urls]:
-            if isinstance(url, str) and url.startswith("data:image/png;base64,"):
+            if isinstance(url, str) and url.startswith(("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/jpg;base64,")):
                 images.append({"type": "b64", "value": url.split(",", 1)[1]})
             elif isinstance(url, str) and url.startswith(("https://", "http://")):
                 images.append({"type": "url", "value": url})

@@ -2,6 +2,7 @@ import base64
 import asyncio
 import contextlib
 import json
+import socket
 import unittest
 from io import BytesIO
 from unittest.mock import patch
@@ -48,7 +49,13 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
             return handle_request(request)
 
         def mock_client(*args, **kwargs):
-            return client(*args, transport=httpx.MockTransport(handle), **kwargs)
+            proxy = kwargs.pop("proxy", None)
+
+            def send(request):
+                request.extensions["test_proxy"] = proxy
+                return handle(request)
+
+            return client(*args, transport=httpx.MockTransport(send), **kwargs)
 
         with contextlib.ExitStack() as stack:
             stack.enter_context(patch.object(main, "get_api_provider", return_value=provider))
@@ -224,6 +231,259 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([0, 0, 32, 32], result["layers"][0]["absolute_bbox"])
         self.assertEqual(["/v1/images/generations", "/v1/tasks/task-layer-fixture", "/scene.png", "/foreground.png"],
                          [request.url.path for request in requests])
+
+    def layer_payload(self, pid, image=None):
+        return main.LayerDecompositionRequest(
+            provider_id=pid, model="nano-banana-3", prompt="Separate the flower", resolution_tier="1K",
+            image=image or {"url": f"data:image/png;base64,{png_data()}", "kind": "image"},
+            catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+        )
+
+    async def test_space_layer_unknown_submission_never_tries_a_second_key(self):
+        def handle(request):
+            if case == "timeout":
+                raise httpx.ReadTimeout("unknown", request=request)
+            if case == "no-id":
+                return httpx.Response(200, json={"status": "pending"})
+            if case == "bad-result":
+                return httpx.Response(200, json={"id": "img_incomplete", "status": "done", "image_count": 3})
+            return httpx.Response(502, text="gateway failure")
+
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", handle)
+        with patch.object(main._PROVIDER_RUNTIME, "provider_keys_lookup", return_value=["key-a", "key-b"]):
+            for case in ("timeout", "no-id", "bad-result", "gateway"):
+                with self.subTest(case=case):
+                    requests.clear()
+                    with self.assertRaises(HTTPException):
+                        await main._run_generation_inline(main._layer_decomposition_run(self.layer_payload(pid)))
+                    self.assertEqual(["POST"], [r.method for r in requests])
+
+    async def test_space_layer_blocked_file_stops_polling_and_preserves_id(self):
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(202, json={"id": "img_blocked", "status": "pending"})
+            return httpx.Response(200, json={
+                "id": "img_blocked", "status": "done",
+                "result_urls": ["https://127.0.0.1/0.jpg", "https://93.184.215.14/1.png"],
+            })
+
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", handle)
+        with patch.object(main, "require_current_user", return_value={"id": "tester", "role": "designer"}):
+            started = await main.create_canvas_layer_decomposition_task(self.layer_payload(pid))
+            for _ in range(25):
+                task = await main.get_canvas_layer_decomposition_task(started["task_id"])
+                if task["status"] == "failed":
+                    break
+                await asyncio.sleep(0.02)
+        self.assertEqual("failed", task["status"])
+        self.assertIn("layer_download_blocked", task["error"])
+        self.assertEqual(["img_blocked"], task["diagnostics"]["upstream_task_ids"])
+        self.assertEqual(["POST", "GET"], [r.method for r in requests])
+
+    async def test_space_layer_timeout_retries_only_retrieval_once(self):
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(202, json={"id": "img_timeout", "status": "pending"})
+            if request.url.path == "/v1/tasks/img_timeout":
+                return httpx.Response(200, json={
+                    "id": "img_timeout", "status": "done",
+                    "result_urls": ["https://93.184.215.14/0.jpg", "https://93.184.215.14/1.png"],
+                })
+            raise httpx.ReadTimeout("private", request=request)
+
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", handle)
+        with patch.object(main, "require_current_user", return_value={"id": "tester", "role": "designer"}):
+            started = await main.create_canvas_layer_decomposition_task(self.layer_payload(pid))
+            for _ in range(100):
+                task = await main.get_canvas_layer_decomposition_task(started["task_id"])
+                if task["status"] == "failed":
+                    break
+                await asyncio.sleep(0.02)
+        self.assertEqual("failed", task["status"])
+        self.assertIn("layer_download_failed", task["error"])
+        self.assertNotIn("private", task["error"])
+        self.assertEqual(["img_timeout"], task["diagnostics"]["upstream_task_ids"])
+        self.assertEqual(["POST", "GET", "GET", "GET", "GET"], [r.method for r in requests])
+
+    async def test_space_layer_remote_input_is_fetched_and_validated_before_submission(self):
+        source = png_data((96, 64))
+        def handle(request):
+            if request.method == "GET":
+                return httpx.Response(200, content=base64.b64decode(source))
+            return httpx.Response(200, json={
+                "id": "img_remote", "status": "done",
+                "result_urls": [f"data:image/png;base64,{png_data()}", f"data:image/png;base64,{png_data(color=(1, 2, 3, 128))}"],
+            })
+
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", handle)
+        payload = self.layer_payload(pid, {"url": "https://93.184.215.14/source.png", "kind": "image"})
+        await main._run_generation_inline(main._layer_decomposition_run(payload))
+        self.assertEqual(["GET", "POST"], [r.method for r in requests])
+        self.assertNotIn("Authorization", requests[0].headers)
+        inputs = json.loads(requests[1].content)["input"]
+        self.assertEqual([f"data:image/png;base64,{source}"], inputs["image_urls"])
+        self.assertEqual("3:2", inputs["size"])
+        payload.image.url = "https://127.0.0.1/source.png"
+        with self.assertRaises(HTTPException) as failure:
+            await main._run_generation_inline(main._layer_decomposition_run(payload))
+        self.assertEqual(422, failure.exception.status_code)
+        self.assertEqual(2, len(requests))
+
+    async def test_space_layer_task_sends_original_with_ratio_and_polls_the_submitted_id(self):
+        ref = self.image_ref("space-source.png", Image.new("RGBA", (128, 193), "purple"))
+        source = main.reference_to_data_url(ref)
+
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(202, json={"id": "img_abc123", "kind": "image", "status": "pending"})
+            if request.url.path == "/v1/tasks/img_abc123":
+                return httpx.Response(200, json={
+                    "id": "img_abc123", "kind": "image", "status": "done", "image_count": 2,
+                    "result_urls": ["https://93.184.215.14/0.png", "https://93.184.215.14/1.png"],
+                })
+            alpha = 255 if request.url.path == "/0.png" else 128
+            return httpx.Response(200, content=base64.b64decode(png_data((32, 48), (1, 2, 3, alpha))))
+
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", handle)
+        payload = self.layer_payload(pid, ref)
+        result = await main._run_generation_inline(main._layer_decomposition_run(payload))
+        self.assertEqual(["/v1/tasks", "/v1/tasks/img_abc123", "/0.png", "/1.png"],
+                         [request.url.path for request in requests])
+        self.assertEqual(["POST", "GET", "GET", "GET"], [request.method for request in requests])
+        body = json.loads(requests[0].content)
+        self.assertEqual("image", body["kind"])
+        self.assertEqual("gemini-nano-banana-3", body["model"])
+        self.assertEqual([source], body["input"]["image_urls"])
+        self.assertNotIn("image_references", body["input"])
+        self.assertEqual("2:3", body["input"]["size"])
+        self.assertEqual("1K", body["input"]["resolution"])
+        self.assertEqual("high", body["input"]["thinking_level"])
+        self.assertIn("Separate the flower", body["input"]["prompt"])
+        self.assertEqual("img_abc123", result["manifest"]["upstream_task_id"])
+
+        requests.clear()
+        recovered = await main._PROVIDER_RUNTIME.execute_recovery(pid, "img_abc123", "image_layer_decomposition_full_canvas")
+        self.assertEqual([("GET", "/v1/tasks/img_abc123")], [(r.method, r.url.path) for r in requests])
+        self.assertEqual("full_canvas", recovered.output.legacy["layout"])
+        self.assertEqual("img_abc123", recovered.output.legacy["layers"][0]["image"]["space_task_id"])
+
+    async def test_space_layer_protocol_is_scoped_to_default_endpoint_and_layer_jobs(self):
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", lambda request: httpx.Response(
+            200, json={"data": [{"b64_json": png_data()}, {"b64_json": png_data(color=(3, 2, 1, 128))}]},
+        ))
+        provider = main.get_api_provider(pid)
+        self.assertTrue(main.image_task_url_for_provider(provider, "img_abc123").endswith("/v1/images/tasks/img_abc123"))
+        provider["image_generation_endpoint"] = "/custom/image"
+        payload = self.layer_payload(pid)
+        await main._run_generation_inline(main._layer_decomposition_run(payload))
+        self.assertEqual(["/custom/image"], [r.url.path for r in requests])
+        self.assertIn("image_references", json.loads(requests[0].content))
+
+    async def test_layer_jpeg_base_becomes_png_but_jpeg_foreground_is_rejected(self):
+        with BytesIO() as stream:
+            Image.new("RGB", (32, 32), "white").save(stream, "JPEG")
+            jpeg = stream.getvalue()
+        overlay = base64.b64decode(png_data(color=(0, 0, 200, 128)))
+
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(200, json={
+                    "id": "img_jpeg", "status": "done",
+                    "result_urls": ["https://93.184.215.14/0.jpg", "https://93.184.215.14/1.png"],
+                })
+            return httpx.Response(200, content=jpeg if request.url.path == "/0.jpg" else overlay)
+
+        pid, _ = self.connect("openai", "https://task-cn.65536.space", handle)
+        payload = self.layer_payload(pid)
+        result = await main._run_generation_inline(main._layer_decomposition_run(payload))
+        url = result["base"]["url"]
+        self.assertTrue(url.endswith(".png"))
+        with Image.open(main.output_file_from_url(url)) as base:
+            self.assertEqual(("PNG", "RGBA", (255, 255)), (base.format, base.mode, base.getchannel("A").getextrema()))
+        overlay = jpeg
+        with self.assertRaises(HTTPException) as failure:
+            await main._run_generation_inline(main._layer_decomposition_run(payload))
+        self.assertIn("layer_mime", failure.exception.detail)
+
+    async def test_layer_download_errors_distinguish_network_blocks_from_bad_files(self):
+        with BytesIO() as stream:
+            Image.new("RGB", (32, 32), "white").save(stream, "JPEG")
+            jpeg = base64.b64encode(stream.getvalue()).decode("ascii")
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(200, json={"data": [url, {"b64_json": png_data()}]})
+            if request.url.path == "/timeout":
+                raise httpx.ReadTimeout("sensitive", request=request)
+            return httpx.Response(403 if request.url.path == "/denied" else 200, content=b"broken")
+
+        pid, requests = self.connect("openai", "https://relay.example", handle)
+        payload = self.layer_payload(pid)
+        for url, marker in (
+            ("https://127.0.0.1/?signature=sensitive", "layer_download_blocked"),
+            ("https://93.184.215.14/denied?signature=sensitive", "layer_download_failed"),
+            ("https://93.184.215.14/timeout", "layer_download_failed"),
+            ("https://93.184.215.14/corrupt", "corrupt_image"),
+            ("data:image/jpeg;base64,!!!", "corrupt_image"),
+            (f"data:image/jpeg;base64,{jpeg}", "layer_mime"),
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(HTTPException) as failure:
+                    await main._run_generation_inline(main._layer_decomposition_run(payload))
+                self.assertIn(marker, failure.exception.detail)
+                self.assertNotIn("sensitive", failure.exception.detail)
+        self.assertFalse(any(r.url.host == "127.0.0.1" for r in requests))
+
+    async def test_space_layer_result_uses_local_proxy_only_for_this_tasks_https_files(self):
+        url = "https://result-2.65535.space/jobs/img_abc123/0.jpg"
+        proxy = "http://127.0.0.1:7897"
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(202, json={"id": "img_abc123", "status": "pending"})
+            if request.url.path == "/v1/tasks/img_abc123":
+                return httpx.Response(200, json={
+                    "id": "img_abc123", "status": "done",
+                    "result_urls": [url, "https://result-2.65535.space/jobs/img_abc123/1.png"],
+                })
+            self.assertEqual(proxy, request.extensions["test_proxy"])
+            self.assertNotIn("Authorization", request.headers)
+            self.assertEqual("result-2.65535.space", request.url.host)
+            if redirect:
+                return httpx.Response(302, headers={"Location": "http://127.0.0.1/private"})
+            alpha = 255 if request.url.path.endswith("0.jpg") else 128
+            return httpx.Response(200, content=base64.b64decode(png_data(color=(1, 2, 3, alpha))))
+
+        redirect = False
+        pid, requests = self.connect("openai", "https://task-cn.65536.space/v1", handle)
+        payload = self.layer_payload(pid)
+        def job():
+            return main._run_generation_inline(main._layer_decomposition_run(payload))
+
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("198.18.0.107", 443))]
+        with patch("socket.getaddrinfo", return_value=addresses), \
+                patch("urllib.request.getproxies", return_value={"https": proxy}), \
+                patch("urllib.request.proxy_bypass", return_value=False):
+            self.assertEqual(1, len((await job())["layers"]))
+            redirect = True
+            with self.assertRaises(HTTPException):
+                await job()
+            self.assertFalse(any(r.url.host == "127.0.0.1" for r in requests))
+            redirect = False
+            for url in [
+                "https://result-2.65535.space/jobs/img_other/0.jpg",
+                "https://result-2.65535.space.evil.example/jobs/img_abc123/0.jpg",
+                "http://result-2.65535.space/jobs/img_abc123/0.jpg",
+                "https://198.18.0.107/jobs/img_abc123/0.jpg",
+                "https://result-2.65535.space:444/jobs/img_abc123/0.jpg",
+                "https://result-2.65535.space/jobs/img_abc123/../../secret",
+            ]:
+                with self.subTest(url=url), self.assertRaises(HTTPException):
+                    await job()
+                self.assertEqual("/v1/tasks/img_abc123", requests[-1].url.path)
+            url = "https://result-2.65535.space/jobs/img_abc123/0.jpg"
+            addresses.append((socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.1", 443)))
+            with self.assertRaises(HTTPException):
+                await job()
+            self.assertEqual("/v1/tasks/img_abc123", requests[-1].url.path)
 
     async def test_generic_layer_job_rejects_foreground_on_a_different_canvas(self):
         provider_id, requests = self.connect("openai", "https://relay.example", lambda request: httpx.Response(
