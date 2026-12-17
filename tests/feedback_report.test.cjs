@@ -131,6 +131,18 @@ test('upload timeouts use a readable notification and keep the original error in
     assert.equal(feedback.classify({technicalError:'ReadTimeout'}).titleKey,'smart.error.network_timeout.title');
 });
 
+test('repair failures explain blocked downloads and invalid patches without suggesting a new job', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
+    const feedback = page.SmartCanvasModules.generationFailureFeedback;
+    for(const category of ['repair_download_blocked','repair_download_failed','repair_result_dimensions','repair_result_invalid']){
+        const error = {technicalError:category, httpStatus:502, category:'provider_internal_error'};
+        assert.equal(feedback.localize(error).category,category);
+        const log = {status:'failed', tasks:[{status:'failed',errorDetail:error}]};
+        assert.equal(page.StudioFeedbackDiagnostics.describeFailure(log).category,category);
+        assert.match(feedback.aggregate(log.tasks).message, new RegExp(category + '.description'));
+    }
+});
+
 test('layer downloads and file formats have distinct alerts, including saved runs', () => {
     const page = loadFeedback(['feedback-diagnostics.js']);
     const feedback = page.SmartCanvasModules.generationFailureFeedback;

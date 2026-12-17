@@ -202,6 +202,22 @@ class StudioRunsTests(unittest.TestCase):
                          bodies[0]["generationConfig"]["imageConfig"])
         self.assertEqual("2K", bodies[1]["generationConfig"]["imageConfig"]["imageSize"])
 
+    def test_layer_download_failure_is_actionable_in_cli_without_private_details(self):
+        async def fail(request):
+            self.calls.append(request)
+            raise HTTPException(409, "图层拆分底图校验失败（download_failed）：image_download_failed https://private.invalid/secret")
+
+        self.execute = fail
+        with self.serve_cli(self.fixture) as run:
+            result = run("layers", "Separate the hand", "--image", "photo.png",
+                         "--provider", "gemini", expected_exit=1)
+            self.assertEqual({"http_status": 409, "reason": "layer_download_failed"}, result["error"]["details"])
+            self.assertIn("download", result["error"]["message"].lower())
+            self.assertNotIn("private.invalid", json.dumps(result))
+            text = run("result", result["run_id"], expected_exit=1, json_output=False)
+            self.assertIn("download", text.lower())
+            self.assertEqual(1, len(self.calls))
+
     def test_repair_does_not_retry_after_a_completed_child(self):
         self.fail_on = 2
         created = self.client.post(API + "repair-runs", json={

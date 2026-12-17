@@ -653,20 +653,132 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
             200, json={"data": [{"b64_json": png_data(size=(640, 400))}]},
         ))
         with patch.object(main, "require_current_user", return_value={"id": "tester", "role": "designer"}):
-            for domain in ("https://relay.example", "https://task-cn.65536.space"):
-                main.get_api_provider(provider_id)["base_url"] = domain
-                result = await main.online_image(main.OnlineImageRequest(
-                    provider_id=provider_id, model="nano-banana-3", prompt="Draw a glass cup",
-                    reference_images=[{**source, "role": "base_image"}, {**selected, "role": "mask"}, reference],
-                    catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
-                ))
-        self.assertEqual(2, len(requests))
+            for changes in ({}, {"base_url": "https://task-cn.65536.space", "image_edit_endpoint": "/edit"},
+                            {"base_url": "https://task-cn.65536.space", "image_generation_endpoint": "/gen"},
+                            {"base_url": "https://task-cn.65536.space"}):
+                with patch.dict(main.get_api_provider(provider_id), changes):
+                    result = await main.online_image(main.OnlineImageRequest(
+                        provider_id=provider_id, model="nano-banana-3", prompt="Draw a glass cup",
+                        reference_images=[{**source, "role": "base_image"}, {**selected, "role": "mask"}, reference],
+                        catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+                    ))
+        self.assertEqual(4, len(requests))
         self.assertEqual(requests[0].content, requests[1].content)
+        self.assertEqual(requests[0].content, requests[2].content)
         body = json.loads(requests[0].content)
         self.assertEqual(["base_image", "reference", "mask"], [ref["reference_type"] for ref in body["image_references"]])
         self.assertFalse({"size", "resolution", "background", "aspect_ratio"}.intersection(body))
         self.assertIn("contact shadows", body["prompt"])
         self.assertEqual("Draw a glass cup", result["prompt"])
+        space = json.loads(requests[3].content)
+        self.assertNotIn("image_references", space)
+        self.assertEqual([item["url"] for item in body["image_references"]], space["image_urls"])
+        self.assertIn("last image", space["prompt"].lower())
+        self.assertEqual("640x400", space["size"])
+
+    def space_repair(self, handle):
+        base = self.image_ref("space-repair-base.png", Image.new("RGB", (640, 400), "navy"))
+        mask = Image.new("L", (640, 400))
+        mask.paste(255, (20, 40, 90, 100))
+        selection = self.image_ref("space-repair-mask.png", mask)
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", handle)
+        provider = main.get_api_provider(pid)
+        provider["image_models"] = ["gemini-nano-banana-3"]
+        self.enterContext(patch.object(main, "require_current_user", return_value={"id": "tester", "role": "designer"}))
+        return main.OnlineImageRequest(
+            provider_id=pid, model="gemini-nano-banana-3", prompt="Fix the wall",
+            reference_images=[base], mask_url=selection["url"],
+            catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+        ), requests
+
+    async def test_space_repair_downloads_scoped_jpeg_and_keeps_pixels_outside_mask(self):
+        url = "https://result-2.65535.space/jobs/img_real/0.jpg"
+        proxy = "http://127.0.0.1:7897"
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(200, json={"data": [{"url": url}]})
+            self.assertEqual(url, str(request.url))
+            self.assertNotIn("Authorization", request.headers)
+            self.assertEqual(proxy, request.extensions["test_proxy"])
+            buf = BytesIO()
+            Image.new("RGB", (800, 500), "orange").save(buf, "JPEG")
+            return httpx.Response(200, content=buf.getvalue())
+
+        payload, requests = self.space_repair(handle)
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("198.18.0.107", 443))]
+        with patch("socket.getaddrinfo", return_value=addresses), \
+                patch("urllib.request.getproxies", return_value={"https": proxy}), \
+                patch("urllib.request.proxy_bypass", return_value=False):
+            result = await main.online_image(payload)
+        self.assertEqual(["POST", "GET"], [r.method for r in requests])
+        sent = json.loads(requests[0].content)
+        self.assertEqual(2, len(sent["image_urls"]))
+        with Image.open(BytesIO(base64.b64decode(sent["image_urls"][-1].split(",")[1]))) as mask:
+            self.assertEqual((20, 40, 90, 100), mask.getbbox())
+        with Image.open(main.output_file_from_url(result["images"][0])) as output:
+            self.assertEqual((640, 400), output.size)
+            self.assertEqual("PNG", output.format)
+            self.assertEqual((0, 0, 128), output.getpixel((19, 40))[:3])
+            self.assertGreater(output.getpixel((20, 40))[0], 240)
+
+    async def test_other_mask_endpoints_cannot_use_the_space_result_proxy(self):
+        def handle(request):
+            return httpx.Response(200, json={"data": [{"url": "https://result-2.65535.space/jobs/img_real/0.jpg"}]})
+
+        payload, requests = self.space_repair(handle)
+        provider = main.get_api_provider(payload.provider_id)
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("198.18.0.107", 443))]
+        with patch("socket.getaddrinfo", return_value=addresses), \
+                patch("urllib.request.getproxies", return_value={"https": "http://127.0.0.1:7897"}), \
+                patch("urllib.request.proxy_bypass", return_value=False):
+            for change in ({"base_url": "https://relay.example"}, {"image_edit_endpoint": "/custom"},
+                           {"image_generation_endpoint": "/custom"}):
+                requests.clear()
+                with self.subTest(change=change), patch.dict(provider, change), self.assertRaises(HTTPException):
+                    await main.online_image(payload)
+                self.assertEqual(["POST"], [r.method for r in requests])
+                self.assertIn("image_references", json.loads(requests[0].content))
+
+    async def test_space_repair_timeout_retries_the_download_once_only(self):
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(200, json={"data": [{"url": "https://93.184.215.14/patch.png"}]})
+            raise httpx.ReadTimeout("private", request=request)
+
+        payload, requests = self.space_repair(handle)
+        started = await main.create_canvas_image_task(payload)
+        for _ in range(80):
+            task = await main.get_canvas_image_task(started["task_id"])
+            if task["status"] == "failed":
+                break
+            await asyncio.sleep(.01)
+        self.assertEqual("failed", task["status"])
+        self.assertIn("repair_download_failed", task["error"])
+        self.assertNotIn("private", task["error"])
+        self.assertEqual(["POST", "GET", "GET"], [r.method for r in requests])
+
+    async def test_space_repair_stops_on_forbidden_download_or_misaligned_result(self):
+        def handle(request):
+            if request.method == "POST":
+                return httpx.Response(200, json={"data": [{"url": url}]})
+            return httpx.Response(200, content=base64.b64decode(png_data(size=(512, 512))))
+
+        payload, requests = self.space_repair(handle)
+        for url, reason, methods in [
+            ("https://127.0.0.1/jobs/img_real/0.jpg", "repair_download_blocked", ["POST"]),
+            ("https://93.184.215.14/patch.png", "repair_result_dimensions", ["POST", "GET"]),
+        ]:
+            requests.clear()
+            started = await main.create_canvas_image_task(payload)
+            for _ in range(60):
+                task = await main.get_canvas_image_task(started["task_id"])
+                if task["status"] == "failed":
+                    break
+                await asyncio.sleep(.01)
+            self.assertEqual("failed", task["status"])
+            self.assertIn(reason, task["error"])
+            self.assertNotIn("https://", task["error"])
+            self.assertEqual(methods, [r.method for r in requests])
 
     async def test_apimart_mask_uses_native_fields_and_downscales_before_the_edit(self):
         size = (2200, 2000)

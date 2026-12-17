@@ -210,7 +210,7 @@
         const httpStatus = number(error.httpStatus || error.http_status || error.status_code || status || observedStatus);
         const errorCode = identifier(error.errorCode || error.error_code || fallback.errorCode || fallback.diagnostics?.upstream_error_code);
         const classified = failureFeedback.classify({technicalError:technical, httpStatus, errorCode});
-        const category = !failureFeedback.isLayerFailure(classified.category)
+        const category = !failureFeedback.isMediaFailure(classified.category)
             && classified.category !== 'monthly_spending_cap' && classified.errorCode !== 'duplicate_parameter'
             && failureFeedback.rules.some(rule => rule.category === error.category)
             ? error.category : classified.category;

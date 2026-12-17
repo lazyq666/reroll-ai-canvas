@@ -735,7 +735,11 @@ def generation_error_message(details):
         if isinstance(value, str) and re.fullmatch(r'[a-z][a-z0-9_]{0,63}', value):
             context.append(value)
     message_key = 'generation_failed'
-    if details.get('reason') in ('transparency_unsupported', 'monthly_spending_cap', 'agy_quota_exhausted', 'agy_accounts_disabled'):
+    if details.get('reason') in (
+        'transparency_unsupported', 'monthly_spending_cap', 'agy_quota_exhausted', 'agy_accounts_disabled',
+        'layer_download_failed', 'layer_download_blocked', 'layer_output_invalid',
+        'repair_download_failed', 'repair_download_blocked', 'repair_result_invalid', 'repair_result_dimensions',
+    ):
         message_key = details['reason']
     elif details.get('reason') in ('provider_network_timeout', 'provider_connection_interrupted'):
         context.append(details['reason'])
