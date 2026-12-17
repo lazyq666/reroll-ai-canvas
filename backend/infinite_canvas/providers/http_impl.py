@@ -2753,6 +2753,10 @@ async def generate_http_provider_image(
                 official_apimart=official_apimart, layering=layering, masked=masked,
             )
             request_url = edit_url if not official_apimart and not layering and refs and provider.get("image_edit_endpoint") else gen_url
+            # The default 65535 relay silently ignores role-labelled references on ordinary edits.
+            if (not layering and not masked and "image_references" in body
+                    and not provider.get("image_edit_endpoint") and space65535.tasks_url(provider)):
+                body["image_urls"] = [ref["url"] for ref in body.pop("image_references")]
             try:
                 response = await client.post(request_url, headers=api_headers(provider=provider, model=model), json=body)
             except httpx.TransportError as exc:

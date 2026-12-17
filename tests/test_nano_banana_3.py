@@ -367,6 +367,67 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("full_canvas", recovered.output.legacy["layout"])
         self.assertEqual("img_abc123", recovered.output.legacy["layers"][0]["image"]["space_task_id"])
 
+    async def test_space_edit_converts_only_the_reference_field_at_submission(self):
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", lambda request: httpx.Response(
+            200, json={"data": [{"b64_json": png_data(color=(20, 30, 40, 0))}]},
+        ))
+        provider = main.get_api_provider(pid)
+        model = "gemini-nano-banana-3"
+        provider["image_models"] = [model]
+        urls = [f"data:image/png;base64,{png_data()}", f"data:image/png;base64,{png_data(color=(1, 2, 3, 255))}"]
+        args = dict(provider_id=pid, model=model, prompt="Complete the cropped character",
+                    target_aspect_ratio="2:3", resolution_tier="2K", background="transparent",
+                    thinking_level="medium", catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision)
+        for count in (0, 1, 2):
+            refs = [{"url": url, "kind": "image"} for url in urls[:count]]
+            await main.online_image(main.OnlineImageRequest(**args, reference_images=refs))
+        self.assertEqual(["/v1/images/generations"] * 3, [r.url.path for r in requests])
+        plain, single, multiple = [json.loads(r.content) for r in requests]
+        self.assertEqual({"model": model, "prompt": args["prompt"], "n": 1, "size": "2:3",
+                          "resolution": "2K", "background": "transparent", "output_format": "png",
+                          "thinking_level": "medium"}, plain)
+        self.assertEqual({**plain, "image_urls": urls[:1]}, single)
+        self.assertEqual({**plain, "image_urls": urls}, multiple)
+
+    async def test_space_edit_preserves_custom_endpoints_and_unrelated_relays(self):
+        pid, requests = self.connect("openai", "https://task-api-1-cn.65535.space/v1", lambda request: httpx.Response(
+            200, json={"data": [{"b64_json": png_data()}]},
+        ))
+        provider = main.get_api_provider(pid)
+        url = f"data:image/png;base64,{png_data()}"
+        for override, path in [({}, "/v1/images/generations"), ({"image_edit_endpoint": "/edit"}, "/edit"),
+                               ({"image_generation_endpoint": "/generate"}, "/generate"),
+                               ({"base_url": "https://task-cn.65536.space.example"}, "/v1/images/generations")]:
+            with self.subTest(override=override), patch.dict(provider, override):
+                await main.online_image(main.OnlineImageRequest(
+                    provider_id=pid, model="nano-banana-3", prompt="A flower",
+                    reference_images=[{"url": url, "kind": "image"}],
+                    catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+                ))
+                self.assertEqual(path, requests[-1].url.path)
+                body = json.loads(requests[-1].content)
+                if override:
+                    self.assertEqual([{"url": url, "reference_type": "reference"}], body["image_references"])
+                    self.assertNotIn("image_urls", body)
+                else:
+                    self.assertEqual([url], body["image_urls"])
+                    self.assertNotIn("image_references", body)
+
+    async def test_space_gpt_image_edit_still_uploads_multipart_files(self):
+        pid, requests = self.connect("openai", "https://task-cn.65536.space", lambda request: httpx.Response(
+            200, json={"data": [{"b64_json": png_data()}]},
+        ))
+        main.get_api_provider(pid)["image_models"] = ["gpt-image-2"]
+        ref = self.image_ref("gpt-reference.png", Image.new("RGB", (64, 64)))
+        await main.online_image(main.OnlineImageRequest(
+            provider_id=pid, model="gpt-image-2", prompt="A flower", reference_images=[ref],
+            catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+        ))
+        self.assertEqual(["/v1/images/edits"], [r.url.path for r in requests])
+        self.assertIn("multipart/form-data", requests[0].headers["content-type"])
+        self.assertIn(b"gpt-reference.png", requests[0].content)
+        self.assertNotIn(b"image_urls", requests[0].content)
+
     async def test_space_layer_protocol_is_scoped_to_default_endpoint_and_layer_jobs(self):
         pid, requests = self.connect("openai", "https://task-cn.65536.space", lambda request: httpx.Response(
             200, json={"data": [{"b64_json": png_data()}, {"b64_json": png_data(color=(3, 2, 1, 128))}]},
@@ -592,11 +653,15 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
             200, json={"data": [{"b64_json": png_data(size=(640, 400))}]},
         ))
         with patch.object(main, "require_current_user", return_value={"id": "tester", "role": "designer"}):
-            result = await main.online_image(main.OnlineImageRequest(
-                provider_id=provider_id, model="nano-banana-3", prompt="Draw a glass cup",
-                reference_images=[{**source, "role": "base_image"}, {**selected, "role": "mask"}, reference],
-                catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
-            ))
+            for domain in ("https://relay.example", "https://task-cn.65536.space"):
+                main.get_api_provider(provider_id)["base_url"] = domain
+                result = await main.online_image(main.OnlineImageRequest(
+                    provider_id=provider_id, model="nano-banana-3", prompt="Draw a glass cup",
+                    reference_images=[{**source, "role": "base_image"}, {**selected, "role": "mask"}, reference],
+                    catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+                ))
+        self.assertEqual(2, len(requests))
+        self.assertEqual(requests[0].content, requests[1].content)
         body = json.loads(requests[0].content)
         self.assertEqual(["base_image", "reference", "mask"], [ref["reference_type"] for ref in body["image_references"]])
         self.assertFalse({"size", "resolution", "background", "aspect_ratio"}.intersection(body))
