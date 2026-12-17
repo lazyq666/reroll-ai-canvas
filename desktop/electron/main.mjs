@@ -20,7 +20,7 @@ import {SHELL_URL, allowedShellSender, denyPermissions, guardCanvas, guardShell,
 import {downloadAppBundle, downloadInstaller, updateError, updateTransport, verifyInstaller} from './update-downloader.mjs';
 import {trustedUpdateKeys} from './update-keys.mjs';
 import {
-  checkForDesktopUpdate, initialUpdateState, installedRelease, installerChannel, installerCommand,
+  blockerText, checkForDesktopUpdate, initialUpdateState, installedRelease, installerChannel, installerCommand,
   publicUpdateState, reconcileVerifiedRuntime, resolveUpdateRepo, saveReleaseProof, updateAllowsAction, updateScheduler,
   verifyRelease, verifyRuntimeProof,
 } from './updates.mjs';
@@ -129,8 +129,11 @@ async function launch() {
   let transfer = null;
   let installing = false;
   let window, shellView, canvas, tray;
+  let shellLoaded = Promise.resolve();
   let menuKey = '';
   let surface = null;
+  let startupChecking = false;
+  let startupSkip = null;
   let hostWanted = false;
   let quitting = false;
   let quitReady = false;
@@ -140,6 +143,7 @@ async function launch() {
   let commands = Promise.resolve();
   const updateLocked = () => installing || Boolean(transfer);
   const canRun = action => !quitting && updateAllowsAction(action, {transferring: Boolean(transfer), installing});
+  const hostInMaintenance = () => ['draining', 'trial', 'rolling-back'].includes(host.state.phase);
   const hostChanging = () => !['running', 'stopped', 'failed'].includes(host.state.phase);
 
   function verifyRuntime(candidate) {
@@ -152,7 +156,6 @@ async function launch() {
     projectDir: runtime?.projectDir,
     verifyActive: () => verifyRuntime(runtime),
     change: state => {
-      if (transfer && state.phase !== 'running') transfer.controller.abort();
       updateAnnouncement(state).catch(() => {});
       repaint();
     },
@@ -195,6 +198,7 @@ async function launch() {
 
   function getScreen() {
     if (surface) return surface;
+    if (startupChecking) return 'startup-check';
     const role = config().role;
     if (role === 'host') {
       if (hostWanted && (host.state.host || (canvas && host.state.phase === 'starting'))) return 'canvas';
@@ -436,7 +440,7 @@ async function launch() {
       if (!quitting) app.quit();
     });
     bounds();
-    contents.loadURL(SHELL_URL).then(() => window?.show()).catch(error => {
+    shellLoaded = contents.loadURL(SHELL_URL).then(() => window?.show()).catch(error => {
       if (!quitting) console.error('Could not load Reroll desktop settings', error.code);
     });
     repaint();
@@ -467,6 +471,8 @@ async function launch() {
 
   const checks = updateScheduler({
     store, powerMonitor, check: checkUpdate, prompt: showUpdateDialog,
+    currentVersion: () => fullVersion,
+    isFailedVersion: version => Boolean(config().role === 'host' && overlayStore?.isFailedVersion(version)),
     busy: () => quitting || switchingRole || updateLocked() || (repairRequired && config().role === 'host'),
     onError: () => setUpdate({...initialUpdateState(fullVersion), status: 'error', errorCode: 'CHECK_FAILED'}),
   });
@@ -520,6 +526,11 @@ async function launch() {
       });
       return;
     }
+    const heldSurface = !canvas && surface === null;
+    if (heldSurface) {
+      surface = 'settings';
+      repaint();
+    }
     const size = result.asset.size + (result.treeAsset?.size || 0);
     const {response} = await updateDialog({
       title, type: 'info', message: info.message,
@@ -529,8 +540,15 @@ async function launch() {
       cancelId: 1,
     });
     if (quitting || result !== updateState) return;
-    if (response === 0) downloadUpdate();
-    else return response === 2 ? 'skip' : 'later';
+    if (response === 0) {
+      downloadUpdate();
+      return;
+    }
+    if (heldSurface && surface === 'settings') {
+      surface = null;
+      repaint();
+    }
+    return response === 2 ? 'skip' : 'later';
   }
 
   async function verifiedUpdate(result) {
@@ -567,8 +585,22 @@ async function launch() {
     }
   }
 
+  async function abortPendingStartupForUpdate() {
+    startupSkip?.();
+    if (config().role === 'host') {
+      if (['starting', 'restarting', 'stopping'].includes(host.state.phase)) {
+        hostWanted = false;
+        disposeCanvas();
+        repaint();
+        await host.stop().catch(() => {});
+      }
+    } else if (config().role === 'member' && !canvas && member.state.phase !== 'idle') {
+      member.stop();
+    }
+  }
+
   function downloadUpdate() {
-    if (quitting || switchingRole || updateLocked() || hostChanging()
+    if (quitting || switchingRole || updateLocked() || hostInMaintenance()
         || !['available', 'cancelled', 'download-failed'].includes(updateState.status)) return;
     const result = {...updateState, errorCode: null, blocking_reasons: [], blocking_count: 0};
     const controller = new AbortController();
@@ -576,6 +608,8 @@ async function launch() {
     setUpdate({...result, status: 'downloading', percent: 0});
     showSettings();
     transfer.finished = (async () => {
+      await abortPendingStartupForUpdate();
+      controller.signal.throwIfAborted();
       const verified = await verifiedUpdate(result);
       const options = {
         request, directory: updatesDir, signal: controller.signal,
@@ -653,8 +687,39 @@ async function launch() {
     }
   }
 
+  async function confirmForceUpdate(english, blockingCount, blockingReasons) {
+    const t = (zh, en) => english ? en : zh;
+    const reasons = blockerText(blockingReasons, t);
+    const unresponsive = !blockingCount && !reasons;
+    const detail = unresponsive
+      ? t(
+        '主机服务未能及时响应安全停机请求。\n\n选择「强制停止并立即更新」会强制停止当前无响应的主机进程并继续更新。',
+        'The host service didn’t respond to the safe shutdown request in time.\n\nForcing an update stops the unresponsive host process and continues updating.',
+      )
+      : t(
+        `仍有 ${blockingCount || 1} 项任务未完成${reasons ? `（${reasons}）` : ''}。\n\n选择「中止任务并立即更新」会中止当前卡住的本地任务并立刻应用更新；已提交到云端且可恢复的任务会在重启后继续查询。`,
+        `${blockingCount || 1} active task${blockingCount === 1 ? '' : 's'} ${blockingCount === 1 ? 'is' : 'are'} still running${reasons ? ` (${reasons})` : ''}.\n\nStopping stuck tasks ends hung local tasks and applies the update now. Cloud tasks with a saved task ID will resume checking after restart.`,
+      );
+    const {response} = await updateDialog({
+      type: 'warning',
+      title: 'Reroll',
+      message: unresponsive
+        ? t('主机服务无响应，是否强制停止并立即更新？', 'The host isn’t responding. Force stop and update now?')
+        : t('等待任务完成超时，是否中止卡住的任务并立即更新？', 'Timed out waiting for active tasks. Stop stuck tasks and update now?'),
+      detail,
+      buttons: [
+        unresponsive
+          ? t('强制停止并立即更新', 'Force stop and update')
+          : t('中止任务并立即更新', 'Stop stuck tasks and update'),
+        t('取消更新', 'Cancel update'),
+      ],
+      cancelId: 1,
+    });
+    return response === 0;
+  }
+
   async function installUpdate() {
-    if (quitting || updateLocked() || switchingRole || hostChanging() || !['ready', 'install-failed'].includes(updateState.status)) return;
+    if (quitting || updateLocked() || switchingRole || hostInMaintenance() || !['ready', 'install-failed'].includes(updateState.status)) return;
     installing = true;
     updateNativeMenus();
     const result = {...updateState, errorCode: null, blocking_count: 0, blocking_reasons: []};
@@ -665,20 +730,28 @@ async function launch() {
     let stopped = false;
     try {
       await commands;
-      const {response} = await updateDialog(hot ? {
+      await abortPendingStartupForUpdate();
+      const running = hosting && host.state.host;
+      const {response} = await updateDialog(hot ? (running ? {
         type: 'info', title: 'Reroll',
         message: english ? 'Update and restart host? Connected members will briefly reconnect.' : '更新并重启主机，成员会短暂断线',
         detail: english ? 'Reroll will wait for active tasks to finish.' : '主机会等待正在运行的任务完成。',
         buttons: [english ? 'Update and restart host' : '更新并重启主机', english ? 'Later' : '稍后'],
         cancelId: 1,
       } : {
+        type: 'info', title: 'Reroll',
+        message: english ? `Update to Reroll ${result.latestVersion} and start host?` : `更新至 Reroll ${result.latestVersion} 并启动主机？`,
+        detail: english ? 'Reroll will start the host with the new version and open the canvas.' : 'Reroll 将直接以新版本启动主机并打开画布。',
+        buttons: [english ? 'Update and start host' : '更新并启动主机', english ? 'Later' : '稍后'],
+        cancelId: 1,
+      }) : {
         type: 'info', title: 'Reroll', message: english ? `Install Reroll ${result.latestVersion}?` : `安装 Reroll ${result.latestVersion}？`,
         detail: [
           mac ? (english
             ? 'Reroll will open the disk image and quit. Drag Reroll to Applications, choose Replace, then reopen Reroll.'
             : '打开磁盘映像后，Reroll 将退出。请将 Reroll 拖入「应用程序」，选择「替换」，再重新打开 Reroll。')
             : (english ? 'Reroll will quit and start the installer.' : 'Reroll 将退出并启动安装程序。'),
-          hosting ? (english
+          hosting && running ? (english
             ? 'Team members will disconnect briefly. The host will wait for active tasks to finish before shutting down.'
             : '组员会短暂断线。主机会等待正在运行的任务完成后再停机。') : '',
         ].filter(Boolean).join('\n\n'),
@@ -699,25 +772,42 @@ async function launch() {
         await verifyInstaller(result.file, asset);
       };
       await recheck();
-      const running = hosting && host.state.host;
-      if (hot && !running) throw updateError('HOST_OFFLINE');
+      if (hot && !config().host.team_name?.trim()) throw updateError('HOST_OFFLINE');
       showSettings();
-      await prepareShutdown(result, running);
+      if (running || canvas) await prepareShutdown(result, running);
       if (hosting) {
-        setUpdate({...result, status: 'waiting-host'});
-        const progress = ({state, blocking_count, blocking_reasons}) => {
-          const status = ['trial', 'rolling-back'].includes(state) ? state : 'waiting-host';
-          setUpdate({...result, status, blocking_count, blocking_reasons});
+        const runHostMaintenance = async (force = false) => {
+          setUpdate({...result, status: 'waiting-host', blocking_count: 0, blocking_reasons: []});
+          const progress = ({state, blocking_count, blocking_reasons}) => {
+            const status = ['trial', 'rolling-back'].includes(state) ? state : 'waiting-host';
+            setUpdate({...result, status, blocking_count, blocking_reasons});
+          };
+          if (hot) {
+            const {version, release_sequence} = result.meta;
+            const outcome = await host.applyOverlay({
+              config: config(), overlayStore, version, release_sequence, progress, verifyRuntime, force,
+            });
+            await finishHotUpdate(outcome, english);
+            return true;
+          }
+          await host.shutdownForUpdate({progress, force});
+          stopped = Boolean(running);
+          if (running) await recheck();
+          return false;
         };
-        if (hot) {
-          const {version, release_sequence} = result.meta;
-          const outcome = await host.applyOverlay({config: config(), overlayStore, version, release_sequence, progress, verifyRuntime});
-          await finishHotUpdate(outcome, english);
-          return;
+        try {
+          if (await runHostMaintenance(false)) return;
+        } catch (error) {
+          const reasons = updateState.blocking_reasons || [];
+          const workspaceBusy = error.code === 'HOST_WORKSPACE_BUSY'
+            || reasons.some(reason => reason === 'workspace_move' || reason === 'workspace_switch');
+          const canOfferForce = Boolean(running) && !workspaceBusy
+            && ['HOST_TIMEOUT', 'HOST_BUSY'].includes(error.code);
+          if (!canOfferForce) throw error;
+          const confirmed = await confirmForceUpdate(english, updateState.blocking_count, reasons);
+          if (!confirmed || quitting) throw error;
+          if (await runHostMaintenance(true)) return;
         }
-        await host.shutdownForUpdate({progress});
-        stopped = Boolean(running);
-        if (running) await recheck();
       }
       await openInstaller(result.file, result.asset.channel).catch(() => { throw updateError('OPEN_FAILED'); });
       installing = false;
@@ -749,6 +839,7 @@ async function launch() {
     cancel_update: cancelUpdate,
     install_update: installUpdate,
     repair_host: repairHost,
+    skip_startup_check: () => { startupSkip?.(); },
   };
 
   function updateNativeMenus() {
@@ -975,23 +1066,90 @@ async function launch() {
     tray = null;
   }
 
+  const startupTimeoutMs = (() => {
+    const raw = Number(process.env.REROLL_DESKTOP_STARTUP_UPDATE_TIMEOUT_MS);
+    return Number.isSafeInteger(raw) && raw >= 200 && raw <= 30000 ? raw : 5000;
+  })();
+
+  async function launchConfiguredWorkspace() {
+    if (quitting || switchingRole || updateLocked() || surface === 'settings') return;
+    const current = config();
+    if (current.role === 'host' && current.host.team_name) {
+      if (host.state.phase !== 'stopped') return;
+      startHost().then(() => {
+        if (runtime?.failedVersion && !quitting && host.state.phase === 'running') {
+          const english = config().language === 'en';
+          return updateDialog({type: 'warning', title: 'Reroll',
+            message: publicUpdateState({...initialUpdateState(fullVersion), status: 'rolled-back'}, english).message,
+            buttons: [english ? 'OK' : '好']});
+        }
+      }).catch(() => {});
+    } else if (current.role === 'member') {
+      await discovery.start();
+      if (!quitting && !updateLocked() && surface !== 'settings' && config().role === 'member') {
+        member.follow(config().member);
+      }
+    }
+  }
+
+  async function runStartupSequence() {
+    const current = config();
+    const hasWorkspace = (current.role === 'host' && Boolean(current.host.team_name)) || current.role === 'member';
+    if (!hasWorkspace) {
+      checks.start();
+      return;
+    }
+    checks.start({runStartup: false});
+    if (checks.shouldCheckStartup()) {
+      startupChecking = true;
+      repaint();
+      await Promise.race([shellLoaded, delay(1000)]);
+      if (quitting) return;
+      const skip = Promise.withResolvers();
+      startupSkip = () => skip.resolve('skipped');
+      const timeout = new AbortController();
+      try {
+        const startupCheck = checks.runStartup();
+        const race = await Promise.race([
+          startupCheck.checked.then(info => ({kind: 'checked', info})),
+          delay(startupTimeoutMs, {kind: 'timeout'}, {signal: timeout.signal}),
+          skip.promise.then(() => ({kind: 'skipped'})),
+        ]);
+        startupChecking = false;
+        startupSkip = null;
+        repaint();
+        if (race.kind === 'checked' && race.info?.willPrompt) {
+          // Hold workspace boot while the user decides on the startup update prompt.
+          if (!canvas && surface === null) {
+            surface = 'settings';
+            repaint();
+          }
+          await startupCheck.finished;
+          if (quitting || updateLocked()
+              || ['downloading', 'verifying', 'ready', 'saving', 'waiting-host', 'trial', 'rolling-back'].includes(updateState.status)) {
+            return;
+          }
+          if (surface === 'settings') {
+            surface = null;
+            repaint();
+          }
+        }
+      } catch {
+        startupChecking = false;
+        startupSkip = null;
+        repaint();
+      } finally {
+        timeout.abort();
+        startupChecking = false;
+        startupSkip = null;
+      }
+    }
+    await launchConfiguredWorkspace();
+  }
+
   process.on('SIGTERM', () => app.quit());
   process.on('SIGINT', () => app.quit());
   syncLoginItem();
   openWindow();
-  if (config().role === 'host' && config().host.team_name) {
-    startHost().then(() => {
-      if (runtime?.failedVersion && !quitting) {
-        const english = config().language === 'en';
-        return updateDialog({type: 'warning', title: 'Reroll',
-          message: publicUpdateState({...initialUpdateState(fullVersion), status: 'rolled-back'}, english).message,
-          buttons: [english ? 'OK' : '好']});
-      }
-    }).catch(() => {});
-  }
-  if (config().role === 'member') {
-    await discovery.start();
-    member.follow(config().member);
-  }
-  checks.start();
+  await runStartupSequence();
 }

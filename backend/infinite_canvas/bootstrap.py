@@ -114,6 +114,9 @@ class LegacyInitializer:
             blockers = getattr(main, "desktop_maintenance_blockers", None)
             if callable(blockers):
                 self._runtime.install_maintenance_blockers(blockers)
+            canceller = getattr(main, "cancel_desktop_maintenance_blockers", None)
+            if callable(canceller):
+                self._runtime.install_maintenance_canceller(canceller)
         setup_required = bool(main.AUTH_SYSTEM.needs_initial_setup())
         if (
             getattr(main, "WORKSPACE_CONFIGURED", True) is False

@@ -131,6 +131,17 @@
       </button>
     </li>
   </template>
+  <template id="startup-check">
+    <section class="panel waiting">
+      <div class="signal" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1 data-text="startupCheckTitle" tabindex="-1"></h1>
+      <p class="muted" role="status" data-text="startupCheckNote"></p>
+      <p class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="skip-startup-check" type="button" class="secondary" data-text="skipStartupCheck"></button>
+      </div>
+    </section>
+  </template>
   <template id="waiting">
     <section class="panel waiting">
       <div class="signal" aria-hidden="true"><i></i><i></i><i></i></div>

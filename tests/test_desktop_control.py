@@ -488,3 +488,84 @@ class DesktopControlTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             incoming.put_nowait({"type": "websocket.disconnect", "code": 1000})
             await socket
+
+    async def test_force_shutdown_for_update_requires_explicit_action_and_cancels_stuck_blockers(self):
+        cancelled = []
+        queue = SimpleNamespace(active=2)
+        queue.active_count = lambda: queue.active
+        queue.update_blocking_count = lambda: queue.active
+
+        async def cancel_blockers():
+            cancelled.append("runs")
+            queue.active = 0
+
+        queue.cancel_update_blockers = cancel_blockers
+        queue.cancel_active = lambda: self.fail("should use cancel_update_blockers")
+        self.runs.install(queue)
+        await self.start()
+
+        # Mismatched action/cancel_active combinations remain rejected.
+        for payload in (
+            {"action": "shutdown_for_update", "cancel_active": True},
+            {"action": "force_shutdown_for_update", "cancel_active": False},
+        ):
+            data = await self.wait_receipt(self.send(**payload), "rejected")
+            self.assertEqual(["invalid_request"], data["blocking_reasons"])
+            self.assertEqual(2, queue.active)
+
+        # Explicit user-confirmed force_shutdown_for_update cancels blocking runs and exits cleanly.
+        request = self.send("force_shutdown_for_update", cancel_active=True)
+        await self.assert_exit(request, 0)
+        self.assertEqual(["runs"], cancelled)
+
+    async def test_force_shutdown_for_update_never_interrupts_workspace_move(self):
+        queue = SimpleNamespace(active=1)
+        queue.active_count = lambda: queue.active
+        queue.cancel_active = lambda: self.fail("must not cancel during workspace move")
+        self.runs.install(queue)
+        await self.start()
+        self.runtime.install_workspace_move_status_provider(
+            lambda: {"stage": "copying", "finished": False}
+        )
+        request = self.send("force_shutdown_for_update", cancel_active=True)
+        data = await self.wait_receipt(request, "rejected", count=1, reasons=["workspace_move"])
+        self.assertEqual(["workspace_move"], data["blocking_reasons"])
+        self.assertEqual(1, queue.active)
+        self.assertFalse(self.server.should_exit)
+
+    async def test_pausable_cloud_queue_does_not_block_graceful_update_shutdown(self):
+        queue = SimpleNamespace(active=1)
+        queue.active_count = lambda: queue.active
+        queue.update_blocking_count = lambda: 0
+        queue.cancel_active = lambda: self.fail("pausable cloud polls must not be cancelled")
+        self.runs.install(queue)
+        await self.start()
+        await self.assert_exit(self.send("shutdown_for_update"), 0)
+        self.assertEqual(1, queue.active)
+
+    async def test_force_shutdown_cancels_matting_jobs_and_pauses_batches(self):
+        await self.start(legacy=True)
+        main = sys.modules["main"]
+        main.MATTING_JOBS["stuck"] = {"status": "running"}
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def submit(task, **kwargs):
+            entered.set()
+            await release.wait()
+            return {"status": "succeeded", "run_id": str(uuid4())}
+
+        batches = BatchGeneration(self.control / "batch-force.sqlite3", submit=submit)
+        with patch.object(main, "_BATCH_GENERATION", batches):
+            submitting = asyncio.create_task(batches.start({
+                "prompt_modules": [{"name": "subject", "options": ["A", "B"]}],
+                "models": [{"provider_id": "fake", "model": "fake-v1"}],
+                "ratios": ["1:1"],
+            }, owner="fixture"))
+            try:
+                await asyncio.wait_for(entered.wait(), 1)
+                request = self.send("force_shutdown_for_update", cancel_active=True, timeout_ms=3000)
+                await self.assert_exit(request, 0)
+                self.assertEqual("cancelled", main.MATTING_JOBS["stuck"]["status"])
+            finally:
+                release.set()
+                await submitting

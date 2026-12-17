@@ -93,17 +93,18 @@ function readControl(file) {
 
 const maintenanceError = code => Object.assign(new Error(code), {code});
 
-async function requestUpdateShutdown(record, timeoutMs, progress) {
+async function requestUpdateShutdown(record, timeoutMs, progress, {force = false} = {}) {
   const request = path.join(record.control, 'control-request.json');
   const receipt = path.join(record.control, 'control-receipt.json');
   const request_id = randomUUID();
-  const action = 'shutdown_for_update';
+  const action = force ? 'force_shutdown_for_update' : 'shutdown_for_update';
+  const cancel_active = Boolean(force);
   const deadline = performance.now() + timeoutMs + 2000;
   let lastReceipt;
   if (record.result || existsSync(request) || existsSync(path.join(record.control, 'restart'))) {
     throw maintenanceError('HOST_BUSY');
   }
-  writeAtomic(request, JSON.stringify({request_id, action, cancel_active: false, timeout_ms: timeoutMs}));
+  writeAtomic(request, JSON.stringify({request_id, action, cancel_active, timeout_ms: timeoutMs}));
   try {
     while (true) {
       // Read once more after exit. A fast host can publish the receipt and exit
@@ -119,6 +120,9 @@ async function requestUpdateShutdown(record, timeoutMs, progress) {
         if (changes !== lastReceipt) progress({state, blocking_count, blocking_reasons});
         lastReceipt = changes;
         if (state === 'timeout') throw maintenanceError('HOST_TIMEOUT');
+        if (state === 'rejected' && blocking_reasons.some(reason => reason === 'workspace_move' || reason === 'workspace_switch')) {
+          throw maintenanceError('HOST_WORKSPACE_BUSY');
+        }
         if (state === 'accepted' && !blocking_count && !blocking_reasons.length) record.shutdownAccepted = true;
         else if (state !== 'waiting' || record.shutdownAccepted) throw maintenanceError('HOST_REJECTED');
       }
@@ -157,14 +161,18 @@ export class HostManager {
     return this.#state;
   }
 
-  async start(config) {
-    if (this.#updating) throw maintenanceError('HOST_BUSY');
+  #validateSettings(config) {
     if (config.role !== 'host') throw new Error('Only the host edition can start Python');
     const {team_id, team_name, preferred_port} = config.host;
     if (!isTeamId(team_id) || !isLabel(team_name) || !team_name.trim() || !isPort(preferred_port)) {
       throw new Error('Enter a valid team name and host port');
     }
-    const settings = {team_id, team_name, preferred_port};
+    return {team_id, team_name, preferred_port};
+  }
+
+  async start(config) {
+    if (this.#updating) throw maintenanceError('HOST_BUSY');
+    const settings = this.#validateSettings(config);
     if (this.#target && JSON.stringify(this.#target.settings) === JSON.stringify(settings)) {
       if (this.#operation) return this.#operation;
       if (this.#state.host && this.#state.phase === 'running') return this.#state.host;
@@ -200,8 +208,8 @@ export class HostManager {
     });
   }
 
-  async shutdownForUpdate({timeoutMs = 30000, progress = () => {}} = {}) {
-    return this.#maintenance(timeoutMs, () => this.#drain(timeoutMs, progress));
+  async shutdownForUpdate({timeoutMs = 30000, progress = () => {}, force = false} = {}) {
+    return this.#maintenance(timeoutMs, () => this.#drain(timeoutMs, progress, {force}));
   }
 
   async #maintenance(timeoutMs, operation) {
@@ -215,44 +223,84 @@ export class HostManager {
     }
   }
 
-  async #drain(timeoutMs, progress) {
+  async #drain(timeoutMs, progress, {force = false} = {}) {
     const record = this.#record;
     if (!record && !this.#state.host) return;
     if (!record || record.result || this.#state.phase !== 'running') throw maintenanceError('HOST_BUSY');
     const previous = this.#state;
     this.#set({...previous, phase: 'draining'});
     try {
-      await requestUpdateShutdown(record, timeoutMs, progress);
+      if (!force) {
+        await requestUpdateShutdown(record, timeoutMs, progress);
+        return;
+      }
+      try {
+        await requestUpdateShutdown(record, Math.min(timeoutMs, 8000), progress, {force: true});
+        return;
+      } catch (error) {
+        // Never force-stop an active workspace migration or switch.
+        if (error.code === 'HOST_WORKSPACE_BUSY') throw error;
+        this.#log(`Force update shutdown fallback after ${error.code || 'ERROR'}`);
+        this.#target?.controller.abort();
+        this.#target = null;
+        await this.#stopRecord(true);
+        this.#set(INITIAL);
+      }
     } finally {
       if (record.result) {
         this.#target?.controller.abort();
         this.#target = null;
-        this.#reap(record);
+        if (this.#record === record) this.#reap(record);
         this.#set(INITIAL);
-      } else {
+      } else if (this.#record === record) {
         this.#set(previous);
       }
     }
   }
 
   async applyOverlay({config, overlayStore, version, release_sequence, timeoutMs = 30000,
-    progress = () => {}, verifyRuntime = () => {}}) {
+    progress = () => {}, verifyRuntime = () => {}, force = false}) {
     return this.#maintenance(timeoutMs, async () => {
-      const {host} = this.#state;
-      const settings = this.#target?.settings;
-      if (!host || !settings || config.role !== 'host' || config.host.team_id !== settings.team_id) {
+      let settings;
+      try {
+        settings = this.#validateSettings(config);
+      } catch {
         throw maintenanceError('HOST_OFFLINE');
       }
+      const {host} = this.#state;
       const active = overlayStore.getActiveRuntime();
-      const {installation_id, stage, app_version} = await verifyHost(host.status.baseUrl, settings.team_id)
-        .catch(() => { throw maintenanceError('HOST_BUSY'); });
       if (!releaseSequence(version) || release_sequence !== releaseSequence(version)
-          || release_sequence <= active.release_sequence || active.version !== app_version
-          || installation_id !== host.status.installation_id
-          || installation_id !== installationId(this.stateDir, this.#record.base)) throw maintenanceError('HOST_REJECTED');
-      const expected = {team_id: settings.team_id, installation_id, port: host.port,
-        requireReady: stage !== 'setup_required' || Boolean(config.host.workspace_dir)};
-      await this.#drain(timeoutMs, progress);
+          || release_sequence <= active.release_sequence) throw maintenanceError('HOST_REJECTED');
+      let expected;
+      if (host && this.#record) {
+        const runningSettings = this.#target?.settings;
+        if (!runningSettings || settings.team_id !== runningSettings.team_id) {
+          throw maintenanceError('HOST_OFFLINE');
+        }
+        settings = runningSettings;
+        let status;
+        try {
+          status = await verifyHost(host.status.baseUrl, settings.team_id);
+        } catch {
+          if (!force) throw maintenanceError('HOST_BUSY');
+          // A wedged host cannot serve /api/runtime/status; rely on its verified boot status.
+          status = host.status;
+        }
+        const {installation_id, stage, app_version} = status;
+        if (active.version !== app_version
+            || installation_id !== host.status.installation_id
+            || installation_id !== installationId(this.stateDir, this.#record.base)) throw maintenanceError('HOST_REJECTED');
+        expected = {team_id: settings.team_id, installation_id, port: host.port,
+          requireReady: stage !== 'setup_required' || Boolean(config.host.workspace_dir)};
+        await this.#drain(timeoutMs, progress, {force});
+      } else {
+        if (this.#record) throw maintenanceError('HOST_BUSY');
+        const resolved = resolveBackend(this.env, this.resources, this.packaged, active.projectDir);
+        mkdirSync(this.stateDir, {recursive: true, mode: 0o700});
+        const installation_id = installationId(this.stateDir, resolved.base ?? resolved.project);
+        const requireReady = existsSync(path.join(this.stateDir, 'workspace-storage.json'));
+        expected = {team_id: settings.team_id, installation_id, port: null, requireReady};
+      }
       const boot = async (runtime, phase, deadline) => {
         this.#set({phase, host: null, error: null});
         progress({state: phase});
@@ -356,7 +404,7 @@ export class HostManager {
       const runtime = resolveBackend(this.env, this.resources, this.packaged, trial?.projectDir ?? this.#projectDir);
       mkdirSync(this.stateDir, {recursive: true, mode: 0o700});
       const first = trial?.port ?? settings.preferred_port;
-      const last = Math.min(first + (trial ? 1 : PORT_COUNT), 65536);
+      const last = Math.min(first + (trial?.port ? 1 : PORT_COUNT), 65536);
       for (let next = first; next < last;) {
         signal.throwIfAborted();
         const port = await findAvailablePort(next, last - next);
@@ -430,7 +478,7 @@ export class HostManager {
         throw new Error(record.result.spawnError ? 'Could not start the Python runtime' : 'The Python host exited during startup');
       }
       if (existsSync(path.join(record.control, 'listening'))) {
-        const status = trial ? await verifyTrialHost(trial, signal)
+        const status = trial ? await verifyTrialHost({...trial, port: record.port}, signal)
           : await verifyHost(origin, settings.team_id, {signal}).catch(() => null);
         signal.throwIfAborted();
         if (canOpenCanvas(status)) return status;

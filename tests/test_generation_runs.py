@@ -2270,6 +2270,152 @@ class GenerationRunsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("succeeded", resumed.status)
         self.assertEqual(1, len(restarted_adapter.calls))
 
+    async def test_provider_completed_download_failure_terminates_after_bounded_retries(self):
+        class AlwaysFailPrepareEffects:
+            def __init__(self):
+                self.attempts = 0
+
+            async def prepare(self, _run_id, _request, _output):
+                self.attempts += 1
+                raise ValueError("image_download_failed")
+
+            async def publish_prepared(self, _run_id, _request, prepared):
+                return prepared.result
+
+        effects = AlwaysFailPrepareEffects()
+        adapter = FakeGenerationAdapter()
+        runs = self.runs(adapter, effects=effects)
+
+        with self.assertRaisesRegex(ValueError, "image_download_failed"):
+            await runs.start(
+                ImageRun(
+                    prompt="broken remote image",
+                    settings={"provider_id": "custom-api-3", "output_format": "png"},
+                    publication="agent-image",
+                ),
+                key="bounded-download-1",
+                owner="designer-1",
+            )
+
+        stored = json.loads(self.store.read_text(encoding="utf-8"))["runs"][0]
+        self.assertEqual("running", stored["status"])
+        self.assertEqual("provider_completed", stored["phase"])
+        self.assertEqual(1, runs.active_count())
+        self.assertEqual(1, runs.update_blocking_count())
+
+        # Replay fails up to MAX_PROVIDER_COMPLETED_RETRIES then terminates as failed.
+        for retry_index in range(3):
+            restarted = self.runs(FakeGenerationAdapter(), effects=effects)
+            with self.assertRaisesRegex(ValueError, "image_download_failed"):
+                await restarted.resume(stored["id"], owner="designer-1")
+            current = restarted.get(stored["id"], owner="designer-1")
+            if retry_index < 2:
+                self.assertEqual("running", current.status)
+                self.assertTrue(current.recoverable)
+            else:
+                self.assertEqual("failed", current.status)
+                self.assertFalse(current.recoverable)
+                self.assertEqual(0, restarted.active_count())
+                self.assertEqual(0, restarted.update_blocking_count())
+        self.assertEqual(4, effects.attempts)
+
+    async def test_provider_completed_permanent_failure_terminates_immediately(self):
+        from infinite_canvas.outbound_security import OutboundUrlError
+
+        class BlockedDownloadEffects:
+            async def prepare(self, _run_id, _request, _output):
+                raise OutboundUrlError("不允许访问本机或局域网地址")
+
+            async def publish_prepared(self, _run_id, _request, prepared):
+                return prepared.result
+
+        runs = self.runs(FakeGenerationAdapter(), effects=BlockedDownloadEffects())
+        with self.assertRaises(OutboundUrlError):
+            await runs.start(
+                ImageRun(
+                    prompt="blocked url",
+                    settings={"provider_id": "custom-api", "output_format": "png"},
+                    publication="agent-image",
+                ),
+                key="blocked-download-1",
+                owner="designer-1",
+            )
+        self.assertEqual(0, runs.active_count())
+        self.assertEqual(0, runs.update_blocking_count())
+
+    async def test_jimeng_video_expires_when_remote_history_is_missing(self):
+        now = [100.0]
+
+        class MissingVideoHistory:
+            async def execute(self, request):
+                if isinstance(request, RecoveryRun):
+                    return Pending(
+                        request.remote_ref,
+                        status="pending",
+                        raw=ProviderOutput(
+                            legacy={
+                                "status": "pending",
+                                "submit_id": request.remote_ref,
+                                "remote_history_missing": True,
+                                "raw": {"submit_id": request.remote_ref, "gen_status": "querying"},
+                            }
+                        ),
+                    )
+                return Pending("jimeng-video-orphan-1", status="pending")
+
+        runs = GenerationRuns(
+            executor=MissingVideoHistory(),
+            effects=FakeGenerationEffects(),
+            store_path=lambda: self.store,
+            now=lambda: now[0],
+        )
+        started = await runs.start(
+            VideoRun(payload={"provider_id": "jimeng", "model": "seedance2.0", "prompt": "clouds"}),
+            owner="designer-1",
+        )
+        self.assertEqual("pending", started.status)
+        now[0] += 1801
+        expired = await runs.resume(started.id, owner="designer-1")
+        self.assertEqual("failed", expired.status)
+        self.assertIn("远端历史记录", expired.error)
+        self.assertEqual(0, runs.active_count())
+
+    async def test_update_blocking_count_and_cancel_preserve_pausable_cloud_polls(self):
+        started_local = asyncio.Event()
+        release_local = asyncio.Event()
+
+        class MixedAdapter:
+            async def execute(self, request):
+                if isinstance(request, VideoRun):
+                    return Pending("jimeng-cloud-queue-1", status="pending")
+                started_local.set()
+                await release_local.wait()
+                return Completed(ProviderOutput(legacy={"images": ["ok.png"]}))
+
+        runs = self.runs(MixedAdapter())
+        cloud = await runs.start(
+            VideoRun(payload={"provider_id": "jimeng", "model": "seedance2.0", "prompt": "queued"}),
+            owner="designer-1",
+        )
+        self.assertEqual("pending", cloud.status)
+        self.assertEqual(1, runs.active_count())
+        self.assertEqual(0, runs.update_blocking_count())
+
+        local = await runs.start(
+            ImageRun(prompt="stuck local", settings={"provider_id": "codex"}),
+            owner="designer-1",
+            delivery=Background(),
+        )
+        await asyncio.wait_for(started_local.wait(), timeout=1)
+        self.assertEqual(2, runs.active_count())
+        self.assertEqual(1, runs.update_blocking_count())
+
+        await runs.cancel_update_blockers()
+        self.assertEqual("cancelled", runs.get(local.id, owner="designer-1").status)
+        self.assertEqual("pending", runs.get(cloud.id, owner="designer-1").status)
+        self.assertEqual(1, runs.active_count())
+        self.assertEqual(0, runs.update_blocking_count())
+
 
 class ProviderGenerationExecutorTests(unittest.IsolatedAsyncioTestCase):
     async def test_layer_decomposition_operation_reaches_provider_runtime(self):

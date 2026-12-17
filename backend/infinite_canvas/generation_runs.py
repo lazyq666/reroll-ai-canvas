@@ -75,6 +75,7 @@ RECOVERY_WORKFLOW_OPERATIONS = frozenset(
 )
 _STORE_VERSION = 1
 JIMENG_MISSING_REMOTE_HISTORY_TIMEOUT_SECONDS = 30 * 60
+MAX_PROVIDER_COMPLETED_RETRIES = 3
 
 
 class GenerationRunError(RuntimeError):
@@ -474,6 +475,29 @@ def generation_failure_details(exc: BaseException) -> tuple[str, int]:
         str(getattr(exc, "detail", "") or exc) or f"application_internal_error: {type(exc).__name__}",
         _exception_status_code(exc) or 500,
     )
+
+
+def _is_permanent_completion_failure(exc: BaseException) -> bool:
+    """Return True when replaying a completed provider output cannot succeed."""
+    for current in _exception_chain(exc):
+        if isinstance(current, (GenerationRunValidation, GenerationRunConflict)):
+            return True
+        if isinstance(current, OutboundUrlError) and not isinstance(
+            getattr(current, "__cause__", None), OSError
+        ):
+            return True
+        if isinstance(current, ValueError) and str(current) in {
+            "image_format_mismatch",
+            "repair_download_blocked",
+            "repair_result_invalid",
+            "repair_result_dimensions",
+        }:
+            return True
+        if isinstance(current, httpx.HTTPStatusError):
+            code = getattr(getattr(current, "response", None), "status_code", 0)
+            if code in {400, 401, 403, 404, 410, 422}:
+                return True
+    return False
 
 
 def _transient_recovery_error(exc: BaseException) -> bool:
@@ -1465,6 +1489,7 @@ class GenerationRuns:
         self._owners: dict[str, asyncio.Task[Any]] = {}
         self._runtime_results: dict[str, Any] = {}
         self._pausing: set[str] = set()
+        self._completing: set[str] = set()
         self._stopped = False
         self._lifecycle_projection_tail: asyncio.Task[Exception | None] | None = None
 
@@ -1497,6 +1522,7 @@ class GenerationRuns:
             self._events = {}
             self._runtime_results = {}
             self._pausing = set()
+            self._completing = set()
             for state, run in zip(states, restored):
                 if not run.id:
                     raise GenerationRunConflict(
@@ -1535,6 +1561,7 @@ class GenerationRuns:
         self._owners = {}
         self._runtime_results = {}
         self._pausing = set()
+        self._completing = set()
         if path is None or not path.exists():
             return
         try:
@@ -2100,9 +2127,28 @@ class GenerationRuns:
                     not provider_completed or replay_output is not None
                     or repair_failure != "repair_download_failed"
                 )
+                # Bound post-provider materialization/download retries so broken
+                # or expired remote URLs reach a terminal failed state instead of
+                # looping forever across restarts and blocking app updates.
+                final_completion_failure = False
+                if provider_completed:
+                    if replay_output is not None or replay_prepared is not None:
+                        retries = int(run.effect_context.get("_completion_retry_count") or 0) + 1
+                        run.effect_context["_completion_retry_count"] = retries
+                        final_completion_failure = (
+                            _is_permanent_completion_failure(exc)
+                            or retries >= MAX_PROVIDER_COMPLETED_RETRIES
+                        )
+                    else:
+                        final_completion_failure = _is_permanent_completion_failure(exc)
                 run.status = (
                     "failed"
-                    if projection_failure or final_layer_failure or final_repair_failure
+                    if (
+                        projection_failure
+                        or final_layer_failure
+                        or final_repair_failure
+                        or final_completion_failure
+                    )
                     else "running"
                     if (
                         not missing_recovery_credential
@@ -2136,6 +2182,7 @@ class GenerationRuns:
                         projection_failure
                         or final_layer_failure
                         or final_repair_failure
+                        or final_completion_failure
                         or missing_recovery_credential
                         or permanent_recovery_failure
                     )
@@ -2616,6 +2663,20 @@ class GenerationRuns:
                 )
 
         output = result.output
+        with self._lock:
+            self._completing.add(run_id)
+        try:
+            return await self._complete_output(run_id, request, output)
+        finally:
+            with self._lock:
+                self._completing.discard(run_id)
+
+    async def _complete_output(
+        self,
+        run_id: str,
+        request: RunRequest,
+        output: Any,
+    ) -> GenerationRunSnapshot:
         if not isinstance(output, ProviderOutput):
             # Text streams intentionally carry their own typed output.  Their
             # event wrapper is installed by ProviderGenerationAdapter.
@@ -2742,11 +2803,14 @@ class GenerationRuns:
             return result
         with self._lock:
             run = self._runs.get(run_id)
-            if run is None or run.kind != "image":
+            if run is None or run.kind not in {"image", "video"}:
                 return result
             elapsed = max(0.0, float(self._now()) - run.created_at)
-            settings = run.request_data.get("settings") or {}
-            model = str(settings.get("model") or "未知模型")
+            raw_settings = run.request_data.get("settings") or run.request_data.get("payload") or {}
+            model = str(
+                (raw_settings.get("model") if isinstance(raw_settings, Mapping) else "")
+                or "未知模型"
+            )
         if elapsed <= JIMENG_MISSING_REMOTE_HISTORY_TIMEOUT_SECONDS:
             return result
         return Failed(
@@ -2857,6 +2921,27 @@ class GenerationRuns:
             self._persist_terminal_locked(run)
 
     async def _complete_prepared(
+        self,
+        run_id: str,
+        request: RunRequest,
+        prepared: PreparedGenerationOutput,
+        *,
+        provider_output: ProviderOutput | None,
+    ) -> GenerationRunSnapshot:
+        with self._lock:
+            self._completing.add(run_id)
+        try:
+            return await self._complete_prepared_inner(
+                run_id,
+                request,
+                prepared,
+                provider_output=provider_output,
+            )
+        finally:
+            with self._lock:
+                self._completing.discard(run_id)
+
+    async def _complete_prepared_inner(
         self,
         run_id: str,
         request: RunRequest,
@@ -3436,6 +3521,30 @@ class GenerationRuns:
             await asyncio.gather(task, return_exceptions=True)
         return snapshot
 
+    def _is_update_blocker_locked(self, run: _Run) -> bool:
+        """Return True when stopping now cannot cleanly pause and resume this Run."""
+        if run.status not in ACTIVE_STATUSES:
+            return False
+        if run.id in self._completing:
+            return True
+        if run.phase != "submitted":
+            return True
+        if run.child_attempts:
+            has_durable_child = False
+            for child in run.child_attempts:
+                child_status = str(child.get("status") or "")
+                child_ref = str(child.get("remote_ref") or "").strip()
+                if child_status == "submitting" and not child_ref:
+                    return True
+                if child_status in ACTIVE_STATUSES:
+                    if not child_ref:
+                        return True
+                    has_durable_child = True
+            return not has_durable_child
+        if run.remote_refs:
+            return False
+        return True
+
     def active_count(self) -> int:
         with self._lock:
             self._load_locked()
@@ -3443,6 +3552,16 @@ class GenerationRuns:
                 1
                 for run in self._runs.values()
                 if run.status in ACTIVE_STATUSES
+            )
+
+    def update_blocking_count(self) -> int:
+        """Count active runs that cannot be safely paused across a host update."""
+        with self._lock:
+            self._load_locked()
+            return sum(
+                1
+                for run in self._runs.values()
+                if self._is_update_blocker_locked(run)
             )
 
     def active_for_canvas(
@@ -3663,6 +3782,21 @@ class GenerationRuns:
                 run.id
                 for run in self._runs.values()
                 if run.status in ACTIVE_STATUSES
+            ]
+        for run_id in run_ids:
+            try:
+                await self._cancel(run_id, privileged=True)
+            except GenerationRunNotFound:
+                continue
+
+    async def cancel_update_blockers(self) -> None:
+        """Cancel only runs that block an update, preserving pausable cloud polls."""
+        with self._lock:
+            self._load_locked()
+            run_ids = [
+                run.id
+                for run in self._runs.values()
+                if self._is_update_blocker_locked(run)
             ]
         for run_id in run_ids:
             try:
@@ -4886,6 +5020,17 @@ class GenerationRunControl:
             queues = (self._runs, self._agent_runs, self._submissions)
         return sum(queue.active_count() for queue in queues if queue is not None)
 
+    def update_blocking_count(self) -> int:
+        with self._lock:
+            queues = (self._runs, self._agent_runs, self._submissions)
+        total = 0
+        for queue in queues:
+            if queue is None:
+                continue
+            blocker_count = getattr(queue, "update_blocking_count", None)
+            total += int(blocker_count() if callable(blocker_count) else queue.active_count())
+        return total
+
     async def cancel_active(self) -> None:
         with self._lock:
             runs = self._runs
@@ -4895,11 +5040,32 @@ class GenerationRunControl:
             await submissions.cancel_active()
         await asyncio.gather(*(queue.cancel_active() for queue in (runs, agent_runs) if queue is not None))
 
-    async def pause_active(self) -> None:
+    async def cancel_update_blockers(self) -> None:
         with self._lock:
             runs = self._runs
-        if runs is not None:
-            await runs.pause_active()
+            agent_runs = self._agent_runs
+            submissions = self._submissions
+        if submissions is not None:
+            cancel_sub = getattr(submissions, "cancel_for_update", None) or submissions.cancel_active
+            result = cancel_sub()
+            if inspect.isawaitable(result):
+                await result
+        tasks = []
+        for queue in (runs, agent_runs):
+            if queue is None:
+                continue
+            cancel_fn = getattr(queue, "cancel_update_blockers", None) or queue.cancel_active
+            result = cancel_fn()
+            if inspect.isawaitable(result):
+                tasks.append(result)
+        if tasks:
+            await asyncio.gather(*tasks)
+
+    async def pause_active(self) -> None:
+        with self._lock:
+            queues = tuple(queue for queue in (self._runs, self._agent_runs) if queue is not None)
+        if queues:
+            await asyncio.gather(*(queue.pause_active() for queue in queues))
 
     async def resume_active(self) -> None:
         with self._lock:

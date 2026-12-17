@@ -62,6 +62,9 @@ const copy = {
     localLaunchError: '无法打开 Reroll 桌面设置。',
     connectionPolicy: '请输入局域网 IPv4 地址和端口。',
     checkUpdates: '检查更新',
+    startupCheckTitle: '正在检查更新…',
+    startupCheckNote: '检查完成后将自动进入画布。',
+    skipStartupCheck: '跳过并直接进入',
   },
   en: {
     chooseRole: 'Choose your edition',
@@ -126,6 +129,9 @@ const copy = {
     localLaunchError: 'Couldn’t load Reroll desktop settings.',
     connectionPolicy: 'Enter a local IPv4 address and port.',
     checkUpdates: 'Check for updates',
+    startupCheckTitle: 'Checking for updates…',
+    startupCheckNote: 'Your canvas will open once the check finishes.',
+    skipStartupCheck: 'Skip and open canvas',
   },
 };
 
@@ -185,7 +191,7 @@ function render() {
   $('language').ariaLabel = english ? '切换到简体中文' : 'Switch to English';
   text('settings', t('settings'));
   text('version', version);
-  visible('settings', !['roles', 'settings', 'canvas'].includes(screen));
+  visible('settings', !['roles', 'settings', 'canvas', 'startup-check'].includes(screen));
   renderUpdateFooter();
   if (screen === 'canvas') {
     launching = false;
@@ -226,6 +232,7 @@ function setDisabled(id, value) {
 
 function renderUpdateFooter() {
   const {status, percent, message, failed, button, busy: updating, installing} = snapshot.update;
+  const blockedByAction = Boolean(busy) && busy !== 'starting';
   text('update-status', message);
   $('update-status').dataset.state = failed ? 'error' : status;
   visible('update-status', Boolean(message));
@@ -233,10 +240,10 @@ function renderUpdateFooter() {
   $('update-progress').value = percent ?? 0;
   text('check-updates', status === 'error' ? t('retry') : t('checkUpdates'));
   visible('check-updates', !updating && !installing && status !== 'repair-required');
-  setDisabled('check-updates', Boolean(busy));
+  setDisabled('check-updates', blockedByAction);
   text('download-update', button);
   visible('download-update', Boolean(button) && !installing);
-  setDisabled('download-update', Boolean(busy));
+  setDisabled('download-update', blockedByAction);
 }
 
 function updateHost() {
@@ -368,6 +375,8 @@ function bind(template) {
     listen('manual-form', event => { event.preventDefault(); bindTeam(connectionAddress($('manual-url').value), null); }, 'submit');
     listen('resume-from-picker', () => act('resume', () => invoke('resume_member')));
     listen('teams-to-host', () => chooseRole('host'));
+  } else if (template === 'startup-check') {
+    listen('skip-startup-check', () => act('skip-startup-check', () => invoke('skip_startup_check')));
   } else if (template === 'waiting') {
     listen('other-team', () => act('teams', () => invoke('show_team_picker')));
     listen('retry-member', () => act('resume', () => invoke('resume_member')));
@@ -413,8 +422,8 @@ function bindTeam(baseUrl, expectedTeamId) {
   return act('binding', () => invoke('bind_member', {baseUrl, expectedTeamId}));
 }
 
-async function act(operation, work) {
-  if (busy) return;
+async function act(operation, work, {preemptStarting = false} = {}) {
+  if (busy && !(preemptStarting && busy === 'starting')) return;
   busy = operation;
   issue = '';
   notice = '';
@@ -426,7 +435,7 @@ async function act(operation, work) {
     issue = friendly(error);
   } finally {
     await refreshSnapshot();
-    busy = '';
+    if (busy === operation) busy = '';
     if (snapshot) render();
   }
 }
@@ -464,10 +473,13 @@ listen('settings', () => act('settings', () => invoke('show_desktop_settings')))
 listen('language', () => act('language', () => invoke('save_desktop_config', {
   language: snapshot.config.language === 'en' ? 'zh' : 'en',
 })));
-listen('check-updates', () => act('updates', () => invoke('check_for_updates')));
+listen('check-updates', () => act('updates', () => invoke('check_for_updates'), {preemptStarting: true}));
 listen('download-update', () => {
   const action = snapshot.update.action;
-  if (['download_update', 'cancel_update', 'install_update', 'repair_host'].includes(action)) act('update-action', () => invoke(action));
+  if (['download_update', 'cancel_update', 'install_update', 'repair_host'].includes(action)) {
+    launching = false;
+    act('update-action', () => invoke(action), {preemptStarting: true});
+  }
 });
 async function poll() {
   await refreshSnapshot();

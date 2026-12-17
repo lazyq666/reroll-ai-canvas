@@ -291,6 +291,33 @@ class LocalGenerationSubmissions:
         finally:
             self._cancelling = False
 
+    async def cancel_for_update(self):
+        """Stop stuck local submissions for a user-confirmed forced update.
+
+        Never re-submits uncertain work: queued/syncing commands are cancelled,
+        while submitting/uncertain commands transition to failed so they no
+        longer keep retrying and blocking updates.
+        """
+        self._cancelling = True
+        try:
+            if self._accept_work:
+                await asyncio.gather(*(asyncio.shield(task) for task in tuple(self._accept_work)), return_exceptions=True)
+            async with self._phase_lock:
+                records = await asyncio.to_thread(self.journal.list, self.workspace_id)
+                active = [record for record in records if record["status"] in ACTIVE]
+                self._cancelled.update(record["id"] for record in active)
+            for record in active:
+                task = self._tasks.get(record["id"])
+                if task and not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                if record["status"] in {"submitting", "uncertain"}:
+                    await self._update(record, "failed", error="local_generation_uncertain")
+                else:
+                    await self._update(record, "cancelled")
+        finally:
+            self._cancelling = False
+
     async def close(self, *, drain=False, drain_timeout=30.0):
         self._closed = True
         if self._accept_work:
