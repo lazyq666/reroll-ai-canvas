@@ -7,6 +7,8 @@ import json
 import os
 import re
 import shutil
+import stat
+import sys
 import time
 import uuid
 from collections import Counter
@@ -64,6 +66,43 @@ def quota_rejection(payload, text="", *, failed=False):
     return None
 
 
+def _mac_session_storage(home: Path) -> str:
+    """Inspect agy's selected storage using metadata only. Never change sessions."""
+    directory = home / ".gemini" / "antigravity-cli"
+    try:
+        for path in (home.parent, home, directory.parent, directory):
+            info = path.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_mode & (0o077 if path == home else 0o022)):
+                raise _error("agy_invalid_profile")
+        # agy selects the unified file only when its session marker exists.
+        # A keyring write can fall back to that file without switching sessions.
+        legacy = "antigravity-oauth-token"
+        unified = legacy + "-unified"
+        marker = unified + "-session"
+        found = set()
+        for name in (legacy, unified, marker):
+            try:
+                info = (directory / name).lstat()
+            except FileNotFoundError:
+                continue
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1
+                    or info.st_mode & 0o022):
+                raise _error("agy_invalid_profile")
+            if name != marker and (stat.S_IMODE(info.st_mode) != 0o600 or not info.st_size):
+                raise _error("agy_invalid_profile")
+            found.add(name)
+        if (unified if marker in found else legacy) in found:
+            return "file"
+        if unified in found:
+            return "unpaired_backup"
+        return "native"
+    except FileNotFoundError:
+        return "native"
+    except OSError:
+        raise _error("agy_invalid_profile") from None
+
+
 def profile_environment(home: Path):
     # No global HOME changes. Never let a managed subscription inherit API/ADC routing.
     env = {k: v for k, v in os.environ.items()
@@ -72,6 +111,8 @@ def profile_environment(home: Path):
                XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"))
     if os.name == "nt":
         env.update(APPDATA=str(home / "AppData/Roaming"), LOCALAPPDATA=str(home / "AppData/Local"))
+    elif sys.platform == "darwin" and _mac_session_storage(home) == "file":
+        env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "true"
     return env
 
 
@@ -237,10 +278,18 @@ class AgyAccounts:
             shutil.rmtree(home, ignore_errors=True)
             raise
 
-    async def _describe(self, row):
+    async def _describe(self, row, *, listing=False):
         key = row["id"]
+        # Even `login --status` can contact Keychain. Recheck identity on enable.
+        if listing and sys.platform == "darwin" and not row.get("enabled", True):
+            return {"id": key, "state": "disabled", "enabled": False, "email": "",
+                    "until": {}, "busy": bool(self._active[key])}
+        notice = False
         try:
-            email = await self._command(self._home(key))
+            home = self._home(key)
+            if listing and home and sys.platform == "darwin":
+                notice = _mac_session_storage(home) == "unpaired_backup"
+            email = await self._command(home)
             matches = email and (not row.get("subject") or _identity(email) == row["subject"])
             state = "ready" if matches else ("changed" if email else "signed_out")
         except HTTPException as exc:
@@ -252,7 +301,8 @@ class AgyAccounts:
                 blocked[kind] = min(blocked.get(kind, expiry), expiry)
         return {"id": key, "email": email if state == "ready" else "", "state": state,
                 "enabled": row.get("enabled", True),
-                "until": blocked, "busy": bool(self._active[key])}
+                "until": blocked, "busy": bool(self._active[key]),
+                **({"keychain_notice": True} if notice and state == "ready" else {})}
 
     async def manage(self, owner, action="list", account="", enabled=None):
         async with self._lock:
@@ -319,7 +369,7 @@ class AgyAccounts:
                         raise _error("agy_invalid_profile")
             rows = config["accounts"] if config and config["accounts"] else [{"id": LOCAL}]
             checking_login = bool(self._pending and not self._pending.done())
-            states = await asyncio.gather(*(self._describe(row) for row in rows))
+            states = await asyncio.gather(*(self._describe(row, listing=True) for row in rows))
             return {"accounts": states, "auto": bool(config and config.get("auto")),
                     "pending": checking_login,
                     "error": self._error if self._pending_owner == owner else ""}

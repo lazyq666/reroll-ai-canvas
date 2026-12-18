@@ -2263,6 +2263,8 @@ class AgentAPI:
                             item.get("kind", ""),
                             item.get("name", ""),
                             item.get("id", ""),
+                            item.get("protocol", ""),
+                            item.get("image_request_mode", ""),
                         )
                         for item in rows
                     ),

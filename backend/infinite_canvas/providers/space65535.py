@@ -18,36 +18,36 @@ from .core import Pending
 from ..image_capabilities import normalize_image_aspect
 from ..image_originals import inspect_image
 from ..image_repair import ImageRepairError, require_matching_aspect
-from ..layer_decomposition import LayerDecompositionError, parse_aligned_layer_decomposition
+from ..layer_decomposition import LayerDecompositionError, nano_banana_layer_prompt, parse_aligned_layer_decomposition
 from ..outbound_security import OutboundUrlError, httpx_get_public
 
 
-def tasks_url(provider):
-    base = (provider or {}).get("base_url") or ""
-    if (provider or {}).get("image_generation_endpoint"):
+def uses_image_urls(endpoint):
+    """Match the resolved destination, including an explicitly entered default URL."""
+    parsed = urlsplit(endpoint)
+    return (
+        parsed.scheme == "https" and parsed.path.rstrip("/") == "/v1/images/generations"
+        and not parsed.query and not parsed.fragment
+        and bool(re.fullmatch(
+            r"(?:task(?:-intl|-cn(?:-[0-9]+)?)?\.65536\.space|task-api(?:-\d+)?(?:-cn)?\.65535\.space)(?::443)?",
+            parsed.netloc.lower(),
+        ))
+    )
+
+
+def tasks_url(generation_endpoint):
+    if not uses_image_urls(generation_endpoint):
         return ""
-    parsed = urlsplit(base)
-    if (parsed.scheme != "https" or parsed.path.rstrip("/") not in {"", "/v1"}
-            or parsed.query or parsed.fragment
-            or not re.fullmatch(
-                r"(?:task(?:-intl|-cn(?:-[0-9]+)?)?\.65536\.space|task-api(?:-\d+)?(?:-cn)?\.65535\.space)(?::443)?",
-                parsed.netloc.lower(),
-            )):
-        return ""
-    return f"https://{parsed.netloc}/v1/tasks"
+    return f"https://{urlsplit(generation_endpoint).netloc}/v1/tasks"
 
 
 def is_image_task_id(value):
     return isinstance(value, str) and bool(re.fullmatch(r"img_[a-zA-Z0-9_-]{1,128}", value))
 
 
-def uses_image_urls(provider):
-    return not provider.get("image_edit_endpoint") and bool(tasks_url(provider))
-
-
-def adapt_edit(body, *, mask_size=None):
+def set_edit_inputs(body, references, *, mask_size=None):
     """The Gemini relay reads ordered images and ignores role-labelled references."""
-    body["image_urls"] = [ref["url"] for ref in body.pop("image_references")]
+    body["image_urls"] = [ref["url"] for ref in references]
     if mask_size:
         # This relay does not guarantee a native mask. Keep it visible to the
         # model and enforce the exact selection in the local compositor.
@@ -97,7 +97,7 @@ async def layer_request(client, capability, prompt, source, resolution, thinking
     )
     inputs = {
         "image_urls": [f"data:{info['mime']};base64,{base64.b64encode(data).decode('ascii')}"],
-        "prompt": prompt,
+        "prompt": nano_banana_layer_prompt(prompt),
         "resolution": resolution,
         "thinking_level": thinking,
         "n": 1,

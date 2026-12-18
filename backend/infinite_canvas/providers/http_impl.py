@@ -63,9 +63,10 @@ except Exception:
     JIMENG_DEFAULT_POLL_SECONDS = 900
 
 from . import space65535
+from .image_inputs import checked_references, invalid_image
 from .ports import DynamicPorts, HttpPorts
 from .core import Pending
-from ..layer_decomposition import LayerDecompositionError, parse_aligned_layer_decomposition, parse_apimart_layer_decomposition
+from ..layer_decomposition import LayerDecompositionError, nano_banana_layer_prompt, parse_aligned_layer_decomposition, parse_apimart_layer_decomposition
 from ..agy_accounts import profile_environment, quota_rejection
 from ..cli_runtime import start_cli
 from ..image_capabilities import image_request_size
@@ -137,6 +138,18 @@ def gemini_reference_part(ref, *, max_size=1536):
     if isinstance(value, str) and value.startswith(("http://", "https://")):
         return {"fileData": {"mimeType": "image/png", "fileUri": value}}
     return None
+
+
+def _image_input_url(ref, *, max_size=1536):
+    # The shared media resolver returns the original string when a local file
+    # disappears. A workspace path has no meaning on a remote image server.
+    value = _ports.reference_to_data_url(ref, max_size=max_size)
+    if isinstance(value, str):
+        if value.startswith("data:image/") and ";base64," in value and not value.endswith(","):
+            return value
+        if value.startswith(("http://", "https://")) and urllib.parse.urlsplit(value).hostname:
+            return value
+    raise invalid_image()
 
 def video_task_url_candidates(provider, base_url, task_id, submit_url=""):
     if is_agnes_provider(provider):
@@ -511,6 +524,8 @@ async def responses_input_image_url(ref, require_public_url=False) -> str:
     text = str(raw or "").strip()
     if not text:
         return ""
+    if not require_public_url and text.startswith("data:image/"):
+        return _image_input_url({"url": text}, max_size=None)
     local_path = text
     if re.match(r"^https?://", text, re.I):
         parsed = urllib.parse.urlsplit(text)
@@ -1616,8 +1631,8 @@ async def generate_volcengine_provider_image(prompt, size, model, reference_imag
         "size": size,
         "response_format": "url",
     }
-    images = [volcengine_image_payload(ref) for ref in (reference_images or [])[:_ports.ONLINE_IMAGE_REFERENCE_MAX]]
-    images = [value for value in images if value]
+    refs = checked_references(reference_images, _ports.ONLINE_IMAGE_REFERENCE_MAX)
+    images = [volcengine_image_payload(ref) for ref in refs]
     if images:
         body["image"] = images
     async with httpx.AsyncClient(timeout=httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0)) as client:
@@ -2320,10 +2335,7 @@ def normalize_model_name_map(value):
     return normalized
 
 def volcengine_image_payload(ref):
-    value = _ports.reference_to_data_url(ref, max_size=1536)
-    if not value:
-        return None
-    return value
+    return _image_input_url(ref)
 
 def static_animation_reference(ref):
     from ..image_originals import inspect_image
@@ -2562,11 +2574,14 @@ def gemini_endpoint_url(provider, model):
     return _ports.provider_endpoint_url(provider, "image_generation_endpoint", f"/v1beta/models/{model_name}:generateContent")
 
 
-def nano_banana_gemini_endpoint(provider, model):
+def nano_banana_gemini_endpoint(provider, capability):
+    model = capability.canonical_model_id
     endpoint = gemini_endpoint_url(provider, model)
     parsed = urllib.parse.urlsplit(endpoint)
     host = parsed.hostname or ""
     if host != "aiplatform.googleapis.com" and not host.endswith("-aiplatform.googleapis.com"):
+        if host != "generativelanguage.googleapis.com":
+            endpoint = gemini_endpoint_url(provider, capability.model_id)
         return endpoint, False
     project = re.match(r"^/(v1(?:beta1)?)/projects/([^/]+)(?:/|$)", parsed.path)
     if not project:
@@ -2613,18 +2628,8 @@ async def nano_banana_mask_references(refs):
     return [prepared_base, *(ref for ref in refs if ref not in (*base, *mask)), prepared_mask]
 
 
-def nano_banana_layer_prompt(prompt):
-    return (
-        "Split the source into separate full-canvas PNGs in back-to-front order. "
-        "Layer 0 is the opaque background with occluded areas reconstructed. "
-        "Return each foreground layer with transparency elsewhere. Keep all layers at identical "
-        "dimensions, with objects at their original positions and scale.\n\n"
-        f"{prompt.strip()}"
-    )
-
-
 def nano_banana_http_body(capability, prompt, refs, *, size, aspect_ratio,
-                          resolution_tier, count, options, official_apimart, layering=False, masked=False):
+                          resolution_tier, count, options, official_apimart, endpoint, layering=False, masked=False):
     body = {
         "model": capability.canonical_model_id if official_apimart else capability.model_id,
         "prompt": nano_banana_layer_prompt(prompt) if layering else prompt,
@@ -2649,13 +2654,13 @@ def nano_banana_http_body(capability, prompt, refs, *, size, aspect_ratio,
         if options["background"] == "transparent":
             body["output_format"] = "png"
     references = [
-        {"url": _ports.reference_to_data_url(ref),
+        {"url": _image_input_url(ref, max_size=None),
          "reference_type": ref["role"] if masked and ref.get("role") in {"base_image", "mask"} else "reference"}
         for ref in refs
     ]
-    if any(not ref["url"].startswith(("data:image/", "http://", "https://")) for ref in references):
-        raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
-    if references and official_apimart:
+    if references and space65535.uses_image_urls(endpoint):
+        space65535.set_edit_inputs(body, references, mask_size=refs[0]["size"] if masked else None)
+    elif references and official_apimart:
         body["image_urls"] = [ref["url"] for ref in references if ref["reference_type"] != "mask"]
         if masked:
             body["mask_url"] = references[-1]["url"]
@@ -2703,14 +2708,20 @@ async def generate_http_provider_image(
         raise HTTPException(status_code=400, detail=f"{provider.get('name') or provider['id']} 未配置 Base URL")
     gen_url = _ports.provider_endpoint_url(provider, "image_generation_endpoint", "/v1/images/generations")
     edit_url = _ports.provider_endpoint_url(provider, "image_edit_endpoint", "/v1/images/edits")
-    refs = [ref for ref in (reference_images or []) if ref.get("url")]
+    refs = checked_references(reference_images, _ports.ONLINE_IMAGE_REFERENCE_MAX, required=operation == "image.edit")
     mask_refs = [ref for ref in refs if str(ref.get("role") or "").strip().lower() == "mask" or str(ref.get("name") or "").lower().endswith("_mask.png")]
     image_refs = [ref for ref in refs if ref not in mask_refs]
+    if mask_refs and (not image_refs or len(mask_refs) != 1):
+        raise invalid_image()
     image_request_mode = effective_image_request_mode(provider, model)
     capability = _ports.resolved_image_capability(provider, model)
     nano_banana = capability.request_profile == "nano_banana_3"
     layering = operation == "image.layer_decomposition"
-    space_tasks = space65535.tasks_url(provider) if nano_banana and layering else ""
+    if mask_refs and not nano_banana and (is_apimart or image_request_mode in {
+        "openai-video-proxy", "openai-json", "openai-responses",
+    }):
+        raise invalid_image()
+    space_tasks = space65535.tasks_url(gen_url) if nano_banana and layering else ""
     if image_request_mode in {"openai-video-proxy", "openai-json"} and quality:
         raise HTTPException(status_code=422, detail={"code": "parameter_value", "field": "quality"})
     request_timeout = httpx.Timeout(connect=20.0, read=1800.0, write=120.0, pool=20.0) if (nano_banana or is_gpt2 or is_apimart or image_request_mode in {"openai-json", "openai-video-proxy", "openai-responses"}) else _ports.AI_REQUEST_TIMEOUT
@@ -2739,6 +2750,8 @@ async def generate_http_provider_image(
             if layering:
                 image_options = {"thinking_level": "high", **(image_options or {})}
             masked = any(ref.get("role") in {"base_image", "mask"} for ref in refs)
+            if mask_refs and not masked:
+                raise invalid_image()
             if masked and (layering or not capability.supports_binary_mask):
                 raise HTTPException(status_code=422, detail={"code": "repair_invalid"})
             request_refs = await nano_banana_mask_references(refs) if masked else image_refs
@@ -2746,7 +2759,7 @@ async def generate_http_provider_image(
             options = nano_banana_image_options(capability, image_options, transparent_png)
             if space_tasks:
                 body = await space65535.layer_request(
-                    client, capability, nano_banana_layer_prompt(prompt), _ports.reference_to_data_url(image_refs[0]),
+                    client, capability, prompt, _ports.reference_to_data_url(image_refs[0]),
                     resolution_tier, options["thinking_level"],
                 )
                 raw = await space65535.submit_layer(
@@ -2761,14 +2774,12 @@ async def generate_http_provider_image(
                         client, task_id, provider, minimum_timeout=1800.0, layer_tasks_url=space_tasks,
                     )
                 return space65535.layer_result(raw, task_id)
+            request_url = edit_url if not official_apimart and not layering and refs and provider.get("image_edit_endpoint") else gen_url
             body = nano_banana_http_body(
                 capability, request_prompt, request_refs, size=size, aspect_ratio=aspect_ratio,
                 resolution_tier=resolution_tier, count=requested_count, options=options,
-                official_apimart=official_apimart, layering=layering, masked=masked,
+                official_apimart=official_apimart, endpoint=request_url, layering=layering, masked=masked,
             )
-            request_url = edit_url if not official_apimart and not layering and refs and provider.get("image_edit_endpoint") else gen_url
-            if not layering and "image_references" in body and space65535.uses_image_urls(provider):
-                space65535.adapt_edit(body, mask_size=request_refs[0]["size"] if masked else None)
             try:
                 response = await client.post(request_url, headers=api_headers(provider=provider, model=model), json=body)
             except httpx.TransportError as exc:
@@ -2844,10 +2855,11 @@ async def generate_http_provider_image(
             input_text = f"{size_instruction}\n\n{prompt}" if size_instruction else prompt
             content = [{"type": "input_text", "text": input_text}]
             force_public_refs = bool(_ports.locked_recommended_provider_rule(provider.get("id"), provider.get("name"), base_url))
-            for ref in image_refs[:_ports.ONLINE_IMAGE_REFERENCE_MAX]:
+            for ref in image_refs:
                 image_url = await responses_input_image_url(ref, require_public_url=force_public_refs)
-                if image_url:
-                    content.append({"type": "input_image", "image_url": image_url})
+                if not image_url:
+                    raise invalid_image()
+                content.append({"type": "input_image", "image_url": image_url})
             body = {
                 "model": model,
                 "input": [{"role": "user", "content": content}],
@@ -2868,7 +2880,7 @@ async def generate_http_provider_image(
             # 文生图只传 extra_body.response_format，图生图把参考图放进 extra_body.image。
             extra_body = {"response_format": "url"}
             if image_refs:
-                extra_body["image"] = [_ports.reference_to_data_url(ref, max_size=1536) for ref in image_refs[:_ports.ONLINE_IMAGE_REFERENCE_MAX]]
+                extra_body["image"] = [_image_input_url(ref) for ref in image_refs]
             body = {"model": model, "prompt": prompt, "size": size, "extra_body": extra_body}
             response = await client.post(gen_url, headers=api_headers(provider=provider, model=model), json=body)
         elif is_apimart_midjourney:
@@ -2885,7 +2897,7 @@ async def generate_http_provider_image(
                 else:
                     body["size"] = aspect_ratio
             if image_refs:
-                body["image_urls"] = [_ports.reference_to_data_url(ref, max_size=1536) for ref in image_refs[:_ports.ONLINE_IMAGE_REFERENCE_MAX]]
+                body["image_urls"] = [_image_input_url(ref) for ref in image_refs]
             midjourney_url = _ports.provider_endpoint_url(provider, "image_generation_endpoint", "/v1/midjourney/generations")
             response = await client.post(midjourney_url, headers=api_headers(provider=provider), json=body)
         elif operation == "image.layer_decomposition":
@@ -2995,7 +3007,7 @@ async def generate_http_provider_image(
                 body["image_urls"] = (
                     [await asyncio.to_thread(static_animation_reference, ref) for ref in image_refs]
                     if image_format and image_format.get("output_format") == "gif"
-                    else [_ports.reference_to_data_url(ref, max_size=1536) for ref in image_refs[:_ports.ONLINE_IMAGE_REFERENCE_MAX]]
+                    else [_image_input_url(ref) for ref in image_refs]
                 )
             response = await client.post(gen_url, headers=api_headers(provider=provider), json=body)
         elif is_gpt2 and not image_refs and not mask_refs:
@@ -3016,10 +3028,10 @@ async def generate_http_provider_image(
             edit_failed_status = None
             edit_failed_text = ""
             try:
-                for ref in image_refs[:_ports.ONLINE_IMAGE_REFERENCE_MAX]:
+                for ref in image_refs:
                     path = _ports.output_file_from_url(ref.get("url", ""))
                     if not path:
-                        continue
+                        raise invalid_image()
                     fh = open(path, "rb")
                     opened.append(fh)
                     files.append(("image", (os.path.basename(path), fh, _ports.content_type_for_path(path))))
@@ -3029,20 +3041,21 @@ async def generate_http_provider_image(
                     files = [("image[]", upload) for _, upload in files]
                 if mask_refs:
                     mask_path = _ports.output_file_from_url(mask_refs[0].get("url", ""))
-                    if mask_path:
-                        fh = open(mask_path, "rb")
-                        opened.append(fh)
-                        files.append(("mask", (os.path.basename(mask_path), fh, _ports.content_type_for_path(mask_path))))
+                    if not mask_path:
+                        raise invalid_image()
+                    fh = open(mask_path, "rb")
+                    opened.append(fh)
+                    files.append(("mask", (os.path.basename(mask_path), fh, _ports.content_type_for_path(mask_path))))
                 try:
                     response = await post_openai_edits(files)
                     # GPT Image 2 edits have no alternate endpoint. Keep the actual
                     # response for raise_for_status() below, including 400 and 429.
-                    if response.status_code >= 400 and not is_gpt2:
+                    if response.status_code >= 400 and not is_gpt2 and not mask_refs:
                         edit_failed_status = response.status_code
                         edit_failed_text = response.text[:500]
                         response = None
                 except httpx.HTTPError as e:
-                    if is_gpt2:
+                    if is_gpt2 or mask_refs:
                         raise
                     edit_failed_status = -1
                     edit_failed_text = str(e)
@@ -3053,7 +3066,7 @@ async def generate_http_provider_image(
             # 2) edits 失败 → 非 GPT-Image-2 可回退到 /images/generations + JSON image:[urls/base64]（grsai 风格）
             if response is None:
                 print(f"/images/edits failed ({edit_failed_status}): {edit_failed_text[:200]} → 回退到 /images/generations + image:[] JSON")
-                image_payload = [_ports.reference_to_data_url(ref, max_size=1536) for ref in image_refs[:_ports.ONLINE_IMAGE_REFERENCE_MAX]]
+                image_payload = [_image_input_url(ref) for ref in image_refs]
                 body = {
                     "model": model, "prompt": prompt, "size": size,
                     "response_format": "url", "n": requested_count,
@@ -3862,7 +3875,7 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
     capability = _ports.resolved_image_capability(provider or {}, model)
     nano_banana = capability.request_profile == "nano_banana_3"
     layering = operation == "image.layer_decomposition"
-    refs = reference_images or []
+    refs = checked_references(reference_images, _ports.ONLINE_IMAGE_REFERENCE_MAX, required=operation == "image.edit")
     original_prompt = prompt
     masked = any(ref.get("role") in {"base_image", "mask"} for ref in refs)
     if masked:
@@ -3873,18 +3886,17 @@ async def generate_gemini_provider_image(prompt, size, model, reference_images=N
     if layering and (capability.layer_decomposition_mode != "prompt" or len(reference_images or []) != 1 or not prompt.strip()):
         raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
     if nano_banana:
-        endpoint, cloud = nano_banana_gemini_endpoint(provider, capability.canonical_model_id)
+        endpoint, cloud = nano_banana_gemini_endpoint(provider, capability)
     else:
         endpoint, cloud = gemini_endpoint_url(provider, model_name), False
     parts = [{"text": nano_banana_layer_prompt(prompt) if layering else prompt.strip()}]
-    for ref in refs[:_ports.ONLINE_IMAGE_REFERENCE_MAX]:
+    for ref in refs:
         part = gemini_reference_part(ref, max_size=None if nano_banana else 1536)
-        if nano_banana and not part:
-            raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
-        if part:
-            if masked and ref.get("role") in {"base_image", "mask"}:
-                part["imageMetadata"] = {"referenceType": ref["role"].upper()}
-            parts.append(part)
+        if not part:
+            raise invalid_image()
+        if masked and ref.get("role") in {"base_image", "mask"}:
+            part["imageMetadata"] = {"referenceType": ref["role"].upper()}
+        parts.append(part)
     body = {
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {
@@ -4004,6 +4016,9 @@ async def run_gemini_cli(
     workspace_paths=None,
     output_format="",
     profile_home=None,
+    image_request=False,
+    layer_output_dir=None,
+    thinking_level=None,
 ):
     exe = gemini_cli_executable()
     if not exe:
@@ -4021,6 +4036,10 @@ async def run_gemini_cli(
             args.extend(["--add-dir", directory])
         if read_only_tools:
             args.extend(["--mode", "plan", "--sandbox"])
+        if layer_output_dir:
+            args.extend(["--sandbox", "--disable-slash-commands"])
+            if thinking_level:
+                args.extend(["--effort", "low" if thinking_level == "minimal" else thinking_level])
         if allow_tools or read_only_tools:
             args.append("--dangerously-skip-permissions")
         args.extend(["-p", str(prompt or "")])
@@ -4040,7 +4059,7 @@ async def run_gemini_cli(
     try:
         proc = await start_cli(
             *args,
-            cwd=profile_home / "work" if profile_home else _ports.BASE_DIR,
+            cwd=layer_output_dir or (profile_home / "work" if profile_home else _ports.BASE_DIR),
             env=profile_environment(profile_home) if profile_home else None,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
@@ -4056,6 +4075,11 @@ async def run_gemini_cli(
                 pass
         if isinstance(exc, asyncio.CancelledError):
             raise
+        if image_request:
+            raise HTTPException(504, detail=(
+                f"Antigravity CLI 本地等待超时（{timeout_seconds} 秒）。任务结果未知，请先检查是否已生成。"
+                "可设置 ANTIGRAVITY_IMAGE_TIMEOUT 或 GEMINI_CLI_IMAGE_TIMEOUT 调整等待时间。"
+            )) from exc
         raise HTTPException(status_code=504, detail=f"{gemini_cli_display_name(exe)} 执行超时。可设置 GEMINI_CLI_TIMEOUT 增大等待时间。") from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=400, detail=f"未找到 {gemini_cli_display_name(exe)}：{exe}") from exc
@@ -5073,7 +5097,7 @@ async def recover_http_image_task(provider, task_id, kind="image"):
             raise HTTPException(status_code=502, detail="上游视频任务没有返回视频")
         return {"status": "succeeded", "videos": urls, "task_id": task_id, "raw": raw}
     space_tasks = (
-        space65535.tasks_url(provider)
+        space65535.tasks_url(_ports.provider_endpoint_url(provider, "image_generation_endpoint", "/v1/images/generations"))
         if kind == "image_layer_decomposition_full_canvas" and space65535.is_image_task_id(task_id) else ""
     )
     timeout = httpx.Timeout(

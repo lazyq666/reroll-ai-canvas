@@ -460,7 +460,7 @@ test('Antigravity account switches persist, move the primary badge and roll back
   });
   const accounts = [
     { id: 'local', email: 'local@example.test', state: 'ready' },
-    { id: '1'.repeat(32), email: 'second.subscription@example.test', state: 'ready', enabled: true },
+    { id: '1'.repeat(32), email: 'second.subscription@example.test', state: 'ready', enabled: true, keychain_notice: true },
   ];
   const changes = [];
   let reject = false;
@@ -471,7 +471,8 @@ test('Antigravity account switches persist, move the primary badge and roll back
       if (reject) return route.fulfill({ status: 409, json: { detail: { code: 'agy_busy' } } });
       accounts.find(a => a.id === change.account).enabled = change.enabled;
     }
-    await route.fulfill({ json: { accounts, auto: true, pending: false } });
+    const visible = accounts.map(a => a.enabled === false ? {id:a.id, enabled:false, state:'disabled'} : a);
+    await route.fulfill({ json: { accounts: visible, auto: true, pending: false } });
   });
   const open = page.locator('.provider-open').filter({ hasText: 'Antigravity CLI' });
   const rows = page.locator('.agy-account');
@@ -483,11 +484,18 @@ test('Antigravity account switches persist, move the primary badge and roll back
   assert.match(await switches.first().getAttribute('label'), /local@example\.test/);
   await switches.first().click();
   await rows.last().locator('ic-badge').waitFor();
+  await page.locator('#agyMessage').filter({hasText:'钥匙串'}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.evaluate(() => window.StudioI18n.set('en'));
+  await page.locator('#agyMessage').filter({hasText:'Keychain'}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.evaluate(() => window.StudioI18n.set('zh'));
   assert.deepEqual(changes[0], { action: 'enable', account: 'local', enabled: false });
   assert.equal(await rows.first().locator('ic-badge,ic-button').count(), 0);
   assert.equal(await page.locator('#agyAuto').evaluate(el => el.disabled), true);
   await switches.last().click();
   await page.locator('#geminiCliStatus').filter({ hasText: '全部停用' }).waitFor();
+  assert.equal(await page.locator('#agyMessage').isVisible(), false);
   assert.equal(await rows.locator('ic-badge').count(), 0);
   await page.reload();
   await open.click();

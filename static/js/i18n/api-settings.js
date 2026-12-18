@@ -43,6 +43,8 @@
         "api.agyAdd": { zh: "添加账号", en: "Add account" },
         "api.agyAuto": { zh: "额度用尽时自动切换", en: "Switch accounts when quota runs out" },
         "api.agyAllDisabled": { zh: "全部停用", en: "All accounts off" },
+        "api.agyOffAccount": { zh: "账号 {number} 已停用", en: "Account {number} is off" },
+        "api.agyKeychainNotice": { zh: "首选账号刷新登录时可能弹出钥匙串提示。请勿重置钥匙串。若要换用其他账号的额度，请先启用该账号，再停用当前首选账号。", en: "The primary account may trigger a Keychain prompt. Don’t reset your keychain. To use another account’s quota, turn it on first, then turn off the primary account." },
         "api.agyDisabled": { zh: "这个账号已停用，请先启用。", en: "Turn on this account first." },
         "api.agyLocal": { zh: "本机", en: "Local" },
         "api.agyPrimary": { zh: "首选", en: "Primary" },

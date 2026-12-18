@@ -283,6 +283,7 @@ from infinite_canvas.providers.runtime import (
     build_recovery_registry,
     build_text_registry,
     build_video_registry,
+    image_model_protocol,
 )
 
 # Temporary import compatibility for internal call sites and third-party
@@ -661,6 +662,7 @@ MODEL_CAPABILITY_CATALOG = ModelCapabilityCatalog(
     text_path=os.path.join(BASE_DIR, "resources", "text-model-capabilities.json"),
     revision_paths=(
         os.path.join(BASE_DIR, "resources", "image-model-capabilities.json"),
+        os.path.join(BASE_DIR, "resources", "model-routing.json"),
         os.path.join(BASE_DIR, "resources", "video-model-capabilities.json"),
         os.path.join(BASE_DIR, "resources", "text-model-capabilities.json"),
     ),
@@ -2438,6 +2440,8 @@ def available_models(providers=None, *, include_hidden=True, include_disabled=Fa
                     "type": kind,
                     "provider_id": provider_id,
                     "provider_name": provider_name,
+                    "protocol": image_model_protocol(provider, model) if kind == "image" else provider.get("protocol", ""),
+                    "image_request_mode": effective_image_request_mode(provider, model) if kind == "image" else "",
                     "model": canonical,
                     "name": canonical,
                     "visible": True,
@@ -3777,24 +3781,6 @@ def desktop_maintenance_blockers() -> Dict[str, int]:
         *_, unassigned = _BATCH_GENERATION._scheduler_state()
         counts["generation_runs"] = len(unassigned)
     return counts
-
-
-async def cancel_desktop_maintenance_blockers() -> None:
-    """Stop stuck non-workspace background tasks for a user-confirmed forced update."""
-    now = time.time()
-    for job in list(MATTING_JOBS.values()):
-        if job.get("status") in {"queued", "running"}:
-            job["status"] = "cancelled"
-            job["error"] = "已中止卡住的任务以完成更新"
-            job["updated_at"] = now
-    if WORKSPACE_CONFIGURED and not _WORKSPACE_BACKGROUND_STOPPED:
-        await _BATCH_GENERATION.stop_scheduler()
-        *_, unassigned = _BATCH_GENERATION._scheduler_state()
-        for batch_id in {row["batch_id"] for row in unassigned}:
-            try:
-                _BATCH_GENERATION.pause(batch_id, admin=True)
-            except KeyError:
-                continue
 
 class CanvasVideoRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=VIDEO_PROMPT_MAX_LENGTH)
@@ -6219,10 +6205,14 @@ def is_image_reference(ref):
         return kind == "image"
     if mime:
         return mime.startswith("image/")
-    return bool(re.search(r"\.(png|jpe?g|webp|gif|bmp|tiff?)(\?|#|$)", url))
+    return url.startswith("data:image/") or bool(re.search(r"\.(png|jpe?g|webp|gif|bmp|tiff?)(\?|#|$)", url))
 
 def image_references(refs):
-    return [ref for ref in (refs or []) if is_image_reference(ref)]
+    # Dropping even one entry changes which image the prompt refers to. In
+    # particular, dropping the last one would silently select image.generate.
+    if any(not is_image_reference(ref) or not str(ref.get("url") or "").strip() for ref in refs):
+        raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
+    return refs
 
 def media_reference_to_url(value, max_image_size=None):
     if not isinstance(value, str) or not value:
@@ -7008,7 +6998,7 @@ def _configured_api_settings_package():
     capabilities = ModelSettingsBackup(
         MODEL_CAPABILITY_CATALOG, MODEL_CAPABILITY_WORKBENCH,
         lambda provider, model: ModelCapabilityContext(
-            protocol=provider.get("protocol", ""), base_url=provider.get("base_url", ""),
+            protocol=image_model_protocol(provider, model), base_url=provider.get("base_url", ""),
             image_request_mode=effective_image_request_mode(provider, model),
             discovered_image=provider_image_capability_data(provider, model),
             default_image_resolution=provider.get("default_image_resolution", ""),
@@ -7402,8 +7392,8 @@ def _compile_binary_mask_run(payload, provider, model, capability, publication):
     if not payload.prompt.strip():
         raise HTTPException(status_code=422, detail={"code": "input_minimum", "field": "text", "minimum": 1})
 
-    references = [ref.model_dump() for ref in payload.reference_images]
-    if not references or any(not ref["url"] or not is_image_reference(ref) for ref in references):
+    references = image_references([ref.model_dump() for ref in payload.reference_images])
+    if not references:
         raise HTTPException(status_code=422, detail={"code": "input_invalid", "field": "image"})
     masks = [ref for ref in references if ref["role"].strip().lower() == "mask"]
     bases = [ref for ref in references if ref["role"].strip().lower() == "base_image"]
@@ -7446,8 +7436,9 @@ def _compile_binary_mask_run(payload, provider, model, capability, publication):
     # Freeze the response contract at submission. Older receipts may contain
     # an unrelated image from a request that never delivered the source.
     repair_options = {}
+    endpoint_key = "image_edit_endpoint" if provider.get("image_edit_endpoint") else "image_generation_endpoint"
     if (capability.request_profile == "nano_banana_3" and effective_protocol(provider, model) == "openai"
-            and space65535.uses_image_urls(provider)):
+            and space65535.uses_image_urls(provider_endpoint_url(provider, endpoint_key, "/v1/images/generations"))):
         repair_options["space_repair_size"] = list(binary_mask_request_size(source.size))
     return ImageRun(
         prompt=payload.prompt.strip(),
@@ -7528,10 +7519,7 @@ def _compile_flat_image_run(payload, *, provider, publication="online-image", in
         if native_gemini or custom_size or animated
         else snap_size_to_multiple(payload.size, 16)
     )
-    refs = [
-        ref.model_dump() for ref in payload.reference_images if ref.url
-    ]
-    image_inputs = image_references(refs)
+    image_inputs = image_references([ref.model_dump() for ref in payload.reference_images])
     operation = "image.edit" if image_inputs else "image.generate"
     model_capability = resolved_model_capability(
         provider["id"], model, operation
@@ -7555,7 +7543,7 @@ def _compile_flat_image_run(payload, *, provider, publication="online-image", in
         format_settings["output_compression"] = payload.output_compression
     if animated:
         from infinite_canvas.image_originals import inspect_image
-        for reference in refs:
+        for reference in image_inputs:
             path = output_file_from_url(reference.get("url"))
             if path:
                 try:
@@ -7609,12 +7597,11 @@ def _compile_flat_image_run(payload, *, provider, publication="online-image", in
         payload.reference_aspect_ratio or ""
     ).strip()
     if submitted_reference_ratio:
-        image_refs = image_references(refs)
-        if len(image_refs) != 1:
+        if len(image_inputs) != 1:
             raise GenerationRunValidation(
                 "原图比例只适用于一张当前参考图"
             )
-        reference = image_refs[0]
+        reference = image_inputs[0]
         reference_width = int(reference.get("natural_w") or 0)
         reference_height = int(reference.get("natural_h") or 0)
         ratio_match = re.fullmatch(
@@ -7722,13 +7709,12 @@ def _layer_decomposition_run(payload: LayerDecompositionRequest, *, provider=Non
             detail={"code": "input_invalid", "field": "image"},
         )
     image["role"] = "source"
-    capability = resolved_model_capability(provider_id, model, operation)
-    maintained_mode = resolved_image_capability(provider, model).layer_decomposition_mode
-    mode = maintained_mode or capability.get("media_contract", {}).get("layer_decomposition_mode")
+    capability = resolved_model_capability(provider_id, model, operation, provider=provider)
+    mode = capability.get("media_contract", {}).get("layer_decomposition_mode")
     if (
         provider_id != payload.provider_id.strip().lower() or model not in (provider.get("image_models") or [])
         or capability.get("support_state") != "supported"
-        or (maintained_mode != "prompt" and not is_apimart_provider(provider))
+        or mode not in {"prompt", "regions"}
     ):
         raise HTTPException(
             status_code=422,
@@ -8476,7 +8462,7 @@ def resolved_image_capability(provider: dict, model: str):
         provider_default_resolution=str(
             provider.get("default_image_resolution") or ""
         ),
-        protocol=effective_protocol(provider, model),
+        protocol=image_model_protocol(provider, model),
         image_request_mode=effective_image_request_mode(provider, model),
     )
 
@@ -8500,8 +8486,10 @@ def resolved_model_capability(
     *,
     protocol: str = "",
     base_url: str = "",
+    provider=None,
 ):
-    provider = model_capability_provider(provider_id)
+    if provider is None:
+        provider = model_capability_provider(provider_id)
     request_mode = (
         effective_image_request_mode(provider, model)
         if str(operation or "").startswith("image.")
@@ -8512,7 +8500,8 @@ def resolved_model_capability(
         str(model or ""),
         str(operation or ""),
         context=ModelCapabilityContext(
-            protocol=str(protocol or (effective_protocol(provider, model) if request_mode else provider.get("protocol")) or ""),
+            protocol=str(image_model_protocol(provider, model) if request_mode and provider.get("protocol")
+                         else protocol or provider.get("protocol") or ""),
             base_url=str(base_url or provider.get("base_url") or ""),
             image_request_mode=request_mode,
             discovered_image=provider_image_capability_data(provider, str(model or "")),
@@ -11869,11 +11858,13 @@ async def _submit_batch_generation_task(task, *, owner, batch_id):
     provider_id = str(
         task.get("provider_id") or settings.get("provider_id") or ""
     )
-    references = [
-        {"url": str(value.get("url") if isinstance(value, dict) else value),
-         "name": str(value.get("name") if isinstance(value, dict) else "参考图片")}
-        for value in task.get("reference_images") or []
-    ]
+    references = []
+    for value in task.get("reference_images") or []:
+        item = value if isinstance(value, dict) else {"url": value}
+        references.append({
+            "url": str(item.get("url") or ""), "name": str(item.get("name") or "参考图片"),
+            "kind": str(item.get("kind") or ""), "mime": str(item.get("mime") or ""),
+        })
     batch_sizes = {
         "1k": {"1:1":"1024x1024", "2:3":"1024x1536", "3:2":"1536x1024", "3:4":"1008x1344", "4:3":"1344x1008", "9:16":"720x1280", "16:9":"1280x720"},
         "2k": {"1:1":"2048x2048", "2:3":"1360x2048", "3:2":"2048x1360", "3:4":"1536x2048", "4:3":"2048x1536", "9:16":"1152x2048", "16:9":"2048x1152"},
@@ -11952,7 +11943,8 @@ from infinite_canvas.agent_api import AgentAPI
 
 def agent_available_models():
     return [{"id": entry["id"], "provider_id": entry["provider_id"], "model": entry["model"],
-             "name": entry["name"], "kind": kind}
+             "name": entry["name"], "kind": kind, "protocol": entry["protocol"],
+             "image_request_mode": entry["image_request_mode"]}
             for kind, entries in available_models(include_hidden=False).items()
             if kind in ("image", "video") for entry in entries]
 

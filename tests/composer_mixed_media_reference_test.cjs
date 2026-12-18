@@ -117,4 +117,31 @@ const literalAt = sandbox.window.SmartCanvasModules.promptAuthoring.resolve({
     node:{id:'target'},defaultImages:[duplicateA],settings:dreaminaSettings
 });
 assert.equal(literalAt.prompt,'@图片1 旁边写上 @标题');
+const connection = token(refs[1]);
+Object.assign(connection.dataset,{referenceMode:'connection',nodeId:'portrait',imageIndex:'0'});
+promptInput.childNodes = [connection, {nodeType:3,textContent:' 转向右边'}];
+for(const available of [[],[refs[2]]]){
+    const missing = sandbox.window.SmartCanvasModules.promptAuthoring.resolve({
+        node:{id:'target'},defaultImages:available,settings:{apiKind:'image'}
+    });
+    assert.deepEqual(Array.from(missing.validationErrors),['smart.referenceImageUnavailable']);
+}
+const restored = sandbox.window.SmartCanvasModules.promptAuthoring.resolve({
+    node:{id:'target'},defaultImages:[{...refs[1],nodeId:'portrait',imageIndex:0,url:'current.jpg'}],
+    settings:{apiKind:'image'}
+});
+assert.equal(restored.validationErrors.length,0);
+assert.deepEqual(Array.from(restored.refs,item=>item.url),['current.jpg']);
+promptInput.childNodes = [{nodeType:3,textContent:' 保留第二张图中的人物'}];
+const missingImage = {...refs[2],url:''};
+const recipe = {id:'recipe',recipeSourceRefs:[refs[1],missingImage]};
+const resolveRecipe = (options={}) => sandbox.window.SmartCanvasModules.promptAuthoring.resolve({
+    node:recipe,settings:{apiKind:'image'},...options
+});
+for(const options of [{},{defaultImages:[missingImage]}]){
+    assert.deepEqual(Array.from(resolveRecipe(options).validationErrors),['smart.referenceImageUnavailable']);
+}
+sandbox.activeInputImagesFor = () => [refs[2]];
+assert.equal(resolveRecipe().validationErrors.length,0);
+assert.deepEqual(Array.from(resolveRecipe().refs,item=>item.url),[refs[2].url]);
 console.log('Composer mixed media references: PASS');

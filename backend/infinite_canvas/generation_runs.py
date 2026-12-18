@@ -51,6 +51,7 @@ from .layer_decomposition import (
 )
 from .provider_diagnostics import public_failure_details
 from .providers import space65535
+from .providers.image_inputs import invalid_image
 from .providers.core import Completed, ExecutionResult, Failed, Pending, Queued
 from .providers.runtime import (
     ProviderOutput,
@@ -3885,6 +3886,8 @@ class ProviderGenerationExecutor:
 
         if isinstance(request, ImageRun):
             settings = dict(request.settings)
+            if settings.get("operation") == "image.edit" and not request.references:
+                raise invalid_image()
             execute_image = self._runtime.execute_image
             transparent_kwargs = (
                 {"transparent_png": True}
@@ -4307,7 +4310,9 @@ class GenerationOutputMaterializer:
                     "download_failed", "Materialized base image is unavailable"
                 )
             if full_canvas:
-                inspected_base = await asyncio.to_thread(prepare_aligned_layer, base_path)
+                inspected_base = await asyncio.to_thread(
+                    prepare_aligned_layer, base_path, verified_base_alpha=source.get("verified_base_alpha", ""),
+                )
             else:
                 inspected_base = inspect_base_image(
                     base_path,

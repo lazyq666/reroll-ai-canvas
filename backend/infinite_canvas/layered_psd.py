@@ -320,7 +320,10 @@ def _build_psd(width: int, height: int, layers: list[_Layer]) -> bytes:
     encoded = [(layer, _layer_channel_data(layer.image)) for layer in ordered]
     records = b"".join(_layer_record(layer, channels) for layer, channels in encoded)
     channel_data = b"".join(data for _layer, channels in encoded for _channel_id, data in channels)
-    layer_info = _pack_i16(len(ordered)) + records + channel_data
+    composite = _composite(width, height, layers)
+    # PSD uses a negative layer count when the merged image has transparency.
+    count = -len(ordered) if composite.getchannel("A").getextrema()[0] < 255 else len(ordered)
+    layer_info = _pack_i16(count) + records + channel_data
     if len(layer_info) % 2:
         layer_info += b"\x00"
     layer_and_mask = _pack_u32(len(layer_info)) + layer_info + _pack_u32(0)
@@ -333,7 +336,7 @@ def _build_psd(width: int, height: int, layers: list[_Layer]) -> bytes:
             _pack_u32(0),  # image resources
             _pack_u32(len(layer_and_mask)),
             layer_and_mask,
-            _composite_data(_composite(width, height, layers)),
+            _composite_data(composite),
         )
     )
 

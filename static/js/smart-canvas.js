@@ -6833,9 +6833,8 @@ let smartCanvasLogsRevision = null;
 let smartCanvasLogLoadPromise = null;
 let smartCanvasLogOpenSequence = 0;
 function normalizePersistedSmartCanvasLog(log={}){
-    const normalized = {...log};
+    const normalized = generationFailureFeedback.withRunDetails(log);
     normalized.generationRunId = normalized.generationRunId || normalized.runId || '';
-    normalized.runMs = Number(normalized.runMs ?? normalized.durationMs ?? 0);
     normalized.createdAt = Number(normalized.createdAt ?? normalized.created_at ?? 0);
     normalized.error = normalized.error || normalized.errorSummary || '';
     normalized.outputs = Array.isArray(normalized.outputs) ? normalized.outputs : [];
@@ -7015,6 +7014,7 @@ function addSmartGenerationLog({run, outputs=[], runMs=0, error='', status='', t
         entry = mergeLogRecords(canvas.logs[existingIndex], entry);
         canvas.logs.splice(existingIndex, 1);
     }
+    entry = generationFailureFeedback.withRunDetails(entry);
     canvas.logs = [entry, ...canvas.logs].slice(0, 500);
     if(smartLogModal?.hasAttribute('open')) smartGenerationLogModal.render();
     void persistSmartCanvasLog(entry);

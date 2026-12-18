@@ -263,8 +263,8 @@
     {
       "provider_id": "*",
       "model_id": "gemini-nano-banana-3",
-      "aliases": ["nano-banana-3", "nanobanana-3", "nanobanana3"],
       "protocols": ["gemini", "apimart", "openai"],
+      "require_protocol": true,
       "request_profile": "nano_banana_3",
       "supports_binary_mask": true,
       "layer_decomposition_mode": "prompt",
@@ -526,15 +526,17 @@
       "confirmed_at": "2026-08-14"
     },
     {
-      "provider_id": "gemini-cli",
+      "provider_id": "*",
       "model_id": "auto",
-      "operations": ["image.generate", "image.edit"],
+      "protocols": ["gemini-cli"],
+      "require_protocol": true,
+      "operations": ["image.generate", "image.edit", "image.layer_decomposition"],
       "image_input_maximum": 20,
       "output_count_maximum": 4,
       "aspect_ratios": ["1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
       "resolution_tiers": ["1K", "2K", "4K"],
       "default_resolution_tier": "1K",
-      "confirmed_at": "2026-08-15"
+      "confirmed_at": "2026-12-17"
     },
     {
       "provider_id": "codex",
