@@ -637,6 +637,23 @@ test('Generate again places new image/video results beside the clicked node whil
     }
 });
 
+test('Generate again stops before creating outputs if a saved input lost its URL',async()=>{
+    const s=mutation([{...source('clicked'),generationInputSnapshot:{
+        prompt:'Keep the character from image 2',refs:[{url:'first.png'},{kind:'image',url:''}]
+    }}]);
+    const notices=[];
+    Object.assign(s,{smartNodeHasRegenerationSnapshot:()=>true,isApiLikeEngine:()=>true,
+        toast:message=>notices.push(message),escapeHtml:text=>text,stripRunInputMeta:clone});
+    Object.assign(s.SmartCanvasModules,{
+        generationSettings:{forRun:()=>({settings:{apiKind:'image'},expectedCount:1})},
+        promptAuthoring:{},generationProvider:{},smartContainer:{},
+        generationOutput:{createPending:()=>assert.fail('must not start a partial edit')}
+    });
+    load(s,'generation-run');
+    await vm.runInContext("regenerateGenerationRun('clicked')",s);
+    assert.deepEqual(notices,['smart.referenceImageUnavailable']);
+});
+
 test('pasting an image beside small text annotations preserves valid annotation geometry',()=>{
     for(const [w,h] of [[36,23],[24,23],[24,36]]){
         const annotation={id:'label',type:'smart-text',x:184,y:-629,w,h,text:'Label',textSize:'small'};

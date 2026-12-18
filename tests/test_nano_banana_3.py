@@ -98,6 +98,18 @@ class NanoBanana3Tests(unittest.IsolatedAsyncioTestCase):
         parts = json.loads(requests[1].content)["contents"][0]["parts"]
         self.assertEqual({"mimeType": "image/png", "data": png_data()}, parts[1]["inlineData"])
 
+    async def test_gemini_relay_keeps_the_configured_alias_on_the_wire(self):
+        pid, requests = self.connect("gemini", "https://relay.example", lambda _: httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [
+                {"inlineData": {"mimeType": "image/png", "data": png_data()}},
+            ]}}]},
+        ))
+        await main.online_image(main.OnlineImageRequest(
+            provider_id=pid, model="nano-banana-3", prompt="A flower",
+            catalog_revision=main.MODEL_CAPABILITY_CATALOG.revision,
+        ))
+        self.assertEqual("/v1beta/models/nano-banana-3:generateContent", requests[0].url.path)
+
     async def test_gemini_layer_task_exports_aligned_psd(self):
         def image_part(data):
             return {"inlineData": {"mimeType": "image/png", "data": data}}

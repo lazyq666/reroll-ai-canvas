@@ -598,7 +598,8 @@ async function submitAndSettleGenerationProviderBatch(slotNodes, prompt, refs, r
             });
             return {
                 nodeId:slot.id,
-                outputs:(slot.images || []).filter(item => item?.url),
+                // A realtime snapshot may have replaced the original slot while polling.
+                outputs:result.urls || [],
                 error:'',
                 deferred:Boolean(result?.deferred)
             };
@@ -638,6 +639,7 @@ async function runCascadeStepIntoNode(sourceNode, targetNode, inputRefs, ctx=nul
         context:ctx,
         settings:runSettings
     });
+    if(request.validationErrors?.length) throw new Error(request.validationErrors.join(tr('smart.listSeparator')));
     const prompt = (request.prompt || '').trim();
     const displayPrompt = (request.displayPrompt || '').trim();
     if((!prompt || !displayPrompt) && smartRunNeedsPrompt(runSettings)) throw new Error(tr('smart.chainMissingPrompt'));
@@ -747,6 +749,7 @@ async function runLoopRoundIntoSlot(loopNode, rootNode, outputSlot, loopIndex, c
             context:ctx,
             settings:runSettings
         });
+        if(request.validationErrors?.length) throw new Error(request.validationErrors.join(tr('smart.listSeparator')));
         const prompt = (request.prompt || '').trim();
         const displayPrompt = (request.displayPrompt || '').trim();
     if((!prompt || !displayPrompt) && smartRunNeedsPrompt(runSettings)) throw new Error(tr('smart.chainMissingPrompt'));
@@ -942,7 +945,9 @@ async function runGeneration(options={}){
         ? {
             prompt:String(options.request.prompt || ''),
             displayPrompt:String(options.request.displayPrompt || options.request.prompt || ''),
-            refs:(options.request.refs || []).filter(ref => ref?.url),
+            refs:runSettings.apiKind === 'video'
+                ? (options.request.refs || []).filter(ref => ref?.url)
+                : options.request.refs || [],
             validationErrors:[...(options.request.validationErrors || [])]
         }
         : (options.fromDraft ? promptAuthoringModule.resolveFromNodeDraft : promptAuthoringModule.resolve)({
@@ -953,6 +958,10 @@ async function runGeneration(options={}){
         });
     if(request.validationErrors?.length){
         toast(request.validationErrors.join(tr('smart.listSeparator')), {tone:'danger'});
+        return false;
+    }
+    if(runSettings.apiKind !== 'video' && request.refs?.some(ref => !String(ref?.url || '').trim())){
+        toast(tr('smart.referenceImageUnavailable'), {tone:'danger'});
         return false;
     }
     const unsupportedReferences = generationRunUnsupportedReferences(request.refs, runPlan, runSettings);
@@ -1006,7 +1015,9 @@ async function runGeneration(options={}){
         );
     }
     const runLog = smartRunSnapshot(node, prompt, refs, logKind, runSettings);
-    generationSettingsModule.remember(runSettings, {node});
+    const processorScope = options.processorKind || (options.localRepair ? 'local-repair' : '');
+    if(processorScope) runLog.processorKind = processorScope;
+    if(!processorScope) generationSettingsModule.remember(runSettings, {node});
     const runLogStart = nowMs();
     const expectedCount = runPlan.expectedCount;
     const apiConcurrentRun = runPlan.concurrent;
@@ -1396,10 +1407,13 @@ async function regenerateGenerationRun(nodeId){
     const prompt = String(
         inputSnapshot?.prompt || source.runModelPrompt || source.runPrompt || ''
     ).trim();
-    const refs = (
-        inputSnapshot?.refs || source.runInputRefs || source.runPromptRefs || []
-    ).map(ref => ({...ref})).filter(ref => ref?.url);
     const kind = isApiLikeEngine(runSettings.engine) && runSettings.apiKind === 'video' ? 'video' : source.outputKind || 'image';
+    const savedRefs = inputSnapshot?.refs || source.runInputRefs || source.runPromptRefs || [];
+    if(kind === 'image' && savedRefs.some(ref => !String(ref?.url || '').trim())){
+        toast(tr('smart.referenceImageUnavailable'), {tone:'danger'});
+        return false;
+    }
+    const refs = savedRefs.filter(ref => ref?.url).map(ref => ({...ref}));
     const meta = {
         prompt,
         displayPrompt:source.runPrompt || prompt,

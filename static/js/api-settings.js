@@ -936,13 +936,16 @@ function renderAgyAccounts(data){
     agyAuto.checked = data.auto;
     agyAuto.disabled = data.pending || enabledAccounts.length < 2;
     agyAdd.textContent = tr(data.pending ? 'common.cancel' : 'api.agyAdd');
-    data.accounts.forEach(account => {
+    data.accounts.forEach((account, index) => {
         const row = document.createElement('div');
         row.className = 'agy-account';
         const title = document.createElement('div');
         title.className = 'agy-identity';
         const fallback = {changed:'api.agyChanged', signed_out:account.id === 'local' ? 'api.agyLoginHint' : 'api.agySignedOut'};
-        title.textContent = account.email || tr(fallback[account.state] || 'api.agyStatusFailed');
+        const name = account.email || (account.state === 'disabled'
+            ? trf('api.agyOffAccount', {number:index + 1})
+            : tr(fallback[account.state] || 'api.agyStatusFailed'));
+        title.textContent = name;
         row.append(title);
         for(const kind of ['image','chat']){
             const until = account.until?.[kind] * 1000;
@@ -989,7 +992,7 @@ function renderAgyAccounts(data){
             remove.disabled = Boolean(data.pending || account.busy);
             remove.onclick = async () => {
                 if(await requestApiActionConfirmation({label:tr('api.agyRemove'),confirmLabel:tr('api.agyRemove'),
-                    description:trf('api.agyConfirm',{email:account.email || tr('api.agySignedOut')})})){
+                    description:trf('api.agyConfirm',{email:name})})){
                     await updateAgyAccounts({action:'remove',account:account.id});
                 }
             };
@@ -1000,7 +1003,7 @@ function renderAgyAccounts(data){
             toggle.setAttribute('label-hidden', '');
             toggle.setAttribute('label', trf('providers.use', {name:account.email || title.textContent}));
             toggle.checked = account.enabled !== false;
-            toggle.disabled = data.pending || account.state !== 'ready';
+            toggle.disabled = data.pending || !['ready', 'disabled'].includes(account.state);
             toggle.addEventListener('change', () => updateAgyAccounts({
                 action:'enable', account:account.id, enabled:toggle.checked
             }));
@@ -1009,8 +1012,10 @@ function renderAgyAccounts(data){
         row.append(actions);
         agyList.append(row);
     });
-    setCliInfo(agyMessage, data.pending ? tr('api.agyWaiting') : (data.error ? agyProblem(data.error) : ''),
-        data.error ? 'danger' : 'neutral');
+    if(data.pending) setCliInfo(agyMessage, tr('api.agyWaiting'));
+    else if(data.error) setCliInfo(agyMessage, agyProblem(data.error), 'danger');
+    else if(preferred?.keychain_notice) setCliInfo(agyMessage, tr('api.agyKeychainNotice'), 'warning');
+    else setCliInfo(agyMessage, '');
 }
 async function updateAgyAccounts(command){
     if(!agyList || geminiCliPanel.hidden || agySaving) return;

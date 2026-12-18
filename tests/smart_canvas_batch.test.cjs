@@ -198,3 +198,101 @@ test('restored queues only retry stored failures and leave cancelled and recover
     assert.deepEqual([succeeded,failed,cancelled,recoverable],[2,0,1,1]);
     assert.deepEqual(requests,[[0,[3]]]);
 });
+
+test('unframed batch connects flow edges to every output node while framed batch connects to every frame', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const vm = require('node:vm');
+    const hostSource = fs.readFileSync(path.resolve(__dirname, '../static/js/smart-canvas/canvas-batch-host.js'), 'utf8');
+    const calls = [];
+    let seq = 0;
+    const hostSandbox = {
+        window: {
+            SmartCanvasModules: {
+                canvasBatch: {plan, layout, summarize, createQueue},
+                imageCapabilities: {
+                    automatic: () => ({ratio:'1:1'}),
+                    preferredResolution: () => '1K',
+                    standardToRatioKey: ratio => ratio === '1:1' ? 'square' : ratio,
+                },
+                nodeGeometry: {nodeGap:64},
+                viewportSelection: {viewport:{revealNodes:() => {}, center:() => ({x:0,y:0})}},
+                generationRun: {submitImageSlots:async () => ({slotResults:[]})},
+            },
+        },
+        nodes: [],
+        canvas: {connections:[]},
+        shell: {getBoundingClientRect:() => ({left:0,top:0,width:1440,height:900}), querySelector:() => null},
+        smartCanvasDock: null,
+        minimap: null,
+        viewport: {x:0,y:0,scale:1},
+        SMART_FRAME_MIN_WIDTH: 320,
+        SMART_FRAME_MIN_HEIGHT: 240,
+        SMART_FRAME_DEFAULT_COLOR: '#ffffff',
+        MEDIA_NODE_DEFAULT_SCALE: 1,
+        uid: prefix => `${prefix}_${++seq}`,
+        tr: key => key,
+        trf: (key, values) => `${key}:${JSON.stringify(values)}`,
+        nowMs: () => 1000,
+        escapeHtml: value => String(value),
+        pendingBoxSize: () => ({w:260,h:260}),
+        inputReferenceSnapshot: ref => ({...ref}),
+        attachRunMeta: () => {},
+        render: () => {},
+        canvasPersistence: {online:() => true, editable:() => true, sealGeneration:() => {}, schedule:() => {}},
+        canvasMutation: {
+            createBatch(payload){
+                calls.push(payload);
+                hostSandbox.nodes.push(...payload.drafts);
+                return payload.drafts;
+            },
+        },
+    };
+    vm.createContext(hostSandbox);
+    vm.runInContext(hostSource, hostSandbox);
+    const batchHost = hostSandbox.window.SmartCanvasModules.canvasBatchHost;
+    const capsFor = list => ({
+        byId: new Map(list.map(model => [model.id, {
+            aspect_ratios:['1:1'],
+            resolution_tiers:['1K'],
+            model_capability:{parameters:{aspect_ratio:{default:'1:1'}}},
+        }])),
+    });
+
+    // Unframed vertical batch: 3 images x 1 prompt x 1 model -> 3 outputs, 0 frames -> 3 flow connections
+    const sourceUnframed = {id:'batch_unframed'};
+    hostSandbox.nodes.push(sourceUnframed);
+    batchHost.start(sourceUnframed, {
+        images:[{url:'/a.png',name:'a.png'},{url:'/b.png',name:'b.png'},{url:'/c.png',name:'c.png'}],
+        prompts:['Make T-pose'],
+        models:[models[0]],
+        mode:'each',
+        count:1,
+    }, capsFor([models[0]]), {ratio:'1:1',resolution:'1K'});
+    const unframedCall = calls.at(-1);
+    assert.equal(unframedCall.intent.arrangement, 'vertical-batch');
+    assert.equal(unframedCall.drafts.length, 3);
+    assert.deepEqual(
+        Array.from(unframedCall.connections, edge => [edge.fromId, edge.toId, edge.kind]),
+        Array.from(unframedCall.drafts, node => ['batch_unframed', node.id, 'flow']),
+    );
+
+    // Framed partitioned batch: 2 images x 1 prompt x 2 models -> 2 frames -> 2 flow connections to frames
+    const sourceFramed = {id:'batch_framed'};
+    hostSandbox.nodes.push(sourceFramed);
+    batchHost.start(sourceFramed, {
+        images:[{url:'/a.png',name:'a.png'},{url:'/b.png',name:'b.png'}],
+        prompts:['Make T-pose'],
+        models,
+        mode:'each',
+        count:1,
+    }, capsFor(models), {ratio:'1:1',resolution:'1K'});
+    const framedCall = calls.at(-1);
+    const frameDrafts = framedCall.drafts.filter(node => node.type === 'smart-frame');
+    assert.equal(framedCall.intent.arrangement, 'partitioned-batch');
+    assert.equal(frameDrafts.length, 2);
+    assert.deepEqual(
+        Array.from(framedCall.connections, edge => [edge.fromId, edge.toId, edge.kind]),
+        Array.from(frameDrafts, frame => ['batch_framed', frame.id, 'flow']),
+    );
+});

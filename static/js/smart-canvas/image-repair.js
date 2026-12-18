@@ -291,7 +291,17 @@
                 renderPresets();
                 s.models=await repairModels();
                 if(session!==s)return;
-                const model=storedModel(s.models,draft)||(draft?.agentPrepared?null:s.models[0]);
+                const modelMemory=window.SmartCanvasModules.generationSettings?.modelMemory;
+                const draftModel=storedModel(s.models,draft);
+                const usableDraftModel=draftModel && (draft?.agentPrepared || !modelMemory?.isAvoided?.('image', draftModel.provider_id, draftModel.model))
+                    ? draftModel
+                    : null;
+                const model=usableDraftModel || (draft?.agentPrepared ? null : (modelMemory?.pickEntry?.({
+                    entries:s.models,
+                    scope:'local-repair',
+                    kind:'image',
+                    preferredFinder:typeof smartPreferredDefaultImageEntry==='function'?smartPreferredDefaultImageEntry:null
+                }) || s.models[0]));
                 $('Model').innerHTML=s.models.map(entry=>`<option value="${escapeAttr(entry.id)}" ${smartModelPickerOptionAttributes(entry.model,entry.provider_id,entry.provider_name)}>${escapeHtml(entry.name||entry.model)}</option>`).join('')+'<span slot="start" aria-hidden="true"></span><ic-icon name="expand" size="small" slot="expand-icon" aria-hidden="true"></ic-icon>';
                 $('Model').syncOptions?.();control('Model',model?.id||'');
                 await chooseModel(model?.id||'');
@@ -513,6 +523,13 @@
             await submitRepair(s,prompt,{
                 references:clone(authoringState.refs.slice(1)),
                 onPrepared:({nodes:outputs})=>{
+                    window.SmartCanvasModules.generationSettings?.modelMemory?.rememberSelection?.({
+                        scope:'local-repair',
+                        kind:'image',
+                        provider_id:s.model.provider_id,
+                        model:s.model.model,
+                        confirmed:false
+                    });
                     if(session!==s) return;
                     void window.SmartCanvasModules.imageStudio.close({
                         reason:'accepted',
@@ -522,6 +539,13 @@
             });
             if(session===s)message('failed');
         } catch(error){
+            window.SmartCanvasModules.generationSettings?.modelMemory?.recordFailure?.({
+                scope:'local-repair',
+                kind:'image',
+                provider_id:s.model?.provider_id || '',
+                model:s.model?.model || '',
+                error
+            });
             if(session===s)message(['sourceChanged','selectRegion','binaryMask','maskDimensions','opaqueRequired','aspectLimit'].find(key=>error.message===text(key))||'failed');
         }
         finally {if(session===s)busy(false);}

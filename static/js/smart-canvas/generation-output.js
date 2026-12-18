@@ -1161,7 +1161,6 @@ function generationOutputCompleteTask(node, taskId, outputs, kind='image'){
     const currentNode = (nodes || []).find(candidate => candidate.id === node.id);
     if(node.generationBatchId && !currentNode) return [];
     if(currentNode) node = currentNode;
-    node.images = generationOutputClean(node.images || []);
     generationOutputEnsureNodeState(node);
     const mediaDisplaySize = node.images.length
         ? generationOutputCaptureMediaDisplaySize(node)
@@ -1172,13 +1171,12 @@ function generationOutputCompleteTask(node, taskId, outputs, kind='image'){
     const submissionSnapshot = task?.submissionSnapshot || null;
     const activeBefore = node.activeOutputId || '';
     const existingCount = node.images.length;
-    const seen = new Set(node.images.map(item => generationOutputArtifactKey(item)));
-    const additions = generationOutputClean(outputs).filter(item => {
-        const key = generationOutputArtifactKey(item);
-        if(!key || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-    });
+    // Realtime publication can beat the status response. Report the task's
+    // matching outputs to the caller, but only append media missing on the canvas.
+    const existing = new Map(node.images.map(item => [generationOutputArtifactKey(item), item]));
+    const completed = outputs.map(item => existing.get(generationOutputArtifactKey(item)) || item);
+    const additions = completed.filter(item => !existing.has(generationOutputArtifactKey(item)));
+    if(!task && !additions.length && completed.length) return completed;
     generationOutputApplyPendingTransition(node, {
         type:'task-succeeded',
         taskId,
@@ -1227,7 +1225,7 @@ function generationOutputCompleteTask(node, taskId, outputs, kind='image'){
         }
     }
     generationOutputPreserveMediaDisplaySize(node,mediaDisplaySize);
-    return additions;
+    return completed;
 }
 function generationOutputApply(options={}){
     const node = options.node || null;
@@ -1302,6 +1300,7 @@ function generationOutputApply(options={}){
 
 window.SmartCanvasModules = window.SmartCanvasModules || {};
 window.SmartCanvasModules.generationOutput = Object.freeze({
+    artifactKey:generationOutputArtifactKey,
     ensureNodeState({node=null}={}){
         return generationOutputEnsureNodeState(node);
     },

@@ -173,6 +173,15 @@ class ModelCapabilityMatrix:
         self.catalog = catalog
         self.workbench = workbench
 
+    def _resolve(self, item, model, operation):
+        protocol = _clean(item.get("protocol"))
+        mode = _clean(item.get("image_request_mode"))
+        context = ModelCapabilityContext(protocol=protocol, image_request_mode=mode)
+        return self.catalog.resolve(
+            _clean(item.get("provider_id")), model, operation,
+            **({"context": context} if protocol or mode else {}),
+        )
+
     def snapshot(self, provider_id: str = "") -> dict[str, Any]:
         inventory = self._inventory()
         workbench = self.workbench.snapshot()
@@ -221,6 +230,8 @@ class ModelCapabilityMatrix:
                     "provider_id": provider["id"],
                     "provider_name": provider["name"],
                     "type": model_type,
+                    "protocol": _clean(item.get("protocol")),
+                    "image_request_mode": _clean(item.get("image_request_mode")),
                 }
                 if variant["provider_id"] and variant not in row["variants"]:
                     row["variants"].append(variant)
@@ -267,9 +278,9 @@ class ModelCapabilityMatrix:
             catalog_operation_records: dict[str, list[Mapping[str, Any]]] = {}
             for variant in row["variants"]:
                 for operation in OPERATIONS_BY_TYPE.get(variant["type"], ()):
-                    capability = self.catalog.resolve(
-                        variant["provider_id"], row["model_id"], operation
-                    )
+                    capability = self._resolve(variant, row["model_id"], operation)
+                    if operation == "image.layer_decomposition" and not capability["parameters"].get("resolution_tier"):
+                        continue
                     catalog_operation_records.setdefault(operation, []).append(
                         capability
                     )
@@ -589,7 +600,11 @@ class ModelCapabilityMatrix:
                     choice = selected.get(operation)
                     if choice is None:
                         continue
-                    base = self.catalog.resolve(record_provider_id, requested_model, operation)
+                    base = self._resolve(item, requested_model, operation)
+                    if operation == "image.layer_decomposition" and not base["parameters"].get("resolution_tier"):
+                        if choice.get("confirmed"):
+                            raise ValueError("Layer decomposition is unavailable for this model and protocol")
+                        continue
                     records.append(
                         {
                             "provider_id": record_provider_id,

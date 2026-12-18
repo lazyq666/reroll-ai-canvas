@@ -16,11 +16,13 @@
         {category:'credential_missing', retryability:'modify_then_retry', statuses:[], signals:['api key is not configured','api key not configured','missing api key','未配置 api key']},
         {category:'credential_invalid', retryability:'modify_then_retry', statuses:[401], signals:['invalid api key','incorrect api key','unauthorized api key','authentication failed']},
         {category:'model_unavailable', retryability:'modify_then_retry', statuses:[], signals:['model_not_found','model_unavailable','model not found','model is not available','模型不存在','模型不可用']},
-        {category:'quota_insufficient', retryability:'modify_then_retry', statuses:[], signals:['insufficient quota','quota exceeded','insufficient balance','balance insufficient','credits insufficient']},
-        {category:'monthly_spending_cap', retryability:'modify_then_retry', statuses:[], signals:['your project has exceeded its monthly spending cap','monthly_spending_cap']},
+        {category:'quota_insufficient', retryability:'modify_then_retry', statuses:[], signals:['insufficient quota','quota exceeded','insufficient balance','balance insufficient','credits insufficient','余额不足','额度不足','额度已用尽']},
+        {category:'monthly_spending_cap', retryability:'modify_then_retry', statuses:[], signals:['your project has exceeded its monthly spending cap','monthly_spending_cap','月度支出上限']},
         {category:'rate_limited', retryability:'retry_later', statuses:[429], signals:['rate-limiting requests','rate limit','too many requests']},
         {category:'provider_busy', retryability:'retry_later', statuses:[503], signals:['service busy','provider busy','all channels failed','no available channel']},
+        {category:'local_cli_timeout', retryability:'unknown', statuses:[], signals:['antigravity cli 本地等待超时','antigravity cli 执行超时']},
         {category:'layer_source_invalid', retryability:'modify_then_retry', statuses:[], signals:['layer_source_invalid']},
+        {category:'reference_image_unavailable', retryability:'modify_then_retry', statuses:[], signals:['reference_image_unavailable']},
         {category:'repair_download_blocked', retryability:'unknown', statuses:[], signals:['repair_download_blocked']},
         {category:'repair_download_failed', retryability:'unknown', statuses:[], signals:['repair_download_failed']},
         {category:'repair_result_dimensions', retryability:'unknown', statuses:[], signals:['repair_result_dimensions']},
@@ -161,7 +163,8 @@
         };
     }
     function isMediaFailure(category){
-        return category.startsWith('layer_') || category.startsWith('repair_download_') || category.startsWith('repair_result_');
+        return category === 'reference_image_unavailable' || category.startsWith('layer_')
+            || category.startsWith('repair_download_') || category.startsWith('repair_result_');
     }
     function localize(error, translate){
         const tr = typeof translate === 'function' ? translate : key => key;
@@ -170,7 +173,7 @@
         const correctedClassification = classified.errorCode === 'duplicate_parameter'
             || classified.titleKey.endsWith('.agy.title')
             || isMediaFailure(classified.category)
-            || ['monthly_spending_cap','network_timeout','agy_accounts_disabled'].includes(classified.category)
+            || ['monthly_spending_cap','network_timeout','local_cli_timeout','agy_accounts_disabled'].includes(classified.category)
             || (error?.category === 'provider_internal_error'
                 && ['network_timeout','connection_interrupted','application_internal_error','unknown'].includes(classified.category));
         const value = error?.category && error.category !== 'unknown' && !correctedClassification
@@ -237,7 +240,7 @@
                 || task.error.titleKey?.endsWith('.agy.title')
                 || task.error.errorCode === 'duplicate_parameter'
                 || isMediaFailure(category)
-                || ['rate_limited','monthly_spending_cap','network_timeout','agy_accounts_disabled'].includes(category);
+                || ['rate_limited','monthly_spending_cap','network_timeout','local_cli_timeout','agy_accounts_disabled'].includes(category);
             const detail = useDescription && category !== 'unknown'
                 ? tr(task.error.descriptionKey)
                 : task.error.technicalError.trim() || tr(task.error.titleKey);
@@ -333,7 +336,21 @@
         merged.errorDetail = logValueScore(rightDetail) >= logValueScore(leftDetail) ? rightDetail : leftDetail;
         return merged;
     }
+    // A recovered run may have no client timer or settings snapshot.
+    function withRunDetails(log){
+        const tasks = Array.isArray(log.tasks) ? log.tasks : [];
+        const elapsed = [log.runMs, log.durationMs, log.duration_ms].map(Number).find(ms => Number.isFinite(ms) && ms > 0);
+        const runMs = Math.round(elapsed || Math.max(0, ...tasks.map(task => Number(task?.runMs)).filter(Number.isFinite)));
+        const request = {...log.request};
+        const params = log.diagnostics?.parameters || {};
+        const values = {provider_id:params.provider_id || log.diagnostics?.provider_id, model:params.model, size:params.size || params.resolution_tier};
+        for(const [key, value] of Object.entries(values)){
+            if(!request[key] && typeof value === 'string') request[key] = value;
+        }
+        return {...log, request, runMs, durationMs:runMs};
+    }
     function diagnosticReport(log={}, options={}){
+        log = withRunDetails(log);
         const tr = typeof options.translate === 'function' ? options.translate : key => key;
         const trf = typeof options.format === 'function' ? options.format : (key, values) => `${tr(key)} ${JSON.stringify(values)}`;
         const aggregateValue = aggregate(log.tasks || [], tr, trf);
@@ -353,14 +370,13 @@
             diagnostics,
         }, tr) : null;
         const upstreamTaskId = primaryTask.upstreamTaskId || primaryTask.upstream_task_id || log.upstreamTaskId || log.upstream_task_id || '-';
-        const durationMs = Number(log.durationMs ?? log.duration_ms ?? log.runMs ?? primaryTask.runMs ?? 0);
         const lines = [
             tr('smart.diagnosticReportTitle'),
             `${tr('smart.diagnosticVersion')}: ${safeText(options.version || log.version || '-')}`,
             `${tr('smart.diagnosticLanguage')}: ${safeText(options.language || log.language || '-')}`,
             `${tr('smart.diagnosticGeneratedAt')}: ${new Date(log.createdAt || Date.now()).toISOString()}`,
             `${tr('smart.diagnosticStatus')}: ${tr(`smart.runStatus.${log.status || aggregateValue.status || 'failed'}`)}`,
-            `${tr('smart.diagnosticDuration')}: ${Number.isFinite(durationMs) ? durationMs : 0} ms`,
+            `${tr('smart.diagnosticDuration')}: ${log.runMs} ms`,
             `${tr('smart.diagnosticTask')}: ${safeText(options.task || '-')}`,
             `${tr('smart.diagnosticNode')}: ${safeText(options.node || '-')}`,
             `${tr('smart.diagnosticRunId')}: ${safeText(log.generationRunId || log.runId || log.run_id || log.id || '-')}`,
@@ -368,8 +384,8 @@
             `${tr('smart.diagnosticRequestFingerprint')}: ${safeText(log.requestHash || diagnostics.request_fingerprint || '-')}`,
             `${tr('smart.diagnosticRecoverable')}: ${Boolean(log.recoverable ?? diagnostics.recoverable)}`,
             `${tr('smart.platform')}: ${safeText(log.platform || '-')}`,
-            `${tr('smart.model')}: ${safeText(log.model || '-')}`,
-            `${tr('smart.diagnosticOutputSettings')}: ${safeText(options.outputSettings || '-')}`,
+            `${tr('smart.model')}: ${safeText(log.model || log.request.model || '-')}`,
+            `${tr('smart.diagnosticOutputSettings')}: ${safeText(options.outputSettings || log.request.size || '-')}`,
             `${tr('smart.diagnosticCategory')}: ${safeText(primaryError?.category || '-')}`,
             `${tr('smart.diagnosticUserMessage')}: ${primaryError ? safeText(`${primaryError.title} — ${primaryError.description} ${primaryError.action}`) : '-'}`,
             `${tr('smart.diagnosticHttpStatus')}: ${primaryError?.httpStatus || '-'}`,
@@ -387,7 +403,7 @@
                 `${tr('smart.diagnosticLocalTaskId')}: ${safeText(task.localTaskId || task.taskId || '-')}`,
                 `${tr('smart.diagnosticUpstreamTaskId')}: ${safeText(task.upstreamTaskId || task.upstream_task_id || '-')}`,
                 `${tr('smart.diagnosticStatus')}: ${safeText(task.status || '-')}`,
-                `${tr('smart.diagnosticDuration')}: ${Number(task.runMs || 0)} ms`,
+                `${tr('smart.diagnosticDuration')}: ${Math.round(Number(task.runMs || 0))} ms`,
             );
             if(error){
                 lines.push(
@@ -419,5 +435,6 @@
         billingEvidence,
         referenceSummary,
         mergeLogRecords,
+        withRunDetails,
     });
 })();

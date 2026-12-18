@@ -415,7 +415,7 @@
             drafts,
             intent:{anchor:{kind:'source',sourceNodeId:source.id},relation:'downstream',
                 arrangement:frames.length ? 'partitioned-batch' : 'vertical-batch'},
-            connections:(frames.length ? frames : [outputs[0]])
+            connections:(frames.length ? frames : outputs)
                 .map(output => ({fromId:source.id,toId:output.id,kind:'flow',exact:true})),
             options:{select:false,render:false,save:false}
         });

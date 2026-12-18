@@ -183,19 +183,16 @@ def _provider_id(provider: dict[str, Any]) -> str:
     return str(provider.get("id") or "").strip().lower()
 
 
-def _model_protocol(
-    provider: dict[str, Any], request: dict[str, Any]
-) -> str:
+def image_model_protocol(provider: dict[str, Any], model: str) -> str:
+    """Use the same adapter priority for discovery, preflight and execution."""
     protocol = _protocol(provider)
-    if _provider_id(provider) in {
-        "volcengine",
-        "jimeng",
-    }:
+    if protocol in {"codex", "gemini-cli", "jimeng"} or _provider_id(provider) in {"volcengine", "jimeng"}:
         return protocol
-    model = str(request.get("model") or "").strip()
+    if _apimart(provider):
+        return "apimart"
     overrides = provider.get("model_protocols")
     if isinstance(overrides, dict):
-        override = str(overrides.get(model) or "").strip().lower()
+        override = str(overrides.get(str(model or "").strip()) or "").strip().lower()
         if override in {"openai", "gemini"}:
             return override
     return protocol
@@ -490,9 +487,7 @@ def build_image_registry(executors: ImageExecutors) -> ProviderRegistry:
             ),
             ProviderAdapter(
                 "gemini-native",
-                lambda provider, request: _model_protocol(provider, request)
-                == "gemini"
-                and not _apimart(provider),
+                lambda provider, request: image_model_protocol(provider, request.get("model")) == "gemini",
                 {Capability.IMAGE: _image_call(executors.gemini_native)},
                 priority=810,
                 metadata={"image_engine": "api"},

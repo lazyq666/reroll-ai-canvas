@@ -4,6 +4,14 @@ set -u
 
 cd "$(dirname "$0")" || exit 1
 
+# A per-checkout opt-in keeps other developers on their own launcher and data.
+if [ "${1:-}" = "--dev" ]; then
+    shift
+elif [ -f local-state/use-desktop-host ] && [ "${1:-}" != "install" ]; then
+    export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+    exec node desktop/command-host.mjs "$@"
+fi
+
 PYTHON_VERSION="3.12"
 UV_VERSION="${INFINITE_CANVAS_UV_VERSION:-0.11.32}"
 INSTALLER_FILE=""

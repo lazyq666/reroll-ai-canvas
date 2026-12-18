@@ -27,13 +27,13 @@
     <link rel="stylesheet" href="/static/css/account-avatar.css?v=asset-e1cd44d31e57">
     <script src="/static/vendor/js/lucide.js?v=2026.09.01.5.1788439320"></script>
     <script src="/static/js/touch-mouse.js?v=asset-44e687594d16"></script>
-    <script src="/static/js/i18n.js?v=asset-cb102f9e54d1"></script>
+    <script src="/static/js/i18n.js?v=asset-ab473365ef96"></script>
     <script src="/static/js/i18n/canvas-batch.js?v=asset-39517d452412"></script>
-    <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-a4f17f9153be"></script>
-    <script src="/static/js/feedback-diagnostics.js?v=asset-f0004119a250"></script>
+    <script src="/static/js/smart-canvas/generation-failure-feedback.js?v=asset-4b8998b9dc52"></script>
+    <script src="/static/js/feedback-diagnostics.js?v=asset-8b209aaa6db1"></script>
     <script src="/static/js/i18n/feedback.js?v=asset-516ef9549902"></script>
     <script src="/static/js/model-vendor-icons.js?v=asset-9dd937e50336"></script>
-    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-12b3c1082862">
+    <link rel="stylesheet" href="/static/css/smart-canvas.css?v=asset-44354ce5cb4d">
     <link rel="stylesheet" href="/static/css/canvas-batch.css?v=asset-1ffcb0616126">
     <link rel="stylesheet" href="/static/css/smart-canvas-task-modals.css?v=asset-6d956892f4a3">
     <link rel="stylesheet" href="/static/css/generation-log-modal.css?v=asset-b9670ee71050">
@@ -42,7 +42,7 @@
     <script type="module" src="/static/js/infinite-canvas-ui/core.js?v=asset-6aad61ad3b6a" onerror="window.__showSmartCanvasBootError()"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/selection-adjustment/checkbox.js?v=asset-4374e310b0ee"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/actions/video-play-button.js?v=asset-3f986509f481"></script>
-    <script type="module" src="/static/js/infinite-canvas-ui/ai-processor-dialog.js?v=asset-c36d126431da"></script>
+    <script type="module" src="/static/js/infinite-canvas-ui/ai-processor-dialog.js?v=asset-85f716b26fa6"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/blocks/image-edit-mode-toolbar.js?v=asset-270d032eaa13"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-canvas-dock.js?v=asset-cf7521e71c5e"></script>
     <script type="module" src="/static/js/infinite-canvas-ui/blocks/smart-node-context-menu.js?v=asset-e7b6a7ae68b0"></script>
@@ -302,6 +302,10 @@
                             <ic-tabs id="compareThumbs" class="compare-thumbs" label="父图对比来源" data-i18n-label="smart.compareSource" value="none" orientation="horizontal" activation="manual" style="display:none">
                                 <template id="compareThumbTemplate"><button type="button" class="compare-thumb"></button></template>
                             </ic-tabs>
+                            <ic-segmented-control id="compareFitControl" class="compare-fit-control" size="small" label="原图适配方式" data-i18n-label="smart.compareFitMode" value="width" data-legal-combination="single-label" hidden>
+                                <button type="button" data-value="width" data-i18n="smart.compareFitWidth">宽度撑满</button>
+                                <button type="button" data-value="height" data-i18n="smart.compareFitHeight">高度撑满</button>
+                            </ic-segmented-control>
                         </div>
                         <div id="videoFrameTools" class="video-frame-tools image-preview-command-section" style="display:none">
                             <ic-menu id="previewFrameCaptureMenu" trigger="dropdown" selection="command" size="small" placement="block-start" alignment="start" label="截帧" data-i18n-label="smart.action.extractFrame">
@@ -770,11 +774,11 @@
     <script src="/static/js/smart-canvas/viewport-reveal.js?v=asset-13856365514e"></script>
     <script src="/static/js/smart-canvas/viewport-selection.js?v=asset-009556926c96"></script>
     <script src="/static/js/smart-canvas/realtime-presence.js?v=asset-582e326a9e7f"></script>
-    <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-53fb56f9d058"></script>
+    <script src="/static/js/smart-canvas/canvas-mutation.js?v=asset-84c2ac230603"></script>
     <script src="/static/js/smart-canvas/smart-container.js?v=asset-476c464f753f"></script>
     <script src="/static/js/smart-canvas/canvas-interaction.js?v=asset-c0e0bce8be16"></script>
     <script src="/static/js/smart-canvas/layered-psd.js?v=asset-a58dda539415"></script>
-    <script src="/static/js/smart-canvas/image-studio.js?v=asset-b77e360c9e8e"></script>
+    <script src="/static/js/smart-canvas/image-studio.js?v=asset-8bd6bec6a3e3"></script>
     <script src="/static/js/smart-canvas/image-repair-presets.js?v=asset-589168fa9d60"></script>
 <script src="/static/js/smart-canvas/image-repair-geometry.js?v=asset-72190bea9c10"></script>
     <script src="/static/js/smart-canvas/model-capabilities.js?v=asset-2e40d7531f26"></script>
@@ -784,34 +788,34 @@
 <script src="/static/js/smart-canvas/image-capabilities.js?v=asset-54b6ca085a5b"></script>
     <script src="/static/js/smart-canvas/reference-instances.js?v=asset-ab9b4b9a10ca"></script>
     <script src="/static/js/smart-canvas/video-capabilities.js?v=asset-a05e774ca1b9"></script>
-    <script src="/static/js/smart-canvas/generation-settings.js?v=asset-c7e256ca13d5"></script>
-    <script src="/static/js/smart-canvas/prompt-authoring.js?v=asset-94c34d10954a"></script>
-    <script src="/static/js/smart-canvas/image-repair.js?v=asset-d138f11a6ec9"></script>
+    <script src="/static/js/smart-canvas/generation-settings.js?v=asset-01f281f01b36"></script>
+    <script src="/static/js/smart-canvas/prompt-authoring.js?v=asset-c1665f5143ac"></script>
+    <script src="/static/js/smart-canvas/image-repair.js?v=asset-1dfa111ea436"></script>
     <script src="/static/js/smart-canvas/local-generation-submissions.js?v=asset-95387db2058f"></script>
-    <script src="/static/js/smart-canvas/generation-provider.js?v=asset-14f130fee8ee"></script>
+    <script src="/static/js/smart-canvas/generation-provider.js?v=asset-7d8087afca25"></script>
     <script src="/static/js/smart-canvas/generation-log-modal.js?v=asset-2a91eadf9324"></script>
     <script src="/static/js/smart-canvas/task-modals.js?v=asset-8bc6ed0be4cd"></script>
     <script src="/static/js/smart-canvas/generation-pending.js?v=asset-f561b4324022"></script>
-    <script src="/static/js/smart-canvas/generation-output.js?v=asset-a9d33cb2484d"></script>
+    <script src="/static/js/smart-canvas/generation-output.js?v=asset-3655785a96bf"></script>
     <script src="/static/js/smart-canvas/smart-matting.js?v=asset-383f26b79497"></script>
     <script src="/static/js/smart-canvas/agent-editor.js?v=asset-41385322a151"></script>
-    <script src="/static/js/smart-canvas/generation-run.js?v=asset-df31377e74fa"></script>
-    <script src="/static/js/smart-canvas/generation-recovery.js?v=asset-237938bcce15"></script>
+    <script src="/static/js/smart-canvas/generation-run.js?v=asset-9b6caa027e89"></script>
+    <script src="/static/js/smart-canvas/generation-recovery.js?v=asset-66f78dacfdb4"></script>
     <script src="/static/js/smart-canvas/smart-depth-map.js?v=asset-83681f61d76a"></script>
     <script src="/static/js/smart-canvas/generation-cascade.js?v=asset-71a57355faba"></script>
     <script src="/static/js/smart-canvas/click-spark-feedback.js?v=asset-3f13fc51a50e"></script>
     <script src="/static/js/smart-canvas/connection-layer.js?v=asset-d49990c727b0"></script>
-    <script src="/static/js/smart-canvas/prompt-generation-composer.js?v=asset-5690381d136d"></script>
+    <script src="/static/js/smart-canvas/prompt-generation-composer.js?v=asset-a90a53a62ce8"></script>
     <script src="/static/js/smart-canvas/media-naming.js?v=asset-5da8b2be3d81"></script>
     <script src="/static/js/smart-canvas/prompt-optimize.js?v=asset-984c9818dcc6"></script>
     <script src="/static/js/smart-canvas/node-reference.js?v=asset-a3c4158d0630"></script>
     <script src="/static/js/smart-canvas/canvas-batch.js?v=asset-a5d12a26c29d"></script>
-    <script src="/static/js/smart-canvas/canvas-batch-host.js?v=asset-e55f7da045c1"></script>
+    <script src="/static/js/smart-canvas/canvas-batch-host.js?v=asset-6b6f8a64bd74"></script>
     <script src="/static/js/smart-canvas/canvas-batch-controls.js?v=asset-d7fbc2e1c505"></script>
     <script src="/static/js/feedback-report.js?v=asset-6ce6ec1d55f0"></script>
     <script src="/static/js/feedback-dialog.js?v=asset-671a71f91777"></script>
     <script src="/static/js/image-clipboard.js?v=asset-0e4c3de850f2"></script>
-    <script src="/static/js/smart-canvas.js?v=asset-b2596bbc8bff" onerror="window.__showSmartCanvasBootError()"></script>
+    <script src="/static/js/smart-canvas.js?v=asset-b3af340c80ba" onerror="window.__showSmartCanvasBootError()"></script>
     <script src="/static/js/smart-canvas/frame-image-export-host.js?v=asset-677d0b457907"></script>
     <script src="/static/js/frontend-update.js?v=asset-01a1219e75dd" defer></script>
 </body>

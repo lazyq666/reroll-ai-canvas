@@ -4,17 +4,19 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {test} = require('node:test');
 
-async function settleImage({publish, onSave, onResponse} = {}) {
-    const target = {id:'repair', type:'smart-image', generationOperationId:'op', images:[], pending:1};
+async function settleImage({publish, onSave, onResponse, outputs, images=[]} = {}) {
+    const target = {id:'repair', type:'smart-image', generationOperationId:'op', images, pending:1};
     const alerts = [], logs = [], requests = [];
     const modules = {
-        generationSettings:{}, generationOutput:{},
+        generationSettings:{}, canvasMutation:{},
         canvasPersistence:{schedule(){}, async save(){
             if(onSave) sandbox.nodes = onSave(sandbox.nodes[0]);
         }},
     };
     const sandbox = {
         window:{SmartCanvasModules:modules}, nodes:[target],
+        isSmartImageNode:node=>node.type==='smart-image', mediaNodeDefaultScale:()=>1,
+        stripImageGenerationMeta:item=>item, copyMediaSizeFields:(_,item)=>item,
         nowMs:()=>2000, render(){}, tr:key=>key, trf:key=>key,
         toast:(message, options)=>alerts.push({message, ...options}),
         addSmartGenerationLog:log=>{ logs.push(log); return {id:'log'}; },
@@ -26,6 +28,9 @@ async function settleImage({publish, onSave, onResponse} = {}) {
         fetch:async url=>{
             requests.push(url);
             if(onResponse) sandbox.nodes = onResponse(sandbox.nodes[0]);
+            if(outputs) return {ok:true, json:async()=>({
+                id:'run-repair',status:'succeeded',result:{image_items:outputs}
+            })};
             return {ok:true, json:async()=>({
                 id:'run-repair',status:'failed',status_code:400,provider_id:'gemini',error:'Bad Request',
                 diagnostics:{generation_run_id:'run-repair',http_status:400,tasks:[]},
@@ -33,7 +38,9 @@ async function settleImage({publish, onSave, onResponse} = {}) {
         },
     };
     vm.createContext(sandbox);
-    for(const name of ['generation-pending','generation-failure-feedback','generation-recovery']){
+    const host = fs.readFileSync(path.join(__dirname,'../static/js/smart-canvas.js'),'utf8');
+    vm.runInContext(host.slice(host.indexOf('function resultMediaUrls('),host.indexOf('function mediaKindForUrls(')),sandbox);
+    for(const name of ['generation-pending','generation-output','generation-failure-feedback','generation-recovery']){
         vm.runInContext(fs.readFileSync(path.join(__dirname,'../static/js/smart-canvas',name+'.js'),'utf8'), sandbox);
     }
     const result = await modules.generationRecovery.settle({
@@ -42,6 +49,55 @@ async function settleImage({publish, onSave, onResponse} = {}) {
     }).catch(error=>{ if(!error.smartGenerationLogged) throw error; return {logged:true}; });
     return {node:sandbox.nodes[0],alerts,logs,requests,result};
 }
+
+test('a repair published during polling still returns its image once for the success log', async()=>{
+    const output = {url:'ready.png',kind:'image',local_repair:{version:3}};
+    for(const keepPending of [false,true]){
+        const {node,alerts,requests,result} = await settleImage({
+            outputs:[output],
+            onResponse:node=>[{
+                ...node, images:[{...output,outputId:'published',name:'repair.png'}],
+                ...(keepPending ? {} : {pending:0,pendingTasks:[]})
+            }],
+        });
+        assert.deepEqual(requests,['/api/canvas-image-tasks/run-repair']);
+        assert.deepEqual(alerts,[]);
+        assert.equal(result.state,'completed');
+        assert.deepEqual(Array.from(result.urls,item=>item.url),['ready.png']);
+        assert.equal(result.urls[0].outputId,'published');
+        assert.equal(node.images.length,1);
+        assert.equal(node.images[0].name,'repair.png');
+        assert.equal(node.pending,0);
+        assert.equal(node.pendingTasks?.length || 0,0);
+    }
+});
+
+test('a repair completed during the save is read from the live snapshot of that operation', async()=>{
+    const {result,requests} = await settleImage({
+        onSave:node=>[{...node,images:[{url:'saved.png',kind:'image'}],pending:0,pendingTasks:[]}],
+    });
+    assert.deepEqual(requests,[]);
+    assert.deepEqual(Array.from(result.urls,item=>item.url),['saved.png']);
+    assert.equal(result.state,'completed');
+});
+
+test('a previous image cannot stand in for a missing result or a replaced task', async()=>{
+    const previous = {url:'previous.png',kind:'image'};
+    for(const outputs of [[],[previous]]){
+        const {result} = await settleImage({images:[previous],outputs});
+        assert.equal(result.urls.length,0);
+        assert.equal(result.deferred,false);
+    }
+    for(const replace of [node=>({...node}),node=>node]){
+        const {result,node} = await settleImage({
+            outputs:[{url:'old-run.png',kind:'image'}],
+            onResponse:node=>[Object.assign(replace(node),{generationOperationId:'other',images:[previous]})],
+        });
+        assert.equal(result.deferred,true);
+        assert.equal(result.urls.length,0);
+        assert.equal(node.images[0].url,previous.url);
+    }
+});
 
 test('a failed repair still shows one persistent alert when the server clears pending tasks first', async()=>{
     const {alerts,node,requests} = await settleImage({

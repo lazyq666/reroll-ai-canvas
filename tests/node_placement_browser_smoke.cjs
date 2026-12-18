@@ -202,6 +202,39 @@ async function prepareRepair(page,count,{useToolbar=true}={}){
         && Number(document.getElementById('imageRepairCount').value)===count,count);
 }
 
+for(const count of [1,2]) test(`a repair published during polling logs success once (count=${count})`,async t=>{
+    const {page,tasks} = await openMockGenerationCanvas(t);
+    const images = Array.from({length:count},(_,index)=>({
+        url:`/assets/composite.png?output=${index}`,kind:'image',natural_w:1600,natural_h:800,
+        local_repair:{version:3,width:1600,height:800}
+    }));
+    await page.route('**/api/canvas-image-tasks/fixture-1',async route=>{
+        // The canvas snapshot reaches the page before the matching HTTP reply.
+        await page.evaluate(images=>{
+            images.forEach((image,index)=>{
+                nodes[2+index] = {...nodes[2+index],images:[image],pending:0,running:false,pendingTasks:[]};
+            });
+            render();
+        },images);
+        await route.fulfill({json:{id:'fixture-1',status:'succeeded',result:{image_items:images}}});
+    });
+    await prepareRepair(page,count);
+    await page.evaluate(()=>{canvas.logs=[];});
+    await clickIcButton(page,'#imageRepairGenerate');
+    await page.waitForFunction(()=>canvas.logs?.length);
+    const state = await page.evaluate(()=>({
+        logs:canvas.logs.map(log=>[log.status,log.error,log.outputs.map(item=>item.url)]),
+        runId:canvas.logs[0].generationRunId,
+        images:nodes.slice(2).map(node=>node.images.map(item=>item.url)),
+        alerts:document.querySelectorAll('#generationFailureAlertQueue ic-alert').length,
+    }));
+    assert.equal(tasks.length,1);
+    if(count===1) assert.equal(state.runId,'fixture-1');
+    assert.deepEqual(state.images,images.map(item=>[item.url]));
+    assert.deepEqual(state.logs,[['success','',images.map(item=>item.url)]]);
+    assert.equal(state.alerts,0);
+});
+
 test('the live repair toolbar keeps 1+1+1, 4+4 and 4+1 in distinct columns through out-of-order returns',async t=>{
     const {page,tasks} = await openMockGenerationCanvas(t);
     const sizes = [1,1,1,4,4,4,1];

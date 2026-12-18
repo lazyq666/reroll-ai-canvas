@@ -91,6 +91,9 @@ async function generationProviderPrepareApiImage(prompt, refs, runSettings, cont
     const capabilityModule = window.SmartCanvasModules.imageCapabilities;
     let capability = capabilityModule?.current?.(runSettings.provider_id, runSettings.model);
     const imageReferences = imageRefsOnly(refs, null);
+    if(imageReferences.length !== (refs || []).length || imageReferences.some(ref => !String(ref.url).trim())){
+        throw new Error(tr('smart.referenceImageUnavailable'));
+    }
     const operation = imageReferences.length ? 'image.edit' : 'image.generate';
     const modelCapabilityModule = window.SmartCanvasModules.modelCapabilities;
     const modelCapability = modelCapabilityModule

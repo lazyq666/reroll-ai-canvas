@@ -169,11 +169,9 @@ function promptAuthoringReferenceBelongsToNode(ref, node){
 }
 function promptAuthoringStoredImages(node){
     if(!node) return [];
-    return ['recipeSourceRefs','runInputRefs','runPromptRefs']
-        .map(key => Array.isArray(node[key])
-            ? node[key].filter(ref => ref?.url).map(ref => ({...ref}))
-            : [])
-        .find(refs => refs.length) || [];
+    const stored = [node.recipeSourceRefs, node.runInputRefs, node.runPromptRefs]
+        .find(refs => Array.isArray(refs) && refs.length);
+    return (stored || []).map(ref => ({...ref}));
 }
 function promptAuthoringDefaultImages(node, overrideDefaultImages=null, consumeDefault=false, context=null){
     if(Array.isArray(overrideDefaultImages)) return overrideDefaultImages;
@@ -194,7 +192,8 @@ function promptAuthoringDefaultImages(node, overrideDefaultImages=null, consumeD
     const storedOnlyReferencesOwnOutput = stored.length > 0
         && stored.every(ref => promptAuthoringReferenceBelongsToNode(ref, node));
     if(stored.length && !storedOnlyReferencesOwnOutput){
-        return uniqueReferenceImages([...stored, ...manual]);
+        // Resolve the whole recipe before deduplication can hide an unavailable image.
+        return [...stored, ...manual];
     }
     return defaultReferenceImagesFor(node, consumeDefault, context);
 }
@@ -300,13 +299,13 @@ function resolvePromptAuthoring(node, overrideDefaultImages=null, consumeDefault
     const parts = collectPromptAuthoringParts(editor);
     const originalPrompt = promptAuthoringPlainText(parts);
     const blockedRefs = blockedInputRefKeys(node);
-    const filteredDefaultImages = promptAuthoringDefaultImages(
+    const defaultImages = promptAuthoringDefaultImages(
         node,
         overrideDefaultImages,
         consumeDefault,
         context
-    )
-        .filter(img => !blockedRefs.has(inputRefKey(img)));
+    ).filter(img => !blockedRefs.has(inputRefKey(img)));
+    const filteredDefaultImages = defaultImages.filter(img => img?.url);
     // Agent connection mentions resolve against the live input, never a stale URL snapshot.
     parts.forEach(part => {
         if(part.type !== 'image' || part.referenceMode !== 'connection') return;
@@ -355,6 +354,11 @@ function resolvePromptAuthoring(node, overrideDefaultImages=null, consumeDefault
     const localTextRefs = promptAuthoringLocalTextReferences(node);
     const textInputs = promptAuthoringOrderedTextInputs(node, textRefs, localTextRefs, context);
     const validationErrors = promptAuthoringLocalTextValidation(localTextRefs);
+    const missingImage = ref => (ref?.kind || 'image') === 'image' && !String(ref?.url || '').trim();
+    if(defaultImages.some(missingImage) || parts.some(part => part.type === 'image'
+        && missingImage(part) && !blockedRefs.has(inputRefKey(part)))){
+        validationErrors.push(promptAuthoringText('smart.referenceImageUnavailable'));
+    }
     body = promptAuthoringJoinUnique([...textInputs.map(entry => entry.text), body]);
     const displayPrompt = originalPrompt || body;
     const resolvedRefs = refs.map((img, index) => ({

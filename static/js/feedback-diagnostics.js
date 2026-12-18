@@ -177,6 +177,7 @@
 
     function describeFailure(log){
         if(!log) return undefined;
+        log = failureFeedback.withRunDetails(log);
         const diagnostics = log.diagnostics || {};
         const failedTasks = Array.isArray(log.tasks) ? log.tasks.filter(task => task?.status === 'failed') : [];
         const primary = failedTasks[0];
@@ -211,7 +212,8 @@
         const errorCode = identifier(error.errorCode || error.error_code || fallback.errorCode || fallback.diagnostics?.upstream_error_code);
         const classified = failureFeedback.classify({technicalError:technical, httpStatus, errorCode});
         const category = !failureFeedback.isMediaFailure(classified.category)
-            && classified.category !== 'monthly_spending_cap' && classified.errorCode !== 'duplicate_parameter'
+            && !['monthly_spending_cap','local_cli_timeout'].includes(classified.category)
+            && classified.errorCode !== 'duplicate_parameter'
             && failureFeedback.rules.some(rule => rule.category === error.category)
             ? error.category : classified.category;
         return {category, httpStatus, errorCode:errorCode || identifier(classified.errorCode)};

@@ -156,6 +156,14 @@ export function ensureAiProcessorDialogStyles() {
       block-size: 100%;
       align-items: stretch;
     }
+    ic-ai-processor-dialog [data-ai-processor-layout="outpaint"] > [data-ai-processor-panel] {
+      min-block-size: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    ic-ai-processor-dialog [data-ai-processor-layout="outpaint"] .ai-processor-output-settings {
+      grid-template-columns: minmax(0, 1fr);
+    }
 
     ic-ai-processor-dialog [data-ai-processor-layout="layer-decomposition"] {
       grid-template-columns: minmax(0, 1.45fr) minmax(18rem, 1fr);
@@ -273,8 +281,16 @@ export function ensureAiProcessorDialogStyles() {
       position: absolute;
       display: block;
       object-fit: contain;
-      pointer-events: none;
+      pointer-events: auto;
       user-select: none;
+      -webkit-user-drag: none;
+      touch-action: none;
+    }
+    ic-ai-processor-dialog [data-outpaint-source][data-movable="true"] {
+      cursor: grab;
+    }
+    ic-ai-processor-dialog [data-outpaint-source][data-dragging="true"] {
+      cursor: grabbing;
     }
 
     ic-ai-processor-dialog [data-outpaint-handle] {
