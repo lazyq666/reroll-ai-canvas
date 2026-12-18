@@ -3782,6 +3782,24 @@ def desktop_maintenance_blockers() -> Dict[str, int]:
         counts["generation_runs"] = len(unassigned)
     return counts
 
+
+async def cancel_desktop_maintenance_blockers() -> None:
+    """Stop stuck non-workspace background tasks for a user-confirmed forced update."""
+    now = time.time()
+    for job in list(MATTING_JOBS.values()):
+        if job.get("status") in {"queued", "running"}:
+            job["status"] = "cancelled"
+            job["error"] = "已中止卡住的任务以完成更新"
+            job["updated_at"] = now
+    if WORKSPACE_CONFIGURED and not _WORKSPACE_BACKGROUND_STOPPED:
+        await _BATCH_GENERATION.stop_scheduler()
+        *_, unassigned = _BATCH_GENERATION._scheduler_state()
+        for batch_id in {row["batch_id"] for row in unassigned}:
+            try:
+                _BATCH_GENERATION.pause(batch_id, admin=True)
+            except KeyError:
+                continue
+
 class CanvasVideoRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=VIDEO_PROMPT_MAX_LENGTH)
     provider_id: str = "comfly"
