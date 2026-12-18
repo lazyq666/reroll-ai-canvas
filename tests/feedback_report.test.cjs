@@ -167,6 +167,44 @@ test('a recovered layer failure keeps the actual parameters and elapsed time wit
     assert.equal(feedback.classify({technicalError:'用户取消了生成任务以立即重启',httpStatus:409}).category,'cancelled_or_replaced');
 });
 
+test('repair failures explain blocked downloads and invalid patches without suggesting a new job', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
+    const feedback = page.SmartCanvasModules.generationFailureFeedback;
+    for(const category of ['repair_download_blocked','repair_download_failed','repair_result_dimensions','repair_result_invalid']){
+        const error = {technicalError:category, httpStatus:502, category:'provider_internal_error'};
+        assert.equal(feedback.localize(error).category,category);
+        const log = {status:'failed', tasks:[{status:'failed',errorDetail:error}]};
+        assert.equal(page.StudioFeedbackDiagnostics.describeFailure(log).category,category);
+        assert.match(feedback.aggregate(log.tasks).message, new RegExp(category + '.description'));
+    }
+});
+
+test('layer downloads and file formats have distinct alerts, including saved runs', () => {
+    const page = loadFeedback(['feedback-diagnostics.js']);
+    const feedback = page.SmartCanvasModules.generationFailureFeedback;
+    for(const [technicalError,category] of [
+        ['layer_source_invalid: 无法读取分层原图，任务未提交','layer_source_invalid'],
+        ['layer_submission_unknown: 65535 未确认分层任务','layer_submission_unknown'],
+        ['layer_task_failed: 65535 分层任务失败','layer_task_failed'],
+        ['layer_output_invalid: response_incomplete','layer_output_invalid'],
+        ['图层拆分底图校验失败（download_failed）：image_download_failed','layer_download_failed'],
+        ['图层拆分底图校验失败（layer_download_blocked）：Blocked','layer_download_blocked'],
+        ['第 1 个图层下载或校验失败（layer_download_failed）：HTTP 403','layer_download_failed'],
+        ['第 1 个图层下载或校验失败（layer_mime）：Expected PNG','layer_format_invalid'],
+        ['第 1 个图层下载或校验失败（alpha_transparency_required）：Invalid alpha','layer_output_invalid'],
+    ]){
+        const error = {technicalError, httpStatus:502, category:'layer_output_invalid'};
+        assert.equal(feedback.localize(error).category, category);
+        assert.ok(feedback.aggregate([{status:'failed',...error}]).message.includes(category + '.description'));
+        const log = {status:'failed',tasks:[{status:'failed',errorDetail:error}]};
+        const failure = page.StudioFeedbackDiagnostics.describeFailure(log);
+        assert.equal(failure.category,category);
+        assert.equal(failure.tasks[0].category,category);
+        assert.ok(feedback.diagnosticReport(log).includes(category));
+    }
+    assert.equal(feedback.classify({technicalError:'image_download_failed',httpStatus:502}).category,'provider_internal_error');
+});
+
 test('Antigravity accounts switched off are distinct from cancelled jobs and quota errors', () => {
     const feedback = loadFeedback().SmartCanvasModules.generationFailureFeedback;
     const technicalError = 'Antigravity CLI 账号已全部停用，请在模型供应商中启用一个账号。';

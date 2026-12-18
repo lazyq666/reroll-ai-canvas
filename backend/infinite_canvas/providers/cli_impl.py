@@ -70,6 +70,7 @@ except Exception:
 
 from .ports import CliPorts, DynamicPorts
 from .core import Pending
+from .image_inputs import checked_references, invalid_image
 from .implementation import (
     is_antigravity_cli,
     normalize_gpt_image_2_size,
@@ -1504,14 +1505,13 @@ async def codex_reference_paths(reference_images=None):
     paths = []
     temp_paths = []
     try:
-        for ref in (reference_images or [])[:_ports.ONLINE_IMAGE_REFERENCE_MAX]:
+        for ref in checked_references(reference_images, _ports.ONLINE_IMAGE_REFERENCE_MAX):
             url = ref.get("url") if isinstance(ref, dict) else getattr(ref, "url", "")
-            if not url:
-                continue
             path, created = await codex_prepare_local_media(url)
-            if path:
-                paths.append(path)
             temp_paths.extend(created)
+            if not path:
+                raise invalid_image()
+            paths.append(path)
         return paths, temp_paths
     except Exception:
         for path in temp_paths:
@@ -1539,17 +1539,7 @@ async def generate_jimeng_provider_image(
     )
     if validation_error:
         raise HTTPException(status_code=400, detail=validation_error)
-    refs = [ref for ref in (reference_images or []) if ref.get("url")]
-    if len(refs) > 10:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "input_maximum",
-                "field": "image",
-                "maximum": 10,
-                "actual": len(refs),
-            },
-        )
+    refs = checked_references(reference_images, 10)
     mode = "image2image" if refs else "text2image"
     model_version = jimeng_image_model_version(model, mode)
     if str(model or "").strip() and not model_version:

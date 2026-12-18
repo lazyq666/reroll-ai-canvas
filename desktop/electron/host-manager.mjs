@@ -147,9 +147,9 @@ export class HostManager {
   #projectDir;
 
   constructor({stateDir, env = process.env, resources = process.resourcesPath, packaged, projectDir,
-    verifyActive = () => {}, change = () => {}}) {
+    fixedPort = false, verifyActive = () => {}, change = () => {}}) {
     this.#projectDir = projectDir;
-    Object.assign(this, {stateDir, env, resources, packaged, change, verifyActive});
+    Object.assign(this, {stateDir, env, resources, packaged, fixedPort, change, verifyActive});
     this.log = path.join(stateDir, 'host-runtime.log');
   }
 
@@ -189,13 +189,13 @@ export class HostManager {
     }
   }
 
-  stop() {
+  stop({waitForShutdown = false} = {}) {
     if (this.#updating) return Promise.reject(maintenanceError('HOST_BUSY'));
     this.#target?.controller.abort();
     this.#target = null;
     if (this.#state.phase !== 'stopped') this.#set({phase: 'stopping', host: null, error: null});
     return this.#enqueue(async () => {
-      await this.#stopRecord();
+      await this.#stopRecord({waitForShutdown});
       this.#set(INITIAL);
     });
   }
@@ -356,7 +356,7 @@ export class HostManager {
       const runtime = resolveBackend(this.env, this.resources, this.packaged, trial?.projectDir ?? this.#projectDir);
       mkdirSync(this.stateDir, {recursive: true, mode: 0o700});
       const first = trial?.port ?? settings.preferred_port;
-      const last = Math.min(first + (trial ? 1 : PORT_COUNT), 65536);
+      const last = Math.min(first + (trial || this.fixedPort ? 1 : PORT_COUNT), 65536);
       for (let next = first; next < last;) {
         signal.throwIfAborted();
         const port = await findAvailablePort(next, last - next);
@@ -383,7 +383,7 @@ export class HostManager {
       }
       throw new Error('No local host port is available');
     } catch (error) {
-      await this.#stopRecord(!trial);
+      await this.#stopRecord({allowForce: !trial});
       if (trial) throw error;
       if (signal.aborted) return null;
       this.#set({phase: 'failed', host: null, error: error.message});
@@ -440,12 +440,14 @@ export class HostManager {
     throw new Error('The Reroll host did not become ready');
   }
 
-  async #stopRecord(allowForce = true) {
+  async #stopRecord({allowForce = true, waitForShutdown = false} = {}) {
     const record = this.#record;
     if (!record) return;
     if (!record.result) {
       try { writeFileSync(path.join(record.control, 'stop'), '', {mode: 0o600}); } catch {}
-      if (!await waitForExit(record, 5000)) {
+      if (waitForShutdown) {
+        await record.closed;
+      } else if (!await waitForExit(record, 5000)) {
         if (!allowForce) throw maintenanceError('HOST_BUSY');
         await this.#signal(record, 'SIGTERM');
         if (!await waitForExit(record, 2000)) {

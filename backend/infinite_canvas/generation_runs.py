@@ -39,7 +39,8 @@ from .generation_publication import (
     LegacyGenerationPublicationPorts,
 )
 from .generation_run_store import GenerationRunAttempt, GenerationRunState
-from .image_repair import BINARY_MASK_VERSION
+from .image_repair import BINARY_MASK_VERSION, ImageRepairError
+from .outbound_security import OutboundUrlError
 from .layer_decomposition import (
     LayerDecompositionError,
     MANIFEST_VERSION,
@@ -49,6 +50,8 @@ from .layer_decomposition import (
     prepare_aligned_layer,
 )
 from .provider_diagnostics import public_failure_details
+from .providers import space65535
+from .providers.image_inputs import invalid_image
 from .providers.core import Completed, ExecutionResult, Failed, Pending, Queued
 from .providers.runtime import (
     ProviderOutput,
@@ -426,9 +429,34 @@ def _exception_status_code(exc: BaseException) -> int:
     return 0
 
 
+def _repair_failure_code(request, exc, replay):
+    if not (isinstance(request, ImageRun) and isinstance(exc, ValueError)
+            and (request.settings.get("local_repair") or {}).get("version") == BINARY_MASK_VERSION):
+        return ""
+    if not request.settings.get("space_repair_size") and not space65535.is_legacy_repair(
+        request.settings.get("model"), replay
+    ):
+        return ""
+    if isinstance(exc, ImageRepairError) and str(exc) in {
+        "repair_download_failed", "repair_download_blocked", "repair_result_dimensions", "repair_result_invalid",
+    }:
+        return str(exc)
+    # Restored repairs from earlier releases lack the relay-specific contract.
+    if str(exc) == "image_download_failed":
+        if isinstance(exc.__cause__, OutboundUrlError) and not isinstance(exc.__cause__.__cause__, OSError):
+            return "repair_download_blocked"
+        return "repair_download_failed"
+    return "repair_result_invalid" if str(exc) == "image_format_mismatch" else ""
+
+
 def generation_failure_details(exc: BaseException) -> tuple[str, int]:
     """Keep transport timeouts distinct from an actual HTTP error response."""
     chain = tuple(_exception_chain(exc))
+    # Keep the failing step, even when the underlying error is a transport timeout.
+    if isinstance(exc, LayerDecompositionError):
+        return f"{exc.code}: {exc.detail}", 422 if exc.code == "layer_source_invalid" else 502
+    if isinstance(exc, GenerationRunError) and any(isinstance(e, LayerDecompositionError) for e in chain):
+        return exc.detail, exc.status_code
     has_response = any(
         getattr(getattr(current, "response", None), "status_code", 0)
         for current in chain
@@ -2056,9 +2084,26 @@ class GenerationRuns:
                 projection_failure = isinstance(
                     exc, GenerationRunLifecycleProjectionError
                 )
+                # A completed layer job cannot repair invalid files by polling.
+                # Allow one GET-only recovery for a failed transfer, never a new POST.
+                layer_error = next(
+                    (e for e in _exception_chain(exc) if isinstance(e, LayerDecompositionError)), None
+                )
+                final_layer_failure = layer_error is not None and not (
+                    layer_error.code == "layer_download_failed" and run.remote_refs
+                    and not recovery_execution and not provider_completed
+                )
+                # The provider has already finished. A rejected URL or invalid
+                # patch cannot improve by polling and must not block app updates.
+                # Retry a transfer once, using only the stored response.
+                repair_failure = _repair_failure_code(request, exc, replay_output)
+                final_repair_failure = bool(repair_failure) and (
+                    not provider_completed or replay_output is not None
+                    or repair_failure != "repair_download_failed"
+                )
                 run.status = (
                     "failed"
-                    if projection_failure
+                    if projection_failure or final_layer_failure or final_repair_failure
                     else "running"
                     if (
                         not missing_recovery_credential
@@ -2068,6 +2113,8 @@ class GenerationRuns:
                     else "failed"
                 )
                 detail, status_code = generation_failure_details(exc)
+                if repair_failure:
+                    detail, status_code = repair_failure, 502
                 run.error = (
                     "恢复任务缺少当前可用的提供方凭证；"
                     "出于安全考虑，一次性凭证不会写入磁盘，也不会自动重提任务。"
@@ -2081,12 +2128,15 @@ class GenerationRuns:
                 }:
                     # Preserve structured HTTP diagnostics before persistence stringifies the error.
                     run.public_metadata["provider_failure"] = public_failure_details(
-                        _exception_status_code(exc), getattr(exc, "detail", detail)
+                        status_code if repair_failure or layer_error else _exception_status_code(exc),
+                        detail if repair_failure or layer_error else getattr(exc, "detail", detail),
                     )
                 run.recoverable = (
                     False
                     if (
                         projection_failure
+                        or final_layer_failure
+                        or final_repair_failure
                         or missing_recovery_credential
                         or permanent_recovery_failure
                     )
@@ -3702,6 +3752,8 @@ class ProviderGenerationExecutor:
 
         if isinstance(request, ImageRun):
             settings = dict(request.settings)
+            if settings.get("operation") == "image.edit" and not request.references:
+                raise invalid_image()
             execute_image = self._runtime.execute_image
             transparent_kwargs = (
                 {"transparent_png": True}
@@ -3889,6 +3941,8 @@ class GenerationOutputMaterializer:
                 output_format = request.settings.get("output_format", "")
                 if (request.settings.get("local_repair") or {}).get("version") == BINARY_MASK_VERSION:
                     save_options["public_url_only"] = True
+                    if request.settings.get("space_repair_size"):
+                        save_options["space_repair_size"] = tuple(request.settings["space_repair_size"])
                 if output_format:
                     save_options.update(expected_format=output_format,
                         expected_size=str(request.settings.get("size") or "") if output_format == "gif" or request.settings.get("size_mode") == "custom" else "",
@@ -4089,12 +4143,13 @@ class GenerationOutputMaterializer:
             raise GenerationRunConflict("图层拆分缺少 Managed Media 文件检查能力")
         full_canvas = source.get("layout") == "full_canvas"
 
-        async def save(value: Mapping[str, Any], stable_id: str) -> str:
+        async def save(value: Mapping[str, Any], stable_id: str, *, is_base: bool = False) -> str:
             image = layer_output_image(value)
             if full_canvas:
                 return await self._ports.save_image(
                     image, prefix="layer_decomposition_", stable_id=stable_id,
                     expected_format="png", public_url_only=True,
+                    layer_role="base" if is_base else "foreground",
                 )
             try:
                 local_url = await self._ports.save_image(
@@ -4114,7 +4169,7 @@ class GenerationOutputMaterializer:
             return str(local_url)
 
         try:
-            base_url = await save(base, f"{run_id}_base")
+            base_url = await save(base, f"{run_id}_base", is_base=True)
             base_path = output_file(base_url)
             if not base_path:
                 raise LayerDecompositionError(

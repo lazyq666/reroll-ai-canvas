@@ -16,6 +16,19 @@ for(const name of ['model-capabilities','generation-failure-feedback','generatio
 vm.runInContext(slice('static/js/smart-canvas.js', 'async function smartResponseErrorMessage(', '\nfunction smartDropDataTypes('),sandbox);
 vm.runInContext(slice('static/js/smart-canvas/generation-run.js', 'function generationRunFailureDetail(', '\nfunction generationRunNodeFailureFeedback('),sandbox);
 (async()=>{
+    const prepare=sandbox.window.SmartCanvasModules.generationProvider.prepareApiImage;
+    sandbox.imageRefsOnly=refs=>refs.filter(ref=>ref?.url && ref.kind==='image');
+    const imageSettings={engine:'api',apiKind:'image',provider_id:'custom',model:'gemini-nano-banana-3'};
+    const original=sandbox.window.SmartCanvasModules.modelCapabilities;
+    sandbox.window.SmartCanvasModules.modelCapabilities={load:()=>assert.fail('invalid edit reached model selection')};
+    for(const refs of [[{kind:'image',url:''}],[{kind:'image',url:'one.jpg'},{kind:'image',url:'  '}]]){
+        await assert.rejects(prepare('Edit the portrait',refs,imageSettings),
+            error=>error.message==='smart.referenceImageUnavailable');
+    }
+    sandbox.window.SmartCanvasModules.modelCapabilities=original;
+    const feedback=sandbox.window.SmartCanvasModules.generationFailureFeedback;
+    const failure=feedback.aggregate([{status:'failed',httpStatus:422,technicalError:'reference_image_unavailable'}]);
+    assert.match(failure.message,/smart\.error\.reference_image_unavailable\.description/);
     vm.runInContext(slice('static/js/smart-canvas/generation-run.js', 'async function settleGenerationProviderResult(', '\nfunction generationSubmissionAcceptance('),sandbox);
     sandbox.activeGenerationRecoveryModule=()=>({settle:async()=>({state:'completed'})});
     for(const tasks of [[{taskId:'run-original'}],[{taskId:'run-a'},{taskId:'run-b'}]]){
