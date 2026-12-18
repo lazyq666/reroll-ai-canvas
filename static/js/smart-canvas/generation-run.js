@@ -598,7 +598,8 @@ async function submitAndSettleGenerationProviderBatch(slotNodes, prompt, refs, r
             });
             return {
                 nodeId:slot.id,
-                outputs:(slot.images || []).filter(item => item?.url),
+                // A realtime snapshot may have replaced the original slot while polling.
+                outputs:result.urls || [],
                 error:'',
                 deferred:Boolean(result?.deferred)
             };
@@ -1014,7 +1015,9 @@ async function runGeneration(options={}){
         );
     }
     const runLog = smartRunSnapshot(node, prompt, refs, logKind, runSettings);
-    generationSettingsModule.remember(runSettings, {node});
+    const processorScope = options.processorKind || (options.localRepair ? 'local-repair' : '');
+    if(processorScope) runLog.processorKind = processorScope;
+    if(!processorScope) generationSettingsModule.remember(runSettings, {node});
     const runLogStart = nowMs();
     const expectedCount = runPlan.expectedCount;
     const apiConcurrentRun = runPlan.concurrent;

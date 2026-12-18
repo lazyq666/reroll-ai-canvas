@@ -208,6 +208,13 @@
                 canvasMutation.update({nodeId:targetId,mutate:live => {
                     live.llmProvider = entry.provider_id; live.llmModel = entry.model;
                 },options:{render:false,select:false}});
+                global.SmartCanvasModules.generationSettings?.modelMemory?.rememberSelection?.({
+                    scope:'composer:text',
+                    kind:'text',
+                    provider_id:entry.provider_id,
+                    model:entry.model,
+                    confirmed:false
+                });
                 showError('');
                 syncState();
             });

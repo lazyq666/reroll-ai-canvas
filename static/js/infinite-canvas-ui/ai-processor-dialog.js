@@ -17,7 +17,7 @@ import './actions/button.js?v=asset-c7c7f34d98f4';
 import './feedback-progress.js?v=asset-740a17d32bcd';
 import { define } from './registration.js?v=asset-8c35a8eca837';
 import { IcDialog } from './dialog.js?v=asset-1ea717f45888';
-import { ensureAiProcessorDialogStyles } from './ai-processor-dialog/styles.js?v=asset-f4a72e0b93da';
+import { ensureAiProcessorDialogStyles } from './ai-processor-dialog/styles.js?v=asset-61d067efe139';
 import { GridGifControls } from './ai-processor-dialog/grid-gif.js?v=asset-cf731149a610';
 import { LayerAuthoring } from './ai-processor-dialog/layer-authoring.js?v=asset-8c522403f1c0';
 
@@ -33,6 +33,16 @@ const OUTPAINT_RESOLUTION_VALUES = new Set(['auto','1k','2k','4k']);
 const ANGLE_ASPECT_RATIO_VALUES = new Set(['source','square','portrait','landscape','portrait43','landscape43','story','wide','ultrawide']);
 const ANGLE_RESOLUTION_VALUES = new Set(['auto','1k','2k','4k']);
 const ANGLE_PROMPT_SUFFIX = '其他不做修改';
+
+function outpaintFillColorLabel(color) {
+  const normalized = String(color || '').trim().toLowerCase();
+  if (normalized === '#ffffff') return 'white';
+  if (normalized === '#000000') return 'black';
+  return normalized || 'white';
+}
+function defaultOutpaintPrompt(color) {
+  return `Remove the ${outpaintFillColorLabel(color)} solid-color area and fill the scene`;
+}
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({
@@ -223,6 +233,7 @@ export class IcAiProcessorDialog extends IcDialog {
     this.selectedModel = '';
     this.defaultModel = '';
     this.prompt = '';
+    this.outpaintPromptCustomized = false;
     this.fillColor = '#ffffff';
     this.customFillColor = '';
     this.outpaintAspectRatio = 'adaptive';
@@ -348,8 +359,10 @@ export class IcAiProcessorDialog extends IcDialog {
       const group=this.groups.find(reverseGroup)||null;
       this.selectedGroup=group?.id||''; this.selectedTemplate=group?.templates?.[0]?.id||'';
       this.prompt='';
-    } else if(this.processor==='outpaint') this.prompt='Remove the solid-color area and fill the scene';
-    else if(this.processor==='angle-control') this.prompt=ANGLE_PROMPT_SUFFIX;
+    } else if(this.processor==='outpaint'){
+      this.outpaintPromptCustomized=false;
+      this.prompt=defaultOutpaintPrompt(this.fillColor);
+    } else if(this.processor==='angle-control') this.prompt=ANGLE_PROMPT_SUFFIX;
     else this.prompt='';
     if(this.processor==='layer-decomposition'){
       this.reconcileLayerResolution(true);
@@ -396,10 +409,10 @@ export class IcAiProcessorDialog extends IcDialog {
     const size=this.outpaintSize();
     return `<div data-ai-processor-layout="outpaint"><section data-outpaint-canvas-column>
       <div data-outpaint-stage style="--outpaint-fill:${escapeHtml(this.fillColor)}"><div data-outpaint-frame>
-        <img data-outpaint-source src="${escapeHtml(this.sourceImage)}" alt="${escapeHtml(this.sourceAlt)}">
+        <img data-outpaint-source src="${escapeHtml(this.sourceImage)}" alt="${escapeHtml(this.sourceAlt)}" draggable="false">
         ${['top','right','bottom','left','nw','ne','se','sw'].map(handle=>`<span data-outpaint-handle="${handle}" aria-hidden="true"></span>`).join('')}
       </div></div>
-      <p data-outpaint-guidance>拖动边缘或角点扩展画布</p>
+      <p data-outpaint-guidance>拖动边缘或角点扩展画布，拖动原图可调整位置</p>
     </section><section data-ai-processor-panel>
       <div class="ai-processor-resolution"><span class="ai-processor-option-title">目标分辨率</span><strong data-outpaint-resolution>${size.width} × ${size.height}</strong><small data-outpaint-limit${this.outpaint.atLimit?'':' hidden'}>已达本地处理上限</small></div>
       <fieldset class="ai-processor-option-group"><legend>填充颜色</legend><div data-outpaint-color-options>
@@ -484,7 +497,13 @@ export class IcAiProcessorDialog extends IcDialog {
       this.syncActions();
     });
     const textarea=this.bodyElement.querySelector('ic-textarea');
-    if(this.processor!=='layer-decomposition') textarea?.addEventListener('input',()=>{ this.prompt=textarea.value; this.syncActions(); });
+    if(this.processor!=='layer-decomposition') textarea?.addEventListener('input',()=>{
+      this.prompt=textarea.value;
+      if(this.processor==='outpaint'){
+        this.outpaintPromptCustomized=this.prompt!==defaultOutpaintPrompt(this.fillColor);
+      }
+      this.syncActions();
+    });
     const angleSettings=this.bodyElement.querySelector('ic-generation-settings-picker[name="angle-generation-settings"]');
     angleSettings?.addEventListener('ic-change',event=>{
       if(event.detail?.field==='ratio'&&ANGLE_ASPECT_RATIO_VALUES.has(event.detail.value)){
@@ -518,6 +537,7 @@ export class IcAiProcessorDialog extends IcDialog {
       choice.toggleAttribute('checked',choice.checked);
     });
     if(this.processor==='outpaint'){
+      this.outpaintPromptCustomized=true;
       this.prompt=template.prompt;
       const textarea=this.bodyElement.querySelector('ic-textarea');
       if(textarea) textarea.value=this.prompt;
@@ -555,6 +575,8 @@ export class IcAiProcessorDialog extends IcDialog {
       this.syncActions();
     });
     this.bodyElement.querySelectorAll('[data-outpaint-handle]').forEach(handle=>handle.addEventListener('pointerdown',event=>this.startOutpaintDrag(event,handle.dataset.outpaintHandle)));
+    const sourceImage=this.bodyElement.querySelector('[data-outpaint-source]');
+    sourceImage?.addEventListener('pointerdown',event=>this.startOutpaintImageDrag(event));
     const stage=this.bodyElement.querySelector('[data-outpaint-stage]');
     if(stage&&typeof ResizeObserver==='function'){
       this.outpaintResizeObserver=new ResizeObserver(()=>this.fitOutpaintFrame());
@@ -573,6 +595,50 @@ export class IcAiProcessorDialog extends IcDialog {
       customOption.dataset.hasCustomColor=String(Boolean(this.customFillColor));
       customOption.dataset.selected=String(Boolean(this.customFillColor)&&this.fillColor===this.customFillColor);
     }
+    if(this.processor==='outpaint'&&!this.outpaintPromptCustomized){
+      this.prompt=defaultOutpaintPrompt(this.fillColor);
+      const textarea=this.bodyElement.querySelector('ic-textarea[name="outpaint-prompt"]');
+      if(textarea) textarea.value=this.prompt;
+      this.syncActions();
+    }
+  }
+  startOutpaintImageDrag(event){
+    if(event.button!==0) return;
+    const totalH=Math.max(0,this.outpaint.left)+Math.max(0,this.outpaint.right);
+    const totalV=Math.max(0,this.outpaint.top)+Math.max(0,this.outpaint.bottom);
+    if(!(totalH>0||totalV>0)) return;
+    event.preventDefault(); event.stopPropagation();
+    const target=event.currentTarget;
+    target?.setPointerCapture?.(event.pointerId);
+    if(target) target.dataset.dragging='true';
+    this.drag={mode:'move-source',pointerId:event.pointerId,x:event.clientX,y:event.clientY,start:{...this.outpaint}};
+    const move=moveEvent=>this.moveOutpaintImageDrag(moveEvent);
+    const end=()=>{
+      window.removeEventListener('pointermove',move);
+      window.removeEventListener('pointerup',end);
+      window.removeEventListener('pointercancel',end);
+      if(target) delete target.dataset.dragging;
+      this.drag=null;
+    };
+    window.addEventListener('pointermove',move);
+    window.addEventListener('pointerup',end,{once:true});
+    window.addEventListener('pointercancel',end,{once:true});
+  }
+  moveOutpaintImageDrag(event){
+    if(!this.drag||this.drag.mode!=='move-source') return;
+    const frame=this.bodyElement.querySelector('[data-outpaint-frame]');
+    const size=this.outpaintSize(); const rect=frame?.getBoundingClientRect();
+    const scale=Math.max(0.0001,Math.min((rect?.width||1)/size.width,(rect?.height||1)/size.height));
+    const dx=Math.round((event.clientX-this.drag.x)/scale);
+    const dy=Math.round((event.clientY-this.drag.y)/scale);
+    const totalH=Math.max(0,this.drag.start.left)+Math.max(0,this.drag.start.right);
+    const totalV=Math.max(0,this.drag.start.top)+Math.max(0,this.drag.start.bottom);
+    const left=Math.max(0,Math.min(totalH,this.drag.start.left+dx));
+    const right=totalH-left;
+    const top=Math.max(0,Math.min(totalV,this.drag.start.top+dy));
+    const bottom=totalV-top;
+    this.outpaint={...this.outpaint,left,right,top,bottom};
+    this.syncOutpaintVisual(); this.syncActions();
   }
   startOutpaintDrag(event,handle){
     if(!this.validOutpaint({left:0,right:0,top:0,bottom:0})) return;
@@ -633,6 +699,11 @@ export class IcAiProcessorDialog extends IcDialog {
     const split=(total,negativeSide,positiveSide,negativeStart,positiveStart)=>{
       if(negativeSide&&!positiveSide){const positive=Math.min(total,Math.max(0,Math.round(positiveStart)));return [total-positive,positive];}
       if(positiveSide&&!negativeSide){const negative=Math.min(total,Math.max(0,Math.round(negativeStart)));return [negative,total-negative];}
+      const startTotal=Math.max(0,negativeStart)+Math.max(0,positiveStart);
+      if(startTotal>0){
+        const negative=Math.max(0,Math.min(total,Math.round(total*(negativeStart/startTotal))));
+        return [negative,total-negative];
+      }
       return [Math.floor(total/2),Math.ceil(total/2)];
     };
     const [left,right]=split(horizontalSpace,west,east,start.left,start.right);
@@ -659,11 +730,54 @@ export class IcAiProcessorDialog extends IcDialog {
     }).sort((a,b)=>a.added-b.added||a.difference-b.difference)[0]||{value:'',outpaint:{left:0,right:0,top:0,bottom:0}};
   }
   automaticOutpaint(){ return this.automaticOutpaintPlan().outpaint; }
+  adaptiveRatioOutpaint(ratio){
+    const source=this.sourceSize();
+    const targetRatio=Math.max(0.0001,Number(ratio)||source.width/source.height);
+    const currentHPad=Math.max(0,Math.round(Number(this.outpaint.left)||0))+Math.max(0,Math.round(Number(this.outpaint.right)||0));
+    const currentVPad=Math.max(0,Math.round(Number(this.outpaint.top)||0))+Math.max(0,Math.round(Number(this.outpaint.bottom)||0));
+    if(!(currentHPad>0||currentVPad>0)) return this.ratioOutpaint(targetRatio);
+    const currentWidth=source.width+currentHPad;
+    const currentHeight=source.height+currentVPad;
+    const maxAreaForRatio=Math.min(
+      OUTPAINT_PIXEL_LIMIT,
+      targetRatio>=1
+        ? OUTPAINT_LONG_EDGE_LIMIT*(OUTPAINT_LONG_EDGE_LIMIT/targetRatio)
+        : (OUTPAINT_LONG_EDGE_LIMIT*targetRatio)*OUTPAINT_LONG_EDGE_LIMIT
+    );
+    const minWidth=Math.max(source.width,Math.ceil(source.height*targetRatio));
+    const minHeight=Math.max(source.height,Math.ceil(source.width/targetRatio));
+    const minArea=minWidth*minHeight;
+    const desiredArea=Math.min(maxAreaForRatio,Math.max(minArea,currentWidth*currentHeight));
+    let width=Math.round(Math.sqrt(desiredArea*targetRatio));
+    let height=Math.round(width/targetRatio);
+    if(width<source.width){ width=source.width; height=Math.ceil(width/targetRatio); }
+    if(height<source.height){ height=source.height; width=Math.ceil(height*targetRatio); }
+    if(Math.max(width,height)>OUTPAINT_LONG_EDGE_LIMIT){
+      const scale=OUTPAINT_LONG_EDGE_LIMIT/Math.max(width,height);
+      width=Math.max(source.width,Math.floor(width*scale));
+      height=Math.max(source.height,Math.floor(height*scale));
+    }
+    if(width*height>OUTPAINT_PIXEL_LIMIT){
+      const scale=Math.sqrt(OUTPAINT_PIXEL_LIMIT/(width*height));
+      width=Math.max(source.width,Math.floor(width*scale));
+      height=Math.max(source.height,Math.floor(height*scale));
+    }
+    const horizontal=Math.max(0,width-source.width);
+    const vertical=Math.max(0,height-source.height);
+    const relX=currentHPad>0?Math.max(0,Math.min(1,this.outpaint.left/currentHPad)):0.5;
+    const relY=currentVPad>0?Math.max(0,Math.min(1,this.outpaint.top/currentVPad)):0.5;
+    const left=Math.max(0,Math.min(horizontal,Math.round(horizontal*relX)));
+    const right=horizontal-left;
+    const top=Math.max(0,Math.min(vertical,Math.round(vertical*relY)));
+    const bottom=vertical-top;
+    return {left,right,top,bottom};
+  }
   applyOutpaintAspectRatio(value){
     const next=OUTPAINT_ASPECT_RATIO_VALUES.has(value)?value:'adaptive';
     this.outpaintAspectRatio=next;
     if(next!=='adaptive'){
-      const proposed=next==='source'?this.automaticOutpaint():this.ratioOutpaint((()=>{const [width,height]=next.split(':').map(Number);return width/height;})());
+      const targetRatio=this.lockedRatio();
+      const proposed=this.adaptiveRatioOutpaint(targetRatio);
       this.outpaint=this.limitedOutpaint({left:0,right:0,top:0,bottom:0},proposed);
     }
     this.syncOutpaintVisual(); this.syncActions();
@@ -686,7 +800,13 @@ export class IcAiProcessorDialog extends IcDialog {
     const frame=this.bodyElement.querySelector('[data-outpaint-frame]');
     if(frame) frame.style.aspectRatio=`${target.width} / ${target.height}`;
     const image=this.bodyElement.querySelector('[data-outpaint-source]');
-    if(image){ image.style.left=`${this.outpaint.left/target.width*100}%`; image.style.top=`${this.outpaint.top/target.height*100}%`; image.style.width=`${source.width/target.width*100}%`; image.style.height=`${source.height/target.height*100}%`; }
+    if(image){
+      image.style.left=`${this.outpaint.left/target.width*100}%`;
+      image.style.top=`${this.outpaint.top/target.height*100}%`;
+      image.style.width=`${source.width/target.width*100}%`;
+      image.style.height=`${source.height/target.height*100}%`;
+      image.dataset.movable=String(this.outpaint.left+this.outpaint.right>0||this.outpaint.top+this.outpaint.bottom>0);
+    }
     const resolution=this.bodyElement.querySelector('[data-outpaint-resolution]'); if(resolution) resolution.textContent=`${target.width} × ${target.height}`;
     const limit=this.bodyElement.querySelector('[data-outpaint-limit]'); if(limit) limit.hidden=!this.outpaint.atLimit;
     this.fitOutpaintFrame();

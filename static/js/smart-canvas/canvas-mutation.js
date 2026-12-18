@@ -302,7 +302,12 @@ function canvasMutationCreate(kind='image', data={}, options={}){
             : mediaNodeDefaultScale(node);
         inheritNodeMetaFromImage(node);
     } else if(kind === 'prompt'){
-        const entry = smartModelCatalog('text')[0];
+        const textEntries = smartModelCatalog('text');
+        const entry = window.SmartCanvasModules?.generationSettings?.modelMemory?.pickEntry?.({
+            entries:textEntries,
+            scope:'composer:text',
+            kind:'text'
+        }) || textEntries[0];
         const providerId = entry?.provider_id || resolveChatProviderId();
         const requestedWidth = Number(data.w);
         const requestedHeight = Number(data.h);

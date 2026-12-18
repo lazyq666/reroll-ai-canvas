@@ -775,6 +775,7 @@ function setImageEditMode(mode, userTouched=false){
 }
 let previewCompareOn = false;
 let previewCompareIndex = -1;
+let previewCompareFitMode = 'width';
 function clearPreviewCompareChoices(thumbsEl=document.getElementById('compareThumbs')){
     if(!thumbsEl) return;
     thumbsEl.querySelectorAll(':scope > [data-compare-idx]').forEach(choice => choice.remove());
@@ -1168,6 +1169,45 @@ function setPreviewComparePos(clientX){
     previewComparePos = pct;
     stage.style.setProperty('--compare-pos', `${pct}%`);
 }
+function syncPreviewCompareImageLayout(compareImg, frameWidth, frameHeight){
+    if(!compareImg) return;
+    const width = Math.max(1, Number(frameWidth) || 1);
+    const height = Math.max(1, Number(frameHeight) || 1);
+    const mode = previewCompareFitMode === 'height' ? 'height' : 'width';
+    const sources = previewCompareSources();
+    const activeSource = previewCompareIndex >= 0 && previewCompareIndex < sources.length
+        ? sources[previewCompareIndex]
+        : null;
+    const sourceRatio = previewCompareAspectRatio(compareImg)
+        || previewCompareAspectRatio(activeSource)
+        || (width / height);
+    let imgWidth = width;
+    let imgHeight = height;
+    let offsetLeft = 0;
+    let offsetTop = 0;
+    if(mode === 'height'){
+        imgHeight = height;
+        imgWidth = height * sourceRatio;
+        offsetLeft = (width - imgWidth) / 2;
+        offsetTop = 0;
+    } else {
+        imgWidth = width;
+        imgHeight = width / sourceRatio;
+        offsetLeft = 0;
+        offsetTop = (height - imgHeight) / 2;
+    }
+    compareImg.style.width = `${imgWidth}px`;
+    compareImg.style.height = `${imgHeight}px`;
+    compareImg.style.left = `${offsetLeft}px`;
+    compareImg.style.top = `${offsetTop}px`;
+    compareImg.dataset.compareFitMode = mode;
+}
+function setPreviewCompareFitMode(mode){
+    const next = mode === 'height' ? 'height' : 'width';
+    previewCompareFitMode = next;
+    setImageStudioControlValue('compareFitControl', next);
+    syncPreviewFrameSize();
+}
 function syncPreviewFrameSize(){
     const frame = document.getElementById('previewFrame');
     if(panoramaState.enabled){
@@ -1184,8 +1224,7 @@ function syncPreviewFrameSize(){
     frame.style.width = `${w}px`;
     frame.style.height = `${h}px`;
     if(compareImg){
-        compareImg.style.width = `${w}px`;
-        compareImg.style.height = `${h}px`;
+        syncPreviewCompareImageLayout(compareImg, w, h);
     }
 }
 function rememberPreviewImageResolution(){
@@ -1275,6 +1314,7 @@ function refreshComparePanel(){
     const compareLayer = document.getElementById('previewCompareLayer');
     const compareHandle = document.getElementById('previewCompareHandle');
     const thumbsEl = document.getElementById('compareThumbs');
+    const fitControl = document.getElementById('compareFitControl');
     const toggle = document.getElementById('compareToggleBtn');
     const panoramaToggle = document.getElementById('panoramaToggleBtn');
     const panoramaStage = document.getElementById('panoramaStage');
@@ -1305,6 +1345,7 @@ function refreshComparePanel(){
         if(compareLayer) compareLayer.style.display = 'none';
         if(compareHandle) compareHandle.style.display = 'none';
         if(thumbsEl){ thumbsEl.style.display = 'none'; clearPreviewCompareChoices(thumbsEl); }
+        if(fitControl) fitControl.hidden = true;
         if(toggle) toggle.style.display = 'none';
         setImageStudioToggleState(toggle, false);
         return;
@@ -1335,6 +1376,7 @@ function refreshComparePanel(){
         if(compareLayer) compareLayer.style.display = 'none';
         if(compareHandle) compareHandle.style.display = 'none';
         if(thumbsEl){ thumbsEl.style.display = 'none'; clearPreviewCompareChoices(thumbsEl); }
+        if(fitControl) fitControl.hidden = true;
         if(toggle){
             toggle.disabled = true;
             toggle.style.display = 'none';
@@ -1381,9 +1423,20 @@ function refreshComparePanel(){
         if(compareLayer) compareLayer.style.display = 'none';
         if(compareHandle) compareHandle.style.display = 'none';
         if(thumbsEl){ thumbsEl.style.display = 'none'; clearPreviewCompareChoices(thumbsEl); }
+        if(fitControl) fitControl.hidden = true;
         return;
     }
     const sliderActive = previewCompareOn && previewCompareIndex >= 0 && previewCompareIndex < sources.length;
+    if(fitControl){
+        if(fitControl.dataset.compareFitBound !== '1'){
+            fitControl.dataset.compareFitBound = '1';
+            fitControl.addEventListener('ic-change', event => {
+                setPreviewCompareFitMode(event.detail?.value);
+            });
+        }
+        fitControl.hidden = !sliderActive;
+        setImageStudioControlValue(fitControl, previewCompareFitMode);
+    }
     if(sliderActive){
         const src = sources[previewCompareIndex];
         compareImg.src = displayMediaUrl(src || '');

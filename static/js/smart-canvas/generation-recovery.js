@@ -335,7 +335,7 @@ async function generationRecoveryQueryImageTask(nodeId, localTaskId){
         const providerId = generationRecoveryProviderId(node, task);
         const data = await generationRecoveryFetchImageTask(providerId, recoverTaskId);
         if(data.status === 'succeeded'){
-            const additions = generationRecoveryOutputModule.apply({
+            generationRecoveryOutputModule.apply({
                 node,
                 taskId:task.taskId,
                 outputs:data.image_items?.length
@@ -627,7 +627,8 @@ async function generationRecoveryResumeNodeOnce(
         : 0;
     const failureReasons = [];
     const taskOutcomes = [];
-    const successfulOutputs = [];
+    const successfulOutputs = new Map();
+    const countedOutputs = new Set((node.images || []).map(generationRecoveryOutputModule.artifactKey));
     let deferred = false;
     await Promise.all(tasks.map(async (task, taskIndex) => {
         if(task.failed && task.recoverTaskId) return;
@@ -686,16 +687,24 @@ async function generationRecoveryResumeNodeOnce(
                     .slice(generationSlotIndex,generationSlotIndex + 1)
                 : rawOutputs;
             const processedOutputs=await generationRecoveryProcessorOutputs(currentNode,slotOutputs);
-            const additions = generationRecoveryOutputModule.apply({
-                node:currentNode,
+            const target = currentTarget();
+            if(!target){
+                deferred = true;
+                return;
+            }
+            const taskOutputs = generationRecoveryOutputModule.apply({
+                node:target,
                 taskId:task.taskId,
                 outputs:processedOutputs,
                 kind:task.kind || 'image',
                 strategy:'task'
             });
-            generationRecoveryFinalizeImageProcessor(currentNode, polled?.task);
-            successfulCount += additions.length;
-            successfulOutputs.push(...additions);
+            generationRecoveryFinalizeImageProcessor(target, polled?.task);
+            for(const item of taskOutputs){
+                const key = generationRecoveryOutputModule.artifactKey(item);
+                if(!countedOutputs.has(key) && !successfulOutputs.has(key)) successfulCount++;
+                successfulOutputs.set(key,item);
+            }
             taskOutcomes.push({
                 index:taskIndex,
                 localTaskId:task.taskId || '',
@@ -825,7 +834,7 @@ async function generationRecoveryResumeNodeOnce(
         const runId = tasks.length === 1 ? tasks[0].taskId : logContext.run?.generationRunId;
         const entry = batchManaged ? null : addSmartGenerationLog({
             run:{...logContext.run, nodeId:node.id, generationRunId:runId},
-            outputs:successfulOutputs,
+            outputs:[...successfulOutputs.values()],
             runMs,
             error:failureReasons[0] || tr('smart.errRunFailed'),
             status:aggregate.status,
@@ -859,7 +868,7 @@ async function generationRecoveryResumeNodeOnce(
         deferred,
         observer:false,
         logged:Boolean(reportedFailures.length),
-        outputs:successfulOutputs
+        outputs:[...successfulOutputs.values()]
     };
 }
 function generationRecoveryResumeKey(node, tasks){
@@ -932,9 +941,7 @@ async function generationRecoverySettle(node, submission, options={}){
             deferred:true
         };
     }
-    const before = new Set(
-        (node?.images || []).map(item => `${item?.kind || ''}|${item?.url || ''}`)
-    );
+    const before = new Set((node?.images || []).map(generationRecoveryOutputModule.artifactKey));
     if(options.archiveExisting){
         generationRecoveryOutputModule.apply({
             node,
@@ -969,10 +976,11 @@ async function generationRecoverySettle(node, submission, options={}){
             submittedTasks:tasks
         }
     );
-    if(node.jimengPending
-        || generationRecoveryTasks(node).some(task => task.failed && task.recoverTaskId)){
+    const live = nodes.find(item => item.id === node.id && item.generationOperationId === submittedOperationId);
+    if(!live || live.jimengPending
+        || generationRecoveryTasks(live).some(task => task.failed && task.recoverTaskId)){
         return {
-            state:node.jimengPending ? 'queued' : 'pending',
+            state:live?.jimengPending ? 'queued' : 'pending',
             kind:submission.kind || 'image',
             urls:[],
             applied:true,
@@ -982,9 +990,9 @@ async function generationRecoverySettle(node, submission, options={}){
     }
     const recoveredOutputs = Array.isArray(recoveryState?.outputs)
         ? recoveryState.outputs
-        : node.images || [];
+        : live.images || [];
     const urls = recoveredOutputs.filter(item =>
-        item?.url && !before.has(`${item.kind || ''}|${item.url}`)
+        item?.url && !before.has(generationRecoveryOutputModule.artifactKey(item))
     );
     if(recoveryState?.deferred && !urls.length){
         return {

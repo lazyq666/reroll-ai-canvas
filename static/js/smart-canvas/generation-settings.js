@@ -168,15 +168,309 @@ function validateSmartImageSize(source={}, {
     return {valid:true, reason:'', field:''};
 }
 const RECENT_SMART_SETTINGS_KEY = 'smart_canvas_recent_run_settings_v1';
+const SMART_MODEL_MEMORY_KEY = 'smart_canvas_model_memory_v1';
+const MODEL_MEMORY_AVOID_TTL_MS = 24 * 60 * 60 * 1000;
+const MODEL_MEMORY_MAX_HISTORY = 6;
+const MODEL_MEMORY_AVOIDABLE_FAILURE_CATEGORIES = new Set([
+    'monthly_spending_cap',
+    'quota_insufficient',
+    'credential_missing',
+    'credential_invalid',
+    'provider_permission_denied',
+    'provider_account_restricted',
+    'agy_accounts_disabled',
+    'model_unavailable',
+    'local_dependency_missing',
+]);
 const initialSmartSettings = cloneSmartSettings(settings);
 let canvasDefaultSmartSettings = cloneSmartSettings(settings);
 let recentSmartSettingsByMode = {};
+let smartModelMemoryState = null;
+
+function smartModelMemoryStorage(){
+    try {
+        return typeof localStorage !== 'undefined' ? localStorage : null;
+    } catch(e) {
+        return null;
+    }
+}
+function normalizeModelMemoryKind(kind=''){
+    const value = String(kind || '').trim().toLowerCase();
+    if(value === 'video') return 'video';
+    if(value === 'text' || value === 'prompt' || value === 'chat') return 'text';
+    return 'image';
+}
+function canonicalMemoryModelName(kind, providerId='', model=''){
+    const provider = String(providerId || '').trim();
+    const raw = String(model || '').trim();
+    if(!raw) return '';
+    if(normalizeModelMemoryKind(kind) === 'video' && provider === 'jimeng'){
+        const videoCaps = window.SmartCanvasModules?.videoCapabilities;
+        return videoCaps?.canonicalModel?.(provider, raw) || raw;
+    }
+    return raw;
+}
+function smartModelMemoryKey(kind, providerId='', model=''){
+    const normalizedKind = normalizeModelMemoryKind(kind);
+    const provider = String(providerId || '').trim();
+    const canonical = canonicalMemoryModelName(normalizedKind, provider, model);
+    if(!provider || !canonical) return '';
+    return `${normalizedKind}|${provider}|${canonical}`;
+}
+function emptySmartModelMemory(){
+    return {version:1, scopes:{}, avoided:{}};
+}
+function pruneSmartModelMemory(state, now=Date.now()){
+    if(!state || typeof state !== 'object') return {state:emptySmartModelMemory(), changed:false};
+    const next = {
+        version:1,
+        scopes:state.scopes && typeof state.scopes === 'object' ? state.scopes : {},
+        avoided:state.avoided && typeof state.avoided === 'object' ? state.avoided : {},
+    };
+    let changed = false;
+    Object.keys(next.avoided).forEach(key => {
+        const item = next.avoided[key];
+        const expiresAt = Number(item?.expiresAt || 0);
+        if(!item || typeof item !== 'object' || (expiresAt > 0 && expiresAt <= now)){
+            delete next.avoided[key];
+            changed = true;
+        }
+    });
+    return {state:next, changed};
+}
+function loadSmartModelMemory(){
+    const storage = smartModelMemoryStorage();
+    if(!storage){
+        smartModelMemoryState = emptySmartModelMemory();
+        return smartModelMemoryState;
+    }
+    try {
+        const parsed = JSON.parse(storage.getItem(SMART_MODEL_MEMORY_KEY) || 'null');
+        const {state, changed} = pruneSmartModelMemory(parsed);
+        smartModelMemoryState = state;
+        if(changed) saveSmartModelMemory();
+    } catch(e) {
+        smartModelMemoryState = emptySmartModelMemory();
+    }
+    return smartModelMemoryState;
+}
+function ensureSmartModelMemory(){
+    if(!smartModelMemoryState) return loadSmartModelMemory();
+    const {state, changed} = pruneSmartModelMemory(smartModelMemoryState);
+    smartModelMemoryState = state;
+    if(changed) saveSmartModelMemory();
+    return smartModelMemoryState;
+}
+function saveSmartModelMemory(){
+    const storage = smartModelMemoryStorage();
+    if(!storage || !smartModelMemoryState) return;
+    try {
+        storage.setItem(SMART_MODEL_MEMORY_KEY, JSON.stringify(smartModelMemoryState));
+    } catch(e) {}
+}
+function classifyModelMemoryFailureCategory(error=null, explicitCategory=''){
+    const direct = String(explicitCategory || error?.category || '').trim();
+    if(direct && direct !== 'unknown') return direct;
+    const feedback = window.SmartCanvasModules?.generationFailureFeedback;
+    if(feedback?.classify){
+        const payload = typeof error === 'string'
+            ? {technicalError:error}
+            : (error && typeof error === 'object' ? error : {});
+        const classified = feedback.classify(payload);
+        if(classified?.category && classified.category !== 'unknown') return classified.category;
+    }
+    const text = String(
+        typeof error === 'string'
+            ? error
+            : (error?.technicalError || error?.message || error?.error || '')
+    ).toLowerCase();
+    if(!text) return '';
+    if(text.includes('monthly spending cap') || text.includes('monthly_spending_cap')) return 'monthly_spending_cap';
+    if(text.includes('insufficient quota') || text.includes('quota exceeded') || text.includes('insufficient balance') || text.includes('credits insufficient')) return 'quota_insufficient';
+    if(text.includes('api key is not configured') || text.includes('missing api key')) return 'credential_missing';
+    if(text.includes('invalid api key') || text.includes('incorrect api key') || text.includes('authentication failed')) return 'credential_invalid';
+    if(text.includes('model_not_found') || text.includes('model_unavailable') || text.includes('model not found')) return 'model_unavailable';
+    return '';
+}
+function isSmartModelAvoided(kind, providerId='', model=''){
+    const key = smartModelMemoryKey(kind, providerId, model);
+    if(!key) return false;
+    const state = ensureSmartModelMemory();
+    return Boolean(state.avoided[key]);
+}
+function modelMemoryMatchesEntry(entry, ref, kind){
+    if(!entry || !ref) return false;
+    const provider = String(ref.provider_id || '').trim();
+    const model = String(ref.model || '').trim();
+    if(!provider || !model) return false;
+    if(String(entry.provider_id || '').trim() !== provider) return false;
+    const normalizedKind = normalizeModelMemoryKind(kind);
+    const entryCanonical = canonicalMemoryModelName(normalizedKind, entry.provider_id, entry.model);
+    const refCanonical = canonicalMemoryModelName(normalizedKind, provider, model);
+    if(entryCanonical === refCanonical) return true;
+    return normalizedKind === 'video'
+        && provider === 'jimeng'
+        && Array.isArray(entry.aliases)
+        && entry.aliases.includes(model);
+}
+function upsertScopeHistory(state, scope, ref, {confirmed=false, now=Date.now()}={}){
+    if(!scope) return;
+    const provider = String(ref.provider_id || '').trim();
+    const model = String(ref.model || '').trim();
+    if(!provider || !model) return;
+    const list = Array.isArray(state.scopes[scope]) ? state.scopes[scope] : [];
+    const existing = list.find(item => item?.provider_id === provider && item?.model === model);
+    const filtered = list.filter(item => !(item?.provider_id === provider && item?.model === model));
+    const entry = {
+        provider_id:provider,
+        model,
+        confirmed:Boolean(confirmed || existing?.confirmed),
+        updatedAt:now,
+    };
+    state.scopes[scope] = [entry, ...filtered].slice(0, MODEL_MEMORY_MAX_HISTORY);
+}
+function removeScopeHistory(state, providerId, model, {onlyUnconfirmed=false}={}){
+    const provider = String(providerId || '').trim();
+    const targetModel = String(model || '').trim();
+    if(!provider || !targetModel) return;
+    Object.keys(state.scopes).forEach(scope => {
+        const list = Array.isArray(state.scopes[scope]) ? state.scopes[scope] : [];
+        const next = list.filter(item => {
+            if(item?.provider_id !== provider || item?.model !== targetModel) return true;
+            return onlyUnconfirmed ? Boolean(item.confirmed) : false;
+        });
+        if(next.length) state.scopes[scope] = next;
+        else delete state.scopes[scope];
+    });
+}
+function scrubAvoidedModelFromRecentSmartSettings(kind, providerId='', model=''){
+    const normalizedKind = normalizeModelMemoryKind(kind);
+    if(normalizedKind !== 'image' && normalizedKind !== 'video') return;
+    const targetKey = smartModelMemoryKey(normalizedKind, providerId, model);
+    if(!targetKey) return;
+    let changed = false;
+    Object.keys(recentSmartSettingsByMode || {}).forEach(modeKey => {
+        if(modeKey === '__lastKey') return;
+        const saved = recentSmartSettingsByMode[modeKey];
+        if(!saved || typeof saved !== 'object') return;
+        const isVideoMode = modeKey.endsWith(':video');
+        if(normalizedKind === 'video' && isVideoMode){
+            if(smartModelMemoryKey('video', saved.videoProvider, saved.videoModel) === targetKey){
+                saved.videoProvider = '';
+                saved.videoModel = '';
+                changed = true;
+            }
+        } else if(normalizedKind === 'image' && !isVideoMode){
+            if(smartModelMemoryKey('image', saved.provider_id, saved.model) === targetKey){
+                saved.provider_id = '';
+                saved.model = '';
+                changed = true;
+            }
+        }
+    });
+    if(changed) saveRecentSmartSettings();
+}
+const smartModelMemory = Object.freeze({
+    isAvoided(kind, providerId='', model=''){
+        return isSmartModelAvoided(kind, providerId, model);
+    },
+    rememberSelection({scope='', kind='image', provider_id='', model='', confirmed=false}={}){
+        const normalizedKind = normalizeModelMemoryKind(kind);
+        const provider = String(provider_id || '').trim();
+        const canonical = canonicalMemoryModelName(normalizedKind, provider, model);
+        const key = smartModelMemoryKey(normalizedKind, provider, canonical);
+        if(!key) return false;
+        const state = ensureSmartModelMemory();
+        const now = Date.now();
+        if(confirmed){
+            delete state.avoided[key];
+        } else if(state.avoided[key]){
+            // Do not promote an avoided model into persistent default memory before it succeeds.
+            return false;
+        }
+        const ref = {provider_id:provider, model:canonical};
+        if(scope) upsertScopeHistory(state, String(scope), ref, {confirmed, now});
+        upsertScopeHistory(state, normalizedKind, ref, {confirmed, now});
+        saveSmartModelMemory();
+        return true;
+    },
+    recordSuccess({scope='', kind='image', provider_id='', model=''}={}){
+        return this.rememberSelection({
+            scope:scope || normalizeModelMemoryKind(kind),
+            kind,
+            provider_id,
+            model,
+            confirmed:true,
+        });
+    },
+    recordFailure({scope='', kind='image', provider_id='', model='', error=null, category=''}={}){
+        const normalizedKind = normalizeModelMemoryKind(kind);
+        const provider = String(provider_id || '').trim();
+        const canonical = canonicalMemoryModelName(normalizedKind, provider, model);
+        const key = smartModelMemoryKey(normalizedKind, provider, canonical);
+        if(!key) return {avoided:false, category:''};
+        const resolvedCategory = classifyModelMemoryFailureCategory(error, category);
+        const state = ensureSmartModelMemory();
+        const avoidable = MODEL_MEMORY_AVOIDABLE_FAILURE_CATEGORIES.has(resolvedCategory);
+        if(avoidable){
+            const now = Date.now();
+            state.avoided[key] = {
+                provider_id:provider,
+                model:canonical,
+                kind:normalizedKind,
+                category:resolvedCategory,
+                failedAt:now,
+                expiresAt:now + MODEL_MEMORY_AVOID_TTL_MS,
+            };
+            removeScopeHistory(state, provider, canonical, {onlyUnconfirmed:true});
+            scrubAvoidedModelFromRecentSmartSettings(normalizedKind, provider, canonical);
+            saveSmartModelMemory();
+        } else {
+            removeScopeHistory(state, provider, canonical, {onlyUnconfirmed:true});
+            saveSmartModelMemory();
+        }
+        return {avoided:avoidable, category:resolvedCategory};
+    },
+    pickEntry({entries=[], scope='', kind='image', preferredFinder=null}={}){
+        const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+        if(!list.length) return null;
+        const normalizedKind = normalizeModelMemoryKind(kind);
+        const state = ensureSmartModelMemory();
+        const healthy = list.filter(entry => !isSmartModelAvoided(normalizedKind, entry.provider_id, entry.model));
+        const candidatePool = healthy.length ? healthy : list;
+        const lookupScopes = [];
+        if(scope) lookupScopes.push(String(scope));
+        if(!lookupScopes.includes(normalizedKind)) lookupScopes.push(normalizedKind);
+        for(const scopeKey of lookupScopes){
+            const history = Array.isArray(state.scopes[scopeKey]) ? state.scopes[scopeKey] : [];
+            for(const ref of history){
+                const match = candidatePool.find(entry => modelMemoryMatchesEntry(entry, ref, normalizedKind));
+                if(match) return match;
+            }
+        }
+        if(typeof preferredFinder === 'function'){
+            const preferred = preferredFinder(candidatePool);
+            if(preferred) return preferred;
+        }
+        return candidatePool[0] || null;
+    },
+    snapshot(){
+        return cloneSmartSettings(ensureSmartModelMemory());
+    },
+    reset(){
+        smartModelMemoryState = emptySmartModelMemory();
+        const storage = smartModelMemoryStorage();
+        try { storage?.removeItem?.(SMART_MODEL_MEMORY_KEY); } catch(e) {}
+    },
+});
+
 function smartSettingsModeKey(source=settings){
     const engine = ['api','volcengine'].includes(source?.engine) ? source.engine : 'api';
     if(engine === 'volcengine') return `volcengine:${source?.apiKind === 'video' ? 'video' : 'image'}`;
     return `api:${source?.apiKind === 'video' ? 'video' : 'image'}`;
 }
 function loadRecentSmartSettings(){
+    loadSmartModelMemory();
     try {
         const data = JSON.parse(localStorage.getItem(RECENT_SMART_SETTINGS_KEY) || '{}');
         recentSmartSettingsByMode = data && typeof data === 'object' ? data : {};
@@ -185,13 +479,50 @@ function loadRecentSmartSettings(){
     }
 }
 function saveRecentSmartSettings(){
-    localStorage.setItem(RECENT_SMART_SETTINGS_KEY, JSON.stringify(recentSmartSettingsByMode));
+    try {
+        localStorage.setItem(RECENT_SMART_SETTINGS_KEY, JSON.stringify(recentSmartSettingsByMode));
+    } catch(e) {}
+}
+function resolveHealthyModeModelSettings(target, modeKey=''){
+    if(!target || typeof target !== 'object') return target;
+    const isVideo = modeKey ? modeKey.endsWith(':video') : target.apiKind === 'video';
+    const kind = isVideo ? 'video' : 'image';
+    const providerField = isVideo ? 'videoProvider' : 'provider_id';
+    const modelField = isVideo ? 'videoModel' : 'model';
+    const currentProvider = String(target[providerField] || '').trim();
+    const currentModel = String(target[modelField] || '').trim();
+    const avoided = currentProvider && currentModel && isSmartModelAvoided(kind, currentProvider, currentModel);
+    if(!avoided && currentProvider && currentModel) return target;
+    if(typeof smartModelCatalog === 'function'){
+        const entries = smartModelCatalog(kind);
+        const preferred = smartModelMemory.pickEntry({
+            entries,
+            scope:`composer:${kind}`,
+            kind,
+            preferredFinder:kind === 'image' && typeof smartPreferredDefaultImageEntry === 'function'
+                ? smartPreferredDefaultImageEntry
+                : null,
+        });
+        if(preferred){
+            target[providerField] = preferred.provider_id;
+            target[modelField] = preferred.model;
+            return target;
+        }
+    }
+    if(avoided){
+        target[providerField] = '';
+        target[modelField] = '';
+    }
+    return target;
 }
 function recentSmartSettingsForMode(modeKey=''){
     const key = modeKey || recentSmartSettingsByMode.__lastKey || smartSettingsModeKey(settings);
     const saved = recentSmartSettingsByMode[key];
     const recent = saved && typeof saved === 'object' ? cloneSmartSettings(saved) : {};
     delete recent.generationBatchLayout;
+    if(Object.keys(recent).length){
+        resolveHealthyModeModelSettings(recent, key);
+    }
     return recent;
 }
 function rememberRecentSmartSettings(source=settings, node=null){
@@ -206,6 +537,25 @@ function rememberRecentSmartSettings(source=settings, node=null){
     }
     delete clean.outpaintResolutionLocked;
     const key = smartSettingsModeKey(clean);
+    const isVideo = key.endsWith(':video');
+    const kind = isVideo ? 'video' : 'image';
+    const providerField = isVideo ? 'videoProvider' : 'provider_id';
+    const modelField = isVideo ? 'videoModel' : 'model';
+    if(isSmartModelAvoided(kind, clean[providerField], clean[modelField])){
+        const previous = recentSmartSettingsByMode[key];
+        if(
+            previous
+            && previous[providerField]
+            && previous[modelField]
+            && !isSmartModelAvoided(kind, previous[providerField], previous[modelField])
+        ){
+            clean[providerField] = previous[providerField];
+            clean[modelField] = previous[modelField];
+        } else {
+            clean[providerField] = '';
+            clean[modelField] = '';
+        }
+    }
     recentSmartSettingsByMode[key] = settingsForStorage(clean);
     recentSmartSettingsByMode.__lastKey = key;
     saveRecentSmartSettings();
@@ -219,6 +569,7 @@ function applyRecentSmartSettingsForCurrentMode(){
         settings.engine = requestedEngine;
         if(isApiLikeEngine(requestedEngine)) settings.apiKind = requestedApiKind;
         clearVolcengineSelectionOutsideVolcengine(settings);
+        resolveHealthyModeModelSettings(settings, key);
         sanitizeSmartApiSelection(settings, {notify:true});
         return;
     }
@@ -243,6 +594,9 @@ function smartSettingsForNode(node){
     };
     if(!Object.prototype.hasOwnProperty.call(nodeSettings, 'transparentPng')){
         base.transparentPng = false;
+    }
+    if(!Object.keys(nodeSettings).length){
+        resolveHealthyModeModelSettings(base, smartSettingsModeKey(base));
     }
     normalizeSmartVideoModeSettings(base, true);
     base = constrainSmartNodeGenerationSettings(node, base);
@@ -277,7 +631,10 @@ function reconcileSmartSettingsAfterCanvasSync({
         : activeComposerNode();
     settings = activeNode
         ? smartSettingsForNode(activeNode)
-        : cloneSmartSettings(canvasDefaultSmartSettings);
+        : resolveHealthyModeModelSettings(
+            {...cloneSmartSettings(canvasDefaultSmartSettings), ...recentSmartSettingsForMode(smartSettingsModeKey(canvasDefaultSmartSettings))},
+            smartSettingsModeKey(canvasDefaultSmartSettings)
+        );
     return cloneSmartSettings(settings);
 }
 function smartGenerationSettingsForRun({
@@ -382,4 +739,5 @@ window.SmartCanvasModules.generationSettings = Object.freeze({
         if(remember) rememberRecentSmartSettings(stored, node);
         return cloneSmartSettings(stored);
     },
+    modelMemory:smartModelMemory,
 });

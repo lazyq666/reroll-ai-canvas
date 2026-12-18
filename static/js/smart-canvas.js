@@ -1737,6 +1737,15 @@ function applyLayerDecompositionResult(pendingNode, result){
     if(!pendingNode || !manifest || !base?.url || !layers.length){
         throw new Error(tr('smart.layerDecompositionInvalidResult'));
     }
+    const layerJob = pendingNode.layerDecompositionJob || {};
+    if(layerJob.providerId && layerJob.modelId){
+        window.SmartCanvasModules?.generationSettings?.modelMemory?.recordSuccess?.({
+            scope:'layer-decomposition',
+            kind:'image',
+            provider_id:layerJob.providerId,
+            model:layerJob.modelId
+        });
+    }
     canvasMutation.history({action:'push'});
     const canvasWidth = Math.max(1, Number(manifest.canvas_width) || 1);
     const canvasHeight = Math.max(1, Number(manifest.canvas_height) || 1);
@@ -2837,6 +2846,14 @@ function chatApiProviders(){
 function resolveChatProviderId(providerId=''){
     const providers = chatApiProviders();
     if(providers.some(p => p.id === providerId)) return providerId;
+    if(!providerId){
+        const preferred = window.SmartCanvasModules?.generationSettings?.modelMemory?.pickEntry?.({
+            entries:smartModelCatalog('text'),
+            scope:'composer:text',
+            kind:'text'
+        });
+        if(preferred && providers.some(p => p.id === preferred.provider_id)) return preferred.provider_id;
+    }
     return providers[0]?.id || 'comfly';
 }
 function providerChatModels(providerId){
@@ -2844,8 +2861,19 @@ function providerChatModels(providerId){
     return [...new Set(provider?.chat_models || [])];
 }
 function resolveChatModel(model='', providerId=''){
-    const models = providerChatModels(resolveChatProviderId(providerId));
-    return models.includes(model) ? model : (models[0] || model || 'gpt-4o-mini');
+    const resolvedProvider = resolveChatProviderId(providerId);
+    const models = providerChatModels(resolvedProvider);
+    if(models.includes(model)) return model;
+    if(!model){
+        const providerEntries = smartModelCatalog('text').filter(entry => entry.provider_id === resolvedProvider);
+        const preferred = window.SmartCanvasModules?.generationSettings?.modelMemory?.pickEntry?.({
+            entries:providerEntries,
+            scope:'composer:text',
+            kind:'text'
+        });
+        if(preferred && models.includes(preferred.model)) return preferred.model;
+    }
+    return models[0] || model || 'gpt-4o-mini';
 }
 function chatProviderOptions(selectedId=''){
     const selected = resolveChatProviderId(selectedId);
@@ -2948,13 +2976,29 @@ function smartCatalogEntry(kind, providerId='', model=''){
                     && Array.isArray(entry.aliases) && entry.aliases.includes(requestedModel)))
         ) || null;
     }
+    const modelMemory = window.SmartCanvasModules?.generationSettings?.modelMemory;
+    const preferredFinder = kind === 'image' && typeof smartPreferredDefaultImageEntry === 'function'
+        ? smartPreferredDefaultImageEntry
+        : null;
     if(requestedProvider){
         const providerEntries = entries.filter(entry => entry.provider_id === requestedProvider);
-        return (kind === 'image' ? smartPreferredDefaultImageEntry(providerEntries) : null)
+        return modelMemory?.pickEntry?.({
+            entries:providerEntries,
+            scope:`composer:${kind}`,
+            kind,
+            preferredFinder
+        })
+            || (preferredFinder ? preferredFinder(providerEntries) : null)
             || providerEntries[0]
             || null;
     }
-    return (kind === 'image' ? smartPreferredDefaultImageEntry(entries) : null)
+    return modelMemory?.pickEntry?.({
+        entries,
+        scope:`composer:${kind}`,
+        kind,
+        preferredFinder
+    })
+        || (preferredFinder ? preferredFinder(entries) : null)
         || entries[0]
         || null;
 }
@@ -4116,6 +4160,13 @@ function setDynamicSetting(key, value){
         settings.apiKind = video ? 'video' : 'image';
         if(video){ settings.videoProvider = entry.provider_id; settings.videoModel = entry.model; key = 'videoModel'; value = entry.model; }
         else { settings.provider_id = entry.provider_id; settings.model = entry.model; key = 'model'; value = entry.model; }
+        window.SmartCanvasModules?.generationSettings?.modelMemory?.rememberSelection?.({
+            scope:video ? 'composer:video' : 'composer:image',
+            kind:video ? 'video' : 'image',
+            provider_id:entry.provider_id,
+            model:entry.model,
+            confirmed:false
+        });
     }
     const numericKeys = new Set(['count','frameCount','frameDurationMs','outputCompression','videoDuration','customRatioWidth','customRatioHeight','customWidth','customHeight']);
     const layoutKeys = new Set(['outputFormat','frameCount','frameSize','provider_id','model','resolution','ratio','videoProvider','videoModel','videoAspect','videoResolution','videoReferenceMode','quality','count']);
@@ -7015,10 +7066,56 @@ function addSmartGenerationLog({run, outputs=[], runMs=0, error='', status='', t
         canvas.logs.splice(existingIndex, 1);
     }
     entry = generationFailureFeedback.withRunDetails(entry);
+    recordModelOutcomeFromGenerationLog({run, entry, errorDetail, safeDiagnostics});
     canvas.logs = [entry, ...canvas.logs].slice(0, 500);
     if(smartLogModal?.hasAttribute('open')) smartGenerationLogModal.render();
     void persistSmartCanvasLog(entry);
     return entry;
+}
+function recordModelOutcomeFromGenerationLog({run=null, entry=null, errorDetail=null, safeDiagnostics=null}={}){
+    const modelMemory = window.SmartCanvasModules?.generationSettings?.modelMemory;
+    if(!modelMemory || !entry) return;
+    const runSettings = run?.settings || {};
+    const kind = run?.kind === 'video' || runSettings.apiKind === 'video'
+        ? 'video'
+        : (run?.kind === 'text' || runSettings.apiKind === 'text' || run?.nodeType === 'smart-prompt' ? 'text' : 'image');
+    const providerId = String(
+        kind === 'video'
+            ? (runSettings.videoProvider || runSettings.provider_id || entry.request?.provider_id || safeDiagnostics?.provider_id || '')
+            : (runSettings.provider_id || entry.request?.provider_id || safeDiagnostics?.provider_id || '')
+    ).trim();
+    const model = String(
+        kind === 'video'
+            ? (runSettings.videoModel || runSettings.model || entry.request?.model || safeDiagnostics?.model || '')
+            : (runSettings.model || entry.request?.model || safeDiagnostics?.model || '')
+    ).trim();
+    if(!providerId || !model) return;
+    const targetNode = run?.nodeId ? (nodes || []).find(item => item.id === run.nodeId) : null;
+    const scope = String(
+        run?.processorKind
+        || targetNode?.aiProcessorKind
+        || (targetNode?.localRepairJob || run?.localRepair ? 'local-repair' : '')
+        || (targetNode?.layerDecompositionJob ? 'layer-decomposition' : '')
+        || (kind === 'text' && targetNode?.llmTemplateId ? 'reverse-prompt' : '')
+        || `composer:${kind}`
+    ).trim();
+    if(entry.status === 'failed'){
+        modelMemory.recordFailure({
+            scope,
+            kind,
+            provider_id:providerId,
+            model,
+            error:errorDetail || entry.error || '',
+            category:errorDetail?.category || ''
+        });
+    } else if(entry.status === 'success' || entry.status === 'partial'){
+        modelMemory.recordSuccess({
+            scope,
+            kind,
+            provider_id:providerId,
+            model
+        });
+    }
 }
 function reportLayerDecompositionFailure({node=null,task=null,taskId='',message='',technicalError='',errorCode='',recoverable=false}={}){
     if(!node) return null;
@@ -7056,6 +7153,7 @@ function reportLayerDecompositionFailure({node=null,task=null,taskId='',message=
             nodeId:node.id || '',
             nodeType:node.type || 'smart-image',
             kind:'image',
+            processorKind:'layer-decomposition',
             settings:{
                 engine:'api',
                 provider_id:job.providerId || 'apimart',
@@ -12246,6 +12344,17 @@ async function ensureAiProcessorDialog(){
         const detail=event.detail||{};
         const context=aiProcessorDialogContext;
         submitAiProcessorDialog(detail).catch(async error=>{
+            const failedModel = context?.models?.find(item => item.id === detail.modelId) || null;
+            if(failedModel && context?.processor && !['grid-gif','lighting-reference'].includes(context.processor)){
+                const failedKind = context.processor === 'reverse-prompt' ? 'text' : 'image';
+                window.SmartCanvasModules?.generationSettings?.modelMemory?.recordFailure?.({
+                    scope:context.processor,
+                    kind:failedKind,
+                    provider_id:failedModel.provider_id,
+                    model:failedModel.model,
+                    error
+                });
+            }
             const message=(error?.message||tr('smart.operationFailed')).slice(0,240);
             if(context?.historyCaptured) canvasMutation.history({action:'discard'});
             if(aiProcessorDialog&&!aiProcessorDialog.open&&context?.processor==='reverse-prompt'){
@@ -12328,8 +12437,16 @@ async function createAndRunReversePromptNode(context, template, model){
         await aiProcessorDialog.hide('submitted');
         await runPromptLLMNode(node.id,{
             skipUndo:true,
+            processorKind:'reverse-prompt',
             throwOnSubmissionFailure:true,
             onAccepted:async()=>{
+                window.SmartCanvasModules?.generationSettings?.modelMemory?.rememberSelection?.({
+                    scope:'reverse-prompt',
+                    kind:'text',
+                    provider_id:model.provider_id,
+                    model:model.model,
+                    confirmed:false
+                });
                 canvasMutation.history({action:'commit'});
                 context.historyCaptured=false;
             }
@@ -12443,6 +12560,13 @@ async function submitOutpaintProcessor(context,detail,model){
             runSettings,
             processorKind:'outpaint',
             onAccepted:async({node})=>{
+                window.SmartCanvasModules?.generationSettings?.modelMemory?.rememberSelection?.({
+                    scope:'outpaint',
+                    kind:'image',
+                    provider_id:model.provider_id,
+                    model:model.model,
+                    confirmed:false
+                });
                 node.aiProcessorKind='outpaint';
                 node.aiProcessorPostprocess={width:target.width,height:target.height};
                 canvasMutation.history({action:'commit'}); context.historyCaptured=false;
@@ -12477,6 +12601,13 @@ async function submitAngleProcessor(context,detail,model){
             runSettings,
             processorKind:'angle-control',
             onAccepted:async({node})=>{
+                window.SmartCanvasModules?.generationSettings?.modelMemory?.rememberSelection?.({
+                    scope:'angle-control',
+                    kind:'image',
+                    provider_id:model.provider_id,
+                    model:model.model,
+                    confirmed:false
+                });
                 node.aiProcessorKind='angle-control';
                 node.aiProcessorPostprocess={width:target.width,height:target.height};
                 node.aiProcessorPrompt=detail.prompt;
@@ -12573,6 +12704,13 @@ async function submitLayerDecompositionProcessor(context,detail,model){
         prompt:detail.prompt
     });
     if(!pending) throw new Error(tr('smart.layerDecompositionUnavailable'));
+    window.SmartCanvasModules?.generationSettings?.modelMemory?.rememberSelection?.({
+        scope:'layer-decomposition',
+        kind:'image',
+        provider_id:model.provider_id,
+        model:model.model,
+        confirmed:false
+    });
     aiProcessorDialog.pending=false;
     await aiProcessorDialog.hide('accepted');
     if(aiProcessorDialog.open) return pending;
@@ -12686,7 +12824,15 @@ async function openAiProcessorForSmartImage(processor,nodeId,imageIndex){
         : null;
     dialog.groups=groups;
     dialog.models=aiProcessorDialogModels(models);
-    dialog.defaultModel=processor==='reverse-prompt' ? '' : (smartPreferredDefaultImageEntry(models)?.id || '');
+    const processorKind = processor === 'reverse-prompt' ? 'text' : 'image';
+    const rememberedProcessorModel = window.SmartCanvasModules?.generationSettings?.modelMemory?.pickEntry?.({
+        entries:models,
+        scope:processor,
+        kind:processorKind,
+        preferredFinder:processorKind === 'image' ? smartPreferredDefaultImageEntry : null
+    });
+    dialog.defaultModel = rememberedProcessorModel?.id
+        || (processor === 'reverse-prompt' ? (models[0]?.id || '') : (smartPreferredDefaultImageEntry(models)?.id || ''));
     aiProcessorDialogContext = {
         sourceNodeId:source.id,
         originalSourceUrl:image.url,
@@ -16141,6 +16287,7 @@ async function runPromptLLMNode(nodeId, options={}){
         model,
         count:1
     });
+    if(options.processorKind) runLog.processorKind = options.processorKind;
     const runLogStart = nowMs();
     if(!options.skipUndo) canvasMutation.history({action:'push'});
     const reuseSource = !node.running && !node.textGenerationPending && !node.pendingTasks?.length;
@@ -16250,6 +16397,12 @@ async function runPromptLLMNode(nodeId, options={}){
         delete outputNode.textGenerationPending;
         delete outputNode.generationFailed;
         delete outputNode.generationFailureReason;
+        window.SmartCanvasModules?.generationSettings?.modelMemory?.recordSuccess?.({
+            scope:options.processorKind || (outputNode.llmTemplateId ? 'reverse-prompt' : 'composer:text'),
+            kind:'text',
+            provider_id:provider,
+            model
+        });
     } catch(e) {
         const failedOutputId = outputNode?.id || '';
         const liveOutput = nodes.find(item => item.id === failedOutputId);
